@@ -252,8 +252,8 @@ def fit_kernels(
     # r < 1 m) is mostly noise. A weak node is tied to the nearest well-supported
     # node of the same kernel: both share one coefficient, so the observations of
     # the weak node still take part in the fit instead of biasing other terms.
-    spec_tie = _tie_matrix(weight >= MIN_SPECTRAL_NODE_WEIGHT, blocks, nuclides)
-    dose_tie = _tie_matrix(weight > 1e-9, blocks, nuclides)
+    spec_tie, spec_free = _tie_matrix(weight >= MIN_SPECTRAL_NODE_WEIGHT, blocks, nuclides)
+    dose_tie, dose_free = _tie_matrix(weight > 1e-9, blocks, nuclides)
     spectra = dataset.spectra[sel].astype(float)
     spec_design = design @ spec_tie
     spec_coef = spec_tie @ np.linalg.lstsq(spec_design, spectra, rcond=None)[0]
@@ -263,19 +263,31 @@ def fit_kernels(
     # refit, misfit that an unconstrained kernel absorbed (for example Cs-137
     # scatter in the Co-60 kernel about 20 m out, which causes rings around moved
     # sources) would be lost instead of being picked up by the kernel it belongs to.
+    # After each constraint the ties are restored: tied nodes take the value of their
+    # supported target again. Copying the nearest supported node keeps the kernel
+    # non-negative and non-increasing beyond MONOTONE_FROM_M.
     for idx in blocks:
         block = np.zeros(design.shape[1], dtype=bool)
         block[idx] = True
         spec_coef[block] = make_monotone(spec_coef[block])
+        spec_coef = spec_tie @ spec_coef[spec_free]
         free = ~(spec_tie[block].any(axis=0))
         residual = spectra - design[:, block] @ spec_coef[block]
         refit = spec_tie[:, free] @ np.linalg.lstsq(spec_design[:, free], residual, rcond=None)[0]
         spec_coef[~block] = refit[~block]
-    return nuclides, spec_coef, dose_coef
+    for idx in blocks:
+        spec_coef[idx] = make_monotone(spec_coef[idx])
+        dose_coef[idx] = make_monotone(dose_coef[idx])
+    return nuclides, spec_tie @ spec_coef[spec_free], dose_tie @ dose_coef[dose_free]
 
 
-def _tie_matrix(supported: np.ndarray, blocks: list[np.ndarray], nuclides: tuple[str, ...]) -> np.ndarray:
-    """Map full coefficients to free ones: unsupported nodes share the nearest supported node."""
+def _tie_matrix(
+    supported: np.ndarray, blocks: list[np.ndarray], nuclides: tuple[str, ...]
+) -> tuple[np.ndarray, np.ndarray]:
+    """Map full coefficients to free ones: unsupported nodes share the nearest supported node.
+
+    Returns the tie matrix (full rows x free columns) and the row index of each free column.
+    """
     supported = supported.copy()
     supported[0] = True  # Background.
     target = np.arange(len(supported))
@@ -288,7 +300,7 @@ def _tie_matrix(supported: np.ndarray, blocks: list[np.ndarray], nuclides: tuple
     free = np.nonzero(supported)[0]
     tie = np.zeros((len(supported), len(free)))
     tie[np.arange(len(supported)), np.searchsorted(free, target)] = 1.0
-    return tie
+    return tie, free
 
 
 def model_from_coefficients(
