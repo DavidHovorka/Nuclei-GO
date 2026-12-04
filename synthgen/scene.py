@@ -16,6 +16,7 @@ from pathlib import Path
 import numpy as np
 from pyproj import CRS, Transformer
 
+from synthgen.dataset import infer_axis
 from synthgen.errors import SynthgenError, is_nuclide_name
 from synthgen.model import PlacedSource
 
@@ -23,8 +24,6 @@ ROW_ORDERS = ("x_major", "y_major", "shuffled")
 MAX_POINTS_WITHOUT_CONFIRMATION = 5_000_000
 MIN_STEP_M = 0.01
 CSV_FLOAT_FORMAT = "%.10g"
-COORDINATE_TOLERANCE_M = 5e-4  # Must stay below synthgen.dataset.GRID_TOLERANCE_M.
-_FLOAT_SLACK_M = 1e-6  # Floating-point noise when comparing against the tolerance.
 _SCENE_KEYS = {
     "seed", "origin", "location", "size_m", "step_m", "row_order", "background_scale",
     "sources", "random_sources", "allow_large", "description",
@@ -122,12 +121,18 @@ def _warn_if_outside_area(lon: float, lat: float) -> None:
 
 
 def _check_serializable(start: float, step: float, count: int, axis: str) -> None:
-    """Reject grids whose coordinates the 10-digit CSV format cannot keep apart."""
+    """Reject grids that would not survive the round trip through the 10-digit CSV format.
+
+    The written coordinates are reconstructed exactly as synthgen.dataset reads
+    them, so every accepted grid can be loaded again with the same shape.
+    """
     values = start + np.arange(count) * step
     printed = np.array([float(CSV_FLOAT_FORMAT % v) for v in values])
-    error = np.abs(printed - values).max()
-    distinct = count == 1 or np.diff(printed).min() > 0.5 * step
-    if error > min(COORDINATE_TOLERANCE_M, 0.05 * step) + _FLOAT_SLACK_M or not distinct:
+    try:
+        _, read_step, read_count = infer_axis(printed, axis)
+    except SynthgenError:
+        read_count, read_step = -1, 0.0
+    if read_count != count or (count > 1 and abs(read_step - step) > 0.01 * step):
         raise SynthgenError(f"scene: step_m is too fine for the 10-digit CSV coordinates along {axis}.")
 
 

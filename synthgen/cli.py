@@ -9,11 +9,12 @@ import sys
 import time
 import warnings
 from collections.abc import Callable
+from contextlib import contextmanager
 from pathlib import Path
 
-from synthgen.dataset import load_dataset
+from synthgen.dataset import CSV_NAME, TIF_NAME, load_dataset
 from synthgen.errors import SynthgenError, describe_nuclides, is_nuclide_name
-from synthgen.generate import DEFAULT_CHUNK_POINTS, generate
+from synthgen.generate import DEFAULT_CHUNK_POINTS, README_NAME, TRUTH_DIR, ZIP_NAME, generate
 from synthgen.model import KernelModel, PlacedSource, learn_model
 from synthgen.scene import LocationWarning, Scene, load_scene
 
@@ -85,6 +86,13 @@ def _check_outputs(base: Path, outs: list[Path], overwrite: bool) -> None:
             raise SynthgenError(f"{where} exists and is not a directory.")
         if not overwrite and out.is_dir() and any(out.iterdir()):
             raise SynthgenError(f"{where} is not an empty directory; use --overwrite.")
+        if out.is_dir():
+            truth = out / TRUTH_DIR
+            if truth.is_symlink() and not truth.exists() or truth.exists() and not truth.is_dir():
+                raise SynthgenError(f"{where} contains a truth entry that is not a directory.")
+            for name in (CSV_NAME, TIF_NAME, README_NAME, ZIP_NAME):
+                if (out / name).is_dir():
+                    raise SynthgenError(f"{where} contains a directory where an output file belongs.")
 
 
 def _cmd_make(args: argparse.Namespace) -> int:
@@ -166,25 +174,52 @@ def run_safely(command: Callable[[], int]) -> int:
     warnings, log records and other exceptions are reduced to their type or source,
     because their text may contain file names, paths or file contents.
     """
+    with _sanitized_logging(), warnings.catch_warnings():
+        warnings.simplefilter("always")
+        warnings.showwarning = _show_warning
+        try:
+            return command()
+        except SynthgenError as exc:
+            print(f"error: {exc}", file=sys.stderr)
+        except OSError as exc:
+            print(f"error: a file could not be read or written ({exc.strerror or 'I/O error'}).", file=sys.stderr)
+        except Exception as exc:
+            print(f"error: input data could not be processed ({type(exc).__name__}).", file=sys.stderr)
+        return 2
+
+
+@contextmanager
+def _sanitized_logging():
+    """Route every log record through _LibraryLogHandler while a command runs.
+
+    Libraries may attach their own handlers or disable propagation, and records
+    without any handler go to logging.lastResort; all of these would print raw
+    messages. Existing loggers are therefore stripped of handlers and set to
+    propagate to the root logger, whose only handler is the sanitising one, and
+    lastResort is replaced. Everything is restored afterwards, levels through
+    setLevel so that cached level checks are cleared.
+    """
+    handler = _LibraryLogHandler(logging.WARNING)
     root = logging.getLogger()
-    saved_handlers, saved_level = root.handlers[:], root.level
-    root.handlers = [_LibraryLogHandler(logging.WARNING)]
-    root.setLevel(logging.WARNING)
+    loggers = [obj for obj in logging.Logger.manager.loggerDict.values() if isinstance(obj, logging.Logger)]
+    saved = [(lg, lg.handlers[:], lg.propagate) for lg in loggers]
+    saved_root = (root.handlers[:], root.level)
+    saved_last_resort = logging.lastResort
     try:
-        with warnings.catch_warnings():
-            warnings.simplefilter("always")
-            warnings.showwarning = _show_warning
-            try:
-                return command()
-            except SynthgenError as exc:
-                print(f"error: {exc}", file=sys.stderr)
-            except OSError as exc:
-                print(f"error: a file could not be read or written ({exc.strerror or 'I/O error'}).", file=sys.stderr)
-            except Exception as exc:
-                print(f"error: input data could not be processed ({type(exc).__name__}).", file=sys.stderr)
-            return 2
+        for lg in loggers:
+            lg.handlers = []
+            lg.propagate = True
+        root.handlers = [handler]
+        root.setLevel(logging.WARNING)
+        logging.lastResort = handler
+        yield
     finally:
-        root.handlers, root.level = saved_handlers, saved_level
+        for lg, handlers, propagate in saved:
+            lg.handlers = handlers
+            lg.propagate = propagate
+        root.handlers = saved_root[0]
+        root.setLevel(saved_root[1])
+        logging.lastResort = saved_last_resort
 
 
 def main(argv: list[str] | None = None) -> int:

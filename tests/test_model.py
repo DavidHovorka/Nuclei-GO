@@ -306,3 +306,16 @@ def test_grouped_monotone_keeps_random_ties_and_is_stable():
         dose = make_monotone(values[groups, 0], groups)
         assert _tie_groups_hold(dose, groups) and (np.diff(dose[NODES_M >= MONOTONE_FROM_M]) <= 1e-9).all()
         np.testing.assert_allclose(make_monotone(dose), dose, atol=1e-9)
+
+
+def test_model_rejects_non_finite_background_dose(toy_model):
+    with pytest.raises(SynthgenError, match="non-finite"):
+        KernelModel(
+            nuclides=toy_model.nuclides,
+            background_spectrum=toy_model.background_spectrum,
+            background_dose_usv_h=float("nan"),
+            spectrum_kernels=toy_model.spectrum_kernels,
+            dose_kernels=toy_model.dose_kernels,
+            count_scale=6,
+            dose_noise=0.04,
+        )

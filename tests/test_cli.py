@@ -4,6 +4,7 @@ import subprocess
 import sys
 
 import numpy as np
+import pytest
 from conftest import REPO_ROOT
 
 from synthgen.cli import main
@@ -155,8 +156,7 @@ def test_library_diagnostics_do_not_leak_names_or_contents(tmp_path):
     assert "not a valid synthgen model" in result.stderr
 
 
-def test_library_log_records_are_reported_without_content(toy_model, small_scene, tmp_path, capsys):
-    # Regression: tifffile logged a conversion error containing raw tag content.
+def _reference_with_private_tiff_tag(toy_model, small_scene, tmp_path):
     import tifffile
 
     from synthgen.generate import generate
@@ -171,10 +171,87 @@ def test_library_log_records_are_reported_without_content(toy_model, small_scene
     config = tmp_path / "reference.json"
     sources = [{"nuclide": s.nuclide, "e": s.e, "n": s.n} for s in small_scene.sources]
     config.write_text(json.dumps({"dataset": "data", "sources": sources}))
+    return config
+
+
+def test_library_log_records_are_reported_without_content(toy_model, small_scene, tmp_path, capsys):
+    # Regression: tifffile logged a conversion error containing raw tag content.
+    config = _reference_with_private_tiff_tag(toy_model, small_scene, tmp_path)
     main(["learn", "--reference", str(config), "--out", str(tmp_path / "model.npz")])
     err = capsys.readouterr().err
     assert "warning: tifffile reported a problem while reading input." in err
     assert "PRIVATE" not in err and "Traceback" not in err
+
+
+@pytest.mark.parametrize("own_handler", [True, False])
+def test_library_loggers_with_own_routes_are_sanitized(toy_model, small_scene, tmp_path, capsys, own_handler):
+    # Regression: a library logger with its own handler, or without propagation
+    # (falling back to logging.lastResort), printed raw messages.
+    import logging
+
+    config = _reference_with_private_tiff_tag(toy_model, small_scene, tmp_path)
+    lib = logging.getLogger("tifffile")
+    saved = (lib.handlers[:], lib.propagate)
+    own = [logging.StreamHandler(sys.stderr)] if own_handler else []
+    lib.handlers, lib.propagate = own, False
+    try:
+        main(["learn", "--reference", str(config), "--out", str(tmp_path / "model.npz")])
+        err = capsys.readouterr().err
+        assert "PRIVATE" not in err
+        assert lib.handlers == own and lib.propagate is False  # Configuration restored.
+    finally:
+        lib.handlers, lib.propagate = saved
+
+
+def test_logging_levels_are_restored_without_stale_caches(toy_model, small_scene, tmp_path):
+    # Regression: restoring the root level by assignment left cached level checks enabled.
+    import logging
+
+    config = _reference_with_private_tiff_tag(toy_model, small_scene, tmp_path)
+    root = logging.getLogger()
+    saved = root.level
+    root.setLevel(logging.ERROR)
+    try:
+        main(["learn", "--reference", str(config), "--out", str(tmp_path / "model.npz")])
+        assert root.level == logging.ERROR
+        assert not logging.getLogger("tifffile").isEnabledFor(logging.WARNING)
+    finally:
+        root.setLevel(saved)
+
+
+def test_learn_refuses_to_save_a_model_with_invalid_noise(toy_model, small_scene, tmp_path, capsys):
+    # Regression: learn saved a model whose dose noise the loader rejects.
+    import tifffile
+
+    from synthgen.generate import generate
+
+    data = tmp_path / "data"
+    generate(small_scene, toy_model, data)
+    tif = data / "Complete_dose_map.tif"
+    with tifffile.TiffFile(tif) as src:
+        values = src.pages[0].asarray()
+        tags = [(t.code, t.dtype, t.count, t.value, True) for t in src.pages[0].tags.values() if t.code > 32767]
+    factors = np.random.default_rng(0).uniform(0.01, 100, size=values.shape).astype(np.float32)
+    tifffile.imwrite(tif, values * factors, extratags=tags)
+    config = tmp_path / "reference.json"
+    sources = [{"nuclide": s.nuclide, "e": s.e, "n": s.n} for s in small_scene.sources]
+    config.write_text(json.dumps({"dataset": "data", "sources": sources}))
+    model = tmp_path / "model.npz"
+    assert main(["learn", "--reference", str(config), "--out", str(model)]) == 2
+    assert "dose noise" in capsys.readouterr().err
+    assert not model.exists()
+
+
+def test_blocked_truth_path_is_detected_before_writing(toy_model, tmp_path, capsys):
+    model = tmp_path / "model.npz"
+    toy_model.save(model)
+    one, two = _scene(tmp_path, "one"), _scene(tmp_path, "two")
+    out = tmp_path / "out"
+    (out / "two").mkdir(parents=True)
+    (out / "two" / "truth").write_text("a file where the truth directory belongs")
+    assert main(["make", str(one), str(two), "--model", str(model), "--out", str(out), "--overwrite"]) == 2
+    assert "truth entry that is not a directory" in capsys.readouterr().err
+    assert not (out / "one").exists()
 
 
 def test_output_targets_are_checked_even_with_overwrite(toy_model, tmp_path, capsys):
