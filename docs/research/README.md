@@ -76,9 +76,63 @@ Světlo 5. 12. je zhruba 7:40–16:00, testy naplánovat na sobotní dopoledne.
 - ≈ Drift ARKitu venku na našem iPadu nikdo nezměřil (literatura 0,5–2 % trasy).
 - Neověřeno: pokrytí Apple GeoTracking a Google VPS na místě.
 
+## 9. Odkud vzít body
+
+Postup v kapitole 4 potřebuje body se známými souřadnicemi **mimo plochu**. Kde je v ČR najít, jak jsou přesné a co dělat, když žádné nejsou. Podrobně, se zdroji a měřeními: [`body-dostupne-vsude.md`](notes/orientace-bez-vstupu/body-dostupne-vsude.md).
+
+**Hlavní zjištění:** přesné body nejsou všude. Ve městě jich je dost, na vesnici málo a v poli a v lese skoro žádné. ✔ Katastr je přesný (DKM) jen asi v **polovině** katastrálních území (49,5 %). Ve druhé polovině (50,3 %, hlavně venkov) je překreslená stará mapa (KMD) s chybou kolem 1 m a na přesný azimut se nehodí.
+
+### Zdroje bodů
+
+σ = chyba jednoho bodu (1 sigma). Azimut = chyba natočení ze dvou bodů 100 m od sebe (√2·σ/100 m).
+
+| Zdroj | Přesnost bodu | Azimut (2 body, 100 m) | Kde je | Jak stáhnout | Použití |
+|---|---|---|---|---|---|
+| Katastr, body s kódem kvality 3 (DKM) | ✔ 0,14 m | 0,11° | města, část vesnic, pole po pozemkových úpravách | SHP a VFK po katastrálních územích, CC BY 4.0: `services.cuzk.gov.cz/shp/ku/epsg-5514/{kód k.ú.}.zip`, `services.cuzk.gov.cz/vfk/stavy/{YYYYMM01}/{kód k.ú.}.zip`; kontrola kvality ve WMS KN, vrstva `podrobne_body_barevne` | ťuknout LiDARem (roh plotu, roh budovy u země, obrubník) |
+| Katastr, kód kvality 8 (KMD) | ✔ ~1 m | 0,81° | ~polovina k.ú., převažuje na venkově | stejně | **nepoužívat** na azimut, jen pro kontrolu |
+| Bodové pole ČÚZK (hřeby, mezníky, trig. body) | ✔ 0,14 m, trig. body cm | 0,11° | město 50–120 bodů/km², vesnice a pole 2–7/km², les ~0,5/km² (měřeno) | WFS `ags.cuzk.gov.cz/arcgis/services/BodovaPole/MapServer/WFSServer`, REST `…/BodovaPole/MapServer/42/query` (PPBP), včetně odkazu na místopis s fotkou | ťuknout LiDARem; trig. body i zaměřit na dálku. Část bodů může být zničená |
+| Digitální technická mapa ČR (poklopy, sloupy, obrubníky) | ✔ nová data třída přesnosti 3 (0,14 m) | 0,11° | velká města; na venkově zatím jen převzatý katastr | prohlížení WMS `dmvs.cuzk.gov.cz/api/wms/dtm_zps_linie_body` bez registrace; vektor jen po registraci, max. 200 ha | ťuknout LiDARem |
+| Technická mapa Prahy (IPR) | ≈ jako katastr KK 3 | ≈ 0,11° | Praha | open data CC BY na [geoportalpraha.cz](https://geoportalpraha.cz/en/data-and-services/open-data) (SHP/DXF) | ťuknout LiDARem |
+| Ortofoto ČÚZK (body na zemi: rohy značení, poklopy, patky stožárů) | ✔ 0,18–0,20 m na ideálních bodech, ✔ ~0,30 m na běžných; s ručním označením ≈ 0,25–0,35 m | 0,20–0,28° | **všude** | CC BY 4.0, WMS v EPSG:5514/3045 `ags.cuzk.gov.cz/arcgis1/services/ORTOFOTO/MapServer/WMSServer`, WMTS jen EPSG:3857 `…/ORTOFOTO_WM/MapServer/WMTS` | ťuknout LiDARem, jen věci **na úrovni země** |
+| Vzdálené cíle z OSM/ZABAGED (stožáry VVN, kostelní věže, komíny, vysílače) | ≈ 1–5 m | na 1–3 km jen 0,02–0,11° | kostel skoro v každé obci, stožáry v polích | OSM přes Overpass API (veřejný server bývá přetížený, lépe extrakt Geofabrik), ZABAGED přes WFS/SHP | **zaměřit na dálku** křížkem, ne ťukat |
+
+### Proč ne stromy
+
+✔ Poloha stromu v OSM i v pasportech zeleně je obvykle nejistá až o **5 m** (z leteckého snímku není kmen pod korunou vidět). Kmen je navíc válec o průměru 0,3–1 m. Pro azimut 0,2° je to o řád horší, než potřebujeme. Strom slouží nanejvýš jako kontrola, a to jen když je geodeticky zaměřený (DTM Prahy).
+
+### Záložní kaskáda
+
+Aplikace zkusí stupně odshora. U každého spočítá přesnost a podle ní zvětší rezervu kolem hotspotů (vzorec z kapitoly 4, d ≈ 140 m). Přesnost je výpočet ✔, **procenta pokrytí jsou hrubý odhad ≈** z hustoty bodů a předpokládaného rozložení lokalit (město 55 %, vesnice 20 %, pole 17 %, les 8 %), ne statistika.
+
+| Stupeň | Postup | Přesnost v protějším rohu (1σ) | Pokrytí lokalit ČR (≈, kumulativně) |
+|---|---|---|---|
+| 1 / 1+ | 2–4 přesné body (katastr KK 3, bodové pole, DTM) na dvou stranách plochy; 1+ navíc vzdálený cíl ≥ 1 km | 0,26–0,40 m; s cílem 0,16–0,29 m | ≈ 63 % |
+| 2 | 3–4 body z ortofota; splní 0,5 m jen se vzdáleným cílem | bez cíle 0,53–0,79 m; s cílem 0,23–0,39 m | ≈ 83 % |
+| 3 | 1 známý bod + vzdálený cíl (azimut) + vlastní kolíky na okraji pro kontrolu driftu | 0,19–0,47 m (bez driftu) | ≈ 93 % |
+| 4 | Slunce jako zdroj azimutu (jen za jasna) + průměrovaná GPS | samo 1–2 m; s jedním známým bodem jako stupeň 3 | ≈ 95 % |
+| 5 | obejít plochu zvenku, GPS + ARKit | 2,6–7,9 m | zbytek ≈ 5 % (hlavně les), **0,5 m nesplní** |
+
+Na 99 % se s iPadem bez dalšího přijímače nedostaneme. Ve zbylých případech aplikace ukáže velkou rezervu a hlavní ochranou je dozimetr. Řešením by byl externí přijímač GNSS RTK (CZEPOS, chyba 2–3 cm), ten ale zadání nepovoluje.
+
+### Automatický výběr bodů
+
+1. **Python stáhne** pro okolí plochy (okraj + 5–40 m, vzdálené cíle do 5 km): katastr (VFK, SHP), bodové pole (REST), v Praze DTM IPR, OSM cíle (stožáry, věže, komíny, kostely) a výřez ortofota.
+2. **Převede** souřadnice z S-JTSK do EPSG:3045 přes grid ČÚZK (viz kapitola 6).
+3. **Ohodnotí** každý bod: přesnost (KK 3 a bodové pole nejlépe; KK 8 a body bez známého kódu kvality vyřadit), jestli je v terénu na co ťuknout (roh, hřeb, poklop), jestli se k němu dá dojít **bez vstupu** do nebezpečné plochy, a u vzdálených cílů vzdálenost a viditelnost.
+4. **Vybere** kombinaci 2–4 bodů a 0–2 cílů s nejmenší předpovězenou chybou v nejvzdálenějším rohu plochy (body na dvou stranách, rozestup ≥ 80 m).
+5. **Uloží GeoJSON** pro aplikaci: poloha, typ, zdroj, přesnost, popis a odkaz na místopis nebo výřez ortofota, pořadí stupňů kaskády a předpovězená přesnost. Aplikace body ukáže na mapě a v AR, po zaměření spočítá Helmert, ukáže odchylky a bod s hrubou chybou vyřadí.
+
+### Co zatím není ověřené
+
+- ≈ **Procenta pokrytí** v kaskádě (odhad, ne měření na náhodném vzorku lokalit).
+- ≈ U velké části bodů v otevřeném VFK **chybí kód kvality** (ve vzorcích 60–98 %). Proč, nevíme. Takový bod nebrat automaticky jako přesný, ověřit barvu ve WMS `podrobne_body_barevne`.
+- ≈ Kolik bodů bodového pole je v terénu zničených (odhad 20–40 % ve městě).
+- ≈ Přesnost ručního označení bodu na ortofotu a polohy stožárů a věží v OSM.
+- DTM krajů se rychle doplňuje (vyhláška 193/2026 Sb. platí od 18. 11. 2026), stav na venkově se může změnit.
+
 ## Podrobné reporty a poznámky
 
 - [`orientace-ipadu-bez-vstupu.md`](orientace-ipadu-bez-vstupu.md): **hlavní report** (ověřený kontrolním agentem): tabulka metod, postup, MVP aplikace, testy, ověřovací výpočty a rozpory mezi zdroji.
 - [`geolokovane-ar-presnost.md`](geolokovane-ar-presnost.md): starší obecná rešerše geolokovaného AR (podobné projekty, chyby senzorů, kalibrace na kolících). Počítá ještě se vstupem do plochy, v tom ji nahrazuje hlavní report.
-- [`notes/orientace-bez-vstupu/`](notes/orientace-bez-vstupu/): dílčí poznámky (akademické metody, kalibrace z okraje, spotřebitelské aplikace, vzdálené body a Slunce, zarovnání podle okolí).
+- [`notes/orientace-bez-vstupu/`](notes/orientace-bez-vstupu/): dílčí poznámky (akademické metody, kalibrace z okraje, spotřebitelské aplikace, vzdálené body a Slunce, zarovnání podle okolí, [zdroje bodů dostupné v ČR](notes/orientace-bez-vstupu/body-dostupne-vsude.md)).
 - [`notes/geolokovane-ar/`](notes/geolokovane-ar/): dílčí poznámky ke starší rešerši (ARKit na iPadu, kalibrační metody, komerční GIS AR, radiační AR projekty). Tyto poznámky jsou v angličtině, ostatní dokumentace je česky.

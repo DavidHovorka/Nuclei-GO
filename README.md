@@ -154,6 +154,12 @@ Do plochy nesmíme vstoupit, dokud aplikace neukáže bezpečná místa. Kalibra
 7. **Vstup** jen tam, kde je rezerva malá (< ~1 m). Po ~50 m chůze rekontrola na věž. Dozimetr zůstává hlavní ochranou.
 8. **V aplikaci:** všechna geo čísla v `Double`, do RealityKitu jen malé lokální offsety jako `Float`. Kompas po kalibraci vypnutý (`.gravity`).
 
+**Odkud vzít body** (podrobně v [rešerši, kapitola 9](docs/research/README.md#9-odkud-vzít-body)):
+
+- Přesné body (katastr s kódem kvality 3, bodové pole ČÚZK, technická mapa) jsou hlavně ve městech. Katastr je přesný jen asi v polovině katastrálních území, na venkově je často překreslená mapa s chybou ~1 m. Ortofoto ČÚZK je všude (chyba ~0,2–0,3 m) a vzdálené cíle (kostely, stožáry VVN) skoro všude. Stromy jako body nepoužíváme (chyba až 5 m).
+- Aplikace použije **záložní kaskádu**: přesné body na okraji → body z ortofota se vzdáleným cílem → jeden bod + vzdálený cíl + vlastní kolíky → Slunce → obejití plochy s GPS. Podle hrubého odhadu (ne měření) splní 0,5 m asi v 95 % lokalit, ve zbytku (hlavně les) ukáže velkou rezervu.
+- Body vybere předem skript v Pythonu ze služeb ČÚZK a OSM a předá je aplikaci jako GeoJSON.
+
 Čísla v rešerši jsou zčásti ověřená ze zdrojů a přepočtem, zčásti odhady. Drift ARKitu a přesnost zaměření musíme ověřit testem v terénu.
 
 ## Plán implementace
