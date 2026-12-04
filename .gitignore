@@ -235,3 +235,10 @@ Dataset/
 
 # Generated synthetic datasets
 /synthetic/output/
+
+# Swift and Xcode local build artifacts
+.build/
+.swiftpm/
+DerivedData/
+xcuserdata/
+*.xcuserstate
