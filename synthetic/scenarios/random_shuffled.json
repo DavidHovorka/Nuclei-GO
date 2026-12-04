@@ -1,0 +1,8 @@
+{
+  "description": "Random sources and shuffled CSV row order.",
+  "seed": 10,
+  "origin": {"e": 458128.0275, "n": 5549483.632},
+  "size_m": 100,
+  "row_order": "shuffled",
+  "random_sources": {"count": 3, "nuclides": ["Cs-137", "Co-60"], "strength": [0.2, 1.5], "margin_m": 10}
+}

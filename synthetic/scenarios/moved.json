@@ -1,0 +1,10 @@
+{
+  "description": "Sources moved, stronger Co-60 and weaker Cs-137.",
+  "seed": 2,
+  "origin": {"e": 458128.0275, "n": 5549483.632},
+  "size_m": 100,
+  "sources": [
+    {"nuclide": "Co-60", "x_m": 75, "y_m": 72, "strength": 2.0},
+    {"nuclide": "Cs-137", "x_m": 22, "y_m": 70, "strength": 0.3}
+  ]
+}

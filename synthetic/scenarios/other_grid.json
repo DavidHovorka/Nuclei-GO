@@ -1,0 +1,12 @@
+{
+  "description": "Different location, non-square grid, 2 m step and y-major row order.",
+  "seed": 9,
+  "location": {"lat": 49.1951, "lon": 16.6068},
+  "size_m": [160, 240],
+  "step_m": 2,
+  "row_order": "y_major",
+  "sources": [
+    {"nuclide": "Cs-137", "x_m": 40, "y_m": 180, "strength": 0.5},
+    {"nuclide": "Co-60", "x_m": 120, "y_m": 60}
+  ]
+}
