@@ -3,6 +3,9 @@
 The grid is always rebuilt from the coordinates, never from the row order or from fixed dimensions, so a dataset
 with a different size, step, origin or row order works without code changes. Row 0 of every array is the
 southernmost row and column 0 the westernmost column.
+
+Missing measurements are allowed: grid nodes without a CSV row are marked invalid (see :class:`SurveyGrid`), and
+whole grid lines may be missing as long as the remaining lines are whole multiples of the step apart.
 """
 
 from __future__ import annotations
@@ -14,7 +17,7 @@ import warnings
 import zipfile
 from collections.abc import Iterator
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import reduce
 from math import gcd
 from typing import IO
@@ -29,6 +32,7 @@ SV_TO_USV = 1e6
 COORD_TOLERANCE_M = 1e-3  # coordinates closer than this are the same grid line
 REQUIRED_COLUMNS = ("X", "Y", "Z", "H10")
 CHANNEL_PATTERN = re.compile(r"^ch_(\d+)$")
+MAX_GRID_FILL = 2  # at most this many grid nodes per measured point (the rest are missing nodes)
 
 # GeoTIFF tags and GeoKeys used below (GeoTIFF 1.1, OGC 19-008r4).
 TAG_PIXEL_SCALE = 33550
@@ -47,17 +51,36 @@ class DatasetError(ValueError):
 
 @dataclass
 class SurveyGrid:
-    """Survey measurements on a regular grid."""
+    """Survey measurements on a regular grid.
+
+    Grid nodes without a measurement (rows missing from the CSV) are allowed: ``valid`` is False there,
+    ``dose_usv_h`` and ``height_m`` are NaN and ``counts`` are 0. Consumers must use ``valid`` (or the NaNs) and
+    never treat the zero counts of a missing node as a measurement.
+    """
 
     easting: np.ndarray  # (ncols,) ascending, metres
     northing: np.ndarray  # (nrows,) ascending, metres
-    height_m: np.ndarray  # (nrows, ncols) detector height above ground
-    dose_usv_h: np.ndarray  # (nrows, ncols) H*(10) rate in uSv/h
-    counts: np.ndarray  # (nrows, ncols, nchannels) counts per channel
+    height_m: np.ndarray  # (nrows, ncols) detector height above ground, NaN where missing
+    dose_usv_h: np.ndarray  # (nrows, ncols) H*(10) rate in uSv/h, NaN where missing
+    counts: np.ndarray  # (nrows, ncols, nchannels) counts per channel, 0 where missing
+    valid: np.ndarray = None  # type: ignore[assignment]  # (nrows, ncols) bool; all True when not given
+    _count_quantum: int | None = field(default=None, init=False, repr=False, compare=False)
+
+    def __post_init__(self) -> None:
+        if self.valid is None:
+            self.valid = np.ones(self.dose_usv_h.shape, dtype=bool)
 
     @property
     def shape(self) -> tuple[int, int]:
         return self.dose_usv_h.shape
+
+    @property
+    def n_channels(self) -> int:
+        return int(self.counts.shape[2])
+
+    @property
+    def missing_nodes(self) -> int:
+        return int((~self.valid).sum())
 
     @property
     def step_m(self) -> tuple[float, float]:
@@ -70,10 +93,10 @@ class SurveyGrid:
         The provided spectra are integer multiples of 6, so their variance is about 6 times the counts instead of
         the Poisson value. Uncertainties should use ``sqrt(factor * counts)``.
         """
-        values = np.unique(self.counts[self.counts > 0]).astype(np.int64)
-        if values.size == 0:
-            return 1
-        return int(reduce(gcd, values.tolist()))
+        if self._count_quantum is None:
+            values = np.unique(self.counts[self.counts > 0]).astype(np.int64)
+            self._count_quantum = int(reduce(gcd, values.tolist())) if values.size else 1
+        return self._count_quantum
 
 
 @dataclass
@@ -112,20 +135,32 @@ def open_member(cfg: InputConfig, name: str) -> Iterator[IO[bytes]]:
 def _axis(values: np.ndarray, label: str) -> tuple[np.ndarray, np.ndarray]:
     """Return the evenly spaced grid lines of ``values`` and the line index of every value.
 
-    Coordinates closer than ``COORD_TOLERANCE_M`` belong to the same grid line. Spacing is checked on the
-    original values, so floating-point noise or an origin with many decimals does not break a regular grid.
+    Coordinates closer than ``COORD_TOLERANCE_M`` belong to the same grid line. The step is the smallest gap
+    between lines; larger gaps must be whole multiples of it (lines without any measurement are filled in, so a
+    missing row or column becomes invalid nodes). Positions are checked on the original values, so floating-point
+    noise or an origin with many decimals does not break a regular grid.
     """
     order = np.argsort(values, kind="stable")
     ordered = values[order]
     line = np.cumsum(np.concatenate([[True], np.diff(ordered) > COORD_TOLERANCE_M])) - 1
-    axis = np.bincount(line, weights=ordered) / np.bincount(line)
-    if axis.size < 2:
+    present = np.bincount(line, weights=ordered) / np.bincount(line)
+    if present.size < 2:
         raise DatasetError(f"grid needs at least two distinct {label} coordinates")
-    index = np.empty(values.size, dtype=np.int64)
-    index[order] = line
-    steps = np.diff(axis)
-    if not np.allclose(steps, steps.mean(), rtol=0, atol=COORD_TOLERANCE_M):
+    gaps = np.diff(present)
+    multiples = np.rint(gaps / gaps.min())
+    if np.any(np.abs(gaps - multiples * gaps.min()) > COORD_TOLERANCE_M * multiples):
         raise DatasetError(f"{label} coordinates are not evenly spaced")
+    slot = np.concatenate([[0], np.cumsum(multiples)]).astype(np.int64)
+    if slot[-1] + 1 > MAX_GRID_FILL * present.size:
+        raise DatasetError("CSV points are too sparse to form a regular grid")
+    # Least-squares origin and step through the lines that are present.
+    step, origin = np.polyfit(slot, present, 1) if slot.size > 2 else (present[1] - present[0], present[0])
+    if not np.allclose(origin + step * slot, present, rtol=0, atol=COORD_TOLERANCE_M):
+        raise DatasetError(f"{label} coordinates are not evenly spaced")
+    axis = origin + step * np.arange(slot[-1] + 1)
+    axis[slot] = present  # keep measured line positions exactly
+    index = np.empty(values.size, dtype=np.int64)
+    index[order] = slot[line]
     if np.any(np.abs(values - axis[index]) > COORD_TOLERANCE_M):
         raise DatasetError(f"{label} coordinates do not lie on straight grid lines")
     return axis, index
@@ -150,19 +185,29 @@ def grid_from_frame(frame: pd.DataFrame) -> SurveyGrid:
     y = data["Y"].to_numpy(dtype=float)
     (easting, cols), (northing, rows) = _axis(x, "X"), _axis(y, "Y")
     shape = (northing.size, easting.size)
-    if len(data) != shape[0] * shape[1] or np.unique(rows * shape[1] + cols).size != len(data):
-        raise DatasetError("CSV points do not form a complete grid without duplicates")
+    if np.unique(rows * shape[1] + cols).size != len(data):
+        raise DatasetError("CSV contains duplicate grid points")
+    if shape[0] * shape[1] > MAX_GRID_FILL * len(data):
+        # Also guards memory: one stray coordinate a millimetre off would otherwise define a tiny step.
+        raise DatasetError("CSV points are too sparse to form a regular grid")
 
     counts_flat = data[[col for _, col in channels]].to_numpy()
     if (counts_flat < 0).any():
         raise DatasetError("CSV contains negative counts")
+    if np.issubdtype(counts_flat.dtype, np.floating):
+        if np.any(counts_flat != np.round(counts_flat)):
+            raise DatasetError("CSV spectrum counts must be whole numbers")
+        if counts_flat.size and counts_flat.max() >= 2**62:
+            raise DatasetError("CSV spectrum counts are too large")
+    valid = np.zeros(shape, dtype=bool)
+    valid[rows, cols] = True
     counts = np.zeros((*shape, counts_flat.shape[1]), dtype=np.int64)
-    counts[rows, cols] = counts_flat
-    dose = np.empty(shape)
+    counts[rows, cols] = counts_flat.astype(np.int64)
+    dose = np.full(shape, np.nan)
     dose[rows, cols] = data["H10"].to_numpy(dtype=float) * SV_TO_USV
-    height = np.empty(shape)
+    height = np.full(shape, np.nan)
     height[rows, cols] = data["Z"].to_numpy(dtype=float)
-    return SurveyGrid(easting, northing, height, dose, counts)
+    return SurveyGrid(easting, northing, height, dose, counts, valid)
 
 
 def load_survey(cfg: InputConfig) -> SurveyGrid:
@@ -231,28 +276,34 @@ def read_dose_raster(handle: IO[bytes], grid: SurveyGrid) -> DoseRaster:
     first grid node (as in the provided data) is interpreted as point samples at the grid nodes; the alternative,
     pixel centres shifted by half a pixel, is used only when it is the one that lands on the grid.
     """
-    with _quiet_tifffile(), tifffile.TiffFile(handle) as tif:
-        page = tif.pages[0]
-        raw = page.asarray()
-        if raw.ndim != 2:
-            raise DatasetError("GeoTIFF must have a single band")
-        tags = page.tags
-        missing = _missing_pixels(raw, tags[TAG_GDAL_NODATA].value if TAG_GDAL_NODATA in tags else None)
-        values = raw.astype(float)
-        values[missing] = np.nan
-        if TAG_TRANSFORMATION in tags:
-            m = list(tags[TAG_TRANSFORMATION].value)
-            if abs(m[1]) > 1e-9 or abs(m[4]) > 1e-9:
-                raise DatasetError("rotated GeoTIFFs are not supported")
-            scale_x, origin_x, scale_y, origin_y = m[0], m[3], m[5], m[7]
-        elif TAG_PIXEL_SCALE in tags and TAG_TIEPOINT in tags:
-            sx, sy, _ = tags[TAG_PIXEL_SCALE].value
-            i, j, _, tx, ty, _ = list(tags[TAG_TIEPOINT].value)[:6]
-            scale_x, scale_y = sx, -sy  # tiepoint convention: rows go south
-            origin_x, origin_y = tx - i * scale_x, ty - j * scale_y
-        else:
-            raise DatasetError("GeoTIFF has no georeferencing")
-        geokeys = _geokeys(page)
+    try:
+        with _quiet_tifffile(), tifffile.TiffFile(handle) as tif:
+            page = tif.pages[0]
+            raw = page.asarray()
+            if raw.ndim != 2:
+                raise DatasetError("GeoTIFF must have a single band")
+            tags = page.tags
+            missing = _missing_pixels(raw, tags[TAG_GDAL_NODATA].value if TAG_GDAL_NODATA in tags else None)
+            values = raw.astype(float)
+            values[missing] = np.nan
+            if TAG_TRANSFORMATION in tags:
+                m = list(tags[TAG_TRANSFORMATION].value)
+                if abs(m[1]) > 1e-9 or abs(m[4]) > 1e-9:
+                    raise DatasetError("rotated GeoTIFFs are not supported")
+                scale_x, origin_x, scale_y, origin_y = m[0], m[3], m[5], m[7]
+            elif TAG_PIXEL_SCALE in tags and TAG_TIEPOINT in tags:
+                sx, sy, _ = tags[TAG_PIXEL_SCALE].value
+                i, j, _, tx, ty, _ = list(tags[TAG_TIEPOINT].value)[:6]
+                scale_x, scale_y = sx, -sy  # tiepoint convention: rows go south
+                origin_x, origin_y = tx - i * scale_x, ty - j * scale_y
+            else:
+                raise DatasetError("GeoTIFF has no georeferencing")
+            geokeys = _geokeys(page)
+    except DatasetError:
+        raise
+    except (tifffile.TiffFileError, ValueError, IndexError, KeyError, TypeError) as exc:
+        # tifffile messages can quote raw tag values, so only a generic message is raised.
+        raise DatasetError("GeoTIFF could not be read") from exc
 
     pixel_is_point = geokeys.get(KEY_RASTER_TYPE) == RASTER_PIXEL_IS_POINT
     col_pos = origin_x + scale_x * np.arange(values.shape[1])

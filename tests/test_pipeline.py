@@ -1,5 +1,6 @@
 """End-to-end run on the provided dataset (tracked in the repository as a ZIP archive)."""
 
+import dataclasses
 import json
 from pathlib import Path
 
@@ -17,7 +18,7 @@ ROOT = Path(__file__).resolve().parents[1]
 def provided(tmp_path_factory):
     out = tmp_path_factory.mktemp("results")
     base = load_config(ROOT / "config.yaml")
-    cfg = type(base)(base.input, out, base.spectrum, base.dose, base.isolines)
+    cfg = dataclasses.replace(base, output_dir=out)
     run(cfg, ["isolines"], log=lambda _: None)
     return out
 
@@ -150,3 +151,32 @@ def test_invalid_arguments_are_not_echoed(argv, capsys):
     assert "invalid command line arguments" in captured.err
     for text in (captured.out, captured.err):
         assert "private" not in text and "secret" not in text
+
+
+def test_misaligned_geotiff_only_warns_with_csv_source(tmp_path, capsys):
+    from survey_helpers import ORIGIN, survey_frame, write_geotiff
+
+    frame, dose = survey_frame(ncols=5, nrows=4, step=1.0)
+    frame.to_csv(tmp_path / "data.csv", index=False)
+    write_geotiff(tmp_path / "dose.tif", dose[::-1], (ORIGIN[0] + 10, ORIGIN[1]), 1.0)
+    base = "input: {csv: data.csv, geotiff: dose.tif}\n"
+    (tmp_path / "csv.yaml").write_text(base)
+    assert main(["--config", str(tmp_path / "csv.yaml")]) == 0
+    assert "warning: GeoTIFF not used" in capsys.readouterr().out
+    summary = json.loads((tmp_path / "results" / "isolines_total_summary.json").read_text())
+    assert "geotiff_vs_csv" not in summary
+
+    (tmp_path / "geotiff.yaml").write_text(base + "dose: {source: geotiff}\n")
+    assert main(["--config", str(tmp_path / "geotiff.yaml")]) == 2
+    assert "line up" in capsys.readouterr().err
+
+
+def test_survey_with_missing_points_runs_end_to_end(tmp_path):
+    from survey_helpers import survey_frame
+
+    frame, _ = survey_frame(ncols=8, nrows=6, step=1.0)
+    frame.drop(index=frame.index[:5]).to_csv(tmp_path / "data.csv", index=False)
+    (tmp_path / "config.yaml").write_text("input: {csv: data.csv}\nisolines: {levels_uSv_h: [1, 3]}\n")
+    assert main(["--config", str(tmp_path / "config.yaml")]) == 0
+    summary = json.loads((tmp_path / "results" / "isolines_total_summary.json").read_text())
+    assert summary["missing_grid_nodes"] == 5

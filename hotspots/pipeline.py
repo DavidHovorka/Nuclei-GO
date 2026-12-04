@@ -1,4 +1,21 @@
-"""Pipeline steps. Each step reads the configuration and writes its outputs to ``output_dir``."""
+"""Pipeline steps. Each step reads the configuration and writes its outputs to ``output_dir``.
+
+A step is a function ``step_<name>(ctx: Context) -> None`` registered in :data:`STEPS`; the registry order is the
+run order and also the choice list of ``--steps``. Adding a step means one function and one ``STEPS`` entry.
+Steps share data only through :class:`Context`, whose properties load or compute everything lazily and cache it:
+
+``ctx.grid``         survey grid (:class:`~hotspots.dataset.SurveyGrid`), missing nodes marked by ``grid.valid``
+``ctx.raster``       GeoTIFF aligned to the grid, or ``None`` (not configured, or unusable with ``dose.source: csv``)
+``ctx.dose``         dose rate field of ``dose.source`` in uSv/h, unsmoothed, NaN where missing
+
+Planned steps, in run order (names reserved; only ``isolines`` exists so far):
+
+``overview``  L0: ``rough.png``, dose raster on a basemap
+``isolines``  L1: ``isolines_total.geojson`` and its summary
+``spectra``   L2: ``summary_spectrum.png``, ``nuclides.md``, ``nuclides.json``
+``maps``      L3: ``maps/<nuclide>_cps.{tif,geojson,png}`` for every configured nuclide
+``export``    ``dose_uSv_h.tif``, ``results.kmz``, ``manifest.json`` for the AR viewer
+"""
 
 from __future__ import annotations
 
@@ -12,7 +29,8 @@ from . import __version__
 from .config import Config
 from .dataset import DatasetError, DoseRaster, SurveyGrid, load_dose_raster, load_survey
 from .geo import write_json
-from .isolines import compute_isolines, isolines_geojson, smooth
+from .isolines import compute_isolines, isolines_geojson
+from .smoothing import smooth
 
 
 @dataclass
@@ -32,23 +50,42 @@ class Context:
             self._grid = load_survey(self.config.input)
             rows, cols = self._grid.shape
             east, north = self._grid.step_m
-            self.log(
-                f"grid: {cols} x {rows} points, step {east:g} m x {north:g} m, {self._grid.counts.shape[2]} channels"
-            )
+            self.log(f"grid: {cols} x {rows} points, step {east:g} m x {north:g} m, {self._grid.n_channels} channels")
+            if self._grid.missing_nodes:
+                self.log(f"grid: {self._grid.missing_nodes} grid node(s) without a measurement")
         return self._grid
 
     @property
     def raster(self) -> DoseRaster | None:
+        """The GeoTIFF on the grid. With ``dose.source: csv`` it is only used for a comparison, so a GeoTIFF that
+        cannot be read or does not line up with the grid gives a warning and ``None`` instead of an error."""
         if not self._raster_loaded:
             self._raster_loaded = True
             if self.config.input.geotiff is not None:
-                self._raster = load_dose_raster(self.config.input, self.grid)
+                try:
+                    self._raster = load_dose_raster(self.config.input, self.grid)
+                except DatasetError as exc:
+                    if self.config.dose.source == "geotiff":
+                        raise
+                    self.log(f"warning: GeoTIFF not used, comparison with the CSV skipped: {exc}")
         return self._raster
+
+    @property
+    def dose(self) -> np.ndarray:
+        """Dose rate of the configured source in uSv/h (row 0 south), unsmoothed; NaN at missing nodes."""
+        if self.config.dose.source == "geotiff":
+            raster = self.raster
+            if raster is None:
+                raise DatasetError("dose source geotiff needs input.geotiff")
+            if raster.missing_pixels:
+                raise DatasetError("GeoTIFF has no-data pixels; set dose.source to csv")
+            return raster.values_usv_h
+        return self.grid.dose_usv_h
 
 
 def dose_comparison(grid: SurveyGrid, raster: DoseRaster) -> dict[str, float]:
     """How well the GeoTIFF and the CSV agree; a low correlation hints at a misread orientation."""
-    valid = np.isfinite(raster.values_usv_h)
+    valid = np.isfinite(raster.values_usv_h) & np.isfinite(grid.dose_usv_h)
     tif, csv = raster.values_usv_h[valid], grid.dose_usv_h[valid]
     # Statistics that are undefined for this data (constant fields, zero dose) are reported as null.
     correlation = None
@@ -61,7 +98,7 @@ def dose_comparison(grid: SurveyGrid, raster: DoseRaster) -> dict[str, float]:
         "missing_pixels": raster.missing_pixels,
         "correlation": correlation,
         "relative_difference_sd": relative_sd,
-        "max_csv_uSv_h": round(float(grid.dose_usv_h.max()), 3),
+        "max_csv_uSv_h": round(float(np.nanmax(grid.dose_usv_h)), 3),
         "max_geotiff_uSv_h": round(float(tif.max()), 3) if tif.size else None,
     }
 
@@ -69,26 +106,20 @@ def dose_comparison(grid: SurveyGrid, raster: DoseRaster) -> dict[str, float]:
 def step_isolines(ctx: Context) -> None:
     cfg = ctx.config
     grid = ctx.grid
+    dose = smooth(ctx.dose, cfg.dose.smoothing_sigma_m, grid.step_m)
     raster = ctx.raster
-    if cfg.dose.source == "geotiff":
-        if raster is None:
-            raise DatasetError("dose source geotiff needs input.geotiff")
-        if raster.missing_pixels:
-            raise DatasetError("GeoTIFF has no-data pixels; set dose.source to csv")
-        dose = raster.values_usv_h
-    else:
-        dose = grid.dose_usv_h
-    dose = smooth(dose, cfg.dose.smoothing_sigma_m, grid.step_m)
 
     results = compute_isolines(grid.easting, grid.northing, dose, cfg.isolines.levels_usv_h)
     props = {"source": cfg.dose.source, "smoothing_sigma_m": cfg.dose.smoothing_sigma_m}
     out = cfg.output_dir / "isolines_total.geojson"
     write_json(out, isolines_geojson(results, cfg.input.crs, props))
 
+    top = float(np.nanmax(dose))
     summary: dict[str, Any] = {
         "tool_version": __version__,
         **props,
-        "max_uSv_h": round(float(dose.max()), 3),
+        "max_uSv_h": round(top, 3),
+        "missing_grid_nodes": grid.missing_nodes,
         "levels": [
             {
                 "level_uSv_h": r.level_usv_h,
@@ -108,11 +139,15 @@ def step_isolines(ctx: Context) -> None:
     for r in results:
         state = f"{len(r.polygons)} polygon(s), {r.area_m2:.0f} m2" if r.reached else "not reached"
         ctx.log(f"isolines: {r.level_usv_h:g} uSv/h: {state}")
-    ctx.log(f"isolines: written {out.name} (source {cfg.dose.source}, max {dose.max():.3g} uSv/h)")
+    ctx.log(f"isolines: written {out.name} (source {cfg.dose.source}, max {top:.3g} uSv/h)")
 
 
 STEPS: dict[str, Callable[[Context], None]] = {
+    # "overview": step_overview,  (L0, phase 2b)
     "isolines": step_isolines,
+    # "spectra": step_spectra,    (L2, phase 2a)
+    # "maps": step_maps,          (L3, phase 2b)
+    # "export": step_export,      (KMZ, manifest, dose GeoTIFF; phase 2b, must stay last)
 }
 
 
