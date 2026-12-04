@@ -11,6 +11,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+from synthgen.errors import SynthgenError
 from synthgen.geotiff import Raster, read_raster
 
 CSV_NAME = "Hackathon_data.csv"
@@ -64,7 +65,7 @@ class Dataset:
         col, row = self.raster.transform.pixel_of(self.e, self.n)
         rows, cols = self.raster.values.shape
         if col.min() < 0 or row.min() < 0 or col.max() >= cols or row.max() >= rows:
-            raise ValueError("GeoTIFF does not cover all CSV points.")
+            raise SynthgenError("GeoTIFF does not cover all CSV points.")
         return self.raster.values[row, col].astype(float)
 
 
@@ -72,10 +73,13 @@ def _axis(values: np.ndarray, name: str) -> tuple[float, float, int]:
     unique = np.unique(np.round(values, 6))
     if len(unique) == 1:
         return float(unique[0]), 1.0, 1
-    step = float(np.median(np.diff(unique)))
+    # The step comes from the whole span, not from neighbouring points: coordinates
+    # rounded to 10 significant digits make individual gaps uneven (for example
+    # 0.333 and 0.334 m), and a step taken from one gap drifts along the axis.
+    step = float((unique[-1] - unique[0]) / (len(unique) - 1))
     index = np.rint((unique - unique[0]) / step)
     if np.abs(unique - (unique[0] + index * step)).max() > GRID_TOLERANCE_M or len(unique) != index[-1] + 1:
-        raise ValueError(f"Coordinate {name} does not form a regular grid.")
+        raise SynthgenError(f"Coordinate {name} does not form a regular grid.")
     return float(unique[0]), step, len(unique)
 
 
@@ -86,7 +90,7 @@ def derive_grid(e: np.ndarray, n: np.ndarray) -> Grid:
     ix = np.rint((e - x0) / step_x).astype(np.int64)
     iy = np.rint((n - y0) / step_y).astype(np.int64)
     if len(np.unique(ix * ny + iy)) != len(e):
-        raise ValueError("Dataset contains duplicate grid points.")
+        raise SynthgenError("Dataset contains duplicate grid points.")
     return Grid(x0=x0, y0=y0, step_x=step_x, step_y=step_y, nx=nx, ny=ny, ix=ix, iy=iy)
 
 
@@ -94,14 +98,14 @@ def _parse_csv(data: bytes) -> tuple[np.ndarray, ...]:
     frame = pd.read_csv(io.BytesIO(data))
     missing = [c for c in ("X", "Y", "Z", "H10", "ch_0") if c not in frame.columns]
     if missing:
-        raise ValueError(f"CSV is missing required columns: {', '.join(missing)}.")
+        raise SynthgenError(f"CSV is missing required columns: {', '.join(missing)}.")
     channels = [c for c in frame.columns if c.startswith("ch_")]
     expected = [f"ch_{k}" for k in range(len(channels))]
     if channels != expected:
-        raise ValueError("Spectrum columns must be ch_0 to ch_N in order.")
+        raise SynthgenError("Spectrum columns must be ch_0 to ch_N in order.")
     spectra = frame[channels].to_numpy()
     if not np.issubdtype(spectra.dtype, np.integer):
-        raise ValueError("Spectrum columns must contain integer counts.")
+        raise SynthgenError("Spectrum columns must contain integer counts.")
     return (
         frame["X"].to_numpy(float),
         frame["Y"].to_numpy(float),
@@ -123,7 +127,7 @@ def load_dataset(path: str | Path) -> Dataset:
         with zipfile.ZipFile(path) as archive:
             names = {Path(name).name: name for name in archive.namelist()}
             if CSV_NAME not in names:
-                raise ValueError(f"Archive does not contain {CSV_NAME}.")
+                raise SynthgenError(f"Archive does not contain {CSV_NAME}.")
             csv_bytes = archive.read(names[CSV_NAME])
             if TIF_NAME in names:
                 tif_bytes = archive.read(names[TIF_NAME])

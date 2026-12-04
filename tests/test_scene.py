@@ -5,6 +5,7 @@ import numpy as np
 import pytest
 from conftest import REFERENCE_ORIGIN
 
+from synthgen.errors import SynthgenError
 from synthgen.scene import LocationWarning, load_scene, parse_scene, to_wgs84
 
 
@@ -74,13 +75,22 @@ def test_random_sources_are_deterministic_and_inside_margin():
     [
         ({"size_m": 0}, "must be positive"),
         ({"size_m": 10, "step_m": 3}, "whole multiple"),
-        ({"size_m": [10]}, "finite number"),
+        ({"size_m": [10]}, "size_m"),
         ({"seed": -1}, "seed"),
         ({"seed": True}, "seed"),
         ({"row_order": "random"}, "row_order"),
         ({"background_scale": -1}, "background_scale"),
         ({"location": {"lat": 50, "lon": 14}}, "exactly one of 'origin' or 'location'"),
-        ({"colour": "red"}, "unknown keys colour"),
+        ({"colour": "red"}, "1 unknown key"),
+        ({"origin": None}, "scene.origin: must be a JSON object"),
+        ({"sources": [None]}, r"sources\[0\]: must be a JSON object"),
+        ({"random_sources": None}, "random_sources: must be a JSON object"),
+        ({"size_m": 3000, "allow_large": "false"}, "allow_large"),
+        ({"size_m": 0.001, "step_m": 0.0001}, "too fine"),
+        ({"random_sources": {"count": 1, "nuclides": ["Cs-137"], "strength": [0, float("inf")]}}, "strength"),
+        ({"sources": [{"nuclide": "Cs-137", "lat": 100, "lon": 14}]}, "out of range"),
+        ({"sources": [{"nuclide": "../../x", "x_m": 1, "y_m": 1}]}, "nuclide"),
+        ({"random_sources": {"count": 1, "nuclides": ["a/b"]}}, "nuclides"),
         ({"sources": [{"nuclide": "Cs-137"}]}, "exactly one of x_m/y_m"),
         ({"sources": [{"nuclide": "Cs-137", "x_m": 1, "y_m": 1, "e": 1, "n": 1}]}, "exactly one of x_m/y_m"),
         ({"sources": [{"nuclide": "Cs-137", "x_m": 1, "y_m": 1, "strength": -2}]}, "strength"),
@@ -117,3 +127,18 @@ def test_bundled_scenarios_are_valid():
         assert scene.name == path.stem
         assert json.loads(path.read_text())["description"]
         assert np.isfinite(scene.grid.x0)
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"secret_key_name": 1},
+        {"sources": [{"nuclide": "Secret-999x", "x_m": 1, "y_m": 1}]},
+        {"origin": {"e": "secret-text", "n": 1}},
+        {"row_order": "secret-order"},
+    ],
+)
+def test_error_messages_do_not_echo_input_values(overrides):
+    with pytest.raises(SynthgenError) as info:
+        parse_scene(_base(**overrides))
+    assert "secret" not in str(info.value).lower()

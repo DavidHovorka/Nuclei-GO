@@ -2,6 +2,7 @@ import numpy as np
 import pytest
 
 from synthgen.dataset import Dataset
+from synthgen.errors import SynthgenError
 from synthgen.model import (
     MONOTONE_BAND_CHANNELS,
     MONOTONE_FROM_M,
@@ -152,8 +153,31 @@ def test_expected_superposition_and_background_scale(toy_model):
 
 
 def test_unknown_nuclide_is_rejected(toy_model):
-    with pytest.raises(ValueError, match="Unsupported nuclide 'Ir-192'"):
+    with pytest.raises(SynthgenError, match="unsupported nuclide; this model supports Co-60, Cs-137") as info:
         toy_model.expected(np.zeros(1), np.zeros(1), [PlacedSource("Ir-192", 0, 0)])
+    assert "Ir-192" not in str(info.value)
+
+
+@pytest.mark.parametrize("name", ["../../unrelated", "Cs-137/x", "", "cs137"])
+def test_model_rejects_unsafe_nuclide_names(toy_model, name):
+    # Regression: nuclide names from a model file became truth file names without validation.
+    with pytest.raises(SynthgenError, match="invalid nuclide name"):
+        KernelModel(
+            nuclides=(name,),
+            background_spectrum=toy_model.background_spectrum,
+            background_dose_usv_h=0.1,
+            spectrum_kernels={name: toy_model.spectrum_kernels["Cs-137"]},
+            dose_kernels={name: toy_model.dose_kernels["Cs-137"]},
+            count_scale=6,
+            dose_noise=0.04,
+        )
+
+
+def test_loading_a_corrupt_model_fails_cleanly(tmp_path):
+    path = tmp_path / "model.npz"
+    path.write_bytes(b"not a model")
+    with pytest.raises(SynthgenError, match="not a valid synthgen model"):
+        KernelModel.load(path)
 
 
 def test_model_save_load_round_trip(toy_model, tmp_path):
