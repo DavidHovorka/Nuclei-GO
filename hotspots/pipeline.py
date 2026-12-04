@@ -32,9 +32,20 @@ from .config import Config
 from .dataset import DatasetError, DoseRaster, SurveyGrid, load_dose_raster, load_survey
 from .geo import write_json
 from .isolines import compute_isolines, isolines_geojson
+from .nuclide_report import (
+    dose_anomaly,
+    fit_plots,
+    identify_peaks,
+    nuclides_document,
+    nuclides_markdown,
+    render_fits,
+    render_hot_cold,
+    render_summary,
+    summary_spectra,
+)
 from .smoothing import smooth
 from .spectra import NetRate, nuclide_net_rate
-from .verdicts import NuclideVerdict, compute_verdicts
+from .verdicts import NuclideVerdict, compute_verdicts, spectral_reference
 
 
 @dataclass
@@ -162,10 +173,37 @@ def step_isolines(ctx: Context) -> None:
     ctx.log(f"isolines: written {out.name} (source {cfg.dose.source}, max {top:.3g} uSv/h)")
 
 
+def step_spectra(ctx: Context) -> None:
+    """L2: summary spectra, identified peaks and the verdict of every configured nuclide."""
+    cfg = ctx.config
+    grid = ctx.grid
+    out = cfg.output_dir
+    verdicts = ctx.verdicts
+    rates = {n.name: ctx.net_rate(n.name) for n in cfg.nuclides}
+    reference = spectral_reference(grid, cfg.spectra, cfg.spectrum, cfg.nuclides)
+    summary = summary_spectra(grid, cfg, reference)
+    peaks = identify_peaks(summary, cfg, verdicts)
+    anomaly = dose_anomaly(grid, cfg, rates)
+
+    render_summary(out / "summary_spectrum.png", summary, peaks, cfg, verdicts)
+    render_hot_cold(out / "hot_vs_cold_spectra.png", summary, cfg)
+    if cfg.nuclides:
+        render_fits(out / "nuclide_fits.png", fit_plots(grid, cfg, reference, verdicts))
+    write_json(out / "nuclides.json", nuclides_document(cfg, verdicts, peaks, summary, anomaly, __version__))
+    (out / "nuclides.md").write_text(nuclides_markdown(cfg, verdicts, peaks, summary, anomaly, grid), encoding="utf-8")
+
+    for v in verdicts.values():
+        score = "n/a" if v.score is None else f"{v.score:.1f}"
+        ctx.log(f"spectra: {v.name}: {'present' if v.present else 'absent'} ({v.method}, score {score})")
+    if anomaly and anomaly["anomalous"]:
+        ctx.log("spectra: point-like dose maximum without a matching count rate increase (see nuclides.md)")
+    ctx.log(f"spectra: written nuclides.md, nuclides.json and figures ({len(peaks)} identified peaks)")
+
+
 STEPS: dict[str, Callable[[Context], None]] = {
     # "overview": step_overview,  (L0, phase 2b)
     "isolines": step_isolines,
-    # "spectra": step_spectra,    (L2, phase 2a)
+    "spectra": step_spectra,
     # "maps": step_maps,          (L3, phase 2b)
     # "export": step_export,      (KMZ, manifest, dose GeoTIFF; phase 2b, must stay last)
 }
