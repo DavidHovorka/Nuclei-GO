@@ -92,3 +92,21 @@ def test_misplaced_geotiff_is_rejected(tmp_path):
     cfg = _config(tmp_path).input
     with pytest.raises(DatasetError, match="line up"):
         load_dose_raster(cfg, load_survey(cfg))
+
+
+@pytest.mark.parametrize("step, origin", [(0.1, (458128.0005, 5549483.0005)), (0.5, (458128.12345, 5549483.98765))])
+def test_fractional_steps_and_origins_are_accepted(step, origin):
+    frame, dose = survey_frame(ncols=11, nrows=3, step=step, origin=origin)
+    grid = grid_from_frame(frame)
+    assert grid.shape == (3, 11)
+    assert grid.step_m == pytest.approx((step, step))
+    np.testing.assert_allclose(grid.dose_usv_h, dose * 1e6)
+
+
+def test_non_numeric_values_are_rejected_without_echoing_them():
+    frame, _ = survey_frame(shuffle=False)
+    frame["X"] = frame["X"].astype(object)
+    frame.loc[0, "X"] = "secret-value"
+    with pytest.raises(DatasetError) as info:
+        grid_from_frame(frame)
+    assert "secret" not in str(info.value)
