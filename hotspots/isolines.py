@@ -12,12 +12,16 @@ end at the edge of the measured area and never extend into a gap or beyond the s
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 from contourpy import FillType, contour_generator
 
 from .geo import feature_collection, polygon_to_lonlat, signed_area, to_lonlat_transformer
+
+if TYPE_CHECKING:
+    from .dataset import SurveyGrid
 
 MIN_RING_AREA_M2 = 1e-6  # drops degenerate rings around a single node that equals the level
 
@@ -101,3 +105,91 @@ def isolines_geojson(results: list[LevelResult], source_crs: str, properties: di
             }
         )
     return feature_collection(features)
+
+
+def plot_isolines(
+    path: Path,
+    grid: SurveyGrid,
+    dose_usv_h: np.ndarray,
+    results: list[LevelResult],
+    crs: str,
+    smoothing_sigma_m: float = 0.0,
+) -> None:
+    """Static Level 1 figure: H*(10) dose rate raster with filled-isoline outlines."""
+    from matplotlib.backends.backend_agg import FigureCanvasAgg
+    from matplotlib.figure import Figure
+    from matplotlib.lines import Line2D
+
+    from .colors import DOSE_SCALE
+    from .overview import grid_extent, save_figure, stepped_colorbar
+
+    west, east, south, north = grid_extent(grid)
+    x0, y0 = float(grid.easting[0]), float(grid.northing[0])
+    extent = (west - x0, east - x0, south - y0, north - y0)
+
+    fig = Figure(figsize=(8.0, 6.8), layout="constrained")
+    FigureCanvasAgg(fig)
+    ax = fig.add_subplot()
+    ax.set_facecolor("#f2f2f2")
+    ax.imshow(DOSE_SCALE.rgba(dose_usv_h), origin="lower", extent=extent, zorder=1)
+
+    reached = [r for r in results if r.reached]
+    unreached = [r for r in results if not r.reached]
+    plotted = [r for r in reached if r.polygons]
+    n_plotted = len(plotted)
+    legend_handles: list[Line2D] = []
+    for idx, result in enumerate(plotted):
+        lw = 0.8 + 1.2 * (idx / (n_plotted - 1)) if n_plotted > 1 else 1.2
+        for polygon in result.polygons:
+            for ring in polygon:
+                xs = ring[:, 0] - x0
+                ys = ring[:, 1] - y0
+                ax.plot(xs, ys, color="white", linewidth=lw + 0.9, alpha=0.7, zorder=2)
+                ax.plot(xs, ys, color="#111111", linewidth=lw, zorder=2.5)
+        legend_handles.append(
+            Line2D(
+                [0],
+                [0],
+                color="#111111",
+                linewidth=lw,
+                label=f"≥ {result.level_usv_h:g} µSv/h ({result.area_m2:.0f} m²)",
+            )
+        )
+
+    if legend_handles:
+        ax.legend(
+            handles=legend_handles,
+            title="Isolines",
+            title_fontsize=8,
+            fontsize=8,
+            loc="upper right",
+            framealpha=0.88,
+            edgecolor="#cccccc",
+        )
+
+    stepped_colorbar(fig, ax, DOSE_SCALE, "H*(10) dose rate [µSv/h]")
+
+    finite = np.isfinite(dose_usv_h)
+    max_text = f"max {float(np.max(dose_usv_h[finite])):.3g} µSv/h" if finite.any() else "no finite dose values"
+    smooth_text = f"smoothed σ = {smoothing_sigma_m:g} m" if smoothing_sigma_m > 0 else "unsmoothed"
+    level_parts: list[str] = []
+    if reached:
+        level_parts.append("reached: " + ", ".join(f"{r.level_usv_h:g}" for r in reached) + " µSv/h")
+    else:
+        level_parts.append("no levels reached")
+    if unreached:
+        level_parts.append(", ".join(f"{r.level_usv_h:g}" for r in unreached) + " µSv/h not reached")
+
+    ax.set_title(
+        f"Level 1: H*(10) dose rate isolines ({max_text}, {smooth_text})\n"
+        f"{'; '.join(level_parts)}\n"
+        f"SW origin ({crs}): E {x0:.2f} m, N {y0:.2f} m",
+        fontsize=9.5,
+    )
+    ax.set_xlim(extent[0], extent[1])
+    ax.set_ylim(extent[2], extent[3])
+    ax.set_aspect("equal")
+    ax.set_xlabel("east of the SW grid node [m]")
+    ax.set_ylabel("north of the SW grid node [m]")
+    ax.tick_params(labelsize=8)
+    save_figure(fig, path, 120)

@@ -13,7 +13,7 @@ Steps share data only through :class:`Context`, whose properties load or compute
 Steps, in run order:
 
 ``overview``  L0: ``rough.png``, dose raster on a basemap
-``isolines``  L1: ``isolines_total.geojson`` and its summary
+``isolines``  L1: ``isolines_total.geojson``, ``isolines_total.png`` and its summary
 ``spectra``   L2: ``summary_spectrum.png``, ``hot_vs_cold_spectra.png``, ``nuclide_fits.png``, ``nuclides.{md,json}``
 ``maps``      L3: ``maps/<nuclide>_cps.{tif,geojson,png}`` for every configured nuclide, ``maps/nuclide_maps.png``
 ``export``    ``dose_uSv_h.{tif,png}``, ``results.kmz``, ``manifest.json`` for the AR viewer
@@ -33,7 +33,7 @@ from .config import Config
 from .dataset import DatasetError, DoseRaster, SurveyGrid, load_dose_raster, load_survey
 from .export import build_manifest, dose_layers, nuclide_layers, quad_lonlat, read_geojson, write_kmz
 from .geo import write_json
-from .isolines import compute_isolines, isolines_geojson
+from .isolines import compute_isolines, isolines_geojson, plot_isolines
 from .maps import NuclideMap, compute_nuclide_map, nuclide_geojson, plot_nuclide_maps
 from .nuclide_report import (
     dose_anomaly,
@@ -150,6 +150,7 @@ def step_isolines(ctx: Context) -> None:
     props = {"source": cfg.dose.source, "smoothing_sigma_m": cfg.dose.smoothing_sigma_m}
     out = cfg.output_dir / "isolines_total.geojson"
     write_json(out, isolines_geojson(results, cfg.input.crs, props))
+    plot_isolines(cfg.output_dir / "isolines_total.png", grid, dose, results, cfg.input.crs, cfg.dose.smoothing_sigma_m)
 
     top = float(np.nanmax(dose))
     summary: dict[str, Any] = {
@@ -176,7 +177,7 @@ def step_isolines(ctx: Context) -> None:
     for r in results:
         state = f"{len(r.polygons)} polygon(s), {r.area_m2:.0f} m2" if r.reached else "not reached"
         ctx.log(f"isolines: {r.level_usv_h:g} uSv/h: {state}")
-    ctx.log(f"isolines: written {out.name} (source {cfg.dose.source}, max {top:.3g} uSv/h)")
+    ctx.log(f"isolines: written {out.name} and isolines_total.png (source {cfg.dose.source}, max {top:.3g} uSv/h)")
     ctx.done.add("isolines")
 
 
