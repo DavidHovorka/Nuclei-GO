@@ -55,14 +55,41 @@ NATURAL_LINES_KEV = {
 }
 
 
+# Relative emission intensities (branching ratios, ENSDF/IAEA) for multi-line candidate groups so blended NaI(Tl)
+# photopeaks match their true centroid and shape (e.g. Co-57 122.1 keV is ~8x stronger than 136.5 keV; Ir-192
+# 316.5 keV dominates 296.0/308.5 keV). Unknown lines default to equal weight.
+LINE_INTENSITIES_KEV: dict[float, float] = {
+    122.1: 0.856,
+    136.5: 0.107,
+    296.0: 0.287,
+    308.5: 0.297,
+    316.5: 0.828,
+    468.1: 0.478,
+    661.7: 0.851,
+    1173.2: 0.999,
+    1332.5: 1.000,
+}
+
+
+def _line_weights(lines_kev: tuple[float, ...]) -> tuple[float, ...]:
+    raw = [LINE_INTENSITIES_KEV.get(round(e, 1), 1.0) for e in lines_kev]
+    total = sum(raw)
+    return tuple(w / total for w in raw) if total > 0 else tuple(1.0 / len(lines_kev) for _ in lines_kev)
+
+
 @dataclass(frozen=True)
 class LineGroup:
     lines_kev: tuple[float, ...]  # reference lines fitted as one peak
     fit_range_kev: tuple[float, float]  # channels wholly inside this range are fitted
+    weights: tuple[float, ...] = ()  # relative line weights summing to 1; empty -> derived from LINE_INTENSITIES_KEV
+
+    def __post_init__(self) -> None:
+        if not self.weights:
+            object.__setattr__(self, "weights", _line_weights(self.lines_kev))
 
     @property
     def energy_kev(self) -> float:
-        return float(np.mean(self.lines_kev))
+        return float(sum(e * w for e, w in zip(self.lines_kev, self.weights, strict=True)))
 
 
 @dataclass(frozen=True)
@@ -124,16 +151,24 @@ def nuisance_lines(
     fwhm_662_rel: float,
     separation_fwhm: float = NUISANCE_MIN_SEPARATION_FWHM,
 ) -> list[float]:
-    """Known lines in the fit range of ``group`` that are fitted with their own free amplitude."""
+    """Known lines in the fit range of ``group`` that are fitted with their own free amplitude.
+
+    Near-coincident nuisance lines (closer than half a FWHM) are merged to their mean energy so the
+    least-squares design matrix stays well-conditioned.
+    """
     low, high = group.fit_range_kev
-    keep = []
+    keep: list[list[float]] = []
     for energy in sorted(set(candidates)):
         width = fwhm_kev(energy, fwhm_662_rel)
         inside = low + NUISANCE_EDGE_FWHM * width <= energy <= high - NUISANCE_EDGE_FWHM * width
         apart = all(abs(energy - line) > separation_fwhm * width for line in group.lines_kev)
-        if inside and apart:
-            keep.append(energy)
-    return keep
+        if not (inside and apart):
+            continue
+        if keep and energy - keep[-1][-1] < 0.5 * width:
+            keep[-1].append(energy)
+        else:
+            keep.append([energy])
+    return [float(np.mean(cluster)) for cluster in keep]
 
 
 def fit_group(
@@ -170,17 +205,30 @@ def fit_group(
 
     def template(gain: float) -> np.ndarray:
         total = np.zeros(y.size)
-        for line in group.lines_kev:
-            total += gaussian_counts(channel_edges, line * (1 + gain), fwhm_kev(line, fwhm_662_rel))
+        for line, line_weight in zip(group.lines_kev, group.weights, strict=True):
+            total += line_weight * gaussian_counts(channel_edges, line * (1 + gain), fwhm_kev(line, fwhm_662_rel))
         return total
 
-    # Continuum order: the one with the lowest chi-square plus ORDER_PENALTY per parameter (peak in the model).
+    # Estimate calibration shift at MIN_ORDER first so a shifted peak (e.g. Cs-137 at 667 keV) does not force
+    # a needlessly high continuum polynomial order before the gain scan.
+    gains = np.linspace(-MAX_GAIN_SHIFT, MAX_GAIN_SHIFT, SHIFT_STEPS)
+    base_fixed = [x**k for k in range(MIN_ORDER + 1)] + lines
+    best_gain, best_rss = 0.0, math.inf
+    for gain in gains:
+        design = np.column_stack([template(float(gain)), *base_fixed]) * weight[:, None]
+        coef, *_ = np.linalg.lstsq(design, y * weight, rcond=None)
+        resid = y * weight - design @ coef
+        rss = float(resid @ resid)
+        if rss < best_rss:
+            best_rss, best_gain = rss, float(gain)
+
+    # Continuum order: lowest chi-square plus ORDER_PENALTY per parameter at the estimated shift.
     best_bic, fixed, order_used = math.inf, [], MIN_ORDER
     for order in range(MIN_ORDER, MAX_ORDER + 1):
         if y.size < order + 2 + len(lines) + 3:
             break
         candidate = [x**k for k in range(order + 1)] + lines
-        design = np.column_stack([template(0.0), *candidate]) * weight[:, None]
+        design = np.column_stack([template(best_gain), *candidate]) * weight[:, None]
         coef, *_ = np.linalg.lstsq(design, y * weight, rcond=None)
         resid = y * weight - design @ coef
         bic = float(resid @ resid) + design.shape[1] * ORDER_PENALTY
@@ -189,9 +237,9 @@ def fit_group(
     n_params = 1 + len(fixed)
 
     best: PeakFit | None = None
-    for gain in np.linspace(-MAX_GAIN_SHIFT, MAX_GAIN_SHIFT, SHIFT_STEPS):
+    for gain in gains:
         shift = gain * group.energy_kev
-        design = np.column_stack([template(gain), *fixed])
+        design = np.column_stack([template(float(gain)), *fixed])
         weighted = design * weight[:, None]
         coef, *_ = np.linalg.lstsq(weighted, y * weight, rcond=None)
         normal = weighted.T @ weighted
@@ -207,8 +255,8 @@ def fit_group(
         fit = PeakFit(
             energy_kev=group.energy_kev + float(shift),
             shift_kev=float(shift),
-            area=float(coef[0]) * len(group.lines_kev),
-            sigma=sigma * len(group.lines_kev),
+            area=float(coef[0]),
+            sigma=sigma,
             chi2_dof=chi2_dof,
             order=order_used,
             first_channel=int(np.argmax(mask)),

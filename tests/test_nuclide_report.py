@@ -127,6 +127,25 @@ def test_reports_and_figures_are_valid_and_deterministic(tmp_path):
         assert b1 == b2
 
 
+def test_nuclides_markdown_formats_anisotropic_grid_step():
+    cfg = dataclasses.replace(BASE_CFG, nuclides=(CS,))
+    square = _toy_grid()
+    aniso = dataclasses.replace(
+        square,
+        easting=458100.0 + np.arange(float(square.shape[1])) * 1.0,
+        northing=5549500.0 + np.arange(float(square.shape[0])) * 2.0,
+    )
+    for grid, expected in ((square, "s krokem 1 m."), (aniso, "s krokem 1 × 2 m.")):
+        rates = {n.name: nuclide_net_rate(grid, n, cfg.spectrum) for n in cfg.nuclides}
+        verdicts = compute_verdicts(grid, cfg, rates)
+        ref = spectral_reference(grid, cfg.spectra, cfg.spectrum, cfg.nuclides)
+        summary = summary_spectra(grid, cfg, ref)
+        peaks = identify_peaks(summary, cfg, verdicts)
+        anomaly = dose_anomaly(grid, cfg, rates)
+        md = nuclides_markdown(cfg, verdicts, peaks, summary, anomaly, grid)
+        assert expected in md
+
+
 def test_spectra_step_runs_end_to_end_on_provided_dataset(tmp_path):
     from hotspots.config import load_config
 
@@ -146,3 +165,29 @@ def test_spectra_step_runs_end_to_end_on_provided_dataset(tmp_path):
     verdicts = {n["name"]: n["present"] for n in doc["nuclides"]}
     assert verdicts == {"Cs-137": True, "Co-60": True, "Co-57": False, "Ir-192": False}
     assert doc["dose_anomaly"]["anomalous"] is True
+
+
+def test_all_zero_spectra_and_zero_dose_do_not_crash_or_flag_anomaly(tmp_path):
+    shape = (10, 10)
+    grid = SurveyGrid(
+        easting=458100.0 + np.arange(float(shape[1])),
+        northing=5549500.0 + np.arange(float(shape[0])),
+        height_m=np.ones(shape),
+        dose_usv_h=np.zeros(shape),
+        counts=np.zeros((*shape, EDGES.size - 1), dtype=np.int64),
+    )
+    cfg = dataclasses.replace(BASE_CFG, nuclides=(CS, CO60), output_dir=tmp_path)
+    rates = {n.name: nuclide_net_rate(grid, n, cfg.spectrum) for n in cfg.nuclides}
+    verdicts = compute_verdicts(grid, cfg, rates)
+    ref = spectral_reference(grid, cfg.spectra, cfg.spectrum, cfg.nuclides)
+    summary = summary_spectra(grid, cfg, ref)
+    peaks = identify_peaks(summary, cfg, verdicts)
+    anomaly = dose_anomaly(grid, cfg, rates)
+    assert anomaly is not None and not anomaly["anomalous"] and anomaly["dose_ratio"] is None
+
+    render_summary(tmp_path / "summary.png", summary, peaks, cfg, verdicts)
+    render_hot_cold(tmp_path / "hot_cold.png", summary, cfg)
+    assert (tmp_path / "summary.png").read_bytes().startswith(b"\x89PNG\r\n\x1a\n")
+    assert (tmp_path / "hot_cold.png").read_bytes().startswith(b"\x89PNG\r\n\x1a\n")
+    md = nuclides_markdown(cfg, verdicts, peaks, summary, anomaly, grid)
+    assert "0,5 h" not in md or "h měření" in md
