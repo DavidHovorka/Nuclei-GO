@@ -6,7 +6,7 @@ Cílem je převést simulovaná gama-spektrometrická měření na geografické 
 
 ## Aktuální stav
 
-Repozitář zatím obsahuje zadání, poskytnuté datasety a projektovou dokumentaci. Analytická pipeline ani aplikace pro iPad **zatím nejsou implementovány**. Architektura a milníky níže popisují zamýšlenou implementaci, ne funkční vlastnosti.
+Repozitář obsahuje zadání, poskytnuté datasety, projektovou dokumentaci a [první diagnostický prototyp pro iPad](prototype/README.md). Prototyp měří zarovnání AR na známých značkách a drift při chůzi; instalaci a přesnost musí ověřit vývojář na skutečném iPadu. Analytická pipeline ani prohlížeč radiačních vrstev **zatím nejsou implementovány**. Architektura a milníky níže popisují zamýšlenou implementaci.
 
 - [Úplné zadání úlohy 4](assignments/4/ASSIGNMENT.md): závazné požadavky a bodování.
 - [Archiv s datasetem](assignments/4/Dataset.zip): poskytnutá simulovaná měření.
@@ -16,7 +16,7 @@ Repozitář zatím obsahuje zadání, poskytnuté datasety a projektovou dokumen
 
 Celá textová dokumentace repozitáře (README, `INFO.md`, `AI_USE.md`, `TASKS.md` a `assignments/*/ASSIGNMENT.md`) je v češtině. Původní anglické znění je v historii gitu. Binární podklady od organizátorů (`.pptx`, `.pdf`, `.docx`, `.zip`) a datové soubory zůstaly beze změny.
 
-Příkazy pro instalaci a spuštění zatím nejsou k dispozici. Zdokumentujeme a ověříme je, jakmile bude implementace hotová.
+Postup sestavení diagnostického prototypu v Xcode, přípravy značek a venkovního měření je v [návodu k prototypu](prototype/README.md). Příkazy pro analytickou pipeline zatím nejsou k dispozici.
 
 ## Struktura repozitáře
 
@@ -26,6 +26,7 @@ Příkazy pro instalaci a spuštění zatím nejsou k dispozici. Zdokumentujeme 
 | `TASKS.md`, `INFO.md` | Shrnutí úloh a informace o akci |
 | `assignments/` | Zadání úloh od organizátorů, u úlohy 4 i dataset (`assignments/4/Dataset.zip`) |
 | `docs/research/` | Rešerše orientace iPadu v terénu: [shrnutí](docs/research/README.md), hlavní report `orientace-ipadu-bez-vstupu.md`, starší report `geolokovane-ar-presnost.md` a dílčí poznámky v `notes/` |
+| `prototype/` | Nativní diagnostický prototyp pro iPad, výpočetní jádro, syntetické testy a návod k měření přesnosti |
 | `AI_USE.md` | Prohlášení o použití AI |
 | `AGENTS.md`, `CLAUDE.md` | Pokyny pro AI agenty (oba soubory musí být shodné) |
 | `LICENSE` | Licence MIT |

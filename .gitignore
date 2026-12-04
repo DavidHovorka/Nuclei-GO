@@ -225,3 +225,13 @@ __marimo__/
 # Pokyny pro agenty patří do repozitáře.
 !/AGENTS.md
 !/CLAUDE.md
+
+# Local iPad builds, measurements, and signing state
+.build/
+DerivedData/
+*.xcuserstate
+xcuserdata/
+*.mobileprovision
+*.p12
+field-accuracy-run*.json
+.agent/
