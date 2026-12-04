@@ -6,17 +6,42 @@ Cílem je převést simulovaná gama-spektrometrická měření na geografické 
 
 ## Aktuální stav
 
-Repozitář zatím obsahuje zadání, poskytnuté datasety a projektovou dokumentaci. Analytická pipeline ani aplikace pro iPad **zatím nejsou implementovány**. Architektura a milníky níže popisují zamýšlenou implementaci, ne funkční vlastnosti.
+Repozitář obsahuje zadání, poskytnuté datasety, projektovou dokumentaci a generátor syntetických testovacích datasetů. Analytická pipeline ani aplikace pro iPad **zatím nejsou implementovány**. Architektura a milníky níže popisují zamýšlenou implementaci, ne funkční vlastnosti.
 
 - [Úplné zadání úlohy 4](assignments/4/ASSIGNMENT.md): závazné požadavky a bodování.
 - [Archiv s datasetem](assignments/4/Dataset.zip): poskytnutá simulovaná měření.
+- [Průzkum datasetu](docs/dataset.md): struktura dat, ověřené vlastnosti a nalezené anomálie.
+- [Syntetické datasety](docs/synthetic-dataset.md): generátor vlastních testovacích dat se známou pravdou.
 - [Informace o akci](INFO.md): harmonogram a pokyny k odevzdání.
 - [Shrnutí úloh](TASKS.md): česká shrnutí s jasně označenými vysvětlujícími doplňky.
 - [Rešerše orientace iPadu v terénu](docs/research/README.md): **hotová**. Jak přesně umístit mapu v AR bez vstupu do nebezpečné plochy, viz [Orientace iPadu v terénu](#orientace-ipadu-v-terénu).
 
 Celá textová dokumentace repozitáře (README, `INFO.md`, `AI_USE.md`, `TASKS.md` a `assignments/*/ASSIGNMENT.md`) je v češtině. Původní anglické znění je v historii gitu. Binární podklady od organizátorů (`.pptx`, `.pdf`, `.docx`, `.zip`) a datové soubory zůstaly beze změny.
 
-Příkazy pro instalaci a spuštění zatím nejsou k dispozici. Zdokumentujeme a ověříme je, jakmile bude implementace hotová.
+Příkazy pro instalaci a spuštění analytické pipeline zatím nejsou k dispozici. Zdokumentujeme a ověříme je, jakmile bude implementace hotová.
+
+## Syntetické testovací datasety
+
+Generátor `synthgen` vyrábí datasety ve stejném formátu jako poskytnutý archiv, se zdroji Cs-137 a Co-60 na libovolném místě, s libovolnou velikostí plochy a se známou pravdou v adresáři `truth/`. Je určený k testování pipeline před hodnocením na skrytém datasetu. Potřeba je Python 3.12 nebo novější.
+
+```bash
+python3 -m venv .venv
+.venv/bin/pip install -r requirements.txt
+.venv/bin/python -m synthgen make synthetic/scenarios/*.json --out synthetic/output
+```
+
+Formát scén, připravené scénáře, ověření věrnosti a omezení popisuje [dokumentace syntetických datasetů](docs/synthetic-dataset.md).
+
+### Testy
+
+```bash
+.venv/bin/pip install -r requirements-dev.txt
+.venv/bin/ruff check .
+.venv/bin/ruff format --check .
+.venv/bin/python -m pytest
+```
+
+Testy generují data jen do dočasných adresářů a poskytnutý dataset nemění. Stejné kontroly spouští GitHub Actions při každém push a pull requestu.
 
 ## Struktura repozitáře
 
