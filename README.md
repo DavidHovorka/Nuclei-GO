@@ -15,6 +15,7 @@ Repozitář obsahuje zadání, poskytnuté datasety, projektovou dokumentaci, ge
 - [Informace o akci](INFO.md): harmonogram a pokyny k odevzdání.
 - [Shrnutí úloh](TASKS.md): česká shrnutí s jasně označenými vysvětlujícími doplňky.
 - [Rešerše orientace iPadu v terénu](docs/research/README.md): **hotová**. Jak přesně umístit mapu v AR bez vstupu do nebezpečné plochy, viz [Orientace iPadu v terénu](#orientace-ipadu-v-terénu).
+- [Fúze GPS, ARKitu a kompasu](docs/research/fuze-polohy-gps-arkit.md): vztah výzkumného modelu ke skutečné aplikaci, reprodukovatelné syntetické experimenty a postup ověření v terénu.
 - [Nativní iPad AR prohlížeč (`app/HotspotAR`)](app/HotspotAR/README.md) a [výpočetní jádro (`app/HotspotCore`)](app/HotspotCore/README.md): implementované, testy balíčků a nepodepsané sestavení pro simulátor i iOS procházejí; podepsání a ověření na reálném iPadu čekají na spárování zařízení a Apple účet v Xcode.
 
 Celá textová dokumentace repozitáře (README, `INFO.md`, `AI_USE.md`, `TASKS.md` a `assignments/*/ASSIGNMENT.md`) je v češtině. Původní anglické znění je v historii gitu. Binární podklady od organizátorů (`.pptx`, `.pdf`, `.docx`, `.zip`) a datové soubory zůstaly beze změny.
@@ -161,7 +162,7 @@ Tým má **iPad Pro Wi‑Fi + Cellular**, tedy s vestavěnou GPS a LiDARem, bez 
 
 Kompas (chyba 10–20°) ani GPS (chyba 3–5 m) na přesné umístění mapy nestačí. Rozhoduje natočení: aby roh mapy 141 m od středu seděl na 0,5 m, musí být azimut přesný asi na **0,2°**. Cílem je proto přesnost **~0,5 m** po kalibraci z okraje plochy, nikoli slib „0,5 m všude“. Aplikace vždy zobrazí aktuální nejistotu a podle ní zvětší nebezpečná místa (bezpečnostní rezerva). Postup je popsaný v sekci [Orientace iPadu v terénu](#orientace-ipadu-v-terénu).
 
-ARKit poběží s `worldAlignment = .gravity`, takže po kalibraci kompas mapu nestáčí. Nebudeme každou zašuměnou aktualizaci GPS aplikovat přímo na vykreslovanou geometrii. Při ztrátě sledování nebo restartu relace je potřeba kalibraci zopakovat. Na geografické sledování od Applu (`ARGeoTrackingConfiguration`) ani na Google VPS se nespoléháme. Jejich dostupnost na místě je neověřená a přesnost (jednotky stupňů) nestačí.
+ARKit běží s `worldAlignment = .gravity`; GPS, kompas a kalibrační body zpracovává EKF a vykreslení se vyhlazuje. Kompas zůstává vstupem filtru i po kalibraci, takže dlouhá magnetická anomálie může odhad ovlivnit. Při ztrátě sledování se překryv skryje; po resetu nebo návratu ověřit zarovnání na nezávislém bodu. Rozdíly mezi resetem AR a úplným restartem filtru, propagaci nejistoty i testovací postup popisuje [fúze polohy](docs/research/fuze-polohy-gps-arkit.md). Na geografické sledování od Applu (`ARGeoTrackingConfiguration`) ani na Google VPS se nespoléháme; jejich dostupnost na místě je neověřená.
 
 Kalibrace na bodech se známými souřadnicemi z ČÚZK geografické umístění podle zadání nenahrazuje, ale zpřesňuje: mapa zůstává svázaná s geografickými souřadnicemi, GPS a kompas dávají výchozí odhad. Ruční posuvník azimutu a posunu slouží jen k doladění po automatické kalibraci. Kvalitu určení polohy zobrazíme a kalibraci uděláme explicitní. Při chůzi ověříme výšku kamery, umístění na zem, drift a viditelnost.
 

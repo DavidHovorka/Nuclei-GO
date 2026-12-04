@@ -56,6 +56,8 @@ Aplikace umí načítat nová data přímo za běhu přes **Import** (výběr so
 
 ## Kalibrace v terénu
 
+Omezení fúze, přesný význam resetů a postup nezávislé kontroly při chůzi popisuje [fúze polohy a ověření v terénu](../../docs/research/fuze-polohy-gps-arkit.md). Výzkumné simulace nepředstavují měření této aplikace na iPadu.
+
 1. Miřte kamerou na texturovanou zem, dokud sledování není `normal`.
 2. Zvolte první známý zemní bod (`ground`), udržte křížek na bodu a klepněte na **Sample ground point** (aplikace odebere 7 vzorků raycastu po 100 ms do 8 m a vyžaduje rozptyl < 25 cm).
 3. Přesuňte se nebo zamiřte na druhý prostorově oddělený zemní bod a postup zopakujte — dva odlišné body spustí dávkový rigidní fit.
