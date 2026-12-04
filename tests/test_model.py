@@ -112,6 +112,30 @@ def test_fit_ties_weak_nodes_instead_of_dropping_them():
     np.testing.assert_allclose(fitted_dose, dose, rtol=1e-9)
 
 
+def test_monotone_constraint_keeps_tied_nodes_equal():
+    # Regression: the monotone step changed the supported 1 m node after weak inner
+    # nodes were tied to it, so the returned kernel broke the ties.
+    angles = np.linspace(0, 2 * np.pi, 8, endpoint=False)
+    radii = [r for r in NODES_M if r >= 1] + [25.0, 30.0]
+    e = np.array([0.0, 0.5] + [r * np.cos(a) for r in radii for a in angles])
+    n = np.array([0.0, 0.0] + [r * np.sin(a) for r in radii for a in angles])
+    kernel_nodes = 200.0 / (1 + NODES_M**2)
+    kernel_nodes[NODES_M <= 1.0] = 50.0  # Rises from 1 m to 1.5 m, so the constraint must change 1 m.
+    profile = radial_basis(np.hypot(e, n)) @ kernel_nodes
+    spectra = 10.0 + np.outer(profile, [1.0, 1.0])
+    dataset = Dataset(e=e, n=n, z=np.full(len(e), 1.05), h10_sv_h=(0.1 + profile / 50) * 1e-6, spectra=spectra,
+                      raster=None, sha256="")  # fmt: skip
+    _, spec_coef, dose_coef = fit_kernels(dataset, [PlacedSource("Cs-137", 0.0, 0.0)])
+    kernel = spec_coef[1 : 1 + len(NODES_M)]
+    one_metre = int(np.argmax(NODES_M == 1.0))
+    for inner in np.nonzero(NODES_M < 1.0)[0]:
+        np.testing.assert_allclose(kernel[inner], kernel[one_metre])
+    totals = kernel.sum(axis=1)
+    assert (np.diff(totals[NODES_M >= MONOTONE_FROM_M]) <= 1e-9).all()
+    assert totals[one_metre] != pytest.approx(100.0)  # The constraint did change the target.
+    np.testing.assert_allclose(make_monotone(kernel), kernel)  # Already constrained; stays tied.
+
+
 def test_make_monotone_removes_bumps_and_keeps_shape():
     totals = np.array([10, 12, 9, 8, 8.5, 7, 7.2, 6, 5, 4, 3, 3.1, 2, 1.5, 1.4, 1.6, 1.0])
     shape = np.linspace(1, 2, 8)
