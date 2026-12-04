@@ -138,3 +138,57 @@ def test_learn_then_make_as_module(tmp_path):
         check=True,
     )
     assert "tiny: 11 x 11 points" in made.stdout
+
+
+def test_library_diagnostics_do_not_leak_names_or_contents(tmp_path):
+    # Regression: an unclosed-file ResourceWarning printed the model path.
+    model = tmp_path / "private_model_name.npz"
+    model.write_bytes(b"PK\x03\x04")
+    env = {**os.environ, "PYTHONPATH": str(REPO_ROOT)}
+    result = subprocess.run(
+        [sys.executable, "-m", "synthgen", "make", str(_scene(tmp_path)), "--model", str(model), "--out",
+         str(tmp_path / "out")],
+        capture_output=True, text=True, env=env, cwd=tmp_path,
+    )  # fmt: skip
+    assert result.returncode == 2
+    assert "private_model_name" not in result.stderr and "Traceback" not in result.stderr
+    assert "not a valid synthgen model" in result.stderr
+
+
+def test_library_log_records_are_reported_without_content(toy_model, small_scene, tmp_path, capsys):
+    # Regression: tifffile logged a conversion error containing raw tag content.
+    import tifffile
+
+    from synthgen.generate import generate
+
+    data = tmp_path / "data"
+    generate(small_scene, toy_model, data)
+    tif = data / "Complete_dose_map.tif"
+    with tifffile.TiffFile(tif) as src:
+        values = src.pages[0].asarray()
+        tags = [(t.code, t.dtype, t.count, t.value, True) for t in src.pages[0].tags.values() if t.code > 32767]
+    tifffile.imwrite(tif, values, extratags=tags + [(42113, "s", 0, "PRIVATE_METADATA_CONTENT", True)])
+    config = tmp_path / "reference.json"
+    sources = [{"nuclide": s.nuclide, "e": s.e, "n": s.n} for s in small_scene.sources]
+    config.write_text(json.dumps({"dataset": "data", "sources": sources}))
+    main(["learn", "--reference", str(config), "--out", str(tmp_path / "model.npz")])
+    err = capsys.readouterr().err
+    assert "warning: tifffile reported a problem while reading input." in err
+    assert "PRIVATE" not in err and "Traceback" not in err
+
+
+def test_output_targets_are_checked_even_with_overwrite(toy_model, tmp_path, capsys):
+    model = tmp_path / "model.npz"
+    toy_model.save(model)
+    one, two = _scene(tmp_path, "one"), _scene(tmp_path, "two")
+    out = tmp_path / "out"
+    out.mkdir()
+    (out / "two").write_text("a file, not a directory")
+    assert main(["make", str(one), str(two), "--model", str(model), "--out", str(out), "--overwrite"]) == 2
+    assert "scene file 2 of 2 exists and is not a directory" in capsys.readouterr().err
+    assert not (out / "one").exists()
+    (out / "two").unlink()
+    (out / "two").symlink_to(tmp_path / "missing-target")
+    assert main(["make", str(one), str(two), "--model", str(model), "--out", str(out)]) == 2
+    assert "broken symbolic link" in capsys.readouterr().err
+    assert not (out / "one").exists()
