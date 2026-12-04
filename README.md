@@ -71,14 +71,14 @@ Krok `overview` vykreslí surové hodnoty H*(10) v původním projekčním syst�
 
 ### Úroveň 2: identifikace radionuklidů
 
-Krok `spectra` vyhodnocuje všechny kandidátní radionuklidy automaticky (`present: auto`, ruční přepsání `true`/`false` v `config.yaml` zůstává možné). Radionuklid je označen jako **přítomen**, jen když současně uspěje v mapě vyhlazené čisté četnosti i v gaussovském fitu píků na polynomiálním kontinuu v rozdílovém spektru (okolí kandidáta minus chladné body) alespoň na úrovni `5 σ`, přičemž všechny skupiny linií nuklidu musí být významné a nejistoty respektují zjištěné kvantum počtů (`6 × N`). Volbu energetických oken dokumentuje [`docs/windows.md`](docs/windows.md), postup a ověření detektoru na 116 syntetických scénářích a vložených zdrojích [`docs/nuclides.md`](docs/nuclides.md) a vygenerovaný report [`results/nuclides.md`](results/nuclides.md).
+Krok `spectra` vyhodnocuje všechny kandidátní radionuklidy automaticky (`present: auto`, ruční přepsání `true`/`false` v `config.yaml` zůstává možné). Radionuklid je označen jako **přítomen**, jen když současně uspěje v mapě vyhlazené čisté četnosti i v gaussovském fitu píků na polynomiálním kontinuu v rozdílovém spektru (okolí kandidáta minus chladné body) alespoň na úrovni `5 σ`, přičemž všechny skupiny linií nuklidu musí být významné a nejistoty respektují zjištěné kvantum počtů (`6 × N`). Volbu energetických oken dokumentuje [`docs/windows.md`](docs/windows.md), postup a ověření detektoru na 115 syntetických scénářích a poskytnutém datasetu i na vložených zdrojích [`docs/nuclides.md`](docs/nuclides.md) a vygenerovaný report [`results/nuclides.md`](results/nuclides.md).
 
 | Radionuklid | Verdikt (poskytnutá data) | Skóre | Mapa (σ) | Spektrum (σ) |
 | --- | --- | ---: | ---: | ---: |
-| Cs-137 | **přítomen** | 264,0 | 1299 | 264,0 |
-| Co-60 | **přítomen** | 59,7 | 60,4 | 59,7 |
+| Cs-137 | **přítomen** | 264,0 | 1863 | 264,0 |
+| Co-60 | **přítomen** | 60,5 | 60,5 | 67,9 |
 | Co-57 | nepřítomen | 3,4 | 3,4 | 4,0 |
-| Ir-192 | nepřítomen | 3,2 | 4,9 | 3,2 |
+| Ir-192 | nepřítomen | 3,0 | 4,1 | 3,0 |
 
 **Pozorovaná anomálie v poskytnutých datech:** centrální maximum příkonu dávky (49,6 µSv/h v bodě E = 458178, N = 5549534) je téměř bodové (ve 3 m klesá na 8,6 µSv/h), zatímco celková četnost impulzů spektrometru se v okolí téměř nemění (712 vs. 703 cps) a signál Co-60 je prostorově široký (11,2 cps ve středu vs. 8,4 cps ve 3 m). Podrobnosti jsou v [`results/nuclides.md`](results/nuclides.md).
 
@@ -188,7 +188,7 @@ Poskytnutý dataset + konfigurace
 
 ### Analytická pipeline
 
-Podle potřeby použijeme Python s NumPy, pandas, SciPy, rasterio, pyproj, Shapely a Matplotlib. Po výběru závislostí zafixujeme jejich verze. Metody může vysvětlovat notebook, ale analýza se musí dát spustit jedním zdokumentovaným příkazem bez interaktivních úprav.
+Analytická pipeline v Pythonu používá zafixované verze knihoven NumPy, pandas, SciPy, tifffile, contourpy, pyproj, Matplotlib, contextily, Pillow a PyYAML (`requirements.txt`). Metody může vysvětlovat notebook, ale celá analýza se spouští jedním zdokumentovaným příkazem bez interaktivních úprav.
 
 Pipeline ověří vstupy, zrekonstruuje prostorovou mřížku, vygeneruje izolinie dávky, sečte spektra, spočítá čisté četnosti pro jednotlivé radionuklidy a exportuje požadované výsledky. Všechna rozhodnutí specifická pro dataset budou v konfiguraci.
 
@@ -197,7 +197,7 @@ Pipeline ověří vstupy, zrekonstruuje prostorovou mřížku, vygeneruje izolin
 Kontrakt souborů je potřeba definovat dřív, než se analýza a vizualizace začnou vyvíjet nezávisle:
 
 - Standardní výstupy GeoJSON/GeoTIFF zůstávají vědeckými výstupy.
-- Verzovaný manifest popíše cesty k vrstvám, jednotky, souřadnicové systémy, geografický rozsah a původ datasetu. Obsahuje i informace o mřížce, spektrální okna a nastavení zpracování potřebná k interpretaci výsledků.
+- Verzovaný manifest (`results/manifest.json`) popisuje cesty k vrstvám a dokumentům, jednotky, souřadnicové systémy (CRS), geografický rozsah a rohy rastrů ve WGS 84, parametry mřížky, barevné škály RGBA, verdikty radionuklidů a případný přesun `relocation`. Energetická okna a podrobné výsledky detekce jsou uložené v `results/nuclides.json`.
 - Exportovaná složka nebo ZIP bude obsahovat manifest a odkazované soubory. Aplikace je načte za běhu, místo aby měla jeden dataset zabudovaný ve své binárce.
 - Ke standardním výstupům mohou být přiloženy soubory specifické pro prohlížeč, ale musí z nich jít reprodukovatelně vygenerovat.
 - Analytické výsledky ponecháme v **původních souřadnicích**. Případný přesun pro demonstraci uložíme zvlášť v konfiguraci a použijeme ho jen při zobrazení.
@@ -324,7 +324,7 @@ Milník 3 (analytické výstupy úrovní 0–3 a kontrakt souborů) je **hotový
 - Ověřit převody souřadnic, geometrii izolinií, spektrální výpočty a shodu mezi zdrojem a prohlížečem smysluplnými kontrolami a nezávislými referenčními nástroji.
 - Zdokumentovat skutečné kroky instalace, spuštění, importu a kalibrace, podporovaný hardware, omezení a zdroje dat.
 - Natočit stolní a venkovní demonstraci a dodat všechny požadované výstupy.
-- Před odevzdáním doplnit licence a přesné prohlášení o použití AI.
+- Před odevzdáním zkontrolovat úplnost prohlášení o použití AI v `AI_USE.md` a licenčních poznámek.
 
 **Podmínka splnění:** jiný člověk dokáže zreprodukovat analýzu a načíst její výsledky podle README, aniž by se musel ptát týmu na chybějící kroky.
 
@@ -356,5 +356,5 @@ Zadání vyžaduje veřejný repozitář s úplným README, konfigurací, zafixo
 
 - Kód projektu je zveřejněn pod licencí MIT; viz [LICENSE](LICENSE).
 - Poskytnutá data k úloze 4 jsou pod licencí CC BY-SA 4.0. Toto README a projektová dokumentace a výsledky odvozené ze zadání a dat jsou zveřejněny pod licencí [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). Uveďte autory úlohy 4 HackFJFI 2026 a zachovejte poděkování ze zadání.
-- [AI_USE.md](AI_USE.md) je zatím šablona s prvním záznamem (AI překlad dokumentace do češtiny). Před odevzdáním ho nahradíme přesným popisem, které nástroje AI byly použity, k čemu a jak, jak zadání vyžaduje.
+- [AI_USE.md](AI_USE.md) průběžně zaznamenává použité nástroje AI a jejich podíl na projektu (překlad dokumentace do češtiny, rešerši orientace iPadu v terénu a dokončení analytické pipeline). Před odevzdáním ho ještě doplníme a ověříme tak, aby odpovídal konečné podobě projektu podle zadání.
 - Tajné údaje, podpisové materiály pro zařízení, logy s přesnou polohou zařízení a velké generované vývojové soubory do správy verzí nepatří. Požadované výstupy k odevzdání ponecháme a zachováme upozornění třetích stran.
