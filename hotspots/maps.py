@@ -283,9 +283,9 @@ def nuclide_geojson(nmap: NuclideMap, source_crs: str) -> dict[str, Any]:
 
 def _verdict_text(nmap: NuclideMap) -> str:
     v = nmap.verdict
-    state = "present" if v.present else "not present"
-    how = "configured" if v.method == "config" else "automatic"
-    score = f", score {v.score:.3g}" if v.score is not None else ""
+    state = "present" if v.present else "absent"
+    how = "config" if v.method == "config" else "auto"
+    score = f", score {v.score:.1f}" if v.score is not None else ""
     return f"{state} ({how}{score})"
 
 
@@ -301,7 +301,7 @@ def plot_nuclide_maps(path: Path, grid: SurveyGrid, maps: list[NuclideMap]) -> N
     extent = (west - x0, east - x0, south - y0, north - y0)
     ncols = min(2, max(len(maps), 1))
     nrows = max(math.ceil(len(maps) / ncols), 1)
-    fig = Figure(figsize=(6.2 * ncols, 5.4 * nrows), layout="constrained")
+    fig = Figure(figsize=(max(6.2 * ncols, 7.2), 5.4 * nrows + 0.4), layout="constrained")
     axes = fig.subplots(nrows, ncols, squeeze=False).ravel()
     for ax in axes[len(maps) :]:
         ax.set_axis_off()
@@ -345,5 +345,9 @@ def plot_nuclide_maps(path: Path, grid: SurveyGrid, maps: list[NuclideMap]) -> N
         ax.set_xlabel("east of the SW grid node [m]", fontsize=8)
         ax.set_ylabel("north of the SW grid node [m]", fontsize=8)
         ax.tick_params(labelsize=7)
-    fig.suptitle("Level 3: net count rate maps (window net rate, smoothed, far-field baseline subtracted)")
+    fig.suptitle(
+        "Level 3: net count rate maps (smoothed, far-field baseline subtracted)\n"
+        f"SW origin E = {x0:.2f}, N = {y0:.2f} m; grey = below lowest level, + = peak above threshold",
+        fontsize=11 if ncols > 1 else 9,
+    )
     save_figure(fig, path, 110)
