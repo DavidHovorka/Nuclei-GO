@@ -81,6 +81,26 @@ Replika tedy prakticky reprodukuje statistiku, artefakty i formát originálu. P
 - **Konstantní pozadí:** prostorové změny přírodního pozadí a lineární útvar kolem 375 keV se nemodelují.
 - **Riziko „učení na test“:** syntetická data z našich jader věrně napodobují *tento* dataset. Skrytý dataset vznikl původním generátorem, který může obsahovat jevy, jež z poskytnutých dat nevidíme. Syntetická data proto ověřují robustnost a správnost implementace, ne fyzikální správnost metody.
 
+## Libovolné místo a plocha m × m metrů
+
+Generátor už podporuje libovolný počátek, počet bodů a krok mřížky. Pro zadání „střed v daném místě, čtverec m × m“ stačí tenká nadstavba:
+
+- **Poloha:** střed zadaný ve WGS 84 se převede přes `pyproj` (`always_xy=True`) do EPSG:3045 a počátek mřížky je střed minus m/2. Ověřeno na scéně 200 × 200 m se středem v Brně.
+- **Rozsah platnosti EPSG:3045** je 12° až 18° v. d. Formát datasetu tento systém předepisuje, proto ho zachováme. Pro místa mimo rozsah, například Ostravsko kolem 18,3° v. d., generátor má vypsat varování, protože zkreslení roste.
+- **Fyzika na poloze nezávisí.** Formát neobsahuje terén (Z je výška nad zemí), takže poloha mění jen souřadnice. Úroveň přírodního pozadí může být volitelný parametr.
+- **Rozmístění zdrojů:** zadané v metrech od počátku, ve WGS 84, nebo náhodně se zadaným semínkem. Původní rozložení lze přenést posunem. Při jiném m se dá rozložení přeškálovat, velikost samotných zdrojů (disk Cs-137 o poloměru asi 5 m) se ale nemění.
+
+Velikost výstupu roste s počtem bodů `(m / krok + 1)²`, na jeden bod připadá asi 2,6 kB CSV:
+
+| Plocha, krok 1 m | Bodů | CSV | Paměť prototypu | Poznámka |
+| --- | ---: | ---: | ---: | --- |
+| 100 × 100 m | 10 201 | 27 MB | | jako originál |
+| 200 × 200 m | 40 401 | 105 MB | 1,35 GB | změřeno, 3,2 s |
+| 500 × 500 m | 251 001 | asi 650 MB | asi 8 GB | odhad, nutné zpracování po částech |
+| 1 × 1 km | 1 002 001 | asi 2,6 GB | asi 33 GB | odhad, nutné zpracování po částech nebo větší krok |
+
+Prototyp drží v paměti celé pole středních hodnot, proto je nad zhruba 300 m potřeba generovat a zapisovat po blocích řádků. U velkých ploch je navíc vhodné zvážit větší krok (například 5 m), protože s takovým objemem musí pracovat i pipeline. Jádra jsou naučená do vzdálenosti asi 95 m od zdroje, dál se používá přibližný fyzikální ocas. Příspěvek zdroje tam je ale už blízko pozadí. Konstantní pozadí je na velkých plochách nerealistické, volitelně ho lze nahradit hladkým náhodným polem.
+
 ## Analytické šablony pro chybějící radionuklidy
 
 Pro Co-57 (122,1 a 136,5 keV) a Ir-192 (296,0, 308,5, 316,5 a 468,1 keV, plus slabší linie 604 a 612 keV) navrhujeme přibližnou odezvu:
