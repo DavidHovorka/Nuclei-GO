@@ -87,6 +87,58 @@ def test_dose_anomaly_flags_point_spike_and_not_correlated_source():
     assert info["dose_ratio"] > 10.0
 
 
+def test_dose_anomaly_ignores_moderate_point_source_on_high_background():
+    """A moderate real point source on ~280 cps background (dose ~3.5x, total cps ~10%, net cps ~2.5x)
+    must not be flagged as a dose anomaly."""
+    shape = (20, 20)
+    rows, cols = np.indices(shape)
+    dist2 = (rows - 10) ** 2 + (cols - 10) ** 2
+    falloff = 1.0 / (1.0 + dist2 / 4.0)
+
+    # Flat ~280 cps natural background spread across all channels.
+    bg_per_channel = (280.0 * SPECTRUM.live_time_s) / (EDGES.size - 1)
+    cs_line = gaussian_counts(EDGES, 661.7, fwhm_kev(661.7, SPECTRUM.fwhm_662_rel))
+    # Peak source adds ~42 cps at centre (~10% total cps rise over 3 m ring) and ~2.5x net-rate peak.
+    expected = bg_per_channel + np.multiply.outer(falloff * 42.0 * SPECTRUM.live_time_s, cs_line)
+    # Dose rises ~3.5x between the 3 m ring and the centre.
+    dose = 0.26 + 1.0 * (falloff**2)
+    grid = SurveyGrid(
+        easting=458100.0 + np.arange(float(shape[1])),
+        northing=5549500.0 + np.arange(float(shape[0])),
+        height_m=np.ones(shape),
+        dose_usv_h=dose,
+        counts=np.rint(expected).astype(np.int64),
+    )
+    cfg = dataclasses.replace(BASE_CFG, nuclides=(CS, CO60))
+    rates = {n.name: nuclide_net_rate(grid, n, cfg.spectrum) for n in cfg.nuclides}
+    info = dose_anomaly(grid, cfg, rates)
+
+    assert info is not None
+    assert info["dose_ratio"] >= 3.0
+    assert 0.05 <= info["total_cps_change"] < 0.2
+    assert info["strongest_nuclide"] == "Cs-137"
+    assert info["net_cps_max"] / info["net_cps_ring"] >= 2.0
+    assert info["anomalous"] is False
+
+
+def test_fit_plots_clips_overlapping_groups_and_formats_sigma():
+    cfg = dataclasses.replace(BASE_CFG, nuclides=(CS, CO60))
+    grid = _toy_grid(anomalous_dose=False)
+    rates = {n.name: nuclide_net_rate(grid, n, cfg.spectrum) for n in cfg.nuclides}
+    verdicts = compute_verdicts(grid, cfg, rates)
+    ref = spectral_reference(grid, cfg.spectra, cfg.spectrum, cfg.nuclides)
+    plots = fit_plots(grid, cfg, ref, verdicts)
+
+    by_name = {p.name: p for p in plots}
+    assert "σ" in by_name["Cs-137"].note
+    assert "sd" not in by_name["Cs-137"].note
+    co_fits = by_name["Co-60"].fits
+    assert len(co_fits) == 2
+    midpoint = 0.5 * (1173.2 + 1332.5)
+    assert float(co_fits[0][0].max()) <= midpoint
+    assert float(co_fits[1][0].min()) >= midpoint
+
+
 def test_reports_and_figures_are_valid_and_deterministic(tmp_path):
     cfg = dataclasses.replace(BASE_CFG, nuclides=(CS, CO60), output_dir=tmp_path)
     grid = _toy_grid(anomalous_dose=True)
