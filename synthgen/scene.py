@@ -16,7 +16,7 @@ from pathlib import Path
 import numpy as np
 from pyproj import CRS, Transformer
 
-from synthgen.dataset import infer_axis
+from synthgen.dataset import GRID_TOLERANCE_M, infer_axis
 from synthgen.errors import SynthgenError, is_nuclide_name
 from synthgen.model import PlacedSource
 
@@ -124,7 +124,9 @@ def _check_serializable(start: float, step: float, count: int, axis: str) -> Non
     """Reject grids that would not survive the round trip through the 10-digit CSV format.
 
     The written coordinates are reconstructed exactly as synthgen.dataset reads
-    them, so every accepted grid can be loaded again with the same shape.
+    them, so every accepted grid can be loaded again with the same shape, each
+    coordinate stays within the reader's tolerance of its true position, and each
+    point maps back to its own pixel of the GeoTIFF written with the same origin.
     """
     values = start + np.arange(count) * step
     printed = np.array([float(CSV_FLOAT_FORMAT % v) for v in values])
@@ -132,7 +134,14 @@ def _check_serializable(start: float, step: float, count: int, axis: str) -> Non
         _, read_step, read_count = infer_axis(printed, axis)
     except SynthgenError:
         read_count, read_step = -1, 0.0
-    if read_count != count or (count > 1 and abs(read_step - step) > 0.01 * step):
+    displaced = np.abs(printed - values).max() > max(GRID_TOLERANCE_M, 0.01 * step)
+    pixels = np.rint((printed - start) / step)
+    if (
+        read_count != count
+        or (count > 1 and abs(read_step - step) > 0.01 * step)
+        or displaced
+        or not np.array_equal(pixels, np.arange(count))
+    ):
         raise SynthgenError(f"scene: step_m is too fine for the 10-digit CSV coordinates along {axis}.")
 
 

@@ -74,7 +74,7 @@ def _output_dirs(args: argparse.Namespace) -> list[Path]:
     return outs
 
 
-def _check_outputs(base: Path, outs: list[Path], overwrite: bool) -> None:
+def _check_outputs(base: Path, outs: list[Path], overwrite: bool, make_zip: bool) -> None:
     """Fail before any scene is written if an output target cannot be used."""
     if base.exists() and not base.is_dir():
         raise SynthgenError("The output path exists and is not a directory.")
@@ -86,20 +86,24 @@ def _check_outputs(base: Path, outs: list[Path], overwrite: bool) -> None:
             raise SynthgenError(f"{where} exists and is not a directory.")
         if not overwrite and out.is_dir() and any(out.iterdir()):
             raise SynthgenError(f"{where} is not an empty directory; use --overwrite.")
-        if out.is_dir():
-            truth = out / TRUTH_DIR
-            if truth.is_symlink() and not truth.exists() or truth.exists() and not truth.is_dir():
-                raise SynthgenError(f"{where} contains a truth entry that is not a directory.")
-            for name in (CSV_NAME, TIF_NAME, README_NAME, ZIP_NAME):
-                if (out / name).is_dir():
-                    raise SynthgenError(f"{where} contains a directory where an output file belongs.")
+        if not out.is_dir():
+            continue
+        # Output files are never written through symbolic links or over directories.
+        for name in (CSV_NAME, TIF_NAME, README_NAME) + ((ZIP_NAME,) if make_zip else ()):
+            if (out / name).is_symlink() or (out / name).is_dir():
+                raise SynthgenError(f"{where} has a directory or symbolic link where an output file belongs.")
+        truth = out / TRUTH_DIR
+        if truth.is_symlink() or (truth.exists() and not truth.is_dir()):
+            raise SynthgenError(f"{where} contains a truth entry that is not a plain directory.")
+        if truth.is_dir() and any(entry.is_symlink() or entry.is_dir() for entry in truth.iterdir()):
+            raise SynthgenError(f"{where} has a directory or symbolic link inside its truth directory.")
 
 
 def _cmd_make(args: argparse.Namespace) -> int:
     # Validate every scene and output directory before writing anything.
     scenes = _load_scenes(args.scenes)
     outs = _output_dirs(args)
-    _check_outputs(args.out, outs, args.overwrite)
+    _check_outputs(args.out, outs, args.overwrite, args.zip)
     model = KernelModel.load(args.model) if args.model else _learn(args.reference)
     for i, (scene, out) in enumerate(zip(scenes, outs, strict=True)):
         started = time.perf_counter()
@@ -190,36 +194,28 @@ def run_safely(command: Callable[[], int]) -> int:
 
 @contextmanager
 def _sanitized_logging():
-    """Route every log record through _LibraryLogHandler while a command runs.
+    """Send every log record to _LibraryLogHandler while a command runs.
 
-    Libraries may attach their own handlers or disable propagation, and records
-    without any handler go to logging.lastResort; all of these would print raw
-    messages. Existing loggers are therefore stripped of handlers and set to
-    propagate to the root logger, whose only handler is the sanitising one, and
-    lastResort is replaced. Everything is restored afterwards, levels through
-    setLevel so that cached level checks are cleared.
+    Libraries may attach their own handlers (also while the command runs), disable
+    propagation, or fall back to logging.lastResort; any of these would print raw
+    messages that can contain file names or file contents. Logger.callHandlers is
+    the single dispatch point for all of them, so it is replaced for the duration
+    of the command and restored afterwards. Logger levels and handler lists are
+    left untouched. The replacement is process-wide, which suits the single-threaded
+    command-line use this is for.
     """
     handler = _LibraryLogHandler(logging.WARNING)
-    root = logging.getLogger()
-    loggers = [obj for obj in logging.Logger.manager.loggerDict.values() if isinstance(obj, logging.Logger)]
-    saved = [(lg, lg.handlers[:], lg.propagate) for lg in loggers]
-    saved_root = (root.handlers[:], root.level)
-    saved_last_resort = logging.lastResort
+    original = logging.Logger.callHandlers
+
+    def call_handlers(self: logging.Logger, record: logging.LogRecord) -> None:
+        if record.levelno >= handler.level:
+            handler.handle(record)
+
+    logging.Logger.callHandlers = call_handlers
     try:
-        for lg in loggers:
-            lg.handlers = []
-            lg.propagate = True
-        root.handlers = [handler]
-        root.setLevel(logging.WARNING)
-        logging.lastResort = handler
         yield
     finally:
-        for lg, handlers, propagate in saved:
-            lg.handlers = handlers
-            lg.propagate = propagate
-        root.handlers = saved_root[0]
-        root.setLevel(saved_root[1])
-        logging.lastResort = saved_last_resort
+        logging.Logger.callHandlers = original
 
 
 def main(argv: list[str] | None = None) -> int:

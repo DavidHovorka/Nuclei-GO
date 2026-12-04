@@ -156,7 +156,10 @@ def test_every_accepted_grid_survives_the_csv_round_trip(toy_model, tmp_path):
     # Regression: grids accepted by validation could fail to load again after the
     # 10-digit CSV rounding (for example a 0.1 m step at a 0.5 mm origin offset).
     rng = np.random.default_rng(3)
-    cases = [((458128.0275, 5549483.6325), [10, 0.2], 0.1)]
+    cases = [((458128.0275, 5549483.6325), [10, 0.2], 0.1), ((10000000004.99, 0.0), [9.95, 9.95], 9.95)]
+    for _ in range(10):
+        step = float(rng.choice([0.5, 1.0, 9.95]))
+        cases.append(((float(rng.uniform(1e9, 1e11)), float(rng.uniform(-1e3, 1e3))), [step, step], step))
     for _ in range(40):
         step = float(rng.choice([0.01, 0.05, 0.1, 0.25, 1 / 3, 0.5, 1.0, 2.0]))
         origin = (float(rng.uniform(4e5, 7e5)), float(rng.uniform(5.4e6, 5.7e6)))
@@ -170,6 +173,8 @@ def test_every_accepted_grid_survives_the_csv_round_trip(toy_model, tmp_path):
             continue
         accepted += 1
         generate(scene, toy_model, tmp_path / str(i))
-        grid = load_dataset(tmp_path / str(i)).grid()
+        data = load_dataset(tmp_path / str(i))
+        grid = data.grid()
         assert (grid.nx, grid.ny) == (scene.grid.nx, scene.grid.ny)
+        assert data.raster_at_points().shape == (data.n_points,)  # CSV and GeoTIFF stay aligned.
     assert accepted >= 30
