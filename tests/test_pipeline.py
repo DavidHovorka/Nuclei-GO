@@ -105,3 +105,35 @@ def test_geotiff_no_data_blocks_geotiff_source_but_not_comparison(tmp_path, caps
     assert summary["geotiff_vs_csv"]["missing_pixels"] == 1
     assert summary["geotiff_vs_csv"]["compared_pixels"] == 19
     assert summary["geotiff_vs_csv"]["max_geotiff_uSv_h"] < 9999
+
+
+@pytest.mark.parametrize("kind", ["constant", "with_zero"])
+def test_summary_is_strict_json_for_degenerate_dose_fields(tmp_path, kind):
+    from conftest import ORIGIN, survey_frame, write_geotiff
+
+    frame, dose = survey_frame(ncols=5, nrows=4, step=1.0, shuffle=False)
+    if kind == "constant":
+        dose[:] = 2e-6
+    else:
+        dose[0, 0] = 0.0
+    frame["H10"] = dose.ravel()
+    frame.to_csv(tmp_path / "data.csv", index=False)
+    write_geotiff(tmp_path / "dose.tif", dose[::-1], ORIGIN, 1.0)
+    (tmp_path / "config.yaml").write_text("input: {csv: data.csv, geotiff: dose.tif}\n")
+    assert main(["--config", str(tmp_path / "config.yaml")]) == 0
+    text = (tmp_path / "results" / "isolines_total_summary.json").read_text()
+    summary = json.loads(text, parse_constant=lambda name: pytest.fail(f"non-standard JSON constant {name}"))
+    comparison = summary["geotiff_vs_csv"]
+    if kind == "constant":
+        assert comparison["correlation"] is None
+    else:
+        assert comparison["correlation"] == pytest.approx(1.0)
+        assert comparison["relative_difference_sd"] is not None
+
+
+def test_write_json_refuses_nan(tmp_path):
+    from hotspots.geo import write_json
+
+    with pytest.raises(ValueError):
+        write_json(tmp_path / "x.json", {"value": float("nan")})
+    assert not (tmp_path / "x.json").exists()
