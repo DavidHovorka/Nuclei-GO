@@ -5,7 +5,7 @@ import pytest
 from conftest import ENERGY_KEV, REPO_ROOT
 
 from synthgen.dataset import derive_grid, load_dataset
-from synthgen.generate import generate
+from synthgen.generation import generate
 from synthgen.model import (
     LIVE_TIME_S,
     MONOTONE_FROM_M,

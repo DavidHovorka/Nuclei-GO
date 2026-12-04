@@ -13,7 +13,7 @@ import numpy as np
 
 from synthgen.cli import DEFAULT_REFERENCE, REPO_ROOT, SafeArgumentParser, load_reference_config, run_safely
 from synthgen.dataset import Dataset, load_dataset
-from synthgen.generate import generate
+from synthgen.generation import generate
 from synthgen.model import KernelModel, learn_model
 from synthgen.scene import load_scene
 

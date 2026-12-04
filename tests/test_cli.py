@@ -159,7 +159,7 @@ def test_library_diagnostics_do_not_leak_names_or_contents(tmp_path):
 def _reference_with_private_tiff_tag(toy_model, small_scene, tmp_path):
     import tifffile
 
-    from synthgen.generate import generate
+    from synthgen.generation import generate
 
     data = tmp_path / "data"
     generate(small_scene, toy_model, data)
@@ -223,7 +223,7 @@ def test_learn_refuses_to_save_a_model_with_invalid_noise(toy_model, small_scene
     # Regression: learn saved a model whose dose noise the loader rejects.
     import tifffile
 
-    from synthgen.generate import generate
+    from synthgen.generation import generate
 
     data = tmp_path / "data"
     generate(small_scene, toy_model, data)

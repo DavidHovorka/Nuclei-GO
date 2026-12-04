@@ -8,7 +8,7 @@ import tifffile
 
 from synthgen.dataset import load_dataset
 from synthgen.errors import SynthgenError
-from synthgen.generate import generate
+from synthgen.generation import generate
 from synthgen.geotiff import read_raster
 from synthgen.scene import parse_scene
 

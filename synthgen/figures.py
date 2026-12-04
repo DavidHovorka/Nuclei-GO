@@ -8,11 +8,19 @@ command can catch an interrupt even while the heavy imports are still loading.
 
 import sys
 
+__all__ = ["main", "make_figures"]  # noqa: F822 - provided lazily by __getattr__ below.
+
 
 def __getattr__(name: str):
+    if name not in __all__:
+        raise AttributeError(f"module 'synthgen.figures' has no attribute {name!r}")
     from synthgen import _figures
 
     return getattr(_figures, name)
+
+
+def __dir__() -> list[str]:
+    return sorted(set(globals()) | set(__all__))
 
 
 def _run() -> int:

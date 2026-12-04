@@ -15,7 +15,7 @@ from typing import NoReturn
 
 from synthgen.dataset import CSV_NAME, TIF_NAME, load_dataset
 from synthgen.errors import SynthgenError, describe_nuclides, is_nuclide_name
-from synthgen.generate import DEFAULT_CHUNK_POINTS, README_NAME, TRUTH_DIR, ZIP_NAME, generate
+from synthgen.generation import DEFAULT_CHUNK_POINTS, README_NAME, TRUTH_DIR, ZIP_NAME, generate
 from synthgen.model import KernelModel, PlacedSource, learn_model
 from synthgen.scene import LocationWarning, Scene, load_scene
 
