@@ -248,3 +248,82 @@ def test_provided_dataset_ir192_offset_is_removed(provided_maps):
     ir = next(m for m in ctx.summary["maps"] if m.name == "Ir-192")
     assert -1.5 < ir.baseline_cps < -1.0
     assert ir.max_excess_cps < ir.levels[0]
+
+
+def test_export_step_overwrites_stale_isolines_with_updated_levels(tmp_path):
+    from survey_helpers import survey_frame
+
+    frame, _ = survey_frame(ncols=8, nrows=6, step=1.0)
+    frame.to_csv(tmp_path / "data.csv", index=False)
+
+    cfg_old = tmp_path / "old.yaml"
+    cfg_old.write_text("input: {csv: data.csv}\nisolines: {levels_uSv_h: [1.0, 2.0]}\n")
+    assert main(["--config", str(cfg_old), "--steps", "isolines"]) == 0
+    old_doc = json.loads((tmp_path / "results" / "isolines_total.geojson").read_text())
+    assert [f["properties"]["level_uSv_h"] for f in old_doc["features"]] == [1.0, 2.0]
+
+    cfg_new = tmp_path / "new.yaml"
+    cfg_new.write_text("input: {csv: data.csv}\nisolines: {levels_uSv_h: [1.5, 3.0]}\noutputs: {kmz: false}\n")
+    assert main(["--config", str(cfg_new), "--steps", "export"]) == 0
+
+    new_doc = json.loads((tmp_path / "results" / "isolines_total.geojson").read_text())
+    assert [f["properties"]["level_uSv_h"] for f in new_doc["features"]] == [1.5, 3.0]
+    new_summary = json.loads((tmp_path / "results" / "isolines_total_summary.json").read_text())
+    assert [lv["level_uSv_h"] for lv in new_summary["levels"]] == [1.5, 3.0]
+    manifest = json.loads((tmp_path / "results" / "manifest.json").read_text())
+    dose_layer = next(layer for layer in manifest["layers"] if layer["id"] == "isolines_total")
+    assert dose_layer["levels"] == [1.5, 3.0]
+    assert dose_layer["levels_reached"] == [1.5, 3.0]
+
+
+def test_export_step_writes_maps_even_when_nuclide_maps_already_cached(tmp_path):
+    from survey_helpers import survey_frame
+
+    from hotspots.config import parse_config
+    from hotspots.pipeline import Context, nuclide_maps, step_export
+
+    frame, _ = survey_frame(ncols=8, nrows=6, step=1.0, channels=25)
+    frame.to_csv(tmp_path / "data.csv", index=False)
+    cfg = parse_config(
+        {
+            "input": {"csv": "data.csv"},
+            "outputs": {"kmz": False},
+            "nuclides": {
+                "Cs-137": {
+                    "lines_keV": [36.0],
+                    "windows": [{"peak": [24, 48], "left": [9, 21], "right": [51, 63]}],
+                }
+            },
+        },
+        tmp_path,
+    )
+    ctx = Context(cfg, log=lambda _: None)
+    assert len(nuclide_maps(ctx)) == 1
+    assert "maps" not in ctx.done
+
+    step_export(ctx)
+    assert {"isolines", "maps", "export"} <= ctx.done
+    assert (cfg.output_dir / "maps" / "Cs-137_cps.geojson").is_file()
+    assert (cfg.output_dir / "manifest.json").is_file()
+
+
+def test_cli_corrupt_zip_exits_with_code_2_and_no_leaks(tmp_path, capsys):
+    base = tmp_path / "private-person-name"
+    base.mkdir()
+    (base / "corrupt.zip").write_bytes(b"not-a-zip-secret-value")
+    cfg = base / "config.yaml"
+    cfg.write_text("input: {archive: corrupt.zip, csv: data.csv}\n")
+    assert main(["--config", str(cfg)]) == 2
+    err = capsys.readouterr().err
+    assert err.startswith("error: ") and "private" not in err and "secret" not in err
+
+
+def test_cli_empty_csv_exits_with_code_2_and_no_leaks(tmp_path, capsys):
+    base = tmp_path / "private-person-name"
+    base.mkdir()
+    (base / "empty.csv").write_text("")
+    cfg = base / "config.yaml"
+    cfg.write_text("input: {csv: empty.csv}\n")
+    assert main(["--config", str(cfg)]) == 2
+    err = capsys.readouterr().err
+    assert err.startswith("error: ") and "private" not in err
