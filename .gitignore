@@ -225,3 +225,10 @@ __marimo__/
 # Pokyny pro agenty patří do repozitáře.
 !/AGENTS.md
 !/CLAUDE.md
+
+# Extracted task 4 dataset. Only the provided Dataset.zip is tracked.
+Hackathon_data.csv
+Complete_dose_map.tif
+/readme.txt
+/assignments/4/readme.txt
+Dataset/
