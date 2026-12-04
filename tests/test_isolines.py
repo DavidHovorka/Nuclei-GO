@@ -6,7 +6,8 @@ import pytest
 from pyproj import Transformer
 
 from hotspots.geo import signed_area
-from hotspots.isolines import compute_isolines, filled_polygons, isolines_geojson, smooth
+from hotspots.isolines import compute_isolines, filled_polygons, isolines_geojson
+from hotspots.smoothing import smooth
 
 E0, N0 = 458128.0275, 5549483.632
 
@@ -121,3 +122,26 @@ def test_tiny_isolated_peaks_at_utm_coordinates(peak):
             for ring in polygon:
                 assert len({tuple(p) for p in ring}) >= 3
                 assert ring[0] == ring[-1]
+
+
+def test_missing_nodes_are_not_contoured():
+    east, north, dose = bump_grid(peak=50.0, width=8.0)
+    dose[25:36, 25:36] = np.nan  # a gap over the peak
+    (with_gap,) = compute_isolines(east, north, dose, (10.0,))
+    assert with_gap.reached
+    for polygon in with_gap.polygons:
+        for ring in polygon:
+            # No vertex lies inside the gap: polygons end at the last measured row/column around it.
+            inside = (
+                (ring[:, 0] > east[25]) & (ring[:, 0] < east[35]) & (ring[:, 1] > north[25]) & (ring[:, 1] < north[35])
+            )
+            assert not inside.any()
+    (full,) = compute_isolines(*bump_grid(peak=50.0, width=8.0), (10.0,))
+    assert with_gap.area_m2 < full.area_m2 - 90  # the 10 x 10 m gap is not counted
+    assert with_gap.nodes_at_or_above == full.nodes_at_or_above - 121
+
+
+def test_all_missing_field_reaches_nothing():
+    axis = np.arange(4.0)
+    (result,) = compute_isolines(axis, axis, np.full((4, 4), np.nan), (1.0,))
+    assert not result.reached and result.polygons == []
