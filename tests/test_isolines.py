@@ -84,3 +84,16 @@ def test_geojson_is_wgs84_with_right_hand_rule():
     centre = back.transform(lon, lat)
     assert centre[0] == pytest.approx(east[30], abs=0.5)
     assert centre[1] == pytest.approx(north[30], abs=0.5)
+
+
+def test_plateau_equal_to_the_level_is_included():
+    axis = np.arange(4.0)
+    (result,) = compute_isolines(axis, axis, np.ones((4, 4)), (1.0,))
+    assert result.reached
+    assert result.area_m2 == pytest.approx(9.0)
+
+
+def test_maximum_equal_to_the_level_is_reached():
+    east, north, dose = bump_grid(peak=9.9)  # peak value 0.1 + 9.9 = 10.0 exactly
+    (result,) = compute_isolines(east, north, dose, (float(dose.max()),))
+    assert result.reached and result.nodes_at_or_above == 1

@@ -17,6 +17,9 @@ from scipy.ndimage import gaussian_filter
 from .geo import feature_collection, polygon_to_lonlat, signed_area, to_lonlat_transformer
 
 
+MIN_RING_AREA_M2 = 1e-6  # drops degenerate rings around a single node that equals the level
+
+
 @dataclass
 class LevelResult:
     level_usv_h: float
@@ -25,7 +28,8 @@ class LevelResult:
 
     @property
     def reached(self) -> bool:
-        return bool(self.polygons)
+        """True when at least one grid node is at or above the level, even if its polygon area is negligible."""
+        return self.nodes_at_or_above > 0
 
     @property
     def area_m2(self) -> float:
@@ -39,18 +43,23 @@ def smooth(dose: np.ndarray, sigma_m: float, step_m: tuple[float, float]) -> np.
 
 
 def filled_polygons(easting: np.ndarray, northing: np.ndarray, dose: np.ndarray, level: float) -> list:
-    """Polygons covering ``dose >= level``. Regions touching the survey edge are closed along the edge."""
+    """Polygons covering ``dose >= level``. Regions touching the survey edge are closed along the edge.
+
+    contourpy fills ``lower < z <= upper``, so the lower bound is moved just below the level to keep nodes that
+    equal it exactly, such as a plateau at the level or a maximum equal to it.
+    """
     top = float(np.max(dose))
     if top < level:
         return []
+    lower = float(np.nextafter(level, -np.inf))
     generator = contour_generator(x=easting, y=northing, z=dose, fill_type=FillType.OuterOffset)
-    points, offsets = generator.filled(level, top + 1.0)
+    points, offsets = generator.filled(lower, top)
     polygons = []
     for pts, offs in zip(points, offsets, strict=True):
         rings = [pts[offs[i] : offs[i + 1]] for i in range(len(offs) - 1)]
-        rings = [r for r in rings if len(r) >= 4]
-        if rings:
-            polygons.append(rings)
+        kept = [r for r in rings if len(r) >= 4 and abs(signed_area(r)) > MIN_RING_AREA_M2]
+        if kept and kept[0] is rings[0]:  # never promote a hole when the outer ring is degenerate
+            polygons.append(kept)
     return polygons
 
 
