@@ -124,3 +124,15 @@ def test_geotiff_no_data_pixels_are_masked(tmp_path, fill, nodata):
     assert raster.missing_pixels == 1
     assert np.isnan(raster.values_usv_h[3, 2])
     assert np.isfinite(np.delete(raster.values_usv_h.ravel(), 3 * 5 + 2)).all()
+
+
+def test_invalid_no_data_tag_is_not_logged(tmp_path, capfd, caplog):
+    frame, dose = survey_frame(ncols=5, nrows=4, step=1.0)
+    frame.to_csv(tmp_path / "data.csv", index=False)
+    write_geotiff(tmp_path / "dose.tif", dose[::-1], ORIGIN, 1.0, nodata="private-secret-value")
+    cfg = _config(tmp_path).input
+    with pytest.raises(DatasetError) as info:
+        load_dose_raster(cfg, load_survey(cfg))
+    captured = capfd.readouterr()
+    for text in (str(info.value), captured.out, captured.err, caplog.text):
+        assert "secret" not in text

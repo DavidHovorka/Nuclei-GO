@@ -8,7 +8,9 @@ southernmost row and column 0 the westernmost column.
 from __future__ import annotations
 
 import io
+import logging
 import re
+import warnings
 import zipfile
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -185,6 +187,20 @@ def _geokeys(page: tifffile.TiffPage) -> dict[int, int]:
     return keys
 
 
+@contextmanager
+def _quiet_tifffile() -> Iterator[None]:
+    """Silence tifffile diagnostics, which can quote raw tag values, while a file is being read."""
+    logger = logging.getLogger("tifffile")
+    was_disabled = logger.disabled
+    logger.disabled = True
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            yield
+    finally:
+        logger.disabled = was_disabled
+
+
 def read_dose_raster(handle: IO[bytes], grid: SurveyGrid) -> DoseRaster:
     """Read a north-up or south-up GeoTIFF in Sv/h and align it to the survey grid.
 
@@ -192,7 +208,7 @@ def read_dose_raster(handle: IO[bytes], grid: SurveyGrid) -> DoseRaster:
     first grid node (as in the provided data) is interpreted as point samples at the grid nodes; the alternative,
     pixel centres shifted by half a pixel, is used only when it is the one that lands on the grid.
     """
-    with tifffile.TiffFile(handle) as tif:
+    with _quiet_tifffile(), tifffile.TiffFile(handle) as tif:
         page = tif.pages[0]
         values = page.asarray().astype(float)
         if values.ndim != 2:
