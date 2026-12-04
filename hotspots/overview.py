@@ -85,10 +85,27 @@ def add_basemap(ax, provider_name: str, crs: str, log: Callable[[str], None]) ->
 
 def stepped_colorbar(fig: Figure, ax, scale: ColorScale, label: str) -> None:
     from matplotlib.cm import ScalarMappable
+    from matplotlib.colors import BoundaryNorm, ListedColormap
 
     cmap, norm = scale.mpl()
-    bar = fig.colorbar(ScalarMappable(norm=norm, cmap=cmap), ax=ax, shrink=0.8, pad=0.02)
-    bar.set_ticks(np.arange(len(scale.bins) - 1) + 0.5, labels=[f"{b:g}" for b in scale.breaks])
+    if len(scale.bins) >= 3 and scale.bins[0].low is None and scale.bins[-1].high is None:
+        colors = list(cmap.colors)
+        inner = colors[1:-1]
+        cmap = ListedColormap(inner).with_extremes(under=colors[0], over=colors[-1])
+        norm = BoundaryNorm(np.arange(len(inner) + 1), len(inner))
+        bar = fig.colorbar(
+            ScalarMappable(norm=norm, cmap=cmap),
+            ax=ax,
+            shrink=0.8,
+            pad=0.02,
+            extend="both",
+            ticks=np.arange(len(scale.breaks)),
+        )
+        bar.set_ticklabels([f"{b:g}" for b in scale.breaks])
+    else:
+        bar = fig.colorbar(ScalarMappable(norm=norm, cmap=cmap), ax=ax, shrink=0.8, pad=0.02)
+        inner_breaks = [b.low for b in scale.bins[1:] if b.low is not None]
+        bar.set_ticks(np.arange(len(inner_breaks)) + 0.5, labels=[f"{b:g}" for b in inner_breaks])
     bar.set_label(label)
 
 

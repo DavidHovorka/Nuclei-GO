@@ -5,8 +5,9 @@ import pytest
 from survey_helpers import ORIGIN
 
 from hotspots import overview
+from hotspots.colors import DOSE_SCALE, ColorBin, ColorScale, level_scale
 from hotspots.dataset import SurveyGrid
-from hotspots.overview import grid_extent, nice_length, plot_overview
+from hotspots.overview import grid_extent, nice_length, plot_overview, stepped_colorbar
 
 PNG = b"\x89PNG\r\n\x1a\n"
 
@@ -113,3 +114,58 @@ def test_centre_coordinates_use_hemisphere_letters(tmp_path, monkeypatch):
     ne_grid = _grid()
     plot_overview(tmp_path / "ne.png", ne_grid, ne_grid.dose_usv_h, "EPSG:3045", None, lambda _: None)
     assert "° N, " in titles[1] and "° E;" in titles[1]
+
+
+def test_stepped_colorbar_uses_pointed_open_ends_for_dose_scale():
+    from matplotlib.backends.backend_agg import FigureCanvasAgg
+    from matplotlib.figure import Figure
+
+    fig = Figure(figsize=(6, 5), layout="constrained")
+    ax = fig.add_subplot()
+    stepped_colorbar(fig, ax, DOSE_SCALE, "H*(10) dose rate [µSv/h]")
+    FigureCanvasAgg(fig)
+    fig.canvas.draw()
+
+    cbar_ax = fig.axes[1]
+    assert list(cbar_ax.get_yticks()) == [0.0, 1.0, 2.0, 3.0, 4.0, 5.0]
+    assert [t.get_text() for t in cbar_ax.get_yticklabels()] == ["0.2", "1", "2", "5", "10", "100"]
+    assert cbar_ax.get_ylim() == (0.0, 5.0)
+    assert len(cbar_ax.patches) == 2
+    assert cbar_ax.patches[0].get_facecolor() == pytest.approx((*(c / 255 for c in DOSE_SCALE.bins[0].rgba[:3]), 1.0))
+    assert cbar_ax.patches[1].get_facecolor() == pytest.approx((*(c / 255 for c in DOSE_SCALE.bins[-1].rgba[:3]), 1.0))
+
+    # ColorScale.mpl() remains unchanged (all 7 bins in the colormap).
+    cmap, norm = DOSE_SCALE.mpl()
+    assert len(cmap.colors) == len(DOSE_SCALE.bins) == 7
+    assert len(norm.boundaries) == 8
+
+
+def test_stepped_colorbar_falls_back_for_short_or_bounded_scales():
+    from matplotlib.backends.backend_agg import FigureCanvasAgg
+    from matplotlib.figure import Figure
+
+    short_scale = level_scale([2.0], "counts/s", 0)
+    fig = Figure(figsize=(6, 5), layout="constrained")
+    ax = fig.add_subplot()
+    stepped_colorbar(fig, ax, short_scale, "net [cps]")
+    FigureCanvasAgg(fig)
+    fig.canvas.draw()
+    cbar_ax = fig.axes[1]
+    assert len(cbar_ax.patches) == 0
+    assert [t.get_text() for t in cbar_ax.get_yticklabels()] == ["2"]
+
+    bounded_scale = ColorScale(
+        unit="u",
+        bins=(
+            ColorBin(0.0, 1.0, (0, 100, 0, 255), "0-1"),
+            ColorBin(1.0, 2.0, (200, 200, 0, 255), "1-2"),
+            ColorBin(2.0, 5.0, (200, 0, 0, 255), "2-5"),
+        ),
+    )
+    fig2 = Figure(figsize=(6, 5), layout="constrained")
+    ax2 = fig2.add_subplot()
+    stepped_colorbar(fig2, ax2, bounded_scale, "bounded")
+    FigureCanvasAgg(fig2)
+    fig2.canvas.draw()
+    assert len(fig2.axes[1].patches) == 0
+    assert [t.get_text() for t in fig2.axes[1].get_yticklabels()] == ["1", "2"]

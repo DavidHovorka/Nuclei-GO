@@ -14,6 +14,7 @@ from hotspots.dataset import SurveyGrid
 from hotspots.isolines import LevelResult
 from hotspots.maps import (
     NuclideMap,
+    _verdict_text,
     auto_levels,
     compute_nuclide_map,
     half_sample_mode,
@@ -271,3 +272,65 @@ def test_nuclide_geojson_polygon_count_matches_emitted_coordinates():
     (feature,) = nuclide_geojson(nmap, "EPSG:3045")["features"]
     assert len(feature["geometry"]["coordinates"]) == 1
     assert feature["properties"]["polygons"] == 1
+
+
+@pytest.mark.parametrize(
+    ("verdict", "expected"),
+    [
+        (NuclideVerdict("Cs-137", True, "auto", 264.04, {}), "present (auto, score 264.0)"),
+        (NuclideVerdict("Co-60", False, "auto", 3.0, {}), "absent (auto, score 3.0)"),
+        (NuclideVerdict("Ir-192", True, "config", 12.34, {}), "present (config, score 12.3)"),
+        (NuclideVerdict("Co-57", False, "config", None, {}), "absent (config)"),
+    ],
+)
+def test_verdict_text_matches_report_wording_and_rounding(verdict, expected):
+    zeros = np.zeros((2, 2))
+    nmap = NuclideMap(
+        name=verdict.name,
+        raw_cps=zeros,
+        excess_cps=zeros,
+        contoured_cps=zeros,
+        baseline_cps=0.0,
+        noise_cps=0.5,
+        smoothing_sigma_m=1.0,
+        levels=[2.0],
+        levels_source="auto",
+        results=[],
+        islands_removed=0,
+        verdict=verdict,
+        scale=level_scale([2.0], "counts/s", 0),
+    )
+    assert _verdict_text(nmap) == expected
+
+
+def test_combined_figure_suptitle_states_origin_and_markers(tmp_path, monkeypatch):
+    from hotspots import overview
+
+    captured = []
+    original_save = overview.save_figure
+
+    def capture(fig, path, dpi):
+        captured.append((fig.get_suptitle(), [ax.get_title() for ax in fig.axes[:2]]))
+        original_save(fig, path, dpi)
+
+    monkeypatch.setattr(overview, "save_figure", capture)
+    grid = _grid()
+    maps = [
+        compute_nuclide_map(grid, _config(), NUCLIDE, _rate(grid, 50.0), NuclideVerdict("Cs-137", True, "auto", 264.0)),
+        compute_nuclide_map(
+            grid,
+            _config(),
+            dataclasses.replace(NUCLIDE, name="Co-60"),
+            _rate(grid, 0.0, seed=3),
+            NuclideVerdict("Co-60", False, "auto", 3.0),
+            1,
+        ),
+    ]
+    plot_nuclide_maps(tmp_path / "maps.png", grid, maps)
+    suptitle, titles = captured[0]
+    lines = suptitle.splitlines()
+    assert len(lines) == 2
+    assert f"E = {ORIGIN[0]:.2f}, N = {ORIGIN[1]:.2f} m" in lines[1]
+    assert "grey =" in lines[1] and "+ =" in lines[1]
+    assert titles[0].startswith("Cs-137: present (auto, score 264.0)\n")
+    assert titles[1].startswith("Co-60: absent (auto, score 3.0)\n")
