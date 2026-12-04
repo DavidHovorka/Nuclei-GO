@@ -17,3 +17,9 @@
 - Keep both files byte-for-byte identical. Apply every instruction change to both files in the same commit.
 - Run `cmp AGENTS.md CLAUDE.md` before committing, pushing, or merging. Resolve any mismatch before proceeding; the GitHub Actions consistency check must pass.
 - Before pushing changes to either instruction file, show the user the full proposed contents and wait for approval to push.
+
+## Build and test
+- Use Python 3.12 or newer in an isolated environment, for example an ignored `.venv`, installed from `requirements-dev.txt`. Keep dependency versions pinned.
+- Before committing code changes, run `ruff check .`, `ruff format --check .`, and `python -m pytest` from the repository root. GitHub Actions runs the same checks.
+- Tests write only to pytest temporary directories and must never modify the provided data in `assignments/`.
+- Generate synthetic datasets into the ignored `synthetic/output/` directory or a temporary directory. Do not commit generated datasets, models, or other large generated files.
