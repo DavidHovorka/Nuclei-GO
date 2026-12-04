@@ -50,14 +50,19 @@ def dose_comparison(grid: SurveyGrid, raster: DoseRaster) -> dict[str, float]:
     """How well the GeoTIFF and the CSV agree; a low correlation hints at a misread orientation."""
     valid = np.isfinite(raster.values_usv_h)
     tif, csv = raster.values_usv_h[valid], grid.dose_usv_h[valid]
-    rel = tif / csv - 1
+    # Statistics that are undefined for this data (constant fields, zero dose) are reported as null.
+    correlation = None
+    if tif.size >= 2 and tif.std() > 0 and csv.std() > 0:
+        correlation = round(float(np.corrcoef(tif, csv)[0, 1]), 4)
+    positive = csv > 0
+    relative_sd = round(float((tif[positive] / csv[positive] - 1).std()), 4) if positive.any() else None
     return {
         "compared_pixels": int(valid.sum()),
         "missing_pixels": raster.missing_pixels,
-        "correlation": round(float(np.corrcoef(tif, csv)[0, 1]), 4),
-        "relative_difference_sd": round(float(rel.std()), 4),
+        "correlation": correlation,
+        "relative_difference_sd": relative_sd,
         "max_csv_uSv_h": round(float(grid.dose_usv_h.max()), 3),
-        "max_geotiff_uSv_h": round(float(tif.max()), 3),
+        "max_geotiff_uSv_h": round(float(tif.max()), 3) if tif.size else None,
     }
 
 

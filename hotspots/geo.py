@@ -52,7 +52,8 @@ def feature_collection(features: list[dict[str, Any]], **members: Any) -> dict[s
 
 
 def write_json(path: Path, document: dict[str, Any]) -> None:
+    # allow_nan=False: NaN and Infinity are not valid JSON and break standard readers. Serializing before opening
+    # the file means a failure never leaves a truncated output behind.
+    text = json.dumps(document, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
     path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("w", encoding="utf-8") as handle:
-        json.dump(document, handle, ensure_ascii=False, separators=(",", ":"))
-        handle.write("\n")
+    path.write_text(text + "\n", encoding="utf-8")
