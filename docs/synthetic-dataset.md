@@ -88,7 +88,9 @@ Scéna je soubor JSON. Příklad:
 | `allow_large` | ne | nutné pro mřížky nad 5 milionů bodů |
 | `description` | ne | volný popis |
 
-Zdroj má `nuclide` (`Cs-137` nebo `Co-60`), volitelně `strength` (1 = síla zdroje v poskytnutých datech) a polohu právě jedním ze tří způsobů: `x_m`/`y_m` (offset od počátku mřížky v metrech), `e`/`n` (EPSG:3045) nebo `lat`/`lon` (WGS 84). Zdroj může ležet i mimo mřížku. Neznámé klíče, neplatné hodnoty a nepodporované radionuklidy se odmítnou s chybou ještě před zápisem jakéhokoli souboru. Pro místa mimo rozsah platnosti EPSG:3045 (12° až 18° v. d.) se vypíše varování.
+Zdroj má `nuclide` (`Cs-137` nebo `Co-60`; název musí mít tvar jako `Cs-137`), volitelně `strength` (1 = síla zdroje v poskytnutých datech) a polohu právě jedním ze tří způsobů: `x_m`/`y_m` (offset od počátku mřížky v metrech), `e`/`n` (EPSG:3045) nebo `lat`/`lon` (WGS 84). Zdroj může ležet i mimo mřížku. Neznámé klíče, neplatné hodnoty, souřadnice mimo rozsah a nepodporované radionuklidy se odmítnou s chybou ještě před zápisem jakéhokoli souboru. Odmítne se i krok tak jemný, že by ho desetimístný formát souřadnic v CSV nedokázal zachovat. Pro místa mimo rozsah platnosti EPSG:3045 (12° až 18° v. d.) se vypíše varování.
+
+Chybová hlášení nikdy neobsahují zadané hodnoty, souřadnice, názvy ani obsah souborů. Místo názvu souboru uvádějí jeho pořadí, například `scene file 2 of 10`. Při generování více scén se před zápisem ověří, že se výstupní adresáře nepřekrývají a že jsou prázdné (pokud není zadáno `--overwrite`).
 
 ## Sada scénářů
 
@@ -117,8 +119,8 @@ dávka(bod) = pozadí_dávky + Σ síla_k · D_nuklid(vzdálenost_k)
 ```
 
 1. **Učení:** jádra `K` (střední spektrum) a `D` (dávka) pro Co-60 a Cs-137 a konstantní pozadí se odhadnou z poskytnutého datasetu lineární metodou nejmenších čtverců. Polohy referenčních zdrojů jsou v `synthetic/reference.json`; byly zpřesněny minimalizací χ² fitu. Do 20 m je jádro po částech lineární v uzlech 0, 0,5, 1, … 20 m. Dál klesá podle pevného průběhu `exp(−μr) / (r² + h²)` (μ = 0,009 m⁻¹, h = 2 m), bez něhož by se konstantní posun přeléval mezi pozadím a jádry.
-2. **Uzly bez dat:** spektrální uzel, na který připadá méně než zhruba dvě spektra (typicky do 1 m od středu zdroje), převezme hodnotu nejbližšího dobře podloženého uzlu. Dávka je hladká, proto se odhaduje ve všech uzlech.
-3. **Monotonie:** od 1 m dál nesmí jádro se vzdáleností růst. Vynucuje se zvlášť v pásmech po 48 keV izotonickou regresí (pool adjacent violators), která šum průměruje, místo aby ho ořezávala. Po úpravě každého jádra se pozadí a ostatní jádra jednou přepočítají, aby převzala, co upravené jádro dřív vysvětlovalo. Bez tohoto kroku vznikaly kolem přesunutých zdrojů falešné prstence ve vzdálenosti asi 20 m.
+2. **Uzly bez dat:** spektrální uzel, na který připadá méně než zhruba dvě spektra (typicky do 1 m od středu zdroje), se ve fitu sváže s nejbližším dobře podloženým uzlem, takže oba sdílí jeden koeficient a jeho měření se ve fitu dál uplatní. Dávka je hladká, proto se odhaduje ve všech uzlech.
+3. **Monotonie a nezápornost:** od 1 m dál nesmí jádro se vzdáleností růst. Vynucuje se zvlášť v pásmech po 48 keV izotonickou regresí (pool adjacent violators), která šum průměruje, místo aby ho ořezávala. Záporné kanály způsobené šumem se vynulují a součet pásma se rozdělí mezi kladné kanály, takže výsledné spektrum se nikdy neořezává a pravda v `truth/` přesně odpovídá vzorkovaným středním hodnotám. Po úpravě každého jádra se pozadí a ostatní jádra jednou přepočítají, aby převzala, co upravené jádro dřív vysvětlovalo. Bez tohoto kroku vznikaly kolem přesunutých zdrojů falešné prstence ve vzdálenosti asi 20 m.
 4. **Šum jako u originálu:** `počty = 6 · Poisson(μ / 6)` a dávka s multiplikativním Gaussovým šumem. Faktor 6 i úroveň šumu dávky (3,92 %) se měří z dat, ne zadávají napevno. GeoTIFF dostane vlastní nezávislou realizaci šumu dávky.
 
 ## Ověření
@@ -127,29 +129,29 @@ dávka(bod) = pozadí_dávky + Σ síla_k · D_nuklid(vzdálenost_k)
 
 | Kontrola | Výsledek |
 | --- | --- |
-| χ²/stupeň volnosti spekter (30 až 1600 keV, rozptyl 6μ) | 1,035 |
-| z-skóre v okně Co-60 (1110 až 1400 keV), průměr / směrodatná odchylka | −0,05 / 1,00 |
-| z-skóre v okně K-40 (1400 až 1520 keV) | −0,01 / 1,00 |
-| z-skóre v okně Cs-137 (635 až 695 keV) | −0,15 / 1,92, chyba modelu na okraji disku |
+| χ²/stupeň volnosti spekter (30 až 1600 keV, rozptyl 6μ) | 1,030 |
+| z-skóre v okně Co-60 (1110 až 1400 keV), průměr / směrodatná odchylka | −0,03 / 1,00 |
+| z-skóre v okně K-40 (1400 až 1520 keV) | −0,02 / 1,00 |
+| z-skóre v okně Cs-137 (635 až 695 keV) | −0,17 / 1,92, chyba modelu na okraji disku |
 | relativní reziduum dávky | 4,1 % (šum 3,9 % plus chyba modelu) |
 
 **Replika** původní scény (`replica.json`) v porovnání s poskytnutými daty:
 
 | Vlastnost | Poskytnutá data | Replika |
 | --- | ---: | ---: |
-| H10 medián / 99. percentil / maximum (µSv/h) | 0,2625 / 7,54 / 49,59 | 0,2623 / 7,49 / 52,05 |
+| H10 medián / 99. percentil / maximum (µSv/h) | 0,2625 / 7,54 / 49,59 | 0,2623 / 7,49 / 52,49 |
 | bodů ≥ 1 µSv/h / ≥ 10 µSv/h | 1311 / 22 | 1310 / 22 |
-| medián celkového počtu impulzů | 74 592 | 73 900 |
+| medián celkového počtu impulzů | 74 592 | 73 830 |
 | všechny počty násobkem 6 | ano | ano |
 | kanálů nulových ve všech spektrech | 189 | 189 |
-| korelace celkové četnosti a H10 | 0,641 | 0,638 |
+| korelace celkové četnosti a H10 | 0,641 | 0,637 |
 | poloha píku Cs-137 / K-40 (keV) | 667,3 / 1459,8 | 667,3 / 1459,8 |
 | relativní rozdíl GeoTIFF a CSV | 5,55 % | 5,58 % |
-| velikost CSV | 27 430 585 B | 27 426 709 B |
+| velikost CSV | 27 430 585 B | 27 426 022 B |
 
 **Nezávislá kontrola GeoTIFFu přes GDAL 3.12** (rasterio): syntetické rastry mají stejný souřadnicový systém, stejnou orientaci jihem nahoru, stejné hranice a nejteplejší pixel na stejném místě jako originál.
 
-**Automatické testy:** 60 testů (`pytest`) pokrývá jádra a monotonii, validaci scén, formát souborů, determinismus a nezávislost na velikosti bloků, GeoTIFF, `truth.json`, CLI a věrnost vůči poskytnutým datům. Testy a `ruff` běží v GitHub Actions ([`.github/workflows/tests.yml`](../.github/workflows/tests.yml)) a lokálně prošly na Pythonu 3.12 i 3.14, včetně čisté instalace z archivu repozitáře.
+**Automatické testy:** 87 testů (`pytest`) pokrývá jádra, monotonii a nezápornost, fit se svázanými uzly, validaci scén, formát souborů, determinismus a nezávislost na velikosti bloků, GeoTIFF, `truth.json`, CLI, chybová hlášení bez zadaných hodnot a věrnost vůči poskytnutým datům. Kód navíc prošel dvěma nezávislými revizemi (model a statistika; vstupy, výstupy a CLI) a všechny nalezené chyby mají regresní testy. Testy a `ruff` běží v GitHub Actions ([`.github/workflows/tests.yml`](../.github/workflows/tests.yml)) a lokálně prošly na Pythonu 3.12 i 3.14, včetně čisté instalace z archivu repozitáře.
 
 ## Libovolné místo a velikost plochy
 
@@ -168,7 +170,7 @@ U velkých ploch je vhodné zvážit větší krok, protože s takovým objemem 
 - **Jen Cs-137, Co-60 a pozadí.** Co-57 a Ir-192 v poskytnutých datech nejsou, takže jejich jádra se z dat naučit nedají.
 - **Pevný tvar zdroje:** každý zdroj Cs-137 je stejný disk o poloměru asi 5 m, jen jinak silný. Bodový nebo liniový zdroj Cs-137 tímto způsobem nevznikne.
 - **Okraj disku Cs-137:** v okně Cs-137 zůstává chyba modelu asi 5 % ve vzdálenosti 3 až 8 m od středu (směrodatná odchylka z-skóre 1,9 místo 1).
-- **Vzdálenost nad 50 m:** pevný fyzikální ocas tam nadhodnocuje četnost asi o 1,5 až 2 % a dávku asi o 1 %. Do 50 m souhlasí model s daty na ±0,5 %.
+- **Vzdálenost nad 20 m:** pevný fyzikální ocas mezi 20 a 50 m mírně podhodnocuje nízkoenergetickou četnost (o 0,5 až 0,7 %) a nad 50 m ji nadhodnocuje asi o 1,5 až 2 % (dávku asi o 1 %). Medián celkového počtu impulzů repliky proto vychází asi o 1 % nižší než v originálu. Do 20 m souhlasí model s daty na ±0,5 %.
 - **Konstantní pozadí:** prostorové změny přírodního pozadí a lineární útvar kolem 375 keV se nemodelují.
 - **Nekonzistence originálu se přenáší:** Co-60 má stejně jako v poskytnutých datech velmi nízkou četnost vzhledem k dávce (viz [anomálie 1](dataset.md#1-centrální-hotspot-vysoká-dávka-téměř-žádné-impulzy)).
 - **Riziko „učení na test“:** syntetická data věrně napodobují *tento* dataset. Skrytý dataset vznikl původním generátorem, který může obsahovat jevy, jež z poskytnutých dat nevidíme. Syntetická data proto ověřují robustnost a správnost implementace, ne fyzikální správnost metody.
