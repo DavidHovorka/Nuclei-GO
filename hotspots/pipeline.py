@@ -7,6 +7,8 @@ Steps share data only through :class:`Context`, whose properties load or compute
 ``ctx.grid``         survey grid (:class:`~hotspots.dataset.SurveyGrid`), missing nodes marked by ``grid.valid``
 ``ctx.raster``       GeoTIFF aligned to the grid, or ``None`` (not configured, or unusable with ``dose.source: csv``)
 ``ctx.dose``         dose rate field of ``dose.source`` in uSv/h, unsmoothed, NaN where missing
+``ctx.net_rate(n)``  net count rate of nuclide ``n`` (:class:`~hotspots.spectra.NetRate`)
+``ctx.verdicts``     presence verdicts by nuclide name (:mod:`hotspots.verdicts`)
 
 Planned steps, in run order (names reserved; only ``isolines`` exists so far):
 
@@ -31,6 +33,8 @@ from .dataset import DatasetError, DoseRaster, SurveyGrid, load_dose_raster, loa
 from .geo import write_json
 from .isolines import compute_isolines, isolines_geojson
 from .smoothing import smooth
+from .spectra import NetRate, nuclide_net_rate
+from .verdicts import NuclideVerdict, compute_verdicts
 
 
 @dataclass
@@ -42,6 +46,8 @@ class Context:
     _grid: SurveyGrid | None = None
     _raster: DoseRaster | None = None
     _raster_loaded: bool = False
+    _net_rates: dict[str, NetRate] = field(default_factory=dict)
+    _verdicts: dict[str, NuclideVerdict] | None = None
     summary: dict[str, Any] = field(default_factory=dict)
 
     @property
@@ -81,6 +87,20 @@ class Context:
                 raise DatasetError("GeoTIFF has no-data pixels; set dose.source to csv")
             return raster.values_usv_h
         return self.grid.dose_usv_h
+
+    def net_rate(self, name: str) -> NetRate:
+        """Net count rate of the configured nuclide ``name`` (sum of its windows), cached."""
+        if name not in self._net_rates:
+            self._net_rates[name] = nuclide_net_rate(self.grid, self.config.nuclide(name), self.config.spectrum)
+        return self._net_rates[name]
+
+    @property
+    def verdicts(self) -> dict[str, NuclideVerdict]:
+        """Presence verdict of every configured nuclide, in configuration order (see :mod:`hotspots.verdicts`)."""
+        if self._verdicts is None:
+            rates = {n.name: self.net_rate(n.name) for n in self.config.nuclides}
+            self._verdicts = compute_verdicts(self.grid, self.config, rates)
+        return self._verdicts
 
 
 def dose_comparison(grid: SurveyGrid, raster: DoseRaster) -> dict[str, float]:
