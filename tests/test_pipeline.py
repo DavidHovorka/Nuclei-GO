@@ -4,6 +4,7 @@ import dataclasses
 import json
 from pathlib import Path
 
+import numpy as np
 import pytest
 from pyproj import Transformer
 
@@ -180,3 +181,25 @@ def test_survey_with_missing_points_runs_end_to_end(tmp_path):
     assert main(["--config", str(tmp_path / "config.yaml")]) == 0
     summary = json.loads((tmp_path / "results" / "isolines_total_summary.json").read_text())
     assert summary["missing_grid_nodes"] == 5
+
+
+def test_provided_dataset_context_and_verdicts():
+    cfg = load_config(ROOT / "config.yaml")
+    from hotspots.pipeline import Context
+
+    ctx = Context(cfg, log=lambda _: None)
+    assert [n.name for n in cfg.nuclides] == ["Cs-137", "Co-60", "Co-57", "Ir-192"]
+    rate = ctx.net_rate("Co-60")
+    assert ctx.net_rate("Co-60") is rate  # cached
+    # Co-60 near the centre of the site, far above the per-point noise.
+    assert rate.cps[48:53, 48:53].mean() > 10 and np.nanmedian(rate.sigma_cps) < 1
+    verdicts = ctx.verdicts
+    assert list(verdicts) == ["Cs-137", "Co-60", "Co-57", "Ir-192"]
+    assert {name: v.present for name, v in verdicts.items()} == {
+        "Cs-137": True,
+        "Co-60": True,
+        "Co-57": False,
+        "Ir-192": False,
+    }
+    assert all(v.method == "auto" for v in verdicts.values())
+    json.dumps([v.details for v in verdicts.values()], allow_nan=False)
