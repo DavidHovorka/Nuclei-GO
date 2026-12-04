@@ -1,253 +1,251 @@
-# HackFJFI 2026 Task 4
+# HackFJFI 2026 – Úloha 4
 
-**Show Me the Hotspots!**
+**Ukažte mi hotspoty!**
 
-**Visualizing results of a gamma-spectrometric survey using augmented reality**
+**Vizualizace výsledků gama-spektrometrického průzkumu pomocí rozšířené reality**
 
-## Long story short
+## Stručně
 
-We can't see ionizing radiation, but we can measure and visualize its effects. The goal of this task is to provide a tool for presenting data from a gamma-spectrometric survey using augmented reality.
+Ionizující záření nevidíme, ale můžeme měřit a vizualizovat jeho účinky. Cílem této úlohy je vytvořit nástroj pro prezentaci dat z gama-spektrometrického průzkumu pomocí rozšířené reality (AR).
 
-## Introduction
+## Úvod
 
-Our story starts at a brownfield, near the ruins of a once-famous factory where, word has it, radionuclide sources were used abundantly, but all the details are lost in time. Your colleagues spent days surveying the site in detail, mapping a 100 × 100 m area with a portable 2" NaI(Tl) spectrometer. The ambient dose equivalent rate (Ḣ*(10)) and an energy spectrum were recorded for three minutes at each point of a 1 m grid. The dataset is ready, and it's clear that the results are a bit out of the ordinary.
+Náš příběh začíná na brownfieldu, u trosek kdysi slavné továrny, kde se prý hojně používaly radionuklidové zdroje, ale všechny podrobnosti se ztratily v čase. Vaši kolegové strávili dny podrobným průzkumem lokality a zmapovali plochu 100 × 100 m přenosným 2" spektrometrem NaI(Tl). V každém bodě mřížky s krokem 1 m se tři minuty zaznamenával příkon prostorového dávkového ekvivalentu (Ḣ*(10)) a energetické spektrum. Data jsou připravená a je jasné, že výsledky jsou poněkud neobvyklé.
 
-Now you stand there with a representative of the developer, the construction crew foreman and a safety inspector, and they speak with one voice: "Show us the hotspots! Show us where it is safe to work and what's off limits for now!"
+Teď tam stojíte se zástupcem developera, mistrem stavební čety a bezpečnostním inspektorem a ti jednohlasně říkají: „Ukažte nám hotspoty! Ukažte nám, kde je bezpečné pracovat a kam se zatím nesmí!“
 
-Your task is to turn the raw data into an augmented reality visualization that everyone can understand. Anyone with a GPS phone or tablet should be able to walk the site and see where the
-measured values are high and which radionuclide causes them. Build it as an **open-source, reusable**
-tool that the next survey team can run on their own data.
+Vaším úkolem je převést surová data do vizualizace v rozšířené realitě, které porozumí každý. Kdokoli s telefonem nebo tabletem s GPS by měl mít možnost projít lokalitu a vidět, kde jsou naměřené hodnoty vysoké a který radionuklid je způsobuje. Vytvořte ji jako **open-source, znovupoužitelný** nástroj, který si další průzkumný tým může spustit na vlastních datech.
 
-## What you get
+## Co dostanete
 
-`Dataset.zip` contains:
+`Dataset.zip` obsahuje:
 
-| File                    | Content                                                                                   |
+| Soubor                  | Obsah                                                                                     |
 | :---------------------- | :---------------------------------------------------------------------------------------- |
-| `Complete_dose_map.tif` | GeoTIFF, single band: raw H*(10) rate at the grid points, in Sv/h                         |
-| `Hackathon_data.csv`    | CSV data                                                                                  |
-| `readme.txt`            | Describing the CSV file structure                                                         |
+| `Complete_dose_map.tif` | GeoTIFF, jedno pásmo: surový příkon H*(10) v bodech mřížky, v Sv/h                        |
+| `Hackathon_data.csv`    | data ve formátu CSV                                                                       |
+| `readme.txt`            | popis struktury souboru CSV                                                               |
 
-### Data details
+### Podrobnosti o datech
 
-- **Coordinates:** `X` and `Y` are easting and northing in metres, **EPSG:3045** (ETRS89 / UTM zone 33N).
-  The GeoTIFF uses the same CRS.
-- **Units:** `H10` and the GeoTIFF are in **Sv/h** (1 µSv/h = 10⁻⁶ Sv/h). Spectra are counts per channel.
-- **Energy calibration:** column `ch_N` (N = 0 … 1023) covers **3N to 3N + 3 keV**. The first channel
-  is 0–3 keV, the calibration gives the lower edge, and there is no offset. The spectrum covers 0–3072 keV.
-- **Height:** all measurements were taken 1.05 m above the surface.
-- **Grid:** the points form a regular grid. Take its spacing from the data, do not hard-code it.
-- **Detector:** 2" × 2" NaI(Tl), energy resolution ~7 % FWHM at 662 keV.
+- **Souřadnice:** `X` a `Y` jsou východní a severní souřadnice v metrech, **EPSG:3045** (ETRS89 / UTM zóna 33N).
+  GeoTIFF používá stejný souřadnicový systém.
+- **Jednotky:** `H10` a GeoTIFF jsou v **Sv/h** (1 µSv/h = 10⁻⁶ Sv/h). Spektra jsou počty impulzů na kanál.
+- **Energetická kalibrace:** sloupec `ch_N` (N = 0 … 1023) pokrývá **3N až 3N + 3 keV**. První kanál
+  je 0–3 keV, kalibrace udává dolní okraj a nemá žádný offset. Spektrum pokrývá 0–3072 keV.
+- **Výška:** všechna měření byla provedena 1,05 m nad povrchem.
+- **Mřížka:** body tvoří pravidelnou mřížku. Její krok vezměte z dat, nezadávejte ho napevno.
+- **Detektor:** 2" × 2" NaI(Tl), energetické rozlišení ~7 % FWHM při 662 keV.
 
-## What you build
+## Co vytvoříte
 
-An open-source toolchain made of two parts that talk to each other through plain files.
+Open-source sadu nástrojů ze dvou částí, které spolu komunikují přes obyčejné soubory.
 
-The first part analyses the input files and writes its outputs as plain files in well-documented formats (GeoJSON, GeoTIFF, KMZ). A Jupyter notebook with Python code and Markdown comment cells is highly recommended.
+První část analyzuje vstupní soubory a zapisuje výstupy jako obyčejné soubory v dobře zdokumentovaných formátech (GeoJSON, GeoTIFF, KMZ). Velmi doporučujeme Jupyter notebook s kódem v Pythonu a komentářovými buňkami v Markdownu.
 
-The second part shows the data to the user in an AR environment on a GPS-equipped phone or tablet on site.
+Druhá část zobrazuje data uživateli v prostředí AR na telefonu nebo tabletu s GPS přímo na místě.
 
-This split lets a team work in parallel: the physicists work on the spectra while the coders build
-the AR side. Agree on the file formats in `results/` early (see [What to submit](#what-to-submit)).
+Toto rozdělení umožňuje týmu pracovat paralelně: fyzici pracují na spektrech, zatímco programátoři staví
+AR část. Na formátech souborů v `results/` se dohodněte včas (viz [Co odevzdat](#co-odevzdat)).
 
-For displaying the results you may use freely available third-party software (for example an
-existing AR or GIS app that can show GeoJSON or GeoTIFF layers). A solution that needs **no additional
-software** beyond your own (for example a web app running in the phone's browser) is preferred, and
-the jury takes this into account in Levels 4 and 5.
+K zobrazení výsledků můžete použít volně dostupný software třetích stran (například
+existující AR nebo GIS aplikaci, která umí zobrazit vrstvy GeoJSON nebo GeoTIFF). Upřednostňuje se řešení, které nepotřebuje **žádný další
+software** kromě vašeho vlastního (například webová aplikace běžící v prohlížeči telefonu), a
+porota to zohledňuje v úrovních 4 a 5.
 
-## Levels
+## Úrovně
 
-Solve them in order or in parallel. Each level has a **milestone** you can show and a
-**deliverable** we can check. Points add up to 100: **40 for analysis, 30 for AR, 30 for open
-source, documentation and re-runability**.
+Řešte je postupně nebo paralelně. Každá úroveň má **milník**, který můžete ukázat, a
+**výstup**, který můžeme zkontrolovat. Body dávají dohromady 100: **40 za analýzu, 30 za AR, 30 za open
+source, dokumentaci a opakovatelnost spuštění**.
 
-### Analysis (40 pts)
+### Analýza (40 b.)
 
-#### Level 0 — Rough overview *(5 pts)*
+#### Úroveň 0 — Hrubý přehled *(5 b.)*
 
-Load the data and visually inspect the GeoTIFF on a 2D web map, in QGIS or in a tool of your choice,
-over an OpenStreetMap or aerial basemap.
+Načtěte data a vizuálně prohlédněte GeoTIFF na 2D webové mapě, v QGIS nebo v nástroji podle vlastní volby,
+nad podkladovou mapou OpenStreetMap nebo leteckým snímkem.
 
-- **Milestone:** you have a rough idea of the data to be processed.
-- **Deliverable:** `results/rough.png`, a screenshot of the H*(10) raster sitting on the map at the right place.
+- **Milník:** máte hrubou představu o datech, která budete zpracovávat.
+- **Výstup:** `results/rough.png`, snímek obrazovky s rastrem H*(10) umístěným na mapě na správném místě.
 
-#### Level 1 — Contour lines *(10 pts)*
+#### Úroveň 1 — Vrstevnice *(10 b.)*
 
-Build isolines of the H*(10) rate ("isodoses") at **1, 10 and 100 µSv/h (or any you find suitable)**, for each level that is
-present in the data, and state which levels are not reached. Interpolate and smooth if it helps, but
-**justify the choice**. Smoothing reduces noise, but it also lowers hot-spot maxima, so a contour
-present in the raw data can shrink or disappear after smoothing.
+Sestrojte izolinie příkonu H*(10) („izodózy“) na úrovních **1, 10 a 100 µSv/h (nebo jiných, které uznáte za vhodné)** pro každou úroveň,
+která se v datech vyskytuje, a uveďte, které úrovně dosaženy nejsou. Pokud to pomůže, interpolujte a vyhlazujte, ale
+**svou volbu zdůvodněte**. Vyhlazení snižuje šum, ale zároveň snižuje maxima hotspotů, takže izolinie
+přítomná v surových datech se po vyhlazení může zmenšit nebo zmizet.
 
-- **Milestone:** a map with the isolines over the raster.
-- **Deliverable:** `results/isolines_total.geojson` (polygons, property `level_uSv_h`). KMZ or GeoTIFF are acceptable as well.
+- **Milník:** mapa s izoliniemi nad rastrem.
+- **Výstup:** `results/isolines_total.geojson` (polygony, vlastnost `level_uSv_h`). Přijatelné jsou i KMZ nebo GeoTIFF.
 
-#### Level 2 — What's there that should not be? *(10 pts)*
+#### Úroveň 2 — Co je tam, co by tam být nemělo? *(10 b.)*
 
-Sum all spectra into a **summary spectrum** for the whole area. Find the photopeaks, define
-**energy windows** and decide which radionuclides are present. [InterSpec](https://github.com/sandialabs/InterSpec)
-(free, open source) is a good companion here.
+Sečtěte všechna spektra do **sumárního spektra** pro celou plochu. Najděte fotopíky, definujte
+**energetická okna** a rozhodněte, které radionuklidy jsou přítomny. [InterSpec](https://github.com/sandialabs/InterSpec)
+(zdarma, open source) je zde dobrým pomocníkem.
 
-Candidates (each one may or may not be present in the data):
+Kandidáti (každý může, ale nemusí být v datech přítomen):
 
-| Nuclide | Main gamma lines (keV)            |
+| Nuklid  | Hlavní gama linie (keV)           |
 | :------ | :-------------------------------- |
-| Co-57   | 122.1, 136.5                      |
-| Co-60   | 1173.2, 1332.5                    |
-| Cs-137  | 661.7                             |
-| Ir-192  | 296.0, 308.5, 316.5, 468.1        |
+| Co-57   | 122,1; 136,5                      |
+| Co-60   | 1173,2; 1332,5                    |
+| Cs-137  | 661,7                             |
+| Ir-192  | 296,0; 308,5; 316,5; 468,1        |
 
-The simulated field includes natural background, so you will also see lines of natural radionuclides such as K-40 and the U-238 and Th-232 decay series. They need not be reported or evaluated.
+Simulované pole zahrnuje přírodní pozadí, takže uvidíte i linie přírodních radionuklidů, jako je K-40, a rozpadových řad U-238 a Th-232. Ty není nutné uvádět ani vyhodnocovat.
 
-- **Milestone:** a plot of the summary spectrum with identified peaks labelled.
-- **Deliverables:** `results/summary_spectrum.png`, and `results/nuclides.md` with your verdict on the presence of each nuclide and comments on the evaluation approach used.
+- **Milník:** graf sumárního spektra s označenými identifikovanými píky.
+- **Výstupy:** `results/summary_spectrum.png` a `results/nuclides.md` s vaším verdiktem o přítomnosti každého nuklidu a komentáři k použitému postupu vyhodnocení.
 
-#### Level 3 — Un-mixing the field *(15 pts)*
+#### Úroveň 3 — Rozplétání pole *(15 b.)*
 
-For each identified radionuclide, compute the **net count rate** in its photopeak window at every grid
-point. Preferably, remove the continuum under the peak (using windows on each side, or your own method) and map
-the result.
+Pro každý identifikovaný radionuklid spočítejte v každém bodě mřížky **čistou četnost** v okně jeho fotopíku.
+Nejlépe odstraňte kontinuum pod píkem (pomocí oken na obou stranách nebo vlastní metodou) a výsledek
+zmapujte.
 
-- **Milestone:** one map per nuclide.
-- **Deliverables:** `results/maps/<nuclide>_cps.geojson`, KMZ or GeoTIFF, visualized with levels of your choice.
+- **Milník:** jedna mapa pro každý nuklid.
+- **Výstupy:** `results/maps/<nuclide>_cps.geojson`, KMZ nebo GeoTIFF, vizualizované s úrovněmi podle vaší volby.
 
-### Augmented reality (30 pts)
+### Rozšířená realita (30 b.)
 
-#### Level 4 — Tabletop 3D demonstration *(5 pts)*
+#### Úroveň 4 — Stolní 3D demonstrace *(5 b.)*
 
-Find a way to show the results (GeoTIFF, GeoJSON or KMZ files) overlaid on terrain and an orthophoto in 3D.
+Najděte způsob, jak zobrazit výsledky (soubory GeoTIFF, GeoJSON nebo KMZ) ve 3D nad terénem a ortofotem.
 
-- **Milestone:** a lab demonstration.
-- **Deliverable:** `results/tabletop.mp4` recording of the tabletop demonstration.
+- **Milník:** laboratorní demonstrace.
+- **Výstup:** `results/tabletop.mp4`, záznam stolní demonstrace.
 
-#### Level 5 — AR on the real site *(25 pts)*
+#### Úroveň 5 — AR na skutečné lokalitě *(25 b.)*
 
-Provide a way to show the results on site using AR, with placement and orientation locked to GPS and compass.
-The user should be able to walk around the real site and look at the measured data: the GeoTIFF, the contours and the per-radionuclide contours or maps.
+Zajistěte zobrazení výsledků na místě pomocí AR, s umístěním a orientací svázanými s GPS a kompasem.
+Uživatel by měl mít možnost procházet skutečnou lokalitu a prohlížet naměřená data: GeoTIFF, izolinie a izolinie nebo mapy pro jednotlivé radionuklidy.
 
-You may relocate the data to a more convenient place (see [Demonstration](#demonstration)).
+Data můžete přesunout na vhodnější místo (viz [Demonstrace](#demonstrace)).
 
-### Open source, documentation and re-runability (30 pts)
+### Open source, dokumentace a opakovatelnost spuštění (30 b.)
 
-The solution should be reusable, preferably enabling us to test it by **running it ourselves on a second, unseen
-dataset**.
+Řešení by mělo být znovupoužitelné, nejlépe tak, abychom ho mohli otestovat **vlastním spuštěním na druhém, neznámém
+datasetu**.
 
-| Part | Points | What we want |
+| Část | Body | Co chceme |
 | --- | --- | --- |
-| Open source | 5 | licences as in [Rules](#rules), clean repository (no secrets, no large generated files committed, credits for reused code) |
-| Documentation | 10 | A stranger can install and run everything from your README alone; methods for each level explained, with figures |
-| Re-runability | 15 | One command runs the whole analysis from a config file; the hidden dataset works without code edits; the AR viewer loads the new results without a rebuild |
+| Open source | 5 | licence podle [Pravidel](#pravidla), čistý repozitář (žádné tajné údaje, žádné velké generované soubory v commitech, uvedení autorů převzatého kódu) |
+| Dokumentace | 10 | Cizí člověk dokáže vše nainstalovat a spustit jen podle vašeho README; metody každé úrovně jsou vysvětleny, s obrázky |
+| Opakovatelnost | 15 | Jeden příkaz spustí celou analýzu z konfiguračního souboru; skrytý dataset funguje bez úprav kódu; AR prohlížeč načte nové výsledky bez nového sestavení |
 
-Nuclide identification may stay a manual step (e.g. in InterSpec). On the hidden dataset your
-pipeline then simply processes the windows of the nuclides listed in the config, and we check the
-resulting maps and isolines. Automatic identification is optional.
+Identifikace nuklidů může zůstat ručním krokem (např. v InterSpecu). Na skrytém datasetu pak vaše
+pipeline jednoduše zpracuje okna nuklidů uvedených v konfiguraci a my zkontrolujeme
+výsledné mapy a izolinie. Automatická identifikace je volitelná.
 
-## What to submit
+## Co odevzdat
 
-A public Git repository with:
+Veřejný Git repozitář obsahující:
 
 ```text
-README.md          install, run, use; methods for each level you solved
-LICENSE            MIT for code; CC BY-SA 4.0 for docs and results (see Rules)
-AI_USE.md          declaration of AI use (see Rules)
-config.*           all dataset-specific settings (input paths, levels, relocation transform)
-requirements.txt   or environment.yml / Dockerfile, with pinned versions
-results/           deliverables of Levels 0–4 for the provided dataset
-demo/              link to the on-site video of Level 5 (see Demonstration)
+README.md          instalace, spuštění, použití; metody pro každou vyřešenou úroveň
+LICENSE            MIT pro kód; CC BY-SA 4.0 pro dokumentaci a výsledky (viz Pravidla)
+AI_USE.md          prohlášení o použití AI (viz Pravidla)
+config.*           všechna nastavení specifická pro dataset (vstupní cesty, úrovně, transformace přesunu)
+requirements.txt   nebo environment.yml / Dockerfile, s pevnými verzemi
+results/           výstupy úrovní 0–4 pro poskytnutý dataset
+demo/              odkaz na video z lokality pro úroveň 5 (viz Demonstrace)
 ```
 
-Keep `results/tabletop.mp4` short and small; if it is large, put it online and link it from `demo/` instead.
+`results/tabletop.mp4` udržujte krátké a malé; pokud je velké, nahrajte ho online a odkažte na něj z `demo/`.
 
-**Results shall be in the original coordinates**, even if you relocated
-the site for the demo. That keeps grading against the ground truth simple.
+**Výsledky musí být v původních souřadnicích**, i když jste lokalitu pro demonstraci
+přesunuli. Hodnocení vůči skutečnosti je tak jednoduché.
 
-## How we evaluate
+## Jak hodnotíme
 
-| Part | Points | How we check |
+| Část | Body | Jak kontrolujeme |
 | --- | --- | --- |
-| L0 Rough overview | 5 | the raster sits at the right place on the map |
-| L1 Contour lines | 10 | overlap (IoU) of your polygons with the ground-truth isolines; justification of smoothing |
-| L2 What's there that should not be? | 10 | present/absent verdicts vs truth (a wrong "present" costs as much as a miss); sensible windows and approach |
-| L3 Un-mixing the field | 15 | per-nuclide maps vs truth (hot-spot positions, shape); continuum subtraction |
-| **Analysis** | **40** | |
-| L4 Tabletop 3D demonstration | 5 | results shown in 3D over terrain and orthophoto, in the right place |
-| L5 AR on the real site | 25 | placement and orientation locked to GPS and compass and stable while walking; all layers (GeoTIFF, contours, per-nuclide maps) viewable; usability |
-| **Augmented reality** | **30** | |
-| Open source | 5 | licence, repository hygiene |
-| Documentation | 10 | we follow your README and nothing else |
-| Re-runability | 15 | hidden dataset: runs, gives correct results, shows up in the AR viewer |
-| **Open source, docs, re-runability** | **30** | |
-| **Total** | **100** | |
+| Ú0 Hrubý přehled | 5 | rastr leží na mapě na správném místě |
+| Ú1 Vrstevnice | 10 | překryv (IoU) vašich polygonů se skutečnými izoliniemi; zdůvodnění vyhlazení |
+| Ú2 Co je tam, co by tam být nemělo? | 10 | verdikty přítomen/nepřítomen vůči skutečnosti (chybné „přítomen“ stojí stejně jako přehlédnutí); rozumná okna a postup |
+| Ú3 Rozplétání pole | 15 | mapy jednotlivých nuklidů vůči skutečnosti (polohy hotspotů, tvar); odečet kontinua |
+| **Analýza** | **40** | |
+| Ú4 Stolní 3D demonstrace | 5 | výsledky zobrazené ve 3D nad terénem a ortofotem, na správném místě |
+| Ú5 AR na skutečné lokalitě | 25 | umístění a orientace svázané s GPS a kompasem a stabilní při chůzi; zobrazitelné všechny vrstvy (GeoTIFF, izolinie, mapy nuklidů); použitelnost |
+| **Rozšířená realita** | **30** | |
+| Open source | 5 | licence, čistota repozitáře |
+| Dokumentace | 10 | postupujeme jen podle vašeho README a ničeho jiného |
+| Opakovatelnost | 15 | skrytý dataset: proběhne, dá správné výsledky, zobrazí se v AR prohlížeči |
+| **Open source, dokumentace, opakovatelnost** | **30** | |
+| **Celkem** | **100** | |
 
-**How we run your code:** we clone your repository onto a clean machine, follow only
-your README, point your config at the second dataset and run your pipeline. Then we load the new
-results into your AR viewer. The second dataset has the same format and the same candidate list;
-the sources, their positions and their activities may differ. Every step that needs a code edit or a
-question to your team costs points.
+**Jak spustíme váš kód:** naklonujeme váš repozitář na čistý stroj, budeme postupovat jen
+podle vašeho README, nasměrujeme vaši konfiguraci na druhý dataset a spustíme vaši pipeline. Poté nové
+výsledky načteme do vašeho AR prohlížeče. Druhý dataset má stejný formát a stejný seznam kandidátů;
+zdroje, jejich polohy a aktivity se mohou lišit. Každý krok, který vyžaduje úpravu kódu nebo
+dotaz na váš tým, stojí body.
 
-## Demonstration
+## Demonstrace
 
-You may **move the simulated data** to any more convenient place (rigid shift and rotation only,
-**no scaling** for on-site use). Put the transform in your config.
+Simulovaná data můžete **přesunout** na libovolné vhodnější místo (pouze rigidní posun a rotace,
+**bez změny měřítka** pro použití na místě). Transformaci uveďte v konfiguraci.
 
-- **Level 4, table-top:** show the results live in the presentation room, in 3D over terrain and
-  orthophoto. A miniature of the site on a table in AR or a 3D terrain viewer are both fine. Record
-  it as `results/tabletop.mp4`.
-- **Level 5, on site:** record a walk-through video on site, either at the original site or at a
-  relocated one (your choice). Show the phone screen and, ideally, a second camera showing where you
-  stand. Link the video from `demo/`.
+- **Úroveň 4, na stole:** ukažte výsledky živě v prezentační místnosti, ve 3D nad terénem a
+  ortofotem. Vyhovuje jak miniatura lokality na stole v AR, tak 3D prohlížeč terénu. Nahrajte
+  to jako `results/tabletop.mp4`.
+- **Úroveň 5, na místě:** natočte video z procházky po lokalitě, buď na původním místě, nebo na
+  přesunutém (podle vaší volby). Ukažte obrazovku telefonu a ideálně i druhou kameru, která ukazuje, kde
+  stojíte. Na video odkažte z `demo/`.
 
-## Hints
+## Tipy
 
-**Physics**
+**Fyzika**
 
-- Natural background in Czechia is typically ~0.05–0.2 µSv/h. Anything at 1 µSv/h or above is well above it.
-- NaI(Tl) peaks are broad (FWHM grows roughly with √E). A window of about ±1–1.5 FWHM around the peak is a good start.
-- Every gamma line leaves a Compton continuum below its peak. Counts in a low-energy window therefore
-  include counts from all higher-energy lines, and you have to subtract them ("stripping") before mapping.
-- Co-60 at 1332 keV and K-40 at 1461 keV are only ~130 keV apart, and NaI peaks are wide there.
-- Natural lines sit close to candidate lines: Tl-208 (583 keV) and Bi-214 (609 keV) next to Cs-137
-  (662 keV); Bi-214 (1120 and 1238 keV) on both sides of Co-60 (1173 keV).
-- Counts are Poisson: σ ≈ √N. Low-count windows at single points are noisy, which is a reason to smooth or aggregate, but think about the cost.
-- A weak nuclide can hide in the all-area sum. Compare the summed spectrum of the "hot" points with that of the "cold" points.
-- Strictly speaking, lines of constant dose *rate* are isolines of H*(10) rate. "Isodose" is used loosely here.
+- Přírodní pozadí v Česku je typicky ~0,05–0,2 µSv/h. Cokoli od 1 µSv/h výše je výrazně nad ním.
+- Píky NaI(Tl) jsou široké (FWHM roste zhruba s √E). Okno o šířce zhruba ±1–1,5 FWHM kolem píku je dobrý začátek.
+- Každá gama linie zanechává pod svým píkem comptonovské kontinuum. Počty v nízkoenergetickém okně proto
+  zahrnují i příspěvky všech linií s vyšší energií a před mapováním je musíte odečíst („stripping“).
+- Co-60 na 1332 keV a K-40 na 1461 keV jsou od sebe jen ~130 keV a píky NaI jsou v této oblasti široké.
+- Přírodní linie leží blízko kandidátních linií: Tl-208 (583 keV) a Bi-214 (609 keV) vedle Cs-137
+  (662 keV); Bi-214 (1120 a 1238 keV) po obou stranách Co-60 (1173 keV).
+- Počty impulzů mají Poissonovo rozdělení: σ ≈ √N. Okna s malým počtem impulzů v jednotlivých bodech jsou zašuměná, což je důvod k vyhlazení nebo agregaci, ale promyslete, co to stojí.
+- Slabý nuklid se může v součtu přes celou plochu ztratit. Porovnejte sečtené spektrum „horkých“ bodů se spektrem „studených“ bodů.
+- Přesně vzato jsou čáry konstantního dávkového *příkonu* izolinie příkonu H*(10). Výraz „izodóza“ se zde používá volně.
 
 **Geo**
 
-- EPSG:3045 (ETRS89 / UTM zone 33N) is metric UTM. GPS and GeoJSON (RFC 7946) use WGS 84 lon/lat (EPSG:4326). Use `pyproj` / `proj4js`.
-- Watch the axis order: EPSG:3045 officially lists northing before easting. In `pyproj`, create
-  transformers with `always_xy=True`, so that you always pass (easting, northing) and get (lon, lat) back.
-- Useful tools: `numpy`, `pandas`, `rasterio`/GDAL, `scipy.ndimage`, `scikit-image`, `matplotlib` or `shapely`, Leaflet/OpenLayers, QGIS.
+- EPSG:3045 (ETRS89 / UTM zóna 33N) je metrický UTM systém. GPS a GeoJSON (RFC 7946) používají WGS 84 lon/lat (EPSG:4326). Použijte `pyproj` / `proj4js`.
+- Pozor na pořadí os: EPSG:3045 oficiálně uvádí severní souřadnici před východní. V `pyproj` vytvářejte
+  transformace s `always_xy=True`, abyste vždy předávali (východní, severní) a dostávali zpět (lon, lat).
+- Užitečné nástroje: `numpy`, `pandas`, `rasterio`/GDAL, `scipy.ndimage`, `scikit-image`, `matplotlib` nebo `shapely`, Leaflet/OpenLayers, QGIS.
 
-**Re-runability**
+**Opakovatelnost**
 
-- Pin dependency versions. A `run.sh`, a `Makefile` or `python -m yourtool --config config.yaml` is enough.
-- Before the deadline, have a teammate who did not write the code install and run it from the README
-  on a fresh machine or in a clean container.
-- Make a fake "second dataset" yourself (e.g. move or remove a hotspot) and check that nothing breaks.
+- Zafixujte verze závislostí. Stačí `run.sh`, `Makefile` nebo `python -m yourtool --config config.yaml`.
+- Před termínem odevzdání ať člen týmu, který kód nepsal, nainstaluje a spustí ho podle README
+  na čistém stroji nebo v čistém kontejneru.
+- Vytvořte si sami falešný „druhý dataset“ (např. přesuňte nebo odstraňte hotspot) a ověřte, že se nic nerozbije.
 
-## Rules
+## Pravidla
 
-- **Data licence:** the provided datasets are released under **CC BY-SA 4.0**.
-- **Your licences:** release your **code** under **MIT**. Your
-  **results and documentation** are derived from the data, so they must be released under **CC BY-SA 4.0**.
-- **AI tools** are allowed, but you must declare **exactly which tools you used, for what and how**,
-  in `AI_USE.md`, in line with the Czech Technical University (ČVUT) framework rules for the use of
-  artificial intelligence.
+- **Licence dat:** poskytnuté datasety jsou zveřejněny pod licencí **CC BY-SA 4.0**.
+- **Vaše licence:** svůj **kód** zveřejněte pod licencí **MIT**. Vaše
+  **výsledky a dokumentace** jsou odvozeny z dat, proto musí být zveřejněny pod licencí **CC BY-SA 4.0**.
+- **Nástroje AI** jsou povoleny, ale v `AI_USE.md` musíte uvést, **přesně které nástroje jste použili, k čemu a jak**,
+  v souladu s rámcovými pravidly Českého vysokého učení technického (ČVUT) pro používání
+  umělé inteligence.
 
-## Disclaimer
+## Upozornění
 
-No animals were harmed during preparation of the dataset. The data are simulated, and the events do not represent a real site or measurement. Any resemblance is purely coincidental.
+Při přípravě datasetu nebylo ublíženo žádnému zvířeti. Data jsou simulovaná a události nepředstavují skutečnou lokalitu ani měření. Jakákoli podobnost je čistě náhodná.
 
-## Acknowledgements
+## Poděkování
 
 V rámci přípravy dat bylo použito nástrojů vyvinutých v rámci projektu POSTŘEH.
 Projekt „Pozemní a letecké výcvikové středisko pro týmy radiační havarijní připravenosti“ (POSTŘEH) byl podpořen Ministerstvem vnitra z programu Otevřené výzvy v bezpečnostním výzkumu 2023–2029 (OPSEC).
 
-## Declaration of use of artificial intelligence tools
+## Prohlášení o použití nástrojů umělé inteligence
 
-AI tools (ChatGPT, Claude Code) were used for code assistance and text editing.
+Nástroje AI (ChatGPT, Claude Code) byly použity jako pomoc s kódem a při úpravách textu.
 
-## Contacts & mentors
+## Kontakty a mentoři
 
 | Mentor | E-mail |
 | --- | --- |
