@@ -192,3 +192,19 @@ def test_missing_nodes_are_transparent_in_overlays(tmp_path):
     assert image[-1, 0, 3] == 0 and image[0, 0, 3] > 0
     manifest = _strict((cfg.output_dir / "manifest.json").read_text())
     assert manifest["grid"]["missing_nodes"] == 1
+
+
+def test_nuclide_fits_excluded_when_no_nuclides_configured(tmp_path):
+    frame, _ = survey_frame(ncols=9, nrows=7, step=2.0, channels=8)
+    frame.to_csv(tmp_path / "data.csv", index=False)
+    (tmp_path / "config.yaml").write_text(
+        "input: {csv: data.csv}\noverview: {basemap: null}\nisolines: {levels_uSv_h: [1, 2]}\nnuclides: {}\n"
+    )
+    cfg = load_config(tmp_path / "config.yaml")
+    cfg.output_dir.mkdir(parents=True, exist_ok=True)
+    stale = cfg.output_dir / "nuclide_fits.png"
+    stale.write_bytes(b"stale")
+    run(cfg, ["spectra", "export"], log=lambda _: None)
+    manifest = _strict((cfg.output_dir / "manifest.json").read_text())
+    assert stale.is_file()
+    assert "nuclide_fits" not in manifest["documents"]

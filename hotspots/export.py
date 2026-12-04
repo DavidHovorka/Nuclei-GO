@@ -20,7 +20,9 @@ Manifest schema (``schema_version`` 1)::
     relocation: null | {anchor_source: {easting, northing}, anchor_source_lonlat, anchor_target: {lat, lon},
                  rotation_deg, rotation_sense: "clockwise"}
     verdicts:   [{nuclide, present, method, score}]
-    layers:     [raster | polygons], each with id, kind, title, quantity, unit (and nuclide for per-nuclide layers)
+    layers:     [raster | polygons], each with id, kind, title, quantity, unit
+                (per-nuclide layers also carry nuclide, present, verdict_method, baseline_cps;
+                 per-nuclide polygon layers also carry noise_cps)
         raster:   geotiff {path, value_range: {min, max}, nodata: "NaN"},
                   overlay {path, quantity, color_scale} | null, quad_lonlat
         polygons: geojson {path, level_property}, levels, levels_reached, styles [{level, rgba}]
@@ -267,7 +269,9 @@ def build_manifest(
         "documents": {
             key: path
             for key, path in DOCUMENTS.items()
-            if (output_dir / path).is_file() and (key != "kmz" or config.outputs.kmz)
+            if (output_dir / path).is_file()
+            and (key != "kmz" or config.outputs.kmz)
+            and (key != "nuclide_fits" or bool(config.nuclides))
         },
     }
 

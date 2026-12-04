@@ -24,12 +24,14 @@ For each nuclide (whatever its verdict, so a missed detection never means a miss
    record. A list in ``maps.levels_cps`` is used as given (in cps above the baseline).
 6. **Noise islands**: connected groups of nodes (8-connected) at or above the lowest level are removed (lowered
    below the lowest level before contouring) when their area (nodes x cell area) is below
-   ``maps.min_polygon_area_m2`` or when no node in them reaches ``maps.auto_min_sigma`` in its *local*
-   significance (smoothed excess / local smoothed standard deviation). Working on nodes ties the area threshold
-   to the grid: an island is always at least one cell, so on a coarse grid a single noisy node is still removed.
-   The local test removes blobs where the far-field noise underestimates the local one, e.g. residual cross-talk
-   at a strong hotspot of another nuclide (Co-57 window at the Cs-137 hotspot: 7 cps, but only 3.8 local
-   standard deviations). Higher levels lie inside lower ones, so they disappear together with their island.
+   ``maps.min_polygon_area_m2`` or, in ``auto`` mode, when no node in them reaches ``maps.auto_min_sigma`` in its
+   *local* significance (smoothed excess / local smoothed standard deviation). Working on nodes ties the area
+   threshold to the grid: an island is always at least one cell, so on a coarse grid a single noisy node is still
+   removed. The local test removes blobs where the far-field noise underestimates the local one, e.g. residual
+   cross-talk at a strong hotspot of another nuclide (Co-57 window at the Cs-137 hotspot: 7 cps, but only 3.8
+   local standard deviations). With explicit ``maps.levels_cps`` only the area threshold applies (and
+   ``min_polygon_area_m2: 0`` disables island removal completely). Higher levels lie inside lower ones, so they
+   disappear together with their island.
 7. Filled contour polygons (``z >= level``) come from :func:`hotspots.isolines.filled_polygons` and are written
    as RFC 7946 GeoJSON in WGS 84 with property ``level_cps``.
 """
@@ -51,7 +53,7 @@ from .geo import feature_collection, polygon_to_lonlat, to_lonlat_transformer
 from .isolines import LevelResult, compute_isolines
 from .smoothing import smooth, smooth_variance
 from .spectra import NetRate
-from .verdicts import NuclideVerdict
+from .verdicts import NuclideVerdict, overdispersion
 
 MAX_LEVELS = 10
 UNIT = "counts/s"
@@ -204,7 +206,7 @@ def compute_nuclide_map(
 ) -> NuclideMap:
     sigma_m = config.map_smoothing_sigma_m(nuclide)
     smoothed = smooth(rate.cps, sigma_m, grid.step_m)
-    sd = np.sqrt(smooth_variance(rate.sigma_cps**2, sigma_m, grid.step_m))
+    sd = np.sqrt(smooth_variance(rate.sigma_cps**2, sigma_m, grid.step_m)) * overdispersion(rate)
     baseline, noise = baseline_and_noise(smoothed, sd)
     excess = smoothed - baseline if math.isfinite(baseline) else smoothed
     finite = excess[np.isfinite(excess)]
@@ -218,9 +220,10 @@ def compute_nuclide_map(
         source = "config"
 
     contoured, islands = excess, 0
-    if levels:
+    if levels and (source == "auto" or config.maps.min_polygon_area_m2 > 0):
+        min_sigma = config.maps.auto_min_sigma if source == "auto" else 0.0
         contoured, islands = remove_islands(
-            excess, sd, levels[0], config.maps.min_polygon_area_m2, config.maps.auto_min_sigma, grid.step_m
+            excess, sd, levels[0], config.maps.min_polygon_area_m2, min_sigma, grid.step_m
         )
     results = compute_isolines(grid.easting, grid.northing, contoured, tuple(levels))
     return NuclideMap(
@@ -261,7 +264,7 @@ def nuclide_geojson(nmap: NuclideMap, source_crs: str) -> dict[str, Any]:
                     "level_cps": level,
                     "level_sigma": _round(level / nmap.noise_cps, 2) if nmap.noise_cps > 0 else None,
                     "area_m2": round(result.area_m2, 1),
-                    "polygons": len(result.polygons),
+                    "polygons": len(coordinates),
                     **common,
                 },
                 "geometry": {"type": "MultiPolygon", "coordinates": coordinates},

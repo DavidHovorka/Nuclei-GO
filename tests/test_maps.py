@@ -8,9 +8,12 @@ import pytest
 from pyproj import Transformer
 from survey_helpers import ORIGIN
 
+from hotspots.colors import level_scale
 from hotspots.config import EnergyWindow, NuclideConfig, parse_config
 from hotspots.dataset import SurveyGrid
+from hotspots.isolines import LevelResult
 from hotspots.maps import (
+    NuclideMap,
     auto_levels,
     compute_nuclide_map,
     half_sample_mode,
@@ -194,3 +197,77 @@ def test_combined_figure_is_written(tmp_path):
     ]
     plot_nuclide_maps(tmp_path / "maps.png", grid, maps)
     assert (tmp_path / "maps.png").read_bytes()[:8] == b"\x89PNG\r\n\x1a\n"
+
+
+def test_manual_low_levels_are_not_dropped_by_auto_min_sigma():
+    grid = _grid(nrows=20, ncols=20)
+    cps = np.zeros(grid.shape)
+    sd = np.ones(grid.shape)
+    cps[8:12, 8:12] = 3.0  # 16 m^2, local significance 3 sigma (< auto_min_sigma=5)
+    cps[2, 2] = 3.0  # 1 m^2 single node (< min_polygon_area_m2=5)
+    rate = NetRate(cps=cps, sigma_cps=sd)
+
+    cfg = _config(smoothing_sigma_m=0, levels_cps=[2.0], auto_min_sigma=5.0, min_polygon_area_m2=5.0)
+    nmap = compute_nuclide_map(grid, cfg, NUCLIDE, rate, _verdict())
+    assert nmap.levels_source == "config"
+    assert nmap.islands_removed == 1  # only the 1 m^2 node is dropped; the 16 m^2 3-sigma block survives
+    assert nmap.levels_reached == [2.0]
+    features = nuclide_geojson(nmap, "EPSG:3045")["features"]
+    assert len(features) == 1 and features[0]["properties"]["polygons"] == 1
+
+    cfg_keep_all = _config(smoothing_sigma_m=0, levels_cps=[2.0], auto_min_sigma=5.0, min_polygon_area_m2=0)
+    nmap_all = compute_nuclide_map(grid, cfg_keep_all, NUCLIDE, rate, _verdict())
+    assert nmap_all.islands_removed == 0
+    assert nmap_all.contoured_cps is nmap_all.excess_cps
+    assert nuclide_geojson(nmap_all, "EPSG:3045")["features"][0]["properties"]["polygons"] == 2
+
+    # In auto mode, min_polygon_area_m2=0 still enforces the local auto_min_sigma filter.
+    auto_cps = np.zeros(grid.shape)
+    auto_sd = np.ones(grid.shape)
+    auto_cps[8:12, 8:12] = 10.0  # 10 sigma: survives
+    auto_cps[2:5, 2:5] = 8.0
+    auto_sd[2:5, 2:5] = 4.0  # 2 local sigma (< 5): dropped even with min_polygon_area_m2=0
+    auto_cfg = _config(smoothing_sigma_m=0, levels_cps="auto", auto_min_sigma=5.0, min_polygon_area_m2=0)
+    auto_map = compute_nuclide_map(grid, auto_cfg, NUCLIDE, NetRate(cps=auto_cps, sigma_cps=auto_sd), _verdict())
+    assert auto_map.islands_removed == 1
+    assert nuclide_geojson(auto_map, "EPSG:3045")["features"][0]["properties"]["polygons"] == 1
+
+
+def test_nuclide_geojson_polygon_count_matches_emitted_coordinates():
+    normal = np.array(
+        [
+            [ORIGIN[0], ORIGIN[1]],
+            [ORIGIN[0] + 10.0, ORIGIN[1]],
+            [ORIGIN[0] + 10.0, ORIGIN[1] + 10.0],
+            [ORIGIN[0], ORIGIN[1] + 10.0],
+            [ORIGIN[0], ORIGIN[1]],
+        ]
+    )
+    sliver = np.array(
+        [
+            [ORIGIN[0] + 20.0, ORIGIN[1] + 20.0],
+            [ORIGIN[0] + 20.0001, ORIGIN[1] + 20.0],
+            [ORIGIN[0] + 20.0001, ORIGIN[1] + 20.0001],
+            [ORIGIN[0] + 20.0, ORIGIN[1] + 20.0001],
+            [ORIGIN[0] + 20.0, ORIGIN[1] + 20.0],
+        ]
+    )
+    zeros = np.zeros((4, 4))
+    nmap = NuclideMap(
+        name="Cs-137",
+        raw_cps=zeros,
+        excess_cps=zeros,
+        contoured_cps=zeros,
+        baseline_cps=0.0,
+        noise_cps=0.5,
+        smoothing_sigma_m=1.0,
+        levels=[2.0],
+        levels_source="config",
+        results=[LevelResult(2.0, [[normal], [sliver]], 10)],
+        islands_removed=0,
+        verdict=_verdict(),
+        scale=level_scale([2.0], "counts/s", 0),
+    )
+    (feature,) = nuclide_geojson(nmap, "EPSG:3045")["features"]
+    assert len(feature["geometry"]["coordinates"]) == 1
+    assert feature["properties"]["polygons"] == 1

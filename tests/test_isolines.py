@@ -6,7 +6,7 @@ import pytest
 from pyproj import Transformer
 
 from hotspots.geo import signed_area
-from hotspots.isolines import compute_isolines, filled_polygons, isolines_geojson
+from hotspots.isolines import LevelResult, compute_isolines, filled_polygons, isolines_geojson
 from hotspots.smoothing import smooth
 
 E0, N0 = 458128.0275, 5549483.632
@@ -145,3 +145,28 @@ def test_all_missing_field_reaches_nothing():
     axis = np.arange(4.0)
     (result,) = compute_isolines(axis, axis, np.full((4, 4), np.nan), (1.0,))
     assert not result.reached and result.polygons == []
+
+
+def test_isolines_geojson_polygon_count_matches_emitted_coordinates():
+    normal = np.array(
+        [
+            [E0, N0],
+            [E0 + 10.0, N0],
+            [E0 + 10.0, N0 + 10.0],
+            [E0, N0 + 10.0],
+            [E0, N0],
+        ]
+    )
+    sliver = np.array(
+        [
+            [E0 + 20.0, N0 + 20.0],
+            [E0 + 20.0001, N0 + 20.0],
+            [E0 + 20.0001, N0 + 20.0001],
+            [E0 + 20.0, N0 + 20.0001],
+            [E0 + 20.0, N0 + 20.0],
+        ]
+    )
+    result = LevelResult(1.0, [[normal], [sliver]], 10)
+    (feature,) = isolines_geojson([result], "EPSG:3045", {})["features"]
+    assert len(feature["geometry"]["coordinates"]) == 1
+    assert feature["properties"]["polygons"] == 1

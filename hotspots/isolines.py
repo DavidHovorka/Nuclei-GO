@@ -91,7 +91,7 @@ def isolines_geojson(results: list[LevelResult], source_crs: str, properties: di
                 "properties": {
                     "level_uSv_h": result.level_usv_h,
                     "area_m2": round(result.area_m2, 1),
-                    "polygons": len(result.polygons),
+                    "polygons": len(coordinates),
                     **properties,
                 },
                 "geometry": {

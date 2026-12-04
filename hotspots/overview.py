@@ -159,10 +159,13 @@ def plot_overview(
     _north_arrow(ax)
 
     lon, lat = to_lonlat_transformer(crs).transform((west + east) / 2, (south + north) / 2)
+    ns = "N" if lat >= 0 else "S"
+    ew = "E" if lon >= 0 else "W"
+    basemap_label = f"basemap {basemap}" if drawn else "no basemap"
     top = float(np.nanmax(dose_usv_h)) if np.isfinite(dose_usv_h).any() else math.nan
     ax.set_title(
         f"H*(10) dose rate, raw survey values (max {top:.3g} µSv/h)\n"
-        f"centre {lat:.5f}° N, {lon:.5f}° E; {crs}; " + (f"basemap {basemap}" if drawn else "no basemap"),
+        f"centre {abs(lat):.5f}° {ns}, {abs(lon):.5f}° {ew}; {crs}; {basemap_label}",
         fontsize=10,
     )
     ax.set_xlabel(f"Easting [m] ({crs})")
