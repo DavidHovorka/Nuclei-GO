@@ -1,6 +1,7 @@
 import zipfile
 
 import numpy as np
+import pandas as pd
 import pytest
 from survey_helpers import ORIGIN, survey_frame, write_geotiff
 
@@ -26,7 +27,7 @@ def test_count_scale_factor_detects_multiples():
 @pytest.mark.parametrize(
     "mutate, message",
     [
-        (lambda f: f.drop(index=0), "complete grid"),
+        (lambda f: pd.concat([f, f.iloc[:1]], ignore_index=True), "duplicate"),
         (lambda f: f.drop(columns=["H10"]), "missing columns"),
         (lambda f: f.drop(columns=["ch_3"]), "without gaps"),
         (lambda f: f.assign(X=f["X"].where(f["X"] != f["X"].max(), f["X"].max() + 0.7)), "evenly spaced"),
@@ -145,3 +146,52 @@ def test_invalid_no_data_tag_is_not_logged(tmp_path, capfd, caplog):
     captured = capfd.readouterr()
     for text in (str(info.value), captured.out, captured.err, caplog.text):
         assert "secret" not in text
+
+
+def test_missing_points_become_invalid_nodes():
+    frame, dose = survey_frame(ncols=6, nrows=4, step=2.0, shuffle=False)
+    dropped = frame.drop(index=[3, 14])  # row 0 col 3, row 2 col 2 (x-major order: index = row * 6 + col)
+    grid = grid_from_frame(dropped.sample(frac=1, random_state=1))
+    assert grid.shape == (4, 6) and grid.missing_nodes == 2
+    assert not grid.valid[0, 3] and not grid.valid[2, 2] and grid.valid.sum() == 22
+    assert np.isnan(grid.dose_usv_h[0, 3]) and np.isnan(grid.height_m[2, 2])
+    assert (grid.counts[0, 3] == 0).all()
+    np.testing.assert_allclose(grid.dose_usv_h[grid.valid], (dose * 1e6)[grid.valid])
+
+
+def test_missing_grid_lines_are_filled_in():
+    frame, _ = survey_frame(ncols=6, nrows=5, step=2.0, shuffle=False)
+    x_line = frame["X"].unique()[2]
+    y_line = frame["Y"].unique()[3]
+    grid = grid_from_frame(frame[(frame["X"] != x_line) & (frame["Y"] != y_line)])
+    assert grid.shape == (5, 6) and grid.step_m == pytest.approx((2.0, 2.0))
+    assert not grid.valid[:, 2].any() and not grid.valid[3, :].any()
+    assert grid.missing_nodes == 5 + 6 - 1
+
+
+def test_too_sparse_points_are_rejected():
+    frame, _ = survey_frame(ncols=6, nrows=4, step=2.0, shuffle=False)
+    stray = frame.iloc[:1].assign(X=frame["X"].max() + 0.002)  # 2 mm off: a 2 mm "step" would need 6000 lines
+    with pytest.raises(DatasetError, match="sparse"):
+        grid_from_frame(pd.concat([frame, stray], ignore_index=True))
+
+
+def test_fractional_counts_are_rejected_and_whole_floats_accepted():
+    frame, _ = survey_frame(shuffle=False)
+    as_float = frame.assign(ch_2=frame["ch_2"].astype(float))
+    assert grid_from_frame(as_float).counts.dtype == np.int64
+    frame = frame.astype({"ch_2": float})
+    frame.loc[5, "ch_2"] = 12.5
+    with pytest.raises(DatasetError, match="whole numbers") as info:
+        grid_from_frame(frame)
+    assert "12.5" not in str(info.value)
+
+
+def test_unreadable_geotiff_gives_a_generic_dataset_error(tmp_path):
+    frame, _ = survey_frame(ncols=5, nrows=4, step=1.0)
+    frame.to_csv(tmp_path / "data.csv", index=False)
+    (tmp_path / "dose.tif").write_bytes(b"II*\x00garbage-private-bytes")
+    cfg = _config(tmp_path).input
+    with pytest.raises(DatasetError, match="could not be read") as info:
+        load_dose_raster(cfg, load_survey(cfg))
+    assert "private" not in str(info.value)

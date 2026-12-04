@@ -12,6 +12,7 @@ Repozitář obsahuje zadání, poskytnuté datasety, projektovou dokumentaci a g
 - [Archiv s datasetem](assignments/4/Dataset.zip): poskytnutá simulovaná měření.
 - [Průzkum datasetu](docs/dataset.md): struktura dat, ověřené vlastnosti a nalezené anomálie.
 - [Syntetické datasety](docs/synthetic-dataset.md): generátor vlastních testovacích dat se známou pravdou.
+- [Energetická okna radionuklidů](docs/windows.md): volba oken pro čisté četnosti a naměřené posuny, šum a přeslechy.
 - [Informace o akci](INFO.md): harmonogram a pokyny k odevzdání.
 - [Shrnutí úloh](TASKS.md): česká shrnutí s jasně označenými vysvětlujícími doplňky.
 - [Rešerše orientace iPadu v terénu](docs/research/README.md): **hotová**. Jak přesně umístit mapu v AR bez vstupu do nebezpečné plochy, viz [Orientace iPadu v terénu](#orientace-ipadu-v-terénu).
@@ -40,13 +41,13 @@ Parametrem `--steps` lze spustit jen vybrané kroky, například `python -m hots
 
 ### Jiný dataset
 
-Zkopírujte `config.yaml` a upravte sekci `input`. Dataset může být archiv ZIP (`archive`) nebo samostatné soubory (bez `archive`); relativní cesty se berou vůči složce s konfigurací. Velikost mřížky, krok, počátek i pořadí řádků se odvozují ze souřadnic v CSV a GeoTIFF se k mřížce přiřadí podle své geotransformace, takže není potřeba nic měnit v kódu. Pokud data neodpovídají očekávanému formátu, pipeline skončí chybovou hláškou s názvem problematického klíče nebo sloupce. Hlášky záměrně neobsahují cesty k souborům ani hodnoty z dat; úplný výpis chyby zobrazí přepínač `--debug`. Pixely GeoTIFFu označené jako „no data“ se z porovnání s CSV vynechají; jako zdroj dávky (`dose.source: geotiff`) se pak GeoTIFF použít nedá.
+Zkopírujte `config.yaml` a upravte sekci `input`. Dataset může být archiv ZIP (`archive`) nebo samostatné soubory (bez `archive`); relativní cesty se berou vůči složce s konfigurací. Velikost mřížky, krok, počátek i pořadí řádků se odvozují ze souřadnic v CSV a GeoTIFF se k mřížce přiřadí podle své geotransformace, takže není potřeba nic měnit v kódu. Pokud data neodpovídají očekávanému formátu, pipeline skončí chybovou hláškou s názvem problematického klíče nebo sloupce. Hlášky záměrně neobsahují cesty k souborům ani hodnoty z dat; úplný výpis chyby zobrazí přepínač `--debug`. Pixely GeoTIFFu označené jako „no data“ se z porovnání s CSV vynechají; jako zdroj dávky (`dose.source: geotiff`) se pak GeoTIFF použít nedá. Pokud GeoTIFF nejde přečíst nebo neleží na mřížce CSV a zdrojem dávky je CSV, pipeline jen vypíše varování a porovnání vynechá. Chybějící body mřížky (řádky, které v CSV nejsou) jsou povolené: izolinie i vyhlazení pracují jen s naměřenými body a do mezer nic nedopočítávají. Počty impulzů ve spektrech musí být celá čísla, jinak pipeline skončí chybou.
 
 ### Úroveň 1: izolinie dávkového příkonu
 
 - **Zdroj hodnot:** ve výchozím nastavení sloupec `H10` z CSV (`dose.source: csv`). Jde o hodnoty přímo v měřicích bodech se známými souřadnicemi. GeoTIFF obsahuje stejné pole s jinou realizací šumu (rozdíl bodů má směrodatnou odchylku 5,5 %) a lze ho zvolit přes `dose.source: geotiff`.
 - **Polygony:** každá úroveň je jeden prvek typu MultiPolygon pokrývající oblast, kde H*(10) ≥ úroveň. Mezi body mřížky se hodnoty lineárně interpolují (algoritmus marching squares, knihovna `contourpy`). Oblasti zasahující k okraji plochy jsou uzavřené podél okraje měření. Prstence mají orientaci podle RFC 7946.
-- **Vyhlazení:** ve výchozím nastavení žádné (`dose.smoothing_sigma_m: 0`). Gaussovo vyhlazení s σ = 1 m sníží maximum centrálního hotspotu ze 49,6 na 28,8 µSv/h a s σ = 2 m na 16,0 µSv/h, Plocha izolinie 1 µSv/h přitom vzroste o 1,4 % (σ = 1 m) a 5,3 % (σ = 2 m), plocha malé oblasti 10 µSv/h o 10,9 % a 4,2 %. Vyhlazení tedy výrazně snižuje maxima a u malých oblastí mění i jejich plochu, proto ponecháváme surové hodnoty.
+- **Vyhlazení:** ve výchozím nastavení žádné (`dose.smoothing_sigma_m: 0`). Gaussovo vyhlazení s σ = 1 m sníží maximum centrálního hotspotu ze 49,6 na 28,8 µSv/h a s σ = 2 m na 16,0 µSv/h, Plocha izolinie 1 µSv/h přitom vzroste o 1,3 % (σ = 1 m) a 5,3 % (σ = 2 m), plocha malé oblasti 10 µSv/h o 11,0 % a 4,2 %. Vyhlazení tedy výrazně snižuje maxima a u malých oblastí mění i jejich plochu, proto ponecháváme surové hodnoty.
 - **Úrovně:** 1, 10 a 100 µSv/h podle zadání a navíc 2 a 5 µSv/h, na kterých se tři hotspoty oddělí. Úroveň **100 µSv/h není v poskytnutých datech dosažena** (maximum je 49,6 µSv/h). Úroveň 10 µSv/h je citlivá na šum: oba jižní hotspoty mají maxima 9,94 a 9,50 µSv/h, tedy těsně pod hranicí.
 
 ### Diagnostika datasetu

@@ -2,7 +2,11 @@
 
 Each configured level becomes one GeoJSON feature whose MultiPolygon covers the area where H*(10) is at or above
 that level. Values between grid nodes are linearly interpolated by the contouring algorithm. Optional Gaussian
-smoothing is applied first; it is off by default because it lowers hotspot peaks.
+smoothing (:mod:`hotspots.smoothing`) is applied first; it is off by default because it lowers hotspot peaks.
+
+Missing grid nodes are NaN. They are masked for contourpy, which then contours only grid cells whose corners are
+measured (with ``corner_mask`` also the measured triangle of a cell with one missing corner). Polygons therefore
+end at the edge of the measured area and never extend into a gap or beyond the survey.
 """
 
 from __future__ import annotations
@@ -12,7 +16,6 @@ from typing import Any
 
 import numpy as np
 from contourpy import FillType, contour_generator
-from scipy.ndimage import gaussian_filter
 
 from .geo import feature_collection, polygon_to_lonlat, signed_area, to_lonlat_transformer
 
@@ -35,23 +38,21 @@ class LevelResult:
         return sum(abs(signed_area(p[0])) - sum(abs(signed_area(h)) for h in p[1:]) for p in self.polygons)
 
 
-def smooth(dose: np.ndarray, sigma_m: float, step_m: tuple[float, float]) -> np.ndarray:
-    if sigma_m <= 0:
-        return dose
-    return gaussian_filter(dose, sigma=(sigma_m / step_m[1], sigma_m / step_m[0]), mode="nearest")
-
-
 def filled_polygons(easting: np.ndarray, northing: np.ndarray, dose: np.ndarray, level: float) -> list:
     """Polygons covering ``dose >= level``. Regions touching the survey edge are closed along the edge.
 
     contourpy fills ``lower < z <= upper``, so the lower bound is moved just below the level to keep nodes that
     equal it exactly, such as a plateau at the level or a maximum equal to it.
     """
-    top = float(np.max(dose))
+    finite = np.isfinite(dose)
+    if not finite.any():
+        return []
+    top = float(np.max(dose[finite]))
     if top < level:
         return []
     lower = float(np.nextafter(level, -np.inf))
-    generator = contour_generator(x=easting, y=northing, z=dose, fill_type=FillType.OuterOffset)
+    z = dose if finite.all() else np.ma.masked_array(dose, mask=~finite)
+    generator = contour_generator(x=easting, y=northing, z=z, fill_type=FillType.OuterOffset, corner_mask=True)
     points, offsets = generator.filled(lower, top)
     polygons = []
     for pts, offs in zip(points, offsets, strict=True):
@@ -62,11 +63,16 @@ def filled_polygons(easting: np.ndarray, northing: np.ndarray, dose: np.ndarray,
     return polygons
 
 
+def nodes_at_or_above(values: np.ndarray, level: float) -> int:
+    """Number of measured nodes with a value at or above ``level`` (NaN nodes never count)."""
+    return int(np.count_nonzero(np.nan_to_num(values, nan=-np.inf) >= level))
+
+
 def compute_isolines(
     easting: np.ndarray, northing: np.ndarray, dose: np.ndarray, levels: tuple[float, ...]
 ) -> list[LevelResult]:
     return [
-        LevelResult(level, filled_polygons(easting, northing, dose, level), int((dose >= level).sum()))
+        LevelResult(level, filled_polygons(easting, northing, dose, level), nodes_at_or_above(dose, level))
         for level in levels
     ]
 
