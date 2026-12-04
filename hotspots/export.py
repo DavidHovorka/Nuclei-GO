@@ -57,6 +57,8 @@ DOCUMENTS = {
     "overview": "rough.png",
     "isolines_summary": "isolines_total_summary.json",
     "summary_spectrum": "summary_spectrum.png",
+    "hot_vs_cold_spectra": "hot_vs_cold_spectra.png",
+    "nuclide_fits": "nuclide_fits.png",
     "nuclides_report": "nuclides.md",
     "nuclides_verdicts": "nuclides.json",
     "nuclide_maps_figure": "maps/nuclide_maps.png",
