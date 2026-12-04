@@ -1,0 +1,40 @@
+name: Tests
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    name: Lint and test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      # The repository does not allow external actions, so the source is fetched with gh.
+      - name: Download source
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          mkdir src
+          gh api "repos/$GITHUB_REPOSITORY/tarball/$SOURCE_SHA" > source.tar.gz
+          tar -xzf source.tar.gz -C src --strip-components=1
+      - name: Install dependencies
+        shell: bash
+        working-directory: src
+        run: |
+          python3 --version
+          python3 -m venv .venv
+          .venv/bin/pip install --disable-pip-version-check --quiet -r requirements-dev.txt
+      - name: Lint
+        shell: bash
+        working-directory: src
+        run: |
+          .venv/bin/ruff check .
+          .venv/bin/ruff format --check .
+      - name: Test
+        shell: bash
+        working-directory: src
+        run: .venv/bin/python -m pytest -p no:cacheprovider -q
