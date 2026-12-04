@@ -126,7 +126,7 @@ def test_refuses_non_empty_directory_without_overwrite(toy_model, small_scene, t
 def test_unsupported_nuclide_fails_before_writing(toy_model, small_scene_raw, tmp_path):
     small_scene_raw["sources"].append({"nuclide": "Ir-192", "x_m": 1, "y_m": 1})
     out = tmp_path / "out"
-    with pytest.raises(ValueError, match="Unsupported nuclide 'Ir-192'"):
+    with pytest.raises(ValueError, match="source 3: unsupported nuclide"):
         generate(parse_scene(small_scene_raw), toy_model, out)
     assert not out.exists()
 
@@ -138,3 +138,14 @@ def test_counts_follow_scaled_poisson_statistics(toy_model, tmp_path):
     window = (3 * np.arange(1024) + 1.5 > 1400) & (3 * np.arange(1024) + 1.5 < 1520)
     totals = spectra[:, window].sum(axis=1)
     assert totals.var() / totals.mean() == pytest.approx(6, rel=0.1)
+
+
+def test_fine_step_grid_survives_csv_rounding(toy_model, tmp_path):
+    # Regression: a 1/3 m step written with 10 significant digits failed to load as a grid.
+    scene = parse_scene(
+        {"seed": 1, "origin": {"e": 458128.0275, "n": 5549483.632}, "size_m": 2, "step_m": 0.3333333333333333}
+    )
+    generate(scene, toy_model, tmp_path)
+    grid = load_dataset(tmp_path).grid()
+    assert (grid.nx, grid.ny) == (7, 7)
+    assert grid.step_y == pytest.approx(1 / 3, abs=1e-4)

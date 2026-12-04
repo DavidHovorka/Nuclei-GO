@@ -11,12 +11,14 @@ which keeps the background identifiable in the least-squares fit.
 from __future__ import annotations
 
 import json
+import zipfile
 from dataclasses import dataclass, field
 from pathlib import Path
 
 import numpy as np
 
 from synthgen.dataset import Dataset
+from synthgen.errors import SynthgenError, is_nuclide_name
 
 FORMAT_VERSION = 1
 NODES_M = np.array([0, 0.5, 1, 1.5, 2, 2.5, 3, 4, 5, 6, 7, 8, 10, 12, 14, 17, 20.0])
@@ -135,13 +137,20 @@ class KernelModel:
     reference_sha256: str = ""
     diagnostics: dict = field(default_factory=dict)
 
+    def __post_init__(self) -> None:
+        # Nuclide names become output file names, so they must be plain names such as Cs-137.
+        if not self.nuclides or not all(is_nuclide_name(nu) for nu in self.nuclides):
+            raise SynthgenError("Model contains an invalid nuclide name.")
+        if set(self.spectrum_kernels) != set(self.nuclides) or set(self.dose_kernels) != set(self.nuclides):
+            raise SynthgenError("Model kernels do not match its nuclide list.")
+
     @property
     def n_channels(self) -> int:
         return len(self.background_spectrum)
 
-    def check_nuclide(self, nuclide: str) -> None:
+    def check_nuclide(self, nuclide: str, where: str = "source") -> None:
         if nuclide not in self.nuclides:
-            raise ValueError(f"Unsupported nuclide {nuclide!r}; this model supports: {', '.join(self.nuclides)}.")
+            raise SynthgenError(f"{where}: unsupported nuclide; this model supports {', '.join(self.nuclides)}.")
 
     def expected(
         self, e: np.ndarray, n: np.ndarray, sources: list[PlacedSource], background_scale: float = 1.0
@@ -178,24 +187,29 @@ class KernelModel:
 
     @classmethod
     def load(cls, path: str | Path) -> KernelModel:
-        with np.load(path, allow_pickle=False) as data:
-            meta = json.loads(str(data["meta"]))
-            if meta.get("format_version") != FORMAT_VERSION:
-                raise ValueError("Unsupported model format version.")
-            if not np.array_equal(data["nodes_m"], NODES_M):
-                raise ValueError("Model was built with different kernel nodes.")
-            nuclides = tuple(meta["nuclides"])
-            return cls(
-                nuclides=nuclides,
-                background_spectrum=data["background_spectrum"],
-                background_dose_usv_h=float(meta["background_dose_usv_h"]),
-                spectrum_kernels={nu: data[f"spectrum_kernel_{i}"] for i, nu in enumerate(nuclides)},
-                dose_kernels={nu: data[f"dose_kernel_{i}"] for i, nu in enumerate(nuclides)},
-                count_scale=int(meta["count_scale"]),
-                dose_noise=float(meta["dose_noise"]),
-                reference_sha256=meta.get("reference_sha256", ""),
-                diagnostics=meta.get("diagnostics", {}),
-            )
+        try:
+            with np.load(path, allow_pickle=False) as data:
+                meta = json.loads(str(data["meta"]))
+                if meta.get("format_version") != FORMAT_VERSION:
+                    raise SynthgenError("Unsupported model format version.")
+                if not np.array_equal(data["nodes_m"], NODES_M):
+                    raise SynthgenError("Model was built with different kernel nodes.")
+                nuclides = tuple(meta["nuclides"])
+                return cls(
+                    nuclides=nuclides,
+                    background_spectrum=data["background_spectrum"],
+                    background_dose_usv_h=float(meta["background_dose_usv_h"]),
+                    spectrum_kernels={nu: data[f"spectrum_kernel_{i}"] for i, nu in enumerate(nuclides)},
+                    dose_kernels={nu: data[f"dose_kernel_{i}"] for i, nu in enumerate(nuclides)},
+                    count_scale=int(meta["count_scale"]),
+                    dose_noise=float(meta["dose_noise"]),
+                    reference_sha256=str(meta.get("reference_sha256", "")),
+                    diagnostics=dict(meta.get("diagnostics", {})),
+                )
+        except SynthgenError:
+            raise
+        except (KeyError, TypeError, ValueError, AttributeError, zipfile.BadZipFile):
+            raise SynthgenError("Model file is not a valid synthgen model.") from None
 
 
 def estimate_count_scale(spectra: np.ndarray) -> int:
@@ -268,7 +282,7 @@ def _tie_matrix(supported: np.ndarray, blocks: list[np.ndarray], nuclides: tuple
     for name, idx in zip(nuclides, blocks, strict=True):
         have = idx[supported[idx]]
         if len(have) == 0:
-            raise ValueError(f"No reference points near the {name} sources.")
+            raise SynthgenError(f"No reference points near the {name} sources.")
         for i in idx[~supported[idx]]:
             target[i] = have[np.argmin(np.abs(NODES_M[have - idx[0]] - NODES_M[i - idx[0]]))]
     free = np.nonzero(supported)[0]
@@ -295,7 +309,9 @@ def model_from_coefficients(
 def learn_model(dataset: Dataset, sources: list[PlacedSource]) -> KernelModel:
     """Learn a kernel model from a reference dataset with known source positions."""
     if not sources:
-        raise ValueError("At least one reference source is required.")
+        raise SynthgenError("At least one reference source is required.")
+    if not all(is_nuclide_name(s.nuclide) for s in sources):
+        raise SynthgenError("Reference sources must use nuclide names such as Cs-137.")
     nuclides, spec_coef, dose_coef = fit_kernels(dataset, sources)
     scale = estimate_count_scale(dataset.spectra)
     model = model_from_coefficients(nuclides, spec_coef, dose_coef, scale, 0.0)

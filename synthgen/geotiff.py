@@ -8,6 +8,8 @@ from pathlib import Path
 import numpy as np
 import tifffile
 
+from synthgen.errors import SynthgenError
+
 EPSG_ETRS89_UTM33N = 3045
 
 # GeoKeyDirectory copied from the reference dataset: projected model, PixelIsArea,
@@ -66,7 +68,7 @@ def read_raster(source) -> Raster:
     if "ModelTransformation" in meta:
         m = np.asarray(meta["ModelTransformation"], dtype=float)
         if abs(m[0][1]) > 1e-12 or abs(m[1][0]) > 1e-12:
-            raise ValueError("Rotated GeoTIFF rasters are not supported.")
+            raise SynthgenError("Rotated GeoTIFF rasters are not supported.")
         transform = RasterTransform(x0=m[0][3], y0=m[1][3], step_x=m[0][0], step_y=m[1][1])
     elif "ModelPixelScale" in meta and "ModelTiepoint" in meta:
         scale = meta["ModelPixelScale"]
@@ -75,7 +77,7 @@ def read_raster(source) -> Raster:
             x0=tie[3] - tie[0] * scale[0], y0=tie[4] + tie[1] * scale[1], step_x=scale[0], step_y=-scale[1]
         )
     else:
-        raise ValueError("GeoTIFF has no supported georeferencing tags.")
+        raise SynthgenError("GeoTIFF has no supported georeferencing tags.")
     return Raster(values=values, transform=transform, epsg=epsg)
 
 

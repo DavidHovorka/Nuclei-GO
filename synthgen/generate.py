@@ -11,6 +11,7 @@ import numpy as np
 import pandas as pd
 
 from synthgen.dataset import CSV_NAME, TIF_NAME
+from synthgen.errors import SynthgenError
 from synthgen.geotiff import RasterTransform, write_raster
 from synthgen.model import LIVE_TIME_S, KernelModel
 from synthgen.scene import Scene, to_wgs84
@@ -70,9 +71,9 @@ def _point_order(scene: Scene, rng: np.random.Generator) -> tuple[np.ndarray, np
 
 def _prepare_out_dir(out_dir: Path, overwrite: bool) -> None:
     if out_dir.exists() and not out_dir.is_dir():
-        raise ValueError("Output path exists and is not a directory.")
+        raise SynthgenError("Output path exists and is not a directory.")
     if out_dir.exists() and any(out_dir.iterdir()) and not overwrite:
-        raise ValueError("Output directory is not empty; use overwrite to replace generated files.")
+        raise SynthgenError("Output directory is not empty; use overwrite to replace generated files.")
     (out_dir / TRUTH_DIR).mkdir(parents=True, exist_ok=True)
 
 
@@ -90,9 +91,9 @@ def generate(
     depend on `chunk_points`.
     """
     if chunk_points < 1:
-        raise ValueError("chunk_points must be positive.")
-    for source in scene.sources:
-        model.check_nuclide(source.nuclide)
+        raise SynthgenError("chunk_points must be positive.")
+    for i, source in enumerate(scene.sources):
+        model.check_nuclide(source.nuclide, where=f"source {i + 1}")
     out_dir = Path(out_dir)
     _prepare_out_dir(out_dir, overwrite)
 
@@ -130,8 +131,12 @@ def generate(
     noisy = truth_dose * (1 + model.dose_noise * raster_rng.standard_normal(truth_dose.shape))
     write_raster(out_dir / TIF_NAME, noisy * 1e-6, transform)
     write_raster(out_dir / TRUTH_DIR / "dose_Sv_h.tif", truth_dose * 1e-6, transform)
+    truth_dir = (out_dir / TRUTH_DIR).resolve()
     for nu, grid_cps in truth_cps.items():
-        write_raster(out_dir / TRUTH_DIR / f"{nu}_cps.tif", grid_cps, transform)
+        target = truth_dir / f"{nu}_cps.tif"
+        if target.resolve().parent != truth_dir:  # Defence in depth; KernelModel validates names.
+            raise SynthgenError("Nuclide name would write outside the output directory.")
+        write_raster(target, grid_cps, transform)
 
     (out_dir / README_NAME).write_text(
         _README.format(

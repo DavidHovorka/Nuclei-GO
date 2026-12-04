@@ -10,9 +10,10 @@ import warnings
 from pathlib import Path
 
 from synthgen.dataset import load_dataset
+from synthgen.errors import SynthgenError, is_nuclide_name
 from synthgen.generate import DEFAULT_CHUNK_POINTS, generate
 from synthgen.model import KernelModel, PlacedSource, learn_model
-from synthgen.scene import load_scene
+from synthgen.scene import Scene, load_scene
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_REFERENCE = REPO_ROOT / "synthetic" / "reference.json"
@@ -20,15 +21,32 @@ DEFAULT_REFERENCE = REPO_ROOT / "synthetic" / "reference.json"
 
 def load_reference_config(path: Path) -> tuple[Path, list[PlacedSource]]:
     """Read the reference config: dataset path (relative to the config) and known sources."""
-    config = json.loads(path.read_text(encoding="utf-8"))
-    dataset = (path.parent / config["dataset"]).resolve()
-    sources = [PlacedSource(nuclide=s["nuclide"], e=float(s["e"]), n=float(s["n"])) for s in config["sources"]]
+    try:
+        config = json.loads(path.read_text(encoding="utf-8"))
+        dataset = (path.parent / config["dataset"]).resolve()
+        sources = [PlacedSource(nuclide=s["nuclide"], e=float(s["e"]), n=float(s["n"])) for s in config["sources"]]
+    except (json.JSONDecodeError, UnicodeDecodeError, KeyError, TypeError, ValueError):
+        raise SynthgenError("Reference config must contain 'dataset' and 'sources' with nuclide, e and n.") from None
+    if not sources or not all(is_nuclide_name(s.nuclide) for s in sources):
+        raise SynthgenError("Reference config needs sources with nuclide names such as Cs-137.")
     return dataset, sources
 
 
 def _learn(reference: Path) -> KernelModel:
     dataset_path, sources = load_reference_config(reference)
     return learn_model(load_dataset(dataset_path), sources)
+
+
+def _load_scenes(paths: list[Path]) -> list[Scene]:
+    scenes = []
+    for i, path in enumerate(paths):
+        try:
+            scenes.append(load_scene(path))
+        except SynthgenError as exc:
+            raise SynthgenError(f"scene file {i + 1} of {len(paths)}: {exc}") from None
+        except OSError as exc:
+            raise SynthgenError(f"scene file {i + 1} of {len(paths)}: cannot be read ({exc.strerror}).") from None
+    return scenes
 
 
 def _cmd_learn(args: argparse.Namespace) -> int:
@@ -44,17 +62,36 @@ def _cmd_learn(args: argparse.Namespace) -> int:
     return 0
 
 
+def _output_dirs(args: argparse.Namespace) -> list[Path]:
+    if len(args.scenes) == 1 and not args.per_scene_dirs:
+        return [args.out]
+    outs = [args.out / path.stem for path in args.scenes]
+    if len({out.resolve() for out in outs}) != len(outs):
+        raise SynthgenError("Two scene files have the same name, so their output directories would collide.")
+    return outs
+
+
 def _cmd_make(args: argparse.Namespace) -> int:
-    scenes = [load_scene(p) for p in args.scenes]  # Validate everything before any work.
+    # Validate every scene and output directory before writing anything.
+    scenes = _load_scenes(args.scenes)
+    outs = _output_dirs(args)
+    if not args.overwrite:
+        for i, out in enumerate(outs):
+            if out.exists() and (not out.is_dir() or any(out.iterdir())):
+                raise SynthgenError(
+                    f"Output for scene file {i + 1} of {len(outs)} is not an empty directory; use --overwrite."
+                )
     model = KernelModel.load(args.model) if args.model else _learn(args.reference)
-    for path, scene in zip(args.scenes, scenes, strict=True):
-        out = args.out / path.stem if len(scenes) > 1 or args.per_scene_dirs else args.out
+    for i, (scene, out) in enumerate(zip(scenes, outs, strict=True)):
         started = time.perf_counter()
-        summary = generate(
-            scene, model, out, chunk_points=args.chunk_points, overwrite=args.overwrite, make_zip=args.zip
-        )
+        try:
+            summary = generate(
+                scene, model, out, chunk_points=args.chunk_points, overwrite=args.overwrite, make_zip=args.zip
+            )
+        except SynthgenError as exc:
+            raise SynthgenError(f"scene file {i + 1} of {len(outs)}: {exc}") from None
         print(
-            f"{path.stem}: {summary.nx} x {summary.ny} points, {summary.n_sources} sources, "
+            f"{scene.name}: {summary.nx} x {summary.ny} points, {summary.n_sources} sources, "
             f"max noise-free dose {summary.max_dose_usv_h:.3g} uSv/h, "
             f"{time.perf_counter() - started:.1f} s -> {summary.out_dir}"
         )
@@ -62,10 +99,9 @@ def _cmd_make(args: argparse.Namespace) -> int:
 
 
 def _cmd_validate(args: argparse.Namespace) -> int:
-    for path in args.scenes:
-        scene = load_scene(path)
+    for scene in _load_scenes(args.scenes):
         g = scene.grid
-        print(f"{path.stem}: ok, {g.nx} x {g.ny} points, step {g.step_m:g} m, {len(scene.sources)} sources")
+        print(f"{scene.name}: ok, {g.nx} x {g.ny} points, step {g.step_m:g} m, {len(scene.sources)} sources")
     return 0
 
 
@@ -102,12 +138,14 @@ def main(argv: list[str] | None = None) -> int:
     with warnings.catch_warnings():
         warnings.simplefilter("always")
         warnings.showwarning = lambda message, *_args, **_kwargs: print(f"warning: {message}", file=sys.stderr)
+        # Error output never echoes input values, coordinates, file names or contents:
+        # SynthgenError messages are written to be safe, everything else is summarised.
         try:
             return args.func(args)
-        except (ValueError, OSError, KeyError) as exc:
-            # Messages are written by this package and do not echo input values.
-            detail = f"missing key {exc}" if isinstance(exc, KeyError) else str(exc)
-            if isinstance(exc, OSError):
-                detail = f"{exc.strerror or 'I/O error'} ({Path(exc.filename).name if exc.filename else 'file'})"
-            print(f"error: {detail}", file=sys.stderr)
-            return 2
+        except SynthgenError as exc:
+            print(f"error: {exc}", file=sys.stderr)
+        except OSError as exc:
+            print(f"error: a file could not be read or written ({exc.strerror or 'I/O error'}).", file=sys.stderr)
+        except (ValueError, TypeError, KeyError):
+            print("error: input data could not be processed.", file=sys.stderr)
+        return 2
