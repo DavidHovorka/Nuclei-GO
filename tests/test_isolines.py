@@ -5,8 +5,9 @@ import numpy as np
 import pytest
 from pyproj import Transformer
 
+from hotspots.dataset import SurveyGrid
 from hotspots.geo import signed_area
-from hotspots.isolines import LevelResult, compute_isolines, filled_polygons, isolines_geojson
+from hotspots.isolines import LevelResult, compute_isolines, filled_polygons, isolines_geojson, plot_isolines
 from hotspots.smoothing import smooth
 
 E0, N0 = 458128.0275, 5549483.632
@@ -170,3 +171,48 @@ def test_isolines_geojson_polygon_count_matches_emitted_coordinates():
     (feature,) = isolines_geojson([result], "EPSG:3045", {})["features"]
     assert len(feature["geometry"]["coordinates"]) == 1
     assert feature["properties"]["polygons"] == 1
+
+
+def test_plot_isolines_writes_valid_deterministic_png(tmp_path):
+    from PIL import Image
+
+    east, north, dose = bump_grid(size=21, step=2.0, peak=25.0, width=6.0, centre=(10, 10))
+    dose = dose.copy()
+    dose[0:3, 0:3] = np.nan
+    valid = np.isfinite(dose)
+    grid = SurveyGrid(
+        easting=east,
+        northing=north,
+        height_m=np.where(valid, 1.0, np.nan),
+        dose_usv_h=dose,
+        counts=np.zeros((*dose.shape, 4), dtype=float),
+        valid=valid,
+    )
+    results = compute_isolines(east, north, dose, (1.0, 5.0, 10.0, 100.0))
+
+    p1 = tmp_path / "a.png"
+    p2 = tmp_path / "b.png"
+    plot_isolines(p1, grid, dose, results, "EPSG:3045", smoothing_sigma_m=0.0)
+    plot_isolines(p2, grid, dose, results, "EPSG:3045", smoothing_sigma_m=0.0)
+
+    data1 = p1.read_bytes()
+    assert data1.startswith(b"\x89PNG\r\n\x1a\n")
+    assert data1 == p2.read_bytes()
+    with Image.open(p1) as img:
+        assert img.format == "PNG"
+        assert img.width > 100 and img.height > 100
+
+
+def test_plot_isolines_handles_all_unreached_levels(tmp_path):
+    east, north, dose = bump_grid(size=11, step=2.0, peak=0.5, width=4.0, centre=(5, 5))
+    grid = SurveyGrid(
+        easting=east,
+        northing=north,
+        height_m=np.ones_like(dose),
+        dose_usv_h=dose,
+        counts=np.zeros((*dose.shape, 4), dtype=float),
+    )
+    results = compute_isolines(east, north, dose, (10.0, 100.0))
+    out = tmp_path / "empty_levels.png"
+    plot_isolines(out, grid, dose, results, "EPSG:3045", smoothing_sigma_m=1.5)
+    assert out.read_bytes().startswith(b"\x89PNG\r\n\x1a\n")

@@ -55,6 +55,7 @@ def test_all_files_are_written(results):
     out, messages = results
     for name in (
         "rough.png",
+        "isolines_total.png",
         "dose_uSv_h.tif",
         "dose_uSv_h.png",
         "results.kmz",
@@ -96,6 +97,7 @@ def test_manifest_layers_point_at_existing_files(results):
             assert [s["level"] for s in layer["styles"]] == layer["levels"]
     for path in manifest["documents"].values():
         assert (out / path).is_file()
+    assert manifest["documents"]["isolines_figure"] == "isolines_total.png"
     co = next(layer for layer in manifest["layers"] if layer["id"] == "Co-60_cps")
     assert co["present"] is False and co["verdict_method"] == "config"
     assert [v["nuclide"] for v in manifest["verdicts"]] == ["Cs-137", "Co-60"]
@@ -112,6 +114,8 @@ def test_manifest_quad_is_the_raster_extent(results):
     first = grid["first_node_projected"]
     assert b["west"] == pytest.approx(first[0] - 1.0) and b["east"] == pytest.approx(first[0] + 17.0)
     assert grid["ncols"] == 9 and grid["nrows"] == 7 and grid["step_m"] == [2.0, 2.0]
+    assert grid["quad_lonlat_order"] == ["SW", "SE", "NE", "NW"]
+    assert grid["raster_orientation"] == "north-up"
 
 
 def test_kmz_hrefs_resolve_and_overlays_use_the_quad(results):
@@ -141,7 +145,14 @@ def test_outputs_are_deterministic(tmp_path):
     b.mkdir()
     for base in (a, b):
         run(_setup(base), ["maps", "export"], log=lambda _: None)
-    for name in ("manifest.json", "results.kmz", "dose_uSv_h.tif", "dose_uSv_h.png", "maps/Cs-137_cps.geojson"):
+    for name in (
+        "manifest.json",
+        "results.kmz",
+        "isolines_total.png",
+        "dose_uSv_h.tif",
+        "dose_uSv_h.png",
+        "maps/Cs-137_cps.geojson",
+    ):
         assert (a / "results" / name).read_bytes() == (b / "results" / name).read_bytes(), name
 
 
@@ -175,6 +186,8 @@ def test_relocation_is_passed_to_the_viewer(tmp_path):
     assert relocation["anchor_source"] == {"easting": 458130.0, "northing": 5549490.0}
     assert relocation["anchor_target"] == {"lat": 50.1, "lon": 14.4}
     assert relocation["rotation_deg"] == 30.0 and relocation["rotation_sense"] == "clockwise"
+    assert relocation["rotation_frame"] == "local_enu_true_north"
+    assert relocation["rotation_pivot"] == "anchor_target"
     lon, lat = relocation["anchor_source_lonlat"]
     assert 14 < lon < 15 and 50 < lat < 51
 
