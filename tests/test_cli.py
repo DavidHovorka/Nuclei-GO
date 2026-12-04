@@ -352,3 +352,38 @@ def test_interrupt_is_reported_without_traceback(capsys):
     assert run_safely(interrupted) == 130
     err = capsys.readouterr().err
     assert err == "error: interrupted.\n"
+
+
+_INTERRUPT_DURING_STARTUP = """
+import argparse, builtins, runpy, sys
+mode, module = sys.argv[1], sys.argv[2]
+if mode == "import":
+    real_import = builtins.__import__
+
+    def interrupting_import(name, *args, **kwargs):
+        if name == "numpy":
+            raise KeyboardInterrupt
+        return real_import(name, *args, **kwargs)
+
+    builtins.__import__ = interrupting_import
+else:
+    def interrupting_parse(self, *args, **kwargs):
+        raise KeyboardInterrupt
+
+    argparse.ArgumentParser.parse_args = interrupting_parse
+sys.argv = [module]
+runpy.run_module(module, run_name="__main__", alter_sys=True)
+"""
+
+
+@pytest.mark.parametrize("mode", ["import", "parse"])
+@pytest.mark.parametrize("module", ["synthgen", "synthgen.figures"])
+def test_interrupt_during_startup_has_no_traceback(module, mode):
+    # Regression: an interrupt while imports or argument parsing ran printed a
+    # traceback with absolute source paths.
+    env = {**os.environ, "PYTHONPATH": str(REPO_ROOT)}
+    result = subprocess.run(
+        [sys.executable, "-c", _INTERRUPT_DURING_STARTUP, mode, module], capture_output=True, text=True, env=env
+    )
+    assert result.returncode == 130
+    assert result.stderr == "error: interrupted.\n"
