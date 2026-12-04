@@ -78,6 +78,7 @@ Světlo 5. 12. je zhruba 7:40–16:00, testy naplánovat na sobotní dopoledne.
 
 ## Podrobné reporty a poznámky
 
+- [`fuze-polohy-gps-arkit.md`](fuze-polohy-gps-arkit.md): **průběžné zpřesňování polohy** filtrem (EKF), který spojí GPS, pohyb z ARKitu, kompas, kontrolní body a věž. Řeší hrubý start, drift mezi kalibracemi, restart ARKitu a nejistotu pro rezervu r. Obsahuje simulaci ([`sim-fuze-polohy/`](sim-fuze-polohy/README.md)) a co z dat pro polohu plyne.
 - [`orientace-ipadu-bez-vstupu.md`](orientace-ipadu-bez-vstupu.md): **hlavní report** (ověřený kontrolním agentem): tabulka metod, postup, MVP aplikace, testy, ověřovací výpočty a rozpory mezi zdroji.
 - [`geolokovane-ar-presnost.md`](geolokovane-ar-presnost.md): starší obecná rešerše geolokovaného AR (podobné projekty, chyby senzorů, kalibrace na kolících). Počítá ještě se vstupem do plochy, v tom ji nahrazuje hlavní report.
 - [`notes/orientace-bez-vstupu/`](notes/orientace-bez-vstupu/): dílčí poznámky (akademické metody, kalibrace z okraje, spotřebitelské aplikace, vzdálené body a Slunce, zarovnání podle okolí).

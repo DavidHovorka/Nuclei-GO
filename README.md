@@ -13,6 +13,7 @@ Repozitář zatím obsahuje zadání, poskytnuté datasety a projektovou dokumen
 - [Informace o akci](INFO.md): harmonogram a pokyny k odevzdání.
 - [Shrnutí úloh](TASKS.md): česká shrnutí s jasně označenými vysvětlujícími doplňky.
 - [Rešerše orientace iPadu v terénu](docs/research/README.md): **hotová**. Jak přesně umístit mapu v AR bez vstupu do nebezpečné plochy, viz [Orientace iPadu v terénu](#orientace-ipadu-v-terénu).
+- [Rešerše fúze polohy](docs/research/fuze-polohy-gps-arkit.md): jak polohu průběžně zpřesňovat spojením GPS, ARKitu, kompasu a kontrolních bodů, viz [Průběžné zpřesňování polohy](#průběžné-zpřesňování-polohy-fúze-senzorů).
 
 Celá textová dokumentace repozitáře (README, `INFO.md`, `AI_USE.md`, `TASKS.md` a `assignments/*/ASSIGNMENT.md`) je v češtině. Původní anglické znění je v historii gitu. Binární podklady od organizátorů (`.pptx`, `.pdf`, `.docx`, `.zip`) a datové soubory zůstaly beze změny.
 
@@ -25,7 +26,7 @@ Příkazy pro instalaci a spuštění zatím nejsou k dispozici. Zdokumentujeme 
 | `README.md` | Tato dokumentace projektu |
 | `TASKS.md`, `INFO.md` | Shrnutí úloh a informace o akci |
 | `assignments/` | Zadání úloh od organizátorů, u úlohy 4 i dataset (`assignments/4/Dataset.zip`) |
-| `docs/research/` | Rešerše orientace iPadu v terénu: [shrnutí](docs/research/README.md), hlavní report `orientace-ipadu-bez-vstupu.md`, starší report `geolokovane-ar-presnost.md` a dílčí poznámky v `notes/` |
+| `docs/research/` | Rešerše orientace iPadu v terénu: [shrnutí](docs/research/README.md), hlavní report `orientace-ipadu-bez-vstupu.md`, fúze polohy `fuze-polohy-gps-arkit.md` se simulací v `sim-fuze-polohy/`, starší report `geolokovane-ar-presnost.md` a dílčí poznámky v `notes/` |
 | `AI_USE.md` | Prohlášení o použití AI |
 | `AGENTS.md`, `CLAUDE.md` | Pokyny pro AI agenty (oba soubory musí být shodné) |
 | `LICENSE` | Licence MIT |
@@ -133,7 +134,7 @@ Tým má **iPad Pro Wi‑Fi + Cellular**, tedy s vestavěnou GPS a LiDARem, bez 
 
 Kompas (chyba 10–20°) ani GPS (chyba 3–5 m) na přesné umístění mapy nestačí. Rozhoduje natočení: aby roh mapy 141 m od středu seděl na 0,5 m, musí být azimut přesný asi na **0,2°**. Cílem je proto přesnost **~0,5 m** po kalibraci z okraje plochy, nikoli slib „0,5 m všude“. Aplikace vždy zobrazí aktuální nejistotu a podle ní zvětší nebezpečná místa (bezpečnostní rezerva). Postup je popsaný v sekci [Orientace iPadu v terénu](#orientace-ipadu-v-terénu).
 
-ARKit poběží s `worldAlignment = .gravity`, takže po kalibraci kompas mapu nestáčí. Nebudeme každou zašuměnou aktualizaci GPS aplikovat přímo na vykreslovanou geometrii. Při ztrátě sledování nebo restartu relace je potřeba kalibraci zopakovat. Na geografické sledování od Applu (`ARGeoTrackingConfiguration`) ani na Google VPS se nespoléháme. Jejich dostupnost na místě je neověřená a přesnost (jednotky stupňů) nestačí.
+ARKit poběží s `worldAlignment = .gravity`, takže po kalibraci kompas mapu nestáčí. Nebudeme každou zašuměnou aktualizaci GPS aplikovat přímo na vykreslovanou geometrii. Při ztrátě sledování nebo restartu relace je potřeba kalibraci obnovit; s filtrem fúze polohy stačí znovu zaměřit věž nebo jeden bod (viz [Průběžné zpřesňování polohy](#průběžné-zpřesňování-polohy-fúze-senzorů)). Na geografické sledování od Applu (`ARGeoTrackingConfiguration`) ani na Google VPS se nespoléháme. Jejich dostupnost na místě je neověřená a přesnost (jednotky stupňů) nestačí.
 
 Kalibrace na bodech se známými souřadnicemi z ČÚZK geografické umístění podle zadání nenahrazuje, ale zpřesňuje: mapa zůstává svázaná s geografickými souřadnicemi, GPS a kompas dávají výchozí odhad. Ruční posuvník azimutu a posunu slouží jen k doladění po automatické kalibraci. Kvalitu určení polohy zobrazíme a kalibraci uděláme explicitní. Při chůzi ověříme výšku kamery, umístění na zem, drift a viditelnost.
 
@@ -156,6 +157,43 @@ Do plochy nesmíme vstoupit, dokud aplikace neukáže bezpečná místa. Kalibra
 
 Čísla v rešerši jsou zčásti ověřená ze zdrojů a přepočtem, zčásti odhady. Drift ARKitu a přesnost zaměření musíme ověřit testem v terénu.
 
+## Průběžné zpřesňování polohy (fúze senzorů)
+
+Kalibrace z okraje dává přesnou polohu v jednom okamžiku. Před ní, mezi kalibracemi a po ztrátě sledování ARKitu drží polohu **jeden malý filtr (EKF)**, který spojí všechny zdroje do odhadu „kde je mapa vůči ARKitu“ a zároveň ví, jak moc si je jistý. Podrobnosti, simulace a kostra kódu jsou v [rešerši fúze polohy](docs/research/fuze-polohy-gps-arkit.md).
+
+**Vstupy:**
+
+- **pohyb z ARKitu** (kamera + akcelerometr + gyroskop): přesný na centimetry na krátkou vzdálenost, ale neví, kde je na Zemi, a pomalu ujíždí (≈ 1–2 % trasy);
+- **GPS** (`CLLocation`, 1 Hz) a **kompas** (`trueHeading`): absolutní, ale nepřesné;
+- **kontrolní body z okraje** (ťuknutí LiDARem) a **vzdálená věž**: přesná absolutní měření ze zvoleného postupu kalibrace;
+- **ruční doladění**, volitelně zdi z LiDARu, RTK nebo VPS.
+
+**Co filtr odhaduje:** natočení ARKitu vůči severu, polohu uživatele, pomalou chybu GPS a chybu kompasu (6 čísel).
+
+**Proč to pomáhá:**
+
+- ARKit ví, jak se uživatel mezi měřeními GPS posunul, takže se měření dají zprůměrovat.
+- Z tvaru prošlé trasy (ARKit vs. GPS) se určí natočení i bez kompasu a dopočítá se chyba kompasu.
+- Odlehlá měření GPS filtr odmítne.
+- Po restartu ARKitu si ponechá polohu a hledá znovu jen natočení. Stačí znovu zaměřit věž nebo jeden bod, celá kalibrace se opakovat nemusí.
+- Kontrolní body a věž vstupují do filtru jako další měření. Po kalibraci tak filtr sleduje, jak její přesnost driftem vyprchává, a sám vyzve k rekontrole.
+- Kovarianci filtru použijeme přímo pro σ₀ a σθ v bezpečnostní rezervě r.
+
+Mezi filtrem a vykreslením je vyhlazení, aby mapa necukala s každým měřením GPS. Výška se bere z LiDARu pod uživatelem a z rozdílů DMR 5G, nikdy z GPS.
+
+**Očekávaná přesnost** (simulace, modely chyb jsou předpoklady, ≈):
+
+| Postup | Chyba u uživatele (medián) |
+|---|---|
+| Ukotvit jednou podle GPS a kompasu | 8–10 m |
+| EKF z GPS, kompasu a ARKitu, po 10 min chůze | 2–4 m |
+| EKF + 2 kontrolní body, hned po kalibraci | ~0,3 m |
+| totéž po 3 min chůze bez rekontroly | ~1,7 m |
+
+Samotné GPS se pod ~2–4 m nedostane, protože jeho chyba se mění pomalu a průměrování ji neodstraní. Přesnost pod metr dávají jen absolutní reference (body, věž, RTK). Fúze je proto hrubý start, záchrana při výpadku a hlídač platnosti kalibrace, ne její náhrada.
+
+**Z dat pro polohu plyne** jen umístění území (výřez pro ČÚZK data) a výška detektoru 1,05 m nad zemí. Data jsou v ETRS89, GPS iPadu v ITRF: v Praze se v roce 2026 liší o ~0,96 m (✔ přepočet), což se uplatní jen u GPS, ne u bodů z ČÚZK. Dodaný `Complete_dose_map.tif` má uzly v rozích pixelů, při přímém zobrazení by byl posunutý o 0,5 m na S a V.
+
 ## Plán implementace
 
 Všechny milníky níže jsou naplánované a zatím nesplněné.
@@ -165,6 +203,8 @@ Všechny milníky níže jsou naplánované a zatím nesplněné.
 - Potvrdit přístup k Macu, Xcode a podepisování pro zařízení (hardware je známý: iPad Pro Cellular s GPS a LiDARem).
 - Spustit na iPadu minimální nativní aplikaci s oprávněními ke kameře, poloze a azimutu.
 - Implementovat kalibraci z okraje plochy (body z ČÚZK + LiDAR, vzdálená věž, kontrolní bod) podle [rešerše](docs/research/README.md).
+- Implementovat filtr fúze polohy (EKF) s vyhlazením vykreslování a kontrolní body a věž do něj zapojit jako měření ([rešerše fúze](docs/research/fuze-polohy-gps-arkit.md), oddíl 10).
+- Pořídit 30minutový záznam senzorů venku a z něj změřit drift ARKitu, velikost a trvání chyby GPS a chybu kompasu; podle toho nastavit filtr (oddíl 11).
 - Venku ověřit osy a znaménka, drift při chůzi a reziduum na kontrolním bodu (testy T1–T8 v [hlavním reportu](docs/research/orientace-ipadu-bez-vstupu.md)).
 - Zaznamenat pozorované zarovnání, azimut, drift a selhání sledování. Rozhodnout, zda je úroveň 5 s kalibrací a dostupnými senzory proveditelná.
 - Zavést izolované vývojové/testovací prostředí, které používá zkopírované nebo syntetické vstupy a zapisuje výstupy do samostatné složky, aniž by měnilo zdrojové datasety nebo skutečná uživatelská data.
