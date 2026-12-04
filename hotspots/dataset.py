@@ -201,6 +201,29 @@ def _quiet_tifffile() -> Iterator[None]:
         logger.disabled = was_disabled
 
 
+def _missing_pixels(raw: np.ndarray, nodata_tag: object) -> np.ndarray:
+    """Pixels that are not finite or equal the GDAL_NODATA value.
+
+    The comparison happens in the raster's own data type: a float32 raster tagged ``9999.99`` stores
+    ``9999.990234375``, which a float64 comparison would miss.
+    """
+    missing = ~np.isfinite(raw) if np.issubdtype(raw.dtype, np.floating) else np.zeros(raw.shape, dtype=bool)
+    if nodata_tag is None:
+        return missing
+    try:
+        nodata = float(str(nodata_tag).strip("\x00 "))
+    except ValueError as exc:
+        raise DatasetError("GeoTIFF no-data tag is not a number") from exc
+    if np.issubdtype(raw.dtype, np.floating):
+        if np.isnan(nodata):
+            return missing
+        return missing | (raw == raw.dtype.type(nodata))
+    info = np.iinfo(raw.dtype)
+    if nodata.is_integer() and info.min <= nodata <= info.max:
+        missing |= raw == raw.dtype.type(int(nodata))
+    return missing
+
+
 def read_dose_raster(handle: IO[bytes], grid: SurveyGrid) -> DoseRaster:
     """Read a north-up or south-up GeoTIFF in Sv/h and align it to the survey grid.
 
@@ -210,17 +233,12 @@ def read_dose_raster(handle: IO[bytes], grid: SurveyGrid) -> DoseRaster:
     """
     with _quiet_tifffile(), tifffile.TiffFile(handle) as tif:
         page = tif.pages[0]
-        values = page.asarray().astype(float)
-        if values.ndim != 2:
+        raw = page.asarray()
+        if raw.ndim != 2:
             raise DatasetError("GeoTIFF must have a single band")
         tags = page.tags
-        missing = ~np.isfinite(values)
-        if TAG_GDAL_NODATA in tags:
-            try:
-                nodata = float(str(tags[TAG_GDAL_NODATA].value).strip("\x00 "))
-            except ValueError as exc:
-                raise DatasetError("GeoTIFF no-data tag is not a number") from exc
-            missing |= values == nodata
+        missing = _missing_pixels(raw, tags[TAG_GDAL_NODATA].value if TAG_GDAL_NODATA in tags else None)
+        values = raw.astype(float)
         values[missing] = np.nan
         if TAG_TRANSFORMATION in tags:
             m = list(tags[TAG_TRANSFORMATION].value)

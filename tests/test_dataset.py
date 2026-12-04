@@ -112,7 +112,16 @@ def test_non_numeric_values_are_rejected_without_echoing_them():
     assert "secret" not in str(info.value)
 
 
-@pytest.mark.parametrize("fill, nodata", [(9999.0, 9999), (np.nan, None), (-1.0, -1)])
+@pytest.mark.parametrize(
+    "fill, nodata",
+    [
+        (9999.0, 9999),
+        (np.nan, None),
+        (-1.0, -1),
+        (9999.99, "9999.99"),
+        (-3.4028234663852886e38, "-3.4028234663852886e+38"),
+    ],
+)
 def test_geotiff_no_data_pixels_are_masked(tmp_path, fill, nodata):
     frame, dose = survey_frame(ncols=5, nrows=4, step=1.0)
     frame.to_csv(tmp_path / "data.csv", index=False)
