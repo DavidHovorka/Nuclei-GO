@@ -10,13 +10,13 @@ Steps share data only through :class:`Context`, whose properties load or compute
 ``ctx.net_rate(n)``  net count rate of nuclide ``n`` (:class:`~hotspots.spectra.NetRate`)
 ``ctx.verdicts``     presence verdicts by nuclide name (:mod:`hotspots.verdicts`)
 
-Planned steps, in run order (names reserved; only ``isolines`` exists so far):
+Steps, in run order:
 
 ``overview``  L0: ``rough.png``, dose raster on a basemap
 ``isolines``  L1: ``isolines_total.geojson`` and its summary
-``spectra``   L2: ``summary_spectrum.png``, ``nuclides.md``, ``nuclides.json``
-``maps``      L3: ``maps/<nuclide>_cps.{tif,geojson,png}`` for every configured nuclide
-``export``    ``dose_uSv_h.tif``, ``results.kmz``, ``manifest.json`` for the AR viewer
+``spectra``   L2: ``summary_spectrum.png``, ``nuclides.md``, ``nuclides.json`` (planned)
+``maps``      L3: ``maps/<nuclide>_cps.{tif,geojson,png}`` for every configured nuclide, ``maps/nuclide_maps.png``
+``export``    ``dose_uSv_h.{tif,png}``, ``results.kmz``, ``manifest.json`` for the AR viewer
 """
 
 from __future__ import annotations
@@ -28,10 +28,15 @@ from typing import Any
 import numpy as np
 
 from . import __version__
+from .colors import DOSE_SCALE, write_overlay_png
 from .config import Config
 from .dataset import DatasetError, DoseRaster, SurveyGrid, load_dose_raster, load_survey
+from .export import build_manifest, dose_layers, nuclide_layers, quad_lonlat, read_geojson, write_kmz
 from .geo import write_json
 from .isolines import compute_isolines, isolines_geojson
+from .maps import NuclideMap, compute_nuclide_map, nuclide_geojson, plot_nuclide_maps
+from .overview import plot_overview
+from .raster import write_geotiff
 from .smoothing import smooth
 from .spectra import NetRate, nuclide_net_rate
 from .verdicts import NuclideVerdict, compute_verdicts
@@ -162,12 +167,78 @@ def step_isolines(ctx: Context) -> None:
     ctx.log(f"isolines: written {out.name} (source {cfg.dose.source}, max {top:.3g} uSv/h)")
 
 
+def step_overview(ctx: Context) -> None:
+    cfg = ctx.config
+    out = cfg.output_dir / "rough.png"
+    drawn = plot_overview(out, ctx.grid, ctx.dose, cfg.input.crs, cfg.overview.basemap, ctx.log)
+    ctx.log(f"overview: written {out.name} ({'with' if drawn else 'without'} basemap)")
+
+
+def nuclide_maps(ctx: Context) -> list[NuclideMap]:
+    """Maps of every configured nuclide (see :mod:`hotspots.maps`), computed once per run."""
+    if "maps" not in ctx.summary:
+        cfg = ctx.config
+        ctx.summary["maps"] = [
+            compute_nuclide_map(ctx.grid, cfg, n, ctx.net_rate(n.name), ctx.verdicts[n.name], i)
+            for i, n in enumerate(cfg.nuclides)
+        ]
+    return ctx.summary["maps"]
+
+
+def step_maps(ctx: Context) -> None:
+    cfg = ctx.config
+    grid = ctx.grid
+    folder = cfg.output_dir / "maps"
+    maps = nuclide_maps(ctx)
+    for nmap in maps:
+        write_geotiff(folder / f"{nmap.name}_cps.tif", nmap.raw_cps, grid.easting, grid.northing, cfg.input.crs)
+        write_json(folder / f"{nmap.name}_cps.geojson", nuclide_geojson(nmap, cfg.input.crs))
+        if cfg.outputs.png_overlays:
+            write_overlay_png(folder / f"{nmap.name}_cps.png", nmap.contoured_cps, nmap.scale)
+        reached = ", ".join(f"{lv:g}" for lv in nmap.levels_reached) or "none"
+        ctx.log(
+            f"maps: {nmap.name} ({'present' if nmap.verdict.present else 'not present'}): baseline "
+            f"{nmap.baseline_cps:.3g} cps, noise {nmap.noise_cps:.2g} cps, levels reached [cps]: {reached}"
+        )
+    if maps:
+        plot_nuclide_maps(folder / "nuclide_maps.png", grid, maps)
+    ctx.log(f"maps: written {len(maps)} nuclide map(s) to {folder.name}/")
+
+
+def step_export(ctx: Context) -> None:
+    """Dose raster, KMZ and manifest. Runs the isolines and maps steps first when their results are missing."""
+    cfg = ctx.config
+    grid = ctx.grid
+    out = cfg.output_dir
+    png = cfg.outputs.png_overlays
+    write_geotiff(out / "dose_uSv_h.tif", ctx.dose, grid.easting, grid.northing, cfg.input.crs)
+    if png:
+        write_overlay_png(out / "dose_uSv_h.png", ctx.dose, DOSE_SCALE)
+    if not (out / "isolines_total.geojson").is_file():
+        step_isolines(ctx)
+    if "maps" not in ctx.summary:
+        step_maps(ctx)
+
+    layers: list = list(
+        dose_layers(
+            read_geojson(out / "isolines_total.geojson"), cfg.isolines.levels_usv_h, ctx.dose, png, cfg.dose.source
+        )
+    )
+    for nmap in nuclide_maps(ctx):
+        document = read_geojson(out / "maps" / f"{nmap.name}_cps.geojson")
+        layers.extend(nuclide_layers(nmap, document, png))
+    if cfg.outputs.kmz:
+        write_kmz(out / "results.kmz", out, layers, quad_lonlat(grid, cfg.input.crs))
+    write_json(out / "manifest.json", build_manifest(cfg, grid, layers, ctx.verdicts, out))
+    ctx.log(f"export: written dose_uSv_h.tif{', results.kmz' if cfg.outputs.kmz else ''} and manifest.json")
+
+
 STEPS: dict[str, Callable[[Context], None]] = {
-    # "overview": step_overview,  (L0, phase 2b)
+    "overview": step_overview,
     "isolines": step_isolines,
     # "spectra": step_spectra,    (L2, phase 2a)
-    # "maps": step_maps,          (L3, phase 2b)
-    # "export": step_export,      (KMZ, manifest, dose GeoTIFF; phase 2b, must stay last)
+    "maps": step_maps,
+    "export": step_export,  # must stay last: the manifest lists the files of the other steps
 }
 
 
