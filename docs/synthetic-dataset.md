@@ -1,105 +1,177 @@
 # Syntetické datasety pro testování
 
-Porota spustí naši analýzu na druhém, neznámém datasetu se stejným formátem a stejnými kandidátními radionuklidy, ale s jinými zdroji, polohami a aktivitami. Zadání proto doporučuje vyrobit si vlastní „druhý dataset“ a ověřit, že se pipeline nerozbije. Tento dokument popisuje, jak takové datasety vyrábět, jak věrně se dají přiblížit poskytnutým datům a kde jsou hranice.
+Porota spustí naši analýzu na druhém, neznámém datasetu se stejným formátem a stejnými kandidátními radionuklidy, ale s jinými zdroji, polohami a aktivitami. Zadání proto doporučuje vyrobit si vlastní „druhý dataset“ a ověřit, že se pipeline nerozbije. K tomu slouží generátor `synthgen` v tomto repozitáři.
 
-> **Stav:** návrh ověřený prototypem. Generátor zatím není součástí repozitáře.
+> **Stav:** generátor je implementovaný a otestovaný. Umí Cs-137, Co-60 a přírodní pozadí. Co-57 a Ir-192 zatím neumí (viz [Další kroky](#další-kroky)).
 
-Vlastnosti poskytnutých dat, ze kterých návrh vychází, shrnuje kapitola [Jak data pravděpodobně vznikla](dataset.md#jak-data-pravděpodobně-vznikla).
+Vlastnosti poskytnutých dat, ze kterých generátor vychází, shrnuje kapitola [Jak data pravděpodobně vznikla](dataset.md#jak-data-pravděpodobně-vznikla).
 
 ## Proč vlastní data
 
-- **Známá pravda:** u vlastního datasetu přesně víme, kde jsou zdroje, které radionuklidy jsou přítomny a jak vypadají skutečné izolinie. Můžeme tedy měřit chyby pipeline, ne jen kontrolovat, že doběhne.
-- **Robustnost:** můžeme měnit velikost a krok mřížky, počátek souřadnic a pořadí řádků, tedy vše, co zadání zakazuje zadávat napevno.
-- **Okrajové případy:** žádný zdroj, slabý zdroj u detekčního limitu, zdroj na okraji plochy, překrývající se zdroje.
+- **Známá pravda:** u vlastního datasetu přesně víme, kde jsou zdroje, které radionuklidy jsou přítomny a jaké je skutečné pole bez šumu. Můžeme tedy měřit chyby pipeline, ne jen kontrolovat, že doběhne.
+- **Robustnost:** můžeme měnit velikost a krok mřížky, polohu na mapě a pořadí řádků, tedy vše, co zadání zakazuje zadávat napevno.
+- **Okrajové případy:** žádný zdroj, slabý zdroj u detekčního limitu, zdroj na okraji plochy, zdroje těsně u sebe.
 
-## Možné přístupy
+## Rychlý start
 
-| Přístup | Věrnost poskytnutým datům | Co umí | Omezení |
-| --- | --- | --- | --- |
-| 1. Úpravy poskytnutých dat (ořez, zrcadlení, otočení, přečíslování mřížky) | stejná data | testy formátu a orientace | zdroje nelze nezávisle přesouvat ani odebírat, žádná nová pravda |
-| 2. **Empirická jádra naučená z poskytnutých dat** (doporučeno) | velmi vysoká, ověřeno | přesun, odebrání, změna síly a počtu zdrojů Cs-137 a Co-60, jiná mřížka | jen radionuklidy přítomné v datech, tvar zdroje Cs-137 je pevně daný |
-| 3. Analytický model odezvy detektoru | střední | libovolná linie, tedy i Co-57 a Ir-192 | přibližné kontinuum, nutné ověřit v InterSpecu |
-| 4. Plná simulace Monte Carlo (např. Geant4) | fyzikálně nejlepší, ale nereprodukuje artefakty generátoru | cokoli | velká pracnost, pro hackathon nepřiměřené |
+Potřeba je Python 3.12 nebo novější (ověřeno na 3.12 a 3.14).
 
-Doporučujeme kombinaci 2 a 3: empirická jádra pro radionuklidy, které v datech jsou, a analytické šablony pro Co-57 a Ir-192, které v poskytnutých datech chybějí, ale ve skrytém datasetu být mohou.
+```bash
+python3 -m venv .venv
+.venv/bin/pip install -r requirements.txt
 
-## Empirická jádra (ověřený prototyp)
+# Kontrola scén bez generování
+.venv/bin/python -m synthgen validate synthetic/scenarios/*.json
 
-### Princip
+# Naučení modelu z poskytnutého datasetu (asi 1 s), volitelné
+.venv/bin/python -m synthgen learn --out synthetic/output/model.npz
 
-Spektrum v každém bodě se modeluje jako součet pozadí a příspěvků jednotlivých zdrojů. Příspěvek zdroje závisí jen na vodorovné vzdálenosti od něj:
-
-```text
-μ(bod, E) = pozadí(E) + Σ síla_k · K_typ(vzdálenost_k, E)
-dávka(bod) = pozadí_dávky + Σ síla_k · D_typ(vzdálenost_k)
+# Vygenerování všech scénářů, každý do vlastního podadresáře
+.venv/bin/python -m synthgen make synthetic/scenarios/*.json --model synthetic/output/model.npz --out synthetic/output
 ```
 
-1. **Učení:** jádra `K` (střední spektrum) a `D` (dávka) pro Co-60 a Cs-137 a konstantní pozadí se odhadnou z poskytnutého datasetu jedinou lineární úlohou nejmenších čtverců. Do 20 m je jádro po částech lineární v uzlech 0, 0,5, 1, … 20 m. Dál klesá podle pevného fyzikálního průběhu `exp(−μr) / (r² + h²)` (μ = 0,009 m⁻¹, h = 2 m). Bez tohoto omezení se konstantní posun přelévá mezi pozadím a „ocasy“ jader a úloha je degenerovaná.
-2. **Skládání scény:** zdroje se umístí na nové pozice s volitelnou silou (1 = síla zdroje v poskytnutých datech).
-3. **Vzorkování šumu stejně jako u originálu:** `počty = 6 · Poisson(μ / 6)`, dávka s multiplikativním Gaussovým šumem. GeoTIFF dostane vlastní nezávislou realizaci šumu dávky.
-4. **Zápis ve stejném formátu:** CSV se stejnou hlavičkou, čísla ve formátu `%.10g`, konce řádků LF, pořadí řádků „X vnější, Y vnitřní“. GeoTIFF se stejnými tagy, tedy uložený jihem nahoru, `PixelIsArea`, EPSG:3045. K tomu `truth.json` se zadáním scény.
+Bez `--model` se model naučí automaticky z poskytnutého datasetu podle [`synthetic/reference.json`](../synthetic/reference.json). Adresář `synthetic/output/` je ignorovaný Gitem. Další volby:
 
-Jádra se z dat naučí za méně než 1 s, vygenerování jednoho datasetu 101 × 101 trvá asi 1 s.
+| Volba | Význam |
+| --- | --- |
+| `--zip` | zabalí dataset také do `Dataset.zip` jako u originálu |
+| `--overwrite` | dovolí zapisovat do neprázdného adresáře; přepíše jen generované soubory, jiné nemaže |
+| `--per-scene-dirs` | podadresář podle názvu scény i pro jedinou scénu |
+| `--chunk-points` | počet bodů zpracovaných najednou (výchozí 5000), ovlivňuje jen paměť, ne výsledek |
 
-### Ověření
+## Výstup
 
-Jádra naučená na polovině bodů (šachovnice) a vyhodnocená na druhé polovině:
+Každý vygenerovaný dataset má stejné soubory a formát jako poskytnutý archiv a navíc adresář `truth/` se známou pravdou:
+
+| Soubor | Obsah |
+| --- | --- |
+| `Hackathon_data.csv` | stejné sloupce, čísla ve formátu `%.10g`, konce řádků LF, počty jako celá čísla |
+| `Complete_dose_map.tif` | GeoTIFF se stejnými tagy jako originál: EPSG:3045, uložený jihem nahoru, `PixelIsArea`, vlastní realizace šumu |
+| `readme.txt` | popis formátu s výrazným označením, že jde o syntetická data |
+| `truth/truth.json` | scéna, semínko, zdroje (EPSG:3045, WGS 84 i offset od počátku), přítomné a nepřítomné radionuklidy, parametry šumu |
+| `truth/dose_Sv_h.tif` | dávkový příkon bez šumu |
+| `truth/<nuclid>_cps.tif` | četnost impulzů bez šumu od zdrojů daného radionuklidu (všechny kanály) |
+| `Dataset.zip` | jen s volbou `--zip`: CSV, GeoTIFF a `readme.txt` |
+
+Výstup je pro stejnou scénu, semínko a model vždy bajtově stejný a nezávisí na `--chunk-points`.
+
+## Formát scény
+
+Scéna je soubor JSON. Příklad:
+
+```json
+{
+  "description": "Cs-137 a Co-60 v Brně, nečtvercová mřížka s krokem 2 m",
+  "seed": 9,
+  "location": {"lat": 49.1951, "lon": 16.6068},
+  "size_m": [160, 240],
+  "step_m": 2,
+  "row_order": "y_major",
+  "sources": [
+    {"nuclide": "Cs-137", "x_m": 40, "y_m": 180, "strength": 0.5},
+    {"nuclide": "Co-60", "x_m": 120, "y_m": 60}
+  ]
+}
+```
+
+| Klíč | Povinný | Význam |
+| --- | --- | --- |
+| `seed` | ano | nezáporné celé číslo, určuje šum i náhodné zdroje |
+| `origin` | jedno z `origin` a `location` | jihozápadní bod mřížky v EPSG:3045: `{"e": …, "n": …}` |
+| `location` | jedno z `origin` a `location` | střed mřížky ve WGS 84: `{"lat": …, "lon": …}`; počátek se zaokrouhlí na milimetry |
+| `size_m` | ano | strana čtverce v metrech, nebo `[šířka, výška]`; musí být celým násobkem kroku |
+| `step_m` | ne | krok mřížky v metrech, výchozí 1 |
+| `row_order` | ne | `x_major` (výchozí, jako originál), `y_major` nebo `shuffled` |
+| `background_scale` | ne | násobek přírodního pozadí (dávky i spektra), výchozí 1 |
+| `sources` | ne | seznam zdrojů, viz níže |
+| `random_sources` | ne | `{"count", "nuclides", "strength": [min, max], "margin_m"}` pro náhodně rozmístěné zdroje |
+| `allow_large` | ne | nutné pro mřížky nad 5 milionů bodů |
+| `description` | ne | volný popis |
+
+Zdroj má `nuclide` (`Cs-137` nebo `Co-60`), volitelně `strength` (1 = síla zdroje v poskytnutých datech) a polohu právě jedním ze tří způsobů: `x_m`/`y_m` (offset od počátku mřížky v metrech), `e`/`n` (EPSG:3045) nebo `lat`/`lon` (WGS 84). Zdroj může ležet i mimo mřížku. Neznámé klíče, neplatné hodnoty a nepodporované radionuklidy se odmítnou s chybou ještě před zápisem jakéhokoli souboru. Pro místa mimo rozsah platnosti EPSG:3045 (12° až 18° v. d.) se vypíše varování.
+
+## Sada scénářů
+
+V [`synthetic/scenarios/`](../synthetic/scenarios/) je připravených deset scénářů:
+
+| Scénář | Co ověřuje |
+| --- | --- |
+| `replica` | původní rozložení; pipeline má dát stejné výsledky jako na poskytnutých datech |
+| `moved` | přesunuté zdroje, silnější Co-60, slabší Cs-137 |
+| `cs_only` | jen Cs-137, Co-60 musí vyjít jako nepřítomný |
+| `co_only` | jen Co-60, Cs-137 musí vyjít jako nepřítomný |
+| `background_only` | jen pozadí: žádná identifikace a úroveň 1 µSv/h není dosažena |
+| `weak_sources` | slabé zdroje u detekčního limitu |
+| `edge_sources` | Cs-137 na západním okraji, Co-60 těsně za východním okrajem |
+| `close_pair` | Cs-137 a Co-60 šest metrů od sebe: stripping a oddělení hotspotů |
+| `other_grid` | jiné místo (Brno), mřížka 160 × 240 m, krok 2 m, pořadí řádků `y_major` |
+| `random_shuffled` | náhodné zdroje a zamíchané pořadí řádků CSV |
+
+## Jak generátor funguje
+
+Spektrum v každém bodě se modeluje jako součet pozadí a příspěvků zdrojů, které závisí jen na vodorovné vzdálenosti od zdroje:
+
+```text
+μ(bod, E) = pozadí(E) + Σ síla_k · K_nuklid(vzdálenost_k, E)
+dávka(bod) = pozadí_dávky + Σ síla_k · D_nuklid(vzdálenost_k)
+```
+
+1. **Učení:** jádra `K` (střední spektrum) a `D` (dávka) pro Co-60 a Cs-137 a konstantní pozadí se odhadnou z poskytnutého datasetu lineární metodou nejmenších čtverců. Polohy referenčních zdrojů jsou v `synthetic/reference.json`; byly zpřesněny minimalizací χ² fitu. Do 20 m je jádro po částech lineární v uzlech 0, 0,5, 1, … 20 m. Dál klesá podle pevného průběhu `exp(−μr) / (r² + h²)` (μ = 0,009 m⁻¹, h = 2 m), bez něhož by se konstantní posun přeléval mezi pozadím a jádry.
+2. **Uzly bez dat:** spektrální uzel, na který připadá méně než zhruba dvě spektra (typicky do 1 m od středu zdroje), převezme hodnotu nejbližšího dobře podloženého uzlu. Dávka je hladká, proto se odhaduje ve všech uzlech.
+3. **Monotonie:** od 1 m dál nesmí jádro se vzdáleností růst. Vynucuje se zvlášť v pásmech po 48 keV izotonickou regresí (pool adjacent violators), která šum průměruje, místo aby ho ořezávala. Po úpravě každého jádra se pozadí a ostatní jádra jednou přepočítají, aby převzala, co upravené jádro dřív vysvětlovalo. Bez tohoto kroku vznikaly kolem přesunutých zdrojů falešné prstence ve vzdálenosti asi 20 m.
+4. **Šum jako u originálu:** `počty = 6 · Poisson(μ / 6)` a dávka s multiplikativním Gaussovým šumem. Faktor 6 i úroveň šumu dávky (3,92 %) se měří z dat, ne zadávají napevno. GeoTIFF dostane vlastní nezávislou realizaci šumu dávky.
+
+## Ověření
+
+**Kontrolní body:** jádra naučená na polovině bodů (šachovnice) a vyhodnocená na druhé polovině:
 
 | Kontrola | Výsledek |
 | --- | --- |
-| χ²/stupeň volnosti spekter (30 až 1600 keV, rozptyl 6μ) | 1,14 (pásma 1,07 až 1,19) |
-| z-skóre v okně Co-60 a K-40 | směrodatná odchylka 1,00 a 1,01 |
-| z-skóre v okně Cs-137 | směrodatná odchylka 2,7, chyba modelu asi 5 % na okraji disku 3 až 8 m od středu |
-| relativní reziduum dávky | 4,2 % (šum 3,9 % plus chyba modelu) |
+| χ²/stupeň volnosti spekter (30 až 1600 keV, rozptyl 6μ) | 1,035 |
+| z-skóre v okně Co-60 (1110 až 1400 keV), průměr / směrodatná odchylka | −0,05 / 1,00 |
+| z-skóre v okně K-40 (1400 až 1520 keV) | −0,01 / 1,00 |
+| z-skóre v okně Cs-137 (635 až 695 keV) | −0,15 / 1,92, chyba modelu na okraji disku |
+| relativní reziduum dávky | 4,1 % (šum 3,9 % plus chyba modelu) |
 
-Replika původní scény vygenerovaná z naučených jader v porovnání s poskytnutými daty:
+**Replika** původní scény (`replica.json`) v porovnání s poskytnutými daty:
 
 | Vlastnost | Poskytnutá data | Replika |
 | --- | ---: | ---: |
-| H10 minimum / medián / maximum (µSv/h) | 0,128 / 0,263 / 49,59 | 0,130 / 0,261 / 49,88 |
-| H10 99. percentil (µSv/h) | 7,54 | 7,38 |
-| bodů ≥ 1 µSv/h / ≥ 10 µSv/h | 1311 / 22 | 1321 / 23 |
-| medián celkového počtu impulzů | 74 592 | 74 478 |
+| H10 medián / 99. percentil / maximum (µSv/h) | 0,2625 / 7,54 / 49,59 | 0,2623 / 7,49 / 52,05 |
+| bodů ≥ 1 µSv/h / ≥ 10 µSv/h | 1311 / 22 | 1310 / 22 |
+| medián celkového počtu impulzů | 74 592 | 73 900 |
 | všechny počty násobkem 6 | ano | ano |
 | kanálů nulových ve všech spektrech | 189 | 189 |
-| podíl nul nad 1,6 MeV | 87,5 % | 87,5 % |
-| korelace celkové četnosti a H10 | 0,641 | 0,643 |
+| korelace celkové četnosti a H10 | 0,641 | 0,638 |
 | poloha píku Cs-137 / K-40 (keV) | 667,3 / 1459,8 | 667,3 / 1459,8 |
-| GeoTIFF: EPSG, měřítko osy Y | 3045, +1 | 3045, +1 |
-| relativní rozdíl GeoTIFF a CSV | 5,5 % | 6,0 % |
-| velikost CSV | 27 430 585 B | 27 433 301 B |
+| relativní rozdíl GeoTIFF a CSV | 5,55 % | 5,58 % |
+| velikost CSV | 27 430 585 B | 27 426 709 B |
 
-Replika tedy prakticky reprodukuje statistiku, artefakty i formát originálu. Prototyp vyzkoušel i scénu s přesunutým Co-60 (dvojnásobná síla) a přesunutým zeslabeným Cs-137 (síla 0,3). Mapy dávky i četností v oknech vypadají podle očekávání.
+**Nezávislá kontrola GeoTIFFu přes GDAL 3.12** (rasterio): syntetické rastry mají stejný souřadnicový systém, stejnou orientaci jihem nahoru, stejné hranice a nejteplejší pixel na stejném místě jako originál.
 
-### Známá omezení
+**Automatické testy:** 60 testů (`pytest`) pokrývá jádra a monotonii, validaci scén, formát souborů, determinismus a nezávislost na velikosti bloků, GeoTIFF, `truth.json`, CLI a věrnost vůči poskytnutým datům. Testy a `ruff` běží v GitHub Actions ([`.github/workflows/tests.yml`](../.github/workflows/tests.yml)) a lokálně prošly na Pythonu 3.12 i 3.14, včetně čisté instalace z archivu repozitáře.
 
-- **Prstenec ve vzdálenosti 20 m:** u zesíleného Co-60 je v celkové četnosti vidět slabý prstenec v místě přechodu jádra na fyzikální ocas. Jádro Co-60 navíc v této vzdálenosti nese část rozptylu od zdrojů Cs-137, které jsou asi 22 m daleko. Opravit lze vyhlazením nebo monotónní regularizací jádra.
-- **Šum dávky** je v prototypu 4,2 %, správněji 3,9 %. Rozdíl GeoTIFF a CSV proto vychází 6,0 % místo 5,5 %.
-- **Jen Cs-137, Co-60 a pozadí.** Co-57 a Ir-192 v poskytnutých datech nejsou, takže jejich jádra se z dat naučit nedají (viz přístup 3).
-- **Tvar zdroje je pevný:** každý nový zdroj Cs-137 je stejný disk o poloměru asi 5 m, jen jinak silný. Bodový zdroj Cs-137 nebo liniový zdroj tímto způsobem nevznikne.
-- **Rozsah vzdáleností:** jádra jsou naučená do asi 95 m. Pro větší plochy se používá fyzikální ocas, který je jen přibližný.
+## Libovolné místo a velikost plochy
+
+Velikost výstupu roste s počtem bodů `(šířka / krok + 1) · (výška / krok + 1)`, na jeden bod připadá asi 2,6 kB CSV. Generuje se po blocích, takže paměť na velikosti plochy nezávisí:
+
+| Plocha, krok 1 m | Bodů | CSV | Čas | Paměť |
+| --- | ---: | ---: | ---: | ---: |
+| 100 × 100 m | 10 201 | 27 MB | 0,7 s | |
+| 500 × 500 m | 251 001 | 647 MB | 17 s | 350 MB (změřeno) |
+| 1 × 1 km | 1 002 001 | asi 2,6 GB | asi 70 s | asi 350 MB (odhad) |
+
+U velkých ploch je vhodné zvážit větší krok, protože s takovým objemem musí pracovat i pipeline.
+
+## Známá omezení
+
+- **Jen Cs-137, Co-60 a pozadí.** Co-57 a Ir-192 v poskytnutých datech nejsou, takže jejich jádra se z dat naučit nedají.
+- **Pevný tvar zdroje:** každý zdroj Cs-137 je stejný disk o poloměru asi 5 m, jen jinak silný. Bodový nebo liniový zdroj Cs-137 tímto způsobem nevznikne.
+- **Okraj disku Cs-137:** v okně Cs-137 zůstává chyba modelu asi 5 % ve vzdálenosti 3 až 8 m od středu (směrodatná odchylka z-skóre 1,9 místo 1).
+- **Vzdálenost nad 50 m:** pevný fyzikální ocas tam nadhodnocuje četnost asi o 1,5 až 2 % a dávku asi o 1 %. Do 50 m souhlasí model s daty na ±0,5 %.
 - **Konstantní pozadí:** prostorové změny přírodního pozadí a lineární útvar kolem 375 keV se nemodelují.
-- **Riziko „učení na test“:** syntetická data z našich jader věrně napodobují *tento* dataset. Skrytý dataset vznikl původním generátorem, který může obsahovat jevy, jež z poskytnutých dat nevidíme. Syntetická data proto ověřují robustnost a správnost implementace, ne fyzikální správnost metody.
-
-## Libovolné místo a plocha m × m metrů
-
-Generátor už podporuje libovolný počátek, počet bodů a krok mřížky. Pro zadání „střed v daném místě, čtverec m × m“ stačí tenká nadstavba:
-
-- **Poloha:** střed zadaný ve WGS 84 se převede přes `pyproj` (`always_xy=True`) do EPSG:3045 a počátek mřížky je střed minus m/2. Ověřeno na scéně 200 × 200 m se středem v Brně.
-- **Rozsah platnosti EPSG:3045** je 12° až 18° v. d. Formát datasetu tento systém předepisuje, proto ho zachováme. Pro místa mimo rozsah, například Ostravsko kolem 18,3° v. d., generátor má vypsat varování, protože zkreslení roste.
-- **Fyzika na poloze nezávisí.** Formát neobsahuje terén (Z je výška nad zemí), takže poloha mění jen souřadnice. Úroveň přírodního pozadí může být volitelný parametr.
-- **Rozmístění zdrojů:** zadané v metrech od počátku, ve WGS 84, nebo náhodně se zadaným semínkem. Původní rozložení lze přenést posunem. Při jiném m se dá rozložení přeškálovat, velikost samotných zdrojů (disk Cs-137 o poloměru asi 5 m) se ale nemění.
-
-Velikost výstupu roste s počtem bodů `(m / krok + 1)²`, na jeden bod připadá asi 2,6 kB CSV:
-
-| Plocha, krok 1 m | Bodů | CSV | Paměť prototypu | Poznámka |
-| --- | ---: | ---: | ---: | --- |
-| 100 × 100 m | 10 201 | 27 MB | | jako originál |
-| 200 × 200 m | 40 401 | 105 MB | 1,35 GB | změřeno, 3,2 s |
-| 500 × 500 m | 251 001 | asi 650 MB | asi 8 GB | odhad, nutné zpracování po částech |
-| 1 × 1 km | 1 002 001 | asi 2,6 GB | asi 33 GB | odhad, nutné zpracování po částech nebo větší krok |
-
-Prototyp drží v paměti celé pole středních hodnot, proto je nad zhruba 300 m potřeba generovat a zapisovat po blocích řádků. U velkých ploch je navíc vhodné zvážit větší krok (například 5 m), protože s takovým objemem musí pracovat i pipeline. Jádra jsou naučená do vzdálenosti asi 95 m od zdroje, dál se používá přibližný fyzikální ocas. Příspěvek zdroje tam je ale už blízko pozadí. Konstantní pozadí je na velkých plochách nerealistické, volitelně ho lze nahradit hladkým náhodným polem.
+- **Nekonzistence originálu se přenáší:** Co-60 má stejně jako v poskytnutých datech velmi nízkou četnost vzhledem k dávce (viz [anomálie 1](dataset.md#1-centrální-hotspot-vysoká-dávka-téměř-žádné-impulzy)).
+- **Riziko „učení na test“:** syntetická data věrně napodobují *tento* dataset. Skrytý dataset vznikl původním generátorem, který může obsahovat jevy, jež z poskytnutých dat nevidíme. Syntetická data proto ověřují robustnost a správnost implementace, ne fyzikální správnost metody.
 
 ## Analytické šablony pro chybějící radionuklidy
 
@@ -111,29 +183,13 @@ Pro Co-57 (122,1 a 136,5 keV) a Ir-192 (296,0, 308,5, 316,5 a 468,1 keV, plus sl
 
 Takové šablony budou méně věrné než empirická jádra. Jejich tvar je proto vhodné porovnat v InterSpecu s modelovou odezvou detektoru NaI 2" × 2".
 
-## Doporučená sada testovacích scénářů
-
-| Scénář | Co ověřuje |
-| --- | --- |
-| replika originálu | pipeline dává stejné výsledky jako na poskytnutých datech |
-| přesunuté zdroje s jinou silou | nic není zadané napevno, mapy sledují zdroje |
-| jen Cs-137, jen Co-60 | verdikt „nepřítomen“ u odebraného radionuklidu |
-| jen pozadí | žádné falešné identifikace, úroveň 1 µSv/h není dosažena |
-| slabý zdroj (síla 0,02 až 0,1) | detekční limit, porovnání horkých a studených míst |
-| zdroj na okraji plochy | izolinie a okna na hraně mřížky |
-| dva zdroje těsně u sebe | stripping a oddělení hotspotů |
-| mřížka 80 × 120, krok 2 m, jiný počátek | odvození mřížky z dat |
-| zamíchané pořadí řádků | nezávislost na pořadí v CSV |
-| Co-57 nebo Ir-192 (po doplnění šablon) | identifikace a mapování radionuklidů, které v originálu nejsou |
-
 ## Licence a ukládání
 
-Jádra jsou odvozená z poskytnutých dat pod licencí CC BY-SA 4.0, proto se stejná licence vztahuje i na syntetické datasety. Jeden dataset má asi 27 MB. Do repozitáře proto patří jen generátor, popisy scén a případně malé kontrolní výstupy. Samotné datasety se budou generovat na vyžádání do adresáře ignorovaného Gitem.
+Jádra jsou odvozená z poskytnutých dat pod licencí CC BY-SA 4.0, proto se stejná licence vztahuje i na syntetické datasety. Jeden dataset 100 × 100 m má asi 27 MB. Do repozitáře proto patří jen generátor, popisy scén a testy. Samotné datasety se generují na vyžádání do `synthetic/output/`, který Git ignoruje.
 
 ## Další kroky
 
-1. Přesunout generátor do repozitáře jako nástroj se zafixovanými závislostmi a testy, výstupy generovat do ignorovaného adresáře.
-2. Odstranit prstenec ve 20 m a nastavit šum dávky na 3,9 %.
-3. Doplnit volby pro zamíchané pořadí řádků a nečtvercové mřížky.
-4. Doplnit analytické šablony pro Co-57 a Ir-192 a ověřit je v InterSpecu.
-5. Vygenerovat sadu scénářů výše a používat ji jako regresní testy pipeline.
+1. Doplnit analytické šablony pro Co-57 a Ir-192 a ověřit je v InterSpecu.
+2. Naučit tvar ocasu jader z dat místo pevného průběhu a zmenšit chybu nad 50 m.
+3. Volitelně přidat prostorově proměnné pozadí.
+4. Používat sadu scénářů jako regresní testy analytické pipeline, jakmile bude hotová.
