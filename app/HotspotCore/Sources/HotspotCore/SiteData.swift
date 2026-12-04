@@ -1,0 +1,150 @@
+import Foundation
+
+public struct DoseLayer: Sendable {
+    public let id: String
+    public let levelMicroSvPerHour: Double?
+    public let polygons: [[[EN]]]
+    public let properties: [String: String]
+    public init(id: String, levelMicroSvPerHour: Double?, polygons: [[[EN]]], properties: [String: String]) {
+        self.id = id; self.levelMicroSvPerHour = levelMicroSvPerHour
+        self.polygons = polygons; self.properties = properties
+    }
+}
+
+public enum GeoJSONLoader {
+    public static func loadIsolines(_ data: Data, frame: SiteFrame) throws -> [DoseLayer] {
+        guard frame.origin.easting.isFinite, frame.origin.northing.isFinite,
+              let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+              root["type"] as? String == "FeatureCollection",
+              let features = root["features"] as? [[String: Any]] else { throw CoreError.invalidGeoJSON }
+        return try features.enumerated().map { index, feature in
+            guard feature["type"] as? String == "Feature",
+                  let geometry = feature["geometry"] as? [String: Any],
+                  let type = geometry["type"] as? String,
+                  let coordinates = geometry["coordinates"] as? [Any] else { throw CoreError.invalidGeoJSON }
+            let rawPolygons: [Any]
+            switch type {
+            case "Polygon": rawPolygons = [coordinates]
+            case "MultiPolygon": rawPolygons = coordinates
+            default: throw CoreError.invalidGeoJSON
+            }
+            let polygons: [[[EN]]] = try rawPolygons.map { rawPolygon in
+                guard let rings = rawPolygon as? [Any], !rings.isEmpty else { throw CoreError.invalidGeoJSON }
+                return try rings.map { rawRing in
+                    guard let positions = rawRing as? [[Any]], positions.count >= 4 else { throw CoreError.invalidGeoJSON }
+                    let points: [EN] = try positions.map { position in
+                        guard position.count >= 2, let longitude = number(position[0]), let latitude = number(position[1]),
+                              (-180...180).contains(longitude), (-90...90).contains(latitude) else { throw CoreError.invalidGeoJSON }
+                        if position.count > 2, !position.dropFirst(2).allSatisfy({ number($0) != nil }) { throw CoreError.invalidGeoJSON }
+                        let point = frame.local(lat: latitude, lon: longitude)
+                        guard point.e.isFinite, point.n.isFinite else { throw CoreError.invalidGeoJSON }
+                        return point
+                    }
+                    guard points.first == points.last else { throw CoreError.invalidGeoJSON }
+                    return points
+                }
+            }
+            let rawProperties: [String: Any]
+            if feature["properties"] is NSNull { rawProperties = [:] }
+            else if let properties = feature["properties"] as? [String: Any] { rawProperties = properties }
+            else { throw CoreError.invalidGeoJSON }
+            var level: Double?
+            if let rawLevel = rawProperties["level_uSv_h"], !(rawLevel is NSNull) {
+                guard let value = number(rawLevel), value >= 0 else { throw CoreError.invalidGeoJSON }
+                level = value
+            }
+            var properties: [String: String] = [:]
+            for (key, value) in rawProperties {
+                if let string = value as? String { properties[key] = string }
+                else {
+                    let encoded = try JSONSerialization.data(withJSONObject: value, options: [.fragmentsAllowed, .sortedKeys])
+                    properties[key] = String(decoding: encoded, as: UTF8.self)
+                }
+            }
+            let identifier: String
+            if let value = feature["id"] as? String { identifier = value }
+            else if let value = feature["id"], let numeric = number(value) { identifier = String(numeric) }
+            else if let value = rawProperties["id"] as? String { identifier = value }
+            else { identifier = "feature-\(index)" }
+            return DoseLayer(id: identifier, levelMicroSvPerHour: level, polygons: polygons, properties: properties)
+        }
+    }
+
+    private static func number(_ value: Any) -> Double? {
+        guard let value = value as? NSNumber, String(cString: value.objCType) != "c", value.doubleValue.isFinite else { return nil }
+        return value.doubleValue
+    }
+}
+
+public struct ControlPoint: Codable, Sendable {
+    public let id: String
+    public let utm: UTM33
+    public let sigma: Double
+    public let kind: Kind
+    public let note: String?
+    public enum Kind: String, Codable, Sendable { case ground, distantTarget }
+    public init(id: String, utm: UTM33, sigma: Double, kind: Kind, note: String? = nil) {
+        self.id = id; self.utm = utm; self.sigma = sigma; self.kind = kind; self.note = note
+    }
+}
+
+public struct SitePackage: Codable, Sendable {
+    public let schemaVersion: Int
+    public let origin: UTM33
+    public let controlPoints: [ControlPoint]
+    public let relocation: Relocation?
+    public struct Relocation: Codable, Sendable {
+        public let dE: Double
+        public let dN: Double
+        public let rotationDeg: Double
+        public let pivot: UTM33
+        public init(dE: Double, dN: Double, rotationDeg: Double, pivot: UTM33) {
+            self.dE = dE; self.dN = dN; self.rotationDeg = rotationDeg; self.pivot = pivot
+        }
+        public func apply(_ point: UTM33) -> UTM33 {
+            let offset = rotated(EN(e: point.easting - pivot.easting, n: point.northing - pivot.northing), rotationDeg * .pi / 180)
+            return UTM33(easting: pivot.easting + offset.e + dE, northing: pivot.northing + offset.n + dN)
+        }
+    }
+    public init(schemaVersion: Int = 1, origin: UTM33, controlPoints: [ControlPoint] = [], relocation: Relocation? = nil) {
+        self.schemaVersion = schemaVersion; self.origin = origin
+        self.controlPoints = controlPoints; self.relocation = relocation
+    }
+    public static func load(_ data: Data) throws -> SitePackage {
+        let package = try JSONDecoder().decode(SitePackage.self, from: data)
+        guard package.schemaVersion == 1, finite(package.origin),
+              package.controlPoints.allSatisfy({ finite($0.utm) && $0.sigma.isFinite && $0.sigma > 0 && !$0.id.isEmpty }),
+              Set(package.controlPoints.map(\.id)).count == package.controlPoints.count else { throw CoreError.invalidSitePackage }
+        if let relocation = package.relocation {
+            guard [relocation.dE, relocation.dN, relocation.rotationDeg].allSatisfy(\.isFinite), finite(relocation.pivot) else {
+                throw CoreError.invalidSitePackage
+            }
+        }
+        return package
+    }
+    private static func finite(_ point: UTM33) -> Bool { point.easting.isFinite && point.northing.isFinite }
+}
+
+public enum SensorEvent: Codable, Sendable {
+    case arPose(t: Double, x: Double, y: Double, z: Double, yaw: Double, tracking: String)
+    case gps(t: Double, lat: Double, lon: Double, hAcc: Double)
+    case heading(t: Double, trueDeg: Double, accDeg: Double)
+    case controlTap(t: Double, pointId: String, x: Double, y: Double, z: Double)
+}
+
+public struct SensorLog {
+    public static func encodeLine(_ e: SensorEvent) throws -> Data {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+        var data = try encoder.encode(e)
+        data.append(10)
+        return data
+    }
+    public static func decode(_ data: Data) throws -> [SensorEvent] {
+        try data.split(separator: 10).compactMap { line in
+            if line.allSatisfy({ $0 == 13 || $0 == 32 || $0 == 9 }) { return nil }
+            return try JSONDecoder().decode(SensorEvent.self, from: Data(line))
+        }
+    }
+}
+

@@ -1,0 +1,278 @@
+import Foundation
+
+public struct FilterConfig: Codable, Sendable {
+    public var sigB: Double
+    public var tauB: Double
+    public var vioDrift: Double
+    public var gpsGate: Double
+    public var compassGate: Double
+    public var rejectionLimit: Int
+    public var gridConvergenceDeg: Double
+    public static let `default` = FilterConfig()
+    public init(sigB: Double = 4, tauB: Double = 300, vioDrift: Double = 0.015,
+                gpsGate: Double = 13.8, compassGate: Double = 10.8,
+                rejectionLimit: Int = 8, gridConvergenceDeg: Double = 0) {
+        self.sigB = sigB; self.tauB = tauB; self.vioDrift = vioDrift
+        self.gpsGate = gpsGate; self.compassGate = compassGate
+        self.rejectionLimit = rejectionLimit; self.gridConvergenceDeg = gridConvergenceDeg
+    }
+}
+
+public struct GeoAlignFilter: Sendable {
+    private let config: FilterConfig
+    private var state = [Double](repeating: 0, count: 6)
+    private var covariance = [Double](repeating: 0, count: 36)
+    private var userAR = ARPlanar(x: 0, y: 0)
+    private var lastTimestamp: TimeInterval?
+    private var lastGPSTimestamp: TimeInterval?
+    private var hasPosition = false
+    private var hasYaw = false
+    private var gpsRejections = 0
+    private var compassRejections = 0
+    private var distanceSinceControl = 0.0
+    private var controlPairs: [(ar: ARPlanar, map: EN, sigma: Double)] = []
+
+    public init(config: FilterConfig = .default) {
+        var sanitized = config
+        if !sanitized.sigB.isFinite || sanitized.sigB <= 0 || !(sanitized.sigB * sanitized.sigB).isFinite { sanitized.sigB = 4 }
+        if !sanitized.tauB.isFinite || sanitized.tauB <= 0 { sanitized.tauB = 300 }
+        if !sanitized.vioDrift.isFinite || sanitized.vioDrift < 0 || !(sanitized.vioDrift * sanitized.vioDrift).isFinite { sanitized.vioDrift = 0.015 }
+        if !sanitized.gpsGate.isFinite || sanitized.gpsGate <= 0 { sanitized.gpsGate = 13.8 }
+        if !sanitized.compassGate.isFinite || sanitized.compassGate <= 0 { sanitized.compassGate = 10.8 }
+        if !sanitized.gridConvergenceDeg.isFinite || abs(sanitized.gridConvergenceDeg) > 180 { sanitized.gridConvergenceDeg = 0 }
+        sanitized.rejectionLimit = max(1, sanitized.rejectionLimit)
+        self.config = sanitized
+        let diagonal: [Double] = [Double.pi * .pi, 10000, 10000, sanitized.sigB * sanitized.sigB,
+                        sanitized.sigB * sanitized.sigB, pow(10 * .pi / 180, 2)]
+        for index in 0..<6 { covariance[index * 6 + index] = diagonal[index] }
+    }
+
+    public var isInitialized: Bool { hasPosition && hasYaw }
+    public var sigmaPos: Double {
+        let east = covariance[7]
+        let north = covariance[14]
+        let cross = covariance[8]
+        return sqrt(max(0, (east + north + hypot(east - north, 2 * cross)) / 2))
+    }
+    public var sigmaTheta: Double { sqrt(max(0, covariance[0])) }
+    public var alignment: Alignment {
+        let offset = rotated(EN(e: userAR.x, n: userAR.y), state[0])
+        return Alignment(theta: state[0], t: EN(e: state[1] - offset.e, n: state[2] - offset.n))
+    }
+
+    public mutating func predict(userAR: ARPlanar, timestamp: TimeInterval) {
+        guard [userAR.x, userAR.y, timestamp].allSatisfy(\.isFinite) else { return }
+        guard let lastTimestamp else {
+            self.userAR = userAR; self.lastTimestamp = timestamp
+            return
+        }
+        guard timestamp > lastTimestamp else { return }
+        let elapsed = timestamp - lastTimestamp
+        let displacement = EN(e: userAR.x - self.userAR.x, n: userAR.y - self.userAR.y)
+        let distance = hypot(displacement.e, displacement.n)
+        let delta = rotated(displacement, state[0])
+        guard elapsed.isFinite, distance.isFinite, delta.e.isFinite, delta.n.isFinite else { return }
+        let decay = exp(-elapsed / config.tauB)
+        var transition = Self.identity(6)
+        transition[6] = -delta.n
+        transition[12] = delta.e
+        transition[21] = decay
+        transition[28] = decay
+        var candidate = state
+        candidate[1] += delta.e; candidate[2] += delta.n
+        candidate[3] *= decay; candidate[4] *= decay
+        var propagated = [Double](repeating: 0, count: 36)
+        for row in 0..<6 {
+            for column in 0..<6 {
+                for left in 0..<6 {
+                    for right in 0..<6 {
+                        propagated[row * 6 + column] += transition[row * 6 + left] * covariance[left * 6 + right] * transition[column * 6 + right]
+                    }
+                }
+            }
+        }
+        let positionNoise = pow(config.vioDrift, 2) * distance * (2 * distanceSinceControl + distance)
+        propagated[7] += positionNoise; propagated[14] += positionNoise
+        propagated[0] += pow(0.1 * .pi / 180, 2) * distance + pow(0.02 * .pi / 180, 2) * elapsed
+        let biasNoise = config.sigB * config.sigB * (1 - decay * decay)
+        propagated[21] += biasNoise; propagated[28] += biasNoise
+        propagated[35] += pow(0.02 * .pi / 180, 2) * elapsed
+        guard propagated.allSatisfy(\.isFinite), candidate.allSatisfy(\.isFinite) else { return }
+        state = candidate; covariance = propagated
+        distanceSinceControl += distance
+        self.userAR = userAR; self.lastTimestamp = timestamp
+    }
+
+    @discardableResult
+    public mutating func updateGPS(_ p: EN, horizontalAccuracy: Double, timestamp: TimeInterval) -> Bool {
+        guard [p.e, p.n, horizontalAccuracy, timestamp].allSatisfy(\.isFinite), horizontalAccuracy > 0,
+              lastGPSTimestamp.map({ timestamp > $0 }) ?? true else { return false }
+        lastGPSTimestamp = timestamp
+        let sigma = max(0.05, horizontalAccuracy)
+        guard (sigma * sigma).isFinite else { return false }
+        if !hasPosition {
+            state[1] = p.e; state[2] = p.n
+            covariance[7] = sigma * sigma + config.sigB * config.sigB
+            covariance[14] = covariance[7]
+            hasPosition = true
+            gpsRejections = 0
+            return true
+        }
+        let innovation = [p.e - state[1] - state[3], p.n - state[2] - state[4]]
+        let accepted = correct(innovation: innovation, rows: [[0, 1, 0, 1, 0, 0], [0, 0, 1, 0, 1, 0]],
+                               variance: sigma * sigma, gate: gpsRejections >= config.rejectionLimit ? .infinity : config.gpsGate)
+        gpsRejections = accepted ? 0 : min(config.rejectionLimit, gpsRejections + 1)
+        return accepted
+    }
+
+    @discardableResult
+    public mutating func updateCompass(trueHeadingDeg: Double, accuracyDeg: Double, deviceYawAR: Double) -> Bool {
+        guard [trueHeadingDeg, accuracyDeg, deviceYawAR].allSatisfy(\.isFinite),
+              (0...360).contains(trueHeadingDeg), (0...25).contains(accuracyDeg) else { return false }
+        let thetaMeasurement = wrapped((config.gridConvergenceDeg - trueHeadingDeg) * .pi / 180 - deviceYawAR)
+        let variance = pow(max(1, accuracyDeg) * .pi / 180, 2)
+        if !hasYaw {
+            state[0] = wrapped(thetaMeasurement - state[5])
+            covariance[0] = variance + covariance[35]
+            hasYaw = true
+            compassRejections = 0
+            return true
+        }
+        let accepted = correct(innovation: [wrapped(thetaMeasurement - state[0] - state[5])],
+                               rows: [[1, 0, 0, 0, 0, 1]], variance: variance,
+                               gate: compassRejections >= config.rejectionLimit ? .infinity : config.compassGate)
+        compassRejections = accepted ? 0 : min(config.rejectionLimit, compassRejections + 1)
+        return accepted
+    }
+
+    public mutating func updateControlPoint(pointAR: ARPlanar, userAR: ARPlanar, map: EN, sigma: Double) {
+        guard [pointAR.x, pointAR.y, userAR.x, userAR.y, map.e, map.n, sigma].allSatisfy(\.isFinite), sigma > 0,
+              (sigma * sigma).isFinite else { return }
+        let oldPosition = alignment.toMap(userAR)
+        self.userAR = userAR
+        state[1] = oldPosition.e; state[2] = oldPosition.n
+        controlPairs.append((pointAR, map, sigma))
+        if let fit = try? RigidFit.solve(pairs: controlPairs) {
+            let position = fit.alignment.toMap(userAR)
+            state[0] = fit.alignment.theta; state[1] = position.e; state[2] = position.n
+            var center = EN(e: 0, n: 0)
+            let weights = controlPairs.map { 1 / ($0.sigma * $0.sigma) }
+            let total = weights.reduce(0, +)
+            for (pair, weight) in zip(controlPairs, weights) {
+                center.e += pair.ar.x * weight / total; center.n += pair.ar.y * weight / total
+            }
+            let lever = rotated(EN(e: userAR.x - center.e, n: userAR.y - center.n), state[0])
+            for index in 0..<3 {
+                for other in 0..<6 { covariance[index * 6 + other] = 0; covariance[other * 6 + index] = 0 }
+            }
+            let thetaVariance = fit.sigmaThetaRad * fit.sigmaThetaRad
+            let positionVariance = fit.sigmaPosM * fit.sigmaPosM
+            covariance[0] = thetaVariance
+            covariance[7] = positionVariance + lever.n * lever.n * thetaVariance
+            covariance[14] = positionVariance + lever.e * lever.e * thetaVariance
+            covariance[1] = -lever.n * thetaVariance; covariance[6] = covariance[1]
+            covariance[2] = lever.e * thetaVariance; covariance[12] = covariance[2]
+            covariance[8] = -lever.n * lever.e * thetaVariance; covariance[13] = covariance[8]
+            hasPosition = true; hasYaw = true
+            distanceSinceControl = 0
+            return
+        }
+        let offset = rotated(EN(e: pointAR.x - userAR.x, n: pointAR.y - userAR.y), state[0])
+        _ = correct(innovation: [map.e - state[1] - offset.e, map.n - state[2] - offset.n],
+                    rows: [[-offset.n, 1, 0, 0, 0, 0], [offset.e, 0, 1, 0, 0, 0]],
+                    variance: max(0.000001, sigma * sigma), gate: .infinity)
+        hasPosition = true
+        distanceSinceControl = 0
+    }
+
+    public mutating func updateYaw(theta: Double, sigma: Double) {
+        guard theta.isFinite, sigma.isFinite, sigma > 0, (sigma * sigma).isFinite else { return }
+        if !hasYaw {
+            state[0] = wrapped(theta); covariance[0] = sigma * sigma; hasYaw = true
+            return
+        }
+        _ = correct(innovation: [wrapped(theta - state[0])], rows: [[1, 0, 0, 0, 0, 0]],
+                    variance: max(1e-12, sigma * sigma), gate: .infinity)
+    }
+
+    public mutating func onSessionReset(userAR: ARPlanar) {
+        guard userAR.x.isFinite, userAR.y.isFinite else { return }
+        self.userAR = userAR
+        lastTimestamp = nil
+        controlPairs.removeAll()
+        distanceSinceControl = 0
+        hasYaw = false
+        for index in 0..<6 { covariance[index] = 0; covariance[index * 6] = 0 }
+        covariance[0] = .pi * .pi
+        gpsRejections = 0; compassRejections = 0
+    }
+
+    private static func identity(_ size: Int) -> [Double] {
+        var result = [Double](repeating: 0, count: size * size)
+        for index in 0..<size { result[index * size + index] = 1 }
+        return result
+    }
+
+    private mutating func correct(innovation: [Double], rows: [[Double]], variance: Double, gate: Double) -> Bool {
+        let count = rows.count
+        guard innovation.allSatisfy(\.isFinite), variance.isFinite else { return false }
+        var projected = [Double](repeating: 0, count: 6 * count)
+        for row in 0..<6 {
+            for measurement in 0..<count {
+                for column in 0..<6 { projected[row * count + measurement] += covariance[row * 6 + column] * rows[measurement][column] }
+            }
+        }
+        var innovationCovariance = [Double](repeating: 0, count: count * count)
+        for row in 0..<count {
+            for column in 0..<count {
+                for index in 0..<6 { innovationCovariance[row * count + column] += rows[row][index] * projected[index * count + column] }
+                if row == column { innovationCovariance[row * count + column] += variance }
+            }
+        }
+        let inverse: [Double]
+        if count == 1 {
+            guard innovationCovariance[0] > 0 else { return false }
+            inverse = [1 / innovationCovariance[0]]
+        } else {
+            let determinant = innovationCovariance[0] * innovationCovariance[3] - innovationCovariance[1] * innovationCovariance[2]
+            guard determinant.isFinite, determinant > 0 else { return false }
+            inverse = [innovationCovariance[3] / determinant, -innovationCovariance[1] / determinant,
+                       -innovationCovariance[2] / determinant, innovationCovariance[0] / determinant]
+        }
+        var chiSquared = 0.0
+        for row in 0..<count {
+            for column in 0..<count { chiSquared += innovation[row] * inverse[row * count + column] * innovation[column] }
+        }
+        guard chiSquared.isFinite, chiSquared <= gate else { return false }
+        var gain = [Double](repeating: 0, count: 6 * count)
+        for row in 0..<6 {
+            for column in 0..<count {
+                for index in 0..<count { gain[row * count + column] += projected[row * count + index] * inverse[index * count + column] }
+            }
+        }
+        var candidate = state
+        for row in 0..<6 {
+            for column in 0..<count { candidate[row] += gain[row * count + column] * innovation[column] }
+        }
+        candidate[0] = wrapped(candidate[0]); candidate[5] = wrapped(candidate[5])
+        var remaining = Self.identity(6)
+        for row in 0..<6 {
+            for column in 0..<6 {
+                for index in 0..<count { remaining[row * 6 + column] -= gain[row * count + index] * rows[index][column] }
+            }
+        }
+        var posterior = [Double](repeating: 0, count: 36)
+        for row in 0..<6 {
+            for column in 0..<6 {
+                for left in 0..<6 {
+                    for right in 0..<6 { posterior[row * 6 + column] += remaining[row * 6 + left] * covariance[left * 6 + right] * remaining[column * 6 + right] }
+                }
+                for index in 0..<count { posterior[row * 6 + column] += variance * gain[row * count + index] * gain[column * count + index] }
+            }
+        }
+        guard candidate.allSatisfy(\.isFinite), posterior.allSatisfy(\.isFinite) else { return false }
+        state = candidate; covariance = posterior
+        return true
+    }
+}
+

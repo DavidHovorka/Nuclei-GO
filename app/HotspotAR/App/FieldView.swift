@@ -1,0 +1,149 @@
+import HotspotCore
+import SwiftUI
+import UniformTypeIdentifiers
+
+struct FieldView: View {
+    @StateObject private var model = FieldModel()
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var importKind = ImportKind.site
+    @State private var importing = false
+    @State private var showingControls = true
+
+    var body: some View {
+        ZStack {
+            CameraView(controller: model.camera).ignoresSafeArea()
+            Image(systemName: "plus")
+                .font(.system(size: 32, weight: .light))
+                .foregroundStyle(.white)
+                .shadow(color: .black, radius: 2)
+                .accessibilityLabel("Calibration crosshair")
+                .allowsHitTesting(false)
+            VStack {
+                HStack {
+                    Label(model.replayLoaded ? "OFFLINE REPLAY" : "Hotspot AR", systemImage: model.replayLoaded ? "play.rectangle" : "viewfinder")
+                        .font(.headline)
+                    Spacer()
+                    Button(showingControls ? "Hide controls" : "Show controls") { showingControls.toggle() }
+                        .buttonStyle(.bordered)
+                }
+                .padding().background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16))
+                Spacer()
+                if showingControls {
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 16) {
+                            status
+                            imports
+                            calibration
+                            layers
+                            recording
+                            Text("Research prototype. Never use this overlay or its estimated margin to decide where it is safe to walk.")
+                                .font(.footnote).foregroundStyle(.secondary)
+                        }.padding()
+                    }
+                    .frame(maxWidth: 480, maxHeight: 470)
+                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+                }
+            }.padding()
+        }
+        .task { if scenePhase == .active { model.activate() } }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { model.activate() } else { model.deactivate() }
+        }
+        .fileImporter(isPresented: $importing, allowedContentTypes: [.json, .data, .plainText]) { result in
+            switch result {
+            case let .success(url): model.importFile(url, kind: importKind)
+            case let .failure(error): model.error = "Cannot open file: \(error.localizedDescription)"
+            }
+        }
+        .alert("Cannot complete action", isPresented: Binding(get: { model.error != nil }, set: { if !$0 { model.error = nil } })) {
+            Button("OK", role: .cancel) { model.error = nil }
+        } message: { Text(model.error ?? "") }
+    }
+
+    private var status: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if model.demo && !model.replayLoaded {
+                Label("SYNTHETIC DEMO — not measured data", systemImage: "exclamationmark.triangle.fill")
+                    .foregroundStyle(.orange).font(.headline)
+            }
+            Text(model.status).font(.subheadline)
+            Text("Tracking: \(model.tracking) · \(model.locationStatus)").font(.caption)
+            Label(model.quality, systemImage: model.uncertainty < 1 ? "scope" : "exclamationmark.triangle")
+                .foregroundStyle(model.uncertainty < 1 ? Color.green : Color.orange)
+            Text("Position σ: \(metric(model.sigmaPosition)) m · Yaw σ: \(metric(model.sigmaDegrees))°")
+                .font(.caption).monospacedDigit()
+            Text("Estimated 2σ margin at farthest boundary: \(metric(model.uncertainty)) m")
+                .font(.caption).monospacedDigit()
+        }
+    }
+
+    private var imports: some View {
+        HStack {
+            Menu("Import") {
+                Button("Site / calibration JSON") { open(.site) }
+                Button("GeoJSON layer") { open(.layer) }
+                Button("Sensor recording JSONL") { open(.replay) }
+            }.disabled(model.recording || model.busy)
+            Spacer()
+            Button("Live / restart") { model.resetLive() }.disabled(model.recording || model.busy)
+        }.buttonStyle(.bordered)
+    }
+
+    private var calibration: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Calibration").font(.headline)
+            if let site = model.site, !site.controlPoints.isEmpty {
+                Picker("Known point", selection: $model.selectedPoint) {
+                    ForEach(site.controlPoints, id: \.id) { point in
+                        Text("\(point.id) · \(point.kind == .ground ? "ground" : "distant")").tag(point.id)
+                    }
+                }
+                if let note = site.controlPoints.first(where: { $0.id == model.selectedPoint })?.note { Text(note).font(.caption) }
+                HStack {
+                    Button(model.busy ? "Sampling…" : "Sample ground point") { model.calibrateGround() }
+                        .disabled(model.busy || model.replayLoaded || model.tracking != "normal" || !model.groundPoints.contains(where: { $0.id == model.selectedPoint }))
+                    Button("Sight distant target") { model.sightTarget() }
+                        .disabled(model.busy || model.replayLoaded || model.tracking != "normal" || !model.targets.contains(where: { $0.id == model.selectedPoint }))
+                }.buttonStyle(.bordered)
+            }
+            Text("Keep the crosshair on a known ground point. Use two well-separated points, then verify on a third. Distant targets must be over 30 m away.")
+                .font(.caption).foregroundStyle(.secondary)
+        }
+    }
+
+    private var layers: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Layers").font(.headline)
+            ForEach(Array(model.layers.enumerated()), id: \.offset) { index, layer in
+                Toggle(isOn: Binding(get: { model.layerVisible(index) }, set: { _ in model.toggleLayer(index) })) {
+                    HStack {
+                        Circle().fill(Color(uiColor: OverlayRenderer.color(layer.levelMicroSvPerHour))).frame(width: 12, height: 12)
+                        Text(layer.levelMicroSvPerHour.map { "\(metric($0)) µSv/h" } ?? layer.id)
+                    }
+                }
+            }
+            Slider(value: $model.opacity, in: 0.1...1) { Text("Layer opacity") }
+            Text("Cyan bands show estimated alignment uncertainty, not a verified exclusion zone.").font(.caption)
+        }
+    }
+
+    private var recording: some View {
+        HStack {
+            Button(model.recording ? "Stop recording" : "Record sensors") {
+                if model.recording { model.stopRecording() } else { model.startRecording() }
+            }.disabled(model.replayLoaded || model.busy)
+            if model.recording { Image(systemName: "record.circle.fill").foregroundStyle(.red).accessibilityLabel("Recording") }
+            if let url = model.exportURL, !model.recording { ShareLink("Export recording", item: url) }
+        }.buttonStyle(.bordered)
+    }
+
+    private func open(_ kind: ImportKind) { importKind = kind; importing = true }
+    private func metric(_ value: Double) -> String { value.isFinite ? String(format: "%.2f", value) : "—" }
+}
+
+private struct CameraView: UIViewRepresentable {
+    let controller: ARSessionController
+    func makeUIView(context: Context) -> UIView { controller.view }
+    func updateUIView(_ uiView: UIView, context: Context) {}
+}
