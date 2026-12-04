@@ -1,71 +1,71 @@
-# HackFJFI 2026 Task 1
+# HackFJFI 2026 – Úloha 1
 
-**Analysis of Data from Scanning X-Ray Fluorescence Analysis**
+**Analýza dat ze skenovací rentgenfluorescenční analýzy**
 
-## Task in short
-An unknown sample was measured with a scanning X-ray fluorescence instrument. Get as much information about this object as possible from the measured data.
+## Úloha ve zkratce
+Neznámý vzorek byl změřen skenovacím rentgenfluorescenčním přístrojem. Získejte z naměřených dat o tomto objektu co nejvíce informací.
 
-## Background: X-ray fluorescence analysis (XRF)
+## Úvod: rentgenfluorescenční analýza (XRF)
 
-### What it is
-XRF is an analytical method based on the spectrometry of characteristic X-rays excited in the examined sample (J.C. Lindon: *Encyclopedia of Spectroscopy and Spectrometry*, 2000).
+### Co to je
+XRF je analytická metoda založená na spektrometrii charakteristického rentgenového záření vybuzeného ve zkoumaném vzorku (J.C. Lindon: *Encyclopedia of Spectroscopy and Spectrometry*, 2000).
 
-Incident ionizing radiation (photons) ionizes and excites atoms. During the subsequent de-excitation, a characteristic photon may be emitted, with energy equal to the difference of the atomic shell levels involved.
+Dopadající ionizující záření (fotony) ionizuje a excituje atomy. Při následné deexcitaci může být vyzářen charakteristický foton s energií rovnou rozdílu energií zúčastněných atomových hladin.
 
-- Transitions follow the selection rules Δn ≠ 0, Δl = ±1, Δj = 0, 1.
-- The energies of the characteristic photons are in the range of hundreds of eV to tens of keV.
-- The relation between the energy of the characteristic radiation and the element is given by **Moseley's law**.
+- Přechody se řídí výběrovými pravidly Δn ≠ 0, Δl = ±1, Δj = 0, 1.
+- Energie charakteristických fotonů leží v rozsahu stovek eV až desítek keV.
+- Vztah mezi energií charakteristického záření a prvkem udává **Moseleyho zákon**.
 
-### Advantages and disadvantages
-(Source of the figures: Applied Radiation and Isotopes 68 (2010) 879–883; the presentation shows a measured spectrum of ceramics and the measurement setup.)
+### Výhody a nevýhody
+(Zdroj obrázků: Applied Radiation and Isotopes 68 (2010) 879–883; prezentace ukazuje naměřené spektrum keramiky a uspořádání měření.)
 
-| Advantages | Disadvantages |
+| Výhody | Nevýhody |
 | :--- | :--- |
-| multi-element analysis | difficulty identifying light elements (Z < 13) |
-| short measurement time | does not identify chemical compounds |
-| non-destructive | limited to the surface of materials |
-| can be performed directly on the object without taking a sample | difficult quantitative analysis |
+| víceprvková analýza | obtížná identifikace lehkých prvků (Z < 13) |
+| krátká doba měření | neidentifikuje chemické sloučeniny |
+| nedestruktivní | omezena na povrch materiálů |
+| lze provádět přímo na objektu bez odběru vzorku | obtížná kvantitativní analýza |
 
-### Qualitative vs. quantitative analysis
-- **Qualitative analysis** – identification of the elements present from the positions of peaks in the spectrum (fairly simple for an experienced user).
-- **Quantitative analysis** – conversion of the characteristic radiation intensity into the amount of an element in the sample (concentration, thin-layer thickness, etc.). In a simplified case, a linear relationship can be assumed.
+### Kvalitativní vs. kvantitativní analýza
+- **Kvalitativní analýza** – určení přítomných prvků podle polohy píků ve spektru (pro zkušeného uživatele poměrně jednoduché).
+- **Kvantitativní analýza** – převod intenzity charakteristického záření na množství prvku ve vzorku (koncentrace, tloušťka tenké vrstvy apod.). Ve zjednodušeném případě lze předpokládat lineární vztah.
 
-### Laboratory XRF for surface scanning
-The object is placed on a moving stage and its surface is scanned automatically, point by point.
+### Laboratorní XRF pro skenování povrchu
+Objekt je umístěn na pohyblivém stolku a jeho povrch je automaticky skenován bod po bodu.
 
-**Example: analysis of a painting.** The presentation shows a photograph of the painting next to a map of the distribution of titanium in it (scale from min. to max.). Titanium is present here as titanium white.
+**Příklad: analýza obrazu.** Prezentace ukazuje fotografii obrazu vedle mapy rozložení titanu v něm (škála od min. do max.). Titan je zde přítomen jako titanová běloba.
 
-## Assignment
-An unknown sample was measured with a scanning X-ray fluorescence instrument.
-Get as much information about this object as possible from the measured data, in particular:
+## Zadání
+Neznámý vzorek byl změřen skenovacím rentgenfluorescenčním přístrojem.
+Získejte z naměřených dat o tomto objektu co nejvíce informací, zejména:
 
-- which chemical elements are present,
-- how the individual elements are distributed across the area.
+- jaké chemické prvky jsou přítomny,
+- jak jsou jednotlivé prvky rozloženy po ploše.
 
-You can also try to interpret the results, guess what the object is, etc.
+Můžete se také pokusit výsledky interpretovat, odhadnout, o jaký objekt jde, apod.
 
-## What you get
+## Co dostanete
 
-| File | Content |
+| Soubor | Obsah |
 | :--- | :--- |
-| `scan.zip` | 5,300 spectra of the unknown sample, measured over an area of 53 rows and 100 columns |
-| `NIST1412_60s` | a single spectrum of a reference material of known composition, measured for 60 seconds |
-| `SRM NIST 1412_glass.pdf` | the certificate of the reference material |
+| `scan.zip` | 5 300 spekter neznámého vzorku, naměřených na ploše 53 řádků a 100 sloupců |
+| `NIST1412_60s` | jedno spektrum referenčního materiálu známého složení, měřené 60 sekund |
+| `SRM NIST 1412_glass.pdf` | certifikát referenčního materiálu |
 
-### Data details
+### Podrobnosti o datech
 
-#### The scan (`scan.zip`)
-- **Number of spectra:** 5,300, numbered from 1 to 5300.
-- **Measured area:** 53 rows × 100 columns.
-- **Order of the spectra:** row by row. Spectra 1–100 form the first row, 101–200 the second row, and so on, up to the last row with spectra 5201–5300.
-- **Area per spectrum:** each spectrum describes the composition of the material in a small area of 0.03 mm × 0.03 mm.
-- **Measurement time:** 3 seconds per spectrum.
-- **Spectrum format:** a spectrum is a column of numbers, where each value is the number of detected photons of a given energy.
-  - The value in the first row corresponds to the lowest photon energy (close to zero).
-  - Each subsequent row corresponds to an energy higher by a constant increment.
-  - The whole spectrum usually covers an energy range from approximately 0 keV up to 20–40 keV.
+#### Sken (`scan.zip`)
+- **Počet spekter:** 5 300, číslovaných od 1 do 5300.
+- **Měřená plocha:** 53 řádků × 100 sloupců.
+- **Pořadí spekter:** po řádcích. Spektra 1–100 tvoří první řádek, 101–200 druhý řádek atd. až po poslední řádek se spektry 5201–5300.
+- **Plocha na jedno spektrum:** každé spektrum popisuje složení materiálu v malé ploše 0,03 mm × 0,03 mm.
+- **Doba měření:** 3 sekundy na spektrum.
+- **Formát spektra:** spektrum je sloupec čísel, kde každá hodnota je počet detekovaných fotonů dané energie.
+  - Hodnota v prvním řádku odpovídá nejnižší energii fotonů (blízko nuly).
+  - Každý další řádek odpovídá energii vyšší o konstantní přírůstek.
+  - Celé spektrum obvykle pokrývá energetický rozsah přibližně od 0 keV do 20–40 keV.
 
-#### The reference material (`NIST1412_60s`)
-- A single spectrum of a reference material of known composition.
-- The measurement time was 60 seconds.
-- The certificate for this reference material is in the file `SRM NIST 1412_glass.pdf`.
+#### Referenční materiál (`NIST1412_60s`)
+- Jedno spektrum referenčního materiálu známého složení.
+- Doba měření byla 60 sekund.
+- Certifikát tohoto referenčního materiálu je v souboru `SRM NIST 1412_glass.pdf`.
