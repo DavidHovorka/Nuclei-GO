@@ -80,7 +80,7 @@ Scéna je soubor JSON. Příklad:
 | `origin` | jedno z `origin` a `location` | jihozápadní bod mřížky v EPSG:3045: `{"e": …, "n": …}` |
 | `location` | jedno z `origin` a `location` | střed mřížky ve WGS 84: `{"lat": …, "lon": …}`; počátek se zaokrouhlí na milimetry |
 | `size_m` | ano | strana čtverce v metrech, nebo `[šířka, výška]`; musí být celým násobkem kroku |
-| `step_m` | ne | krok mřížky v metrech, výchozí 1 |
+| `step_m` | ne | krok mřížky v metrech, výchozí 1, nejméně 0,01 |
 | `row_order` | ne | `x_major` (výchozí, jako originál), `y_major` nebo `shuffled` |
 | `background_scale` | ne | násobek přírodního pozadí (dávky i spektra), výchozí 1 |
 | `sources` | ne | seznam zdrojů, viz níže |
@@ -141,17 +141,37 @@ dávka(bod) = pozadí_dávky + Σ síla_k · D_nuklid(vzdálenost_k)
 | --- | ---: | ---: |
 | H10 medián / 99. percentil / maximum (µSv/h) | 0,2625 / 7,54 / 49,59 | 0,2623 / 7,49 / 52,49 |
 | bodů ≥ 1 µSv/h / ≥ 10 µSv/h | 1311 / 22 | 1310 / 22 |
-| medián celkového počtu impulzů | 74 592 | 73 830 |
+| medián celkového počtu impulzů | 74 592 | 73 818 |
 | všechny počty násobkem 6 | ano | ano |
 | kanálů nulových ve všech spektrech | 189 | 189 |
 | korelace celkové četnosti a H10 | 0,641 | 0,637 |
 | poloha píku Cs-137 / K-40 (keV) | 667,3 / 1459,8 | 667,3 / 1459,8 |
 | relativní rozdíl GeoTIFF a CSV | 5,55 % | 5,58 % |
-| velikost CSV | 27 430 585 B | 27 426 022 B |
+| velikost CSV | 27 430 585 B | 27 426 188 B |
 
 **Nezávislá kontrola GeoTIFFu přes GDAL 3.12** (rasterio): syntetické rastry mají stejný souřadnicový systém, stejnou orientaci jihem nahoru, stejné hranice a nejteplejší pixel na stejném místě jako originál.
 
-**Automatické testy:** 87 testů (`pytest`) pokrývá jádra, monotonii a nezápornost, fit se svázanými uzly, validaci scén, formát souborů, determinismus a nezávislost na velikosti bloků, GeoTIFF, `truth.json`, CLI, chybová hlášení bez zadaných hodnot a věrnost vůči poskytnutým datům. Kód navíc prošel dvěma nezávislými revizemi (model a statistika; vstupy, výstupy a CLI) a všechny nalezené chyby mají regresní testy. Testy a `ruff` běží v GitHub Actions ([`.github/workflows/tests.yml`](../.github/workflows/tests.yml)) a lokálně prošly na Pythonu 3.12 i 3.14, včetně čisté instalace z archivu repozitáře.
+**Automatické testy:** 108 testů (`pytest`) pokrývá jádra, monotonii a nezápornost, fit se svázanými uzly, validaci scén, formát souborů, determinismus a nezávislost na velikosti bloků, GeoTIFF, `truth.json`, CLI, poškozené vstupy, chybová hlášení a diagnostiku bez zadaných hodnot, věrnost vůči poskytnutým datům a vykreslení obrázků. Kód prošel čtyřmi nezávislými revizemi (dvě revize původního kódu a dvě revize oprav) a každá nalezená chyba má regresní test, který na původním kódu selže. Testy a `ruff` běží v GitHub Actions ([`.github/workflows/tests.yml`](../.github/workflows/tests.yml)) a lokálně prošly na Pythonu 3.12 i 3.14, včetně čisté instalace z archivu repozitáře.
+
+## Porovnání s poskytnutými daty v obrázcích
+
+Obrázky vykresluje `python -m synthgen.figures` (vyžaduje `requirements-dev.txt`) do `docs/img/`. Syntetická data v nich pocházejí ze scénáře `replica.json` a dalších připravených scénářů; modrá barva vždy značí poskytnutá data, oranžová syntetická.
+
+**Mapy:** dávkový příkon, celková četnost a četnost v oknech Cs-137 a Co-60. Horní řádek jsou poskytnutá data, dolní syntetická replika, se stejnou barevnou škálou ve sloupci.
+
+![Mapy poskytnutých dat a syntetické repliky](img/synthetic-maps.png)
+
+**Spektra:** součet všech spekter a průměrná spektra do 2 m od zdrojů Cs-137 a Co-60. Původní spektrum je vykreslené širší čarou pod syntetickým, takže tam, kde se shodují, je vidět modrý okraj.
+
+![Spektra poskytnutých dat a syntetické repliky](img/synthetic-spectra.png)
+
+**Radiální profily:** hodnoty v bodech mřížky podle vzdálenosti od zdroje a jejich průměry v pásmech. Hrb kolem 20 až 30 m v prvních dvou grafech způsobují ostatní zdroje.
+
+![Radiální profily poskytnutých dat a syntetické repliky](img/synthetic-profiles.png)
+
+**Scénáře:** dávkový příkon v poskytnutých datech a v pěti dalších syntetických scénářích se společnou barevnou škálou.
+
+![Dávkový příkon v poskytnutých datech a v syntetických scénářích](img/synthetic-scenarios.png)
 
 ## Libovolné místo a velikost plochy
 
@@ -168,6 +188,7 @@ U velkých ploch je vhodné zvážit větší krok, protože s takovým objemem 
 ## Známá omezení
 
 - **Jen Cs-137, Co-60 a pozadí.** Co-57 a Ir-192 v poskytnutých datech nejsou, takže jejich jádra se z dat naučit nedají.
+- **Nejjemnější krok mřížky je 1 cm.** Jemnější krok by desetimístný formát souřadnic v CSV nedokázal spolehlivě zachovat.
 - **Pevný tvar zdroje:** každý zdroj Cs-137 je stejný disk o poloměru asi 5 m, jen jinak silný. Bodový nebo liniový zdroj Cs-137 tímto způsobem nevznikne.
 - **Okraj disku Cs-137:** v okně Cs-137 zůstává chyba modelu asi 5 % ve vzdálenosti 3 až 8 m od středu (směrodatná odchylka z-skóre 1,9 místo 1).
 - **Vzdálenost nad 20 m:** pevný fyzikální ocas mezi 20 a 50 m mírně podhodnocuje nízkoenergetickou četnost (o 0,5 až 0,7 %) a nad 50 m ji nadhodnocuje asi o 1,5 až 2 % (dávku asi o 1 %). Medián celkového počtu impulzů repliky proto vychází asi o 1 % nižší než v originálu. Do 20 m souhlasí model s daty na ±0,5 %.
