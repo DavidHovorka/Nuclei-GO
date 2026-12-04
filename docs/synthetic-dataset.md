@@ -147,15 +147,15 @@ dávka(bod) = pozadí_dávky + Σ síla_k · D_nuklid(vzdálenost_k)
 | korelace celkové četnosti a H10 | 0,641 | 0,637 |
 | poloha píku Cs-137 / K-40 (keV) | 667,3 / 1459,8 | 667,3 / 1459,8 |
 | relativní rozdíl GeoTIFF a CSV | 5,55 % | 5,58 % |
-| velikost CSV | 27 430 585 B | 27 426 188 B |
+| velikost CSV | 27 430 585 B | 27 426 535 B |
 
 **Nezávislá kontrola GeoTIFFu přes GDAL 3.12** (rasterio): syntetické rastry mají stejný souřadnicový systém, stejnou orientaci jihem nahoru, stejné hranice a nejteplejší pixel na stejném místě jako originál.
 
-**Automatické testy:** 108 testů (`pytest`) pokrývá jádra, monotonii a nezápornost, fit se svázanými uzly, validaci scén, formát souborů, determinismus a nezávislost na velikosti bloků, GeoTIFF, `truth.json`, CLI, poškozené vstupy, chybová hlášení a diagnostiku bez zadaných hodnot, věrnost vůči poskytnutým datům a vykreslení obrázků. Kód prošel čtyřmi nezávislými revizemi (dvě revize původního kódu a dvě revize oprav) a každá nalezená chyba má regresní test, který na původním kódu selže. Testy a `ruff` běží v GitHub Actions ([`.github/workflows/tests.yml`](../.github/workflows/tests.yml)) a lokálně prošly na Pythonu 3.12 i 3.14, včetně čisté instalace z archivu repozitáře.
+**Automatické testy:** 111 testů (`pytest`) pokrývá jádra, monotonii a nezápornost, fit se svázanými uzly, validaci scén, formát souborů, determinismus a nezávislost na velikosti bloků, GeoTIFF, `truth.json`, CLI, poškozené vstupy, chybová hlášení a diagnostiku bez zadaných hodnot, věrnost vůči poskytnutým datům a vykreslení obrázků. Kód prošel třemi koly nezávislých revizí (původní kód, opravy a opravy oprav spolu s obrázky) a každá nalezená chyba má regresní test, který na původním kódu selže. Testy a `ruff` běží v GitHub Actions ([`.github/workflows/tests.yml`](../.github/workflows/tests.yml)) a lokálně prošly na Pythonu 3.12 i 3.14, včetně čisté instalace z archivu repozitáře.
 
 ## Porovnání s poskytnutými daty v obrázcích
 
-Obrázky vykresluje `python -m synthgen.figures` (vyžaduje `requirements-dev.txt`) do `docs/img/`. Syntetická data v nich pocházejí ze scénáře `replica.json` a dalších připravených scénářů; modrá barva vždy značí poskytnutá data, oranžová syntetická.
+Obrázky vykresluje `python -m synthgen.figures` (vyžaduje `requirements-dev.txt`) do `docs/img/`. Syntetická data v nich pocházejí ze scénáře `replica.json` a dalších připravených scénářů. Ve spektrech a radiálních profilech značí modrá barva poskytnutá data a oranžová syntetická. V mapách modrá škála vyjadřuje velikost hodnoty a původ dat určuje řádek nebo nadpis.
 
 **Mapy:** dávkový příkon, celková četnost a četnost v oknech Cs-137 a Co-60. Horní řádek jsou poskytnutá data, dolní syntetická replika, se stejnou barevnou škálou ve sloupci.
 
