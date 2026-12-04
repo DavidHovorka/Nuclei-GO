@@ -6,7 +6,7 @@ Cílem je převést simulovaná gama-spektrometrická měření na geografické 
 
 ## Aktuální stav
 
-Repozitář zatím obsahuje zadání, poskytnuté datasety a projektovou dokumentaci. Analytická pipeline ani aplikace pro iPad **zatím nejsou implementovány**. Architektura a milníky níže popisují zamýšlenou implementaci, ne funkční vlastnosti.
+Repozitář zatím obsahuje zadání, poskytnuté datasety a projektovou dokumentaci. Analytická pipeline je **rozpracovaná**: hotové je načtení dat a úroveň 1 (izolinie). Aplikace pro iPad **zatím není implementována**. Architektura a milníky níže popisují zamýšlenou implementaci; funkční je jen to, co popisuje kapitola [Spuštění analýzy](#spuštění-analýzy).
 
 - [Úplné zadání úlohy 4](assignments/4/ASSIGNMENT.md): závazné požadavky a bodování.
 - [Archiv s datasetem](assignments/4/Dataset.zip): poskytnutá simulovaná měření.
@@ -15,7 +15,46 @@ Repozitář zatím obsahuje zadání, poskytnuté datasety a projektovou dokumen
 
 Celá textová dokumentace repozitáře (README, `INFO.md`, `AI_USE.md`, `TASKS.md` a `assignments/*/ASSIGNMENT.md`) je v češtině. Původní anglické znění je v historii gitu. Binární podklady od organizátorů (`.pptx`, `.pdf`, `.docx`, `.zip`) a datové soubory zůstaly beze změny.
 
-Příkazy pro instalaci a spuštění zatím nejsou k dispozici. Zdokumentujeme a ověříme je, jakmile bude implementace hotová.
+## Spuštění analýzy
+
+Potřebujete Python 3.12 nebo novější. Všechny příkazy spouštějte z kořene repozitáře.
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate          # Windows: .venv\Scripts\activate
+pip install -r requirements.txt
+python -m hotspots --config config.yaml
+```
+
+Pipeline čte poskytnutý dataset přímo z archivu `assignments/4/Dataset.zip`, není potřeba ho rozbalovat. Výstupy zapíše do složky `results/`:
+
+| Soubor | Obsah |
+| --- | --- |
+| `results/isolines_total.geojson` | polygony oblastí, kde H*(10) dosahuje alespoň dané úrovně; vlastnost `level_uSv_h`, souřadnice WGS 84 |
+| `results/isolines_total_summary.json` | přehled úrovní: zda byla dosažena, plocha, počet polygonů; porovnání GeoTIFFu s CSV |
+
+Parametrem `--steps` lze spustit jen vybrané kroky, například `python -m hotspots --steps isolines`.
+
+### Jiný dataset
+
+Zkopírujte `config.yaml` a upravte sekci `input`. Dataset může být archiv ZIP (`archive`) nebo samostatné soubory (bez `archive`); relativní cesty se berou vůči složce s konfigurací. Velikost mřížky, krok, počátek i pořadí řádků se odvozují ze souřadnic v CSV a GeoTIFF se k mřížce přiřadí podle své geotransformace, takže není potřeba nic měnit v kódu. Pokud data neodpovídají očekávanému formátu, pipeline skončí chybovou hláškou s názvem problematického klíče nebo sloupce.
+
+### Úroveň 1: izolinie dávkového příkonu
+
+- **Zdroj hodnot:** ve výchozím nastavení sloupec `H10` z CSV (`dose.source: csv`). Jde o hodnoty přímo v měřicích bodech se známými souřadnicemi. GeoTIFF obsahuje stejné pole s jinou realizací šumu (rozdíl bodů má směrodatnou odchylku 5,5 %) a lze ho zvolit přes `dose.source: geotiff`.
+- **Polygony:** každá úroveň je jeden prvek typu MultiPolygon pokrývající oblast, kde H*(10) ≥ úroveň. Mezi body mřížky se hodnoty lineárně interpolují (algoritmus marching squares, knihovna `contourpy`). Oblasti zasahující k okraji plochy jsou uzavřené podél okraje měření. Prstence mají orientaci podle RFC 7946.
+- **Vyhlazení:** ve výchozím nastavení žádné (`dose.smoothing_sigma_m: 0`). Gaussovo vyhlazení s σ = 1 m sníží maximum centrálního hotspotu ze 49,6 na 28,8 µSv/h a s σ = 2 m na 16,0 µSv/h, přitom plochy izolinií 1 a 10 µSv/h se změní nejvýše o 8 %. Šum tedy tvar izolinií téměř neovlivňuje, kdežto vyhlazení zkresluje maxima.
+- **Úrovně:** 1, 10 a 100 µSv/h podle zadání a navíc 2 a 5 µSv/h, na kterých se tři hotspoty oddělí. Úroveň **100 µSv/h není v poskytnutých datech dosažena** (maximum je 49,6 µSv/h). Úroveň 10 µSv/h je citlivá na šum: oba jižní hotspoty mají maxima 9,94 a 9,50 µSv/h, tedy těsně pod hranicí.
+
+### Testy a diagnostika
+
+```bash
+pip install -r requirements-dev.txt
+pytest
+python scripts/open_questions_report.py --csv <Hackathon_data.csv> --tif <Complete_dose_map.tif>
+```
+
+Poslední příkaz vytvoří `build/open_questions.html`, přehled otevřených otázek k datasetu s grafy. Potřebuje rozbalený dataset.
 
 ## Rozsah a výstupy
 
