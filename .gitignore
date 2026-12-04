@@ -221,3 +221,7 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Pokyny pro agenty patří do repozitáře.
+!/AGENTS.md
+!/CLAUDE.md
