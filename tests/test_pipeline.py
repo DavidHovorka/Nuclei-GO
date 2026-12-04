@@ -49,3 +49,38 @@ def test_cli_reports_config_errors_without_traceback(tmp_path, capsys):
     bad.write_text("input: {csv: missing.csv}\n")
     assert main(["--config", str(bad)]) == 2
     assert capsys.readouterr().err.startswith("error: ")
+
+
+def _private_setup(tmp_path):
+    """A valid dataset inside a directory whose name must never appear in error output."""
+    from conftest import survey_frame
+
+    base = tmp_path / "private-person-name"
+    base.mkdir()
+    frame, _ = survey_frame()
+    frame.to_csv(base / "data.csv", index=False)
+    return base
+
+
+def test_output_path_collision_does_not_print_paths(tmp_path, capsys):
+    base = _private_setup(tmp_path)
+    (base / "results").write_text("a file where the output directory should be")
+    (base / "config.yaml").write_text("input: {csv: data.csv}\n")
+    assert main(["--config", str(base / "config.yaml")]) == 2
+    err = capsys.readouterr().err
+    assert err.startswith("error: could not read or write a file") and "private" not in err
+
+
+def test_unexpected_errors_show_only_the_type(tmp_path, capsys, monkeypatch):
+    base = _private_setup(tmp_path)
+    (base / "config.yaml").write_text("input: {csv: data.csv}\n")
+
+    def boom(*_args, **_kwargs):
+        raise ValueError("raw value 123.456 at private-person-name")
+
+    monkeypatch.setattr("hotspots.pipeline.compute_isolines", boom)
+    assert main(["--config", str(base / "config.yaml")]) == 1
+    err = capsys.readouterr().err
+    assert "ValueError" in err and "private" not in err and "123.456" not in err
+    with pytest.raises(ValueError):
+        main(["--config", str(base / "config.yaml"), "--debug"])
