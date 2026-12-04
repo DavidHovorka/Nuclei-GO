@@ -84,8 +84,8 @@ def _smooth3(image: np.ndarray) -> np.ndarray:
 
 
 def _maps(original: Dataset, replica: Dataset, cmap, out: Path) -> None:
-    import matplotlib.pyplot as plt
     from matplotlib.colors import LogNorm, Normalize
+    from matplotlib.figure import Figure
 
     columns = [
         ("Dávkový příkon H*(10) [µSv/h]", lambda d: d.h10_sv_h * 1e6, "log", False),
@@ -93,7 +93,8 @@ def _maps(original: Dataset, replica: Dataset, cmap, out: Path) -> None:
         ("Okno Cs-137, 635 až 695 keV [imp./s]", lambda d: _window_cps(d, CS_WINDOW), "lin", True),
         ("Okno Co-60, 1110 až 1400 keV [imp./s]", lambda d: _window_cps(d, CO_WINDOW), "lin", True),
     ]
-    fig, axes = plt.subplots(2, 4, figsize=(15, 7.6), constrained_layout=True)
+    fig = Figure(figsize=(15, 7.6), layout="constrained")
+    axes = fig.subplots(2, 4)
     for col, (title, quantity, scale, smooth) in enumerate(columns):
         images = []
         for dataset in (original, replica):
@@ -116,7 +117,6 @@ def _maps(original: Dataset, replica: Dataset, cmap, out: Path) -> None:
         x=0.01, ha="left", fontsize=10, color=INK_SECONDARY,
     )  # fmt: skip
     fig.savefig(out, dpi=90)
-    plt.close(fig)
 
 
 def _near(dataset: Dataset, e: float, n: float, radius: float) -> np.ndarray:
@@ -124,7 +124,7 @@ def _near(dataset: Dataset, e: float, n: float, radius: float) -> np.ndarray:
 
 
 def _spectra(original: Dataset, replica: Dataset, sources, out: Path) -> None:
-    import matplotlib.pyplot as plt
+    from matplotlib.figure import Figure
 
     cs = next(s for s in sources if s.nuclide == "Cs-137")
     co = next(s for s in sources if s.nuclide == "Co-60")
@@ -135,7 +135,8 @@ def _spectra(original: Dataset, replica: Dataset, sources, out: Path) -> None:
         ("Průměrné spektrum do 2 m od zdroje Co-60", lambda d: d.spectra[_near(d, co.e, co.n, 2)].mean(axis=0),
          (0, 1600)),
     ]  # fmt: skip
-    fig, axes = plt.subplots(3, 1, figsize=(11, 10), constrained_layout=True)
+    fig = Figure(figsize=(11, 10), layout="constrained")
+    axes = fig.subplots(3, 1)
     for ax, (title, quantity, xlim) in zip(axes, panels, strict=True):
         # The original is drawn wider underneath so it stays visible where the two coincide.
         for dataset, color, label, width in (
@@ -158,7 +159,6 @@ def _spectra(original: Dataset, replica: Dataset, sources, out: Path) -> None:
                         color=INK_SECONDARY)  # fmt: skip
         ax.legend(loc="lower left")
     fig.savefig(out, dpi=90)
-    plt.close(fig)
 
 
 def _binned(r: np.ndarray, values: np.ndarray, edges: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
@@ -172,7 +172,7 @@ def _binned(r: np.ndarray, values: np.ndarray, edges: np.ndarray) -> tuple[np.nd
 
 
 def _profiles(original: Dataset, replica: Dataset, sources, out: Path) -> None:
-    import matplotlib.pyplot as plt
+    from matplotlib.figure import Figure
 
     cs = next(s for s in sources if s.nuclide == "Cs-137")
     co = next(s for s in sources if s.nuclide == "Co-60")
@@ -183,7 +183,8 @@ def _profiles(original: Dataset, replica: Dataset, sources, out: Path) -> None:
         ("Okno Co-60 kolem zdroje Co-60", co, lambda d: _window_cps(d, CO_WINDOW), "Četnost v okně [imp./s]", "lin"),
     ]  # fmt: skip
     edges = np.concatenate([np.arange(0, 10, 1.0), np.arange(10, 41, 2.5)])
-    fig, axes = plt.subplots(1, 3, figsize=(15, 4.6), constrained_layout=True)
+    fig = Figure(figsize=(15, 4.6), layout="constrained")
+    axes = fig.subplots(1, 3)
     for ax, (title, source, quantity, ylabel, scale) in zip(axes, panels, strict=True):
         for dataset, color, label in ((original, ORIGINAL, LABEL_ORIGINAL), (replica, SYNTHETIC, LABEL_SYNTHETIC)):
             r = np.hypot(dataset.e - source.e, dataset.n - source.n)
@@ -202,16 +203,16 @@ def _profiles(original: Dataset, replica: Dataset, sources, out: Path) -> None:
     fig.suptitle("Radiální profily: body mřížky (tečky) a průměry v pásmech vzdálenosti (čáry)", x=0.01, ha="left",
                  fontsize=10, color=INK_SECONDARY)  # fmt: skip
     fig.savefig(out, dpi=90)
-    plt.close(fig)
 
 
 def _gallery(original: Dataset, scenes: dict[str, Dataset], cmap, out: Path) -> None:
-    import matplotlib.pyplot as plt
     from matplotlib.colors import LogNorm
+    from matplotlib.figure import Figure
 
     panels = [(LABEL_ORIGINAL, original)] + list(scenes.items())
     norm = LogNorm(0.1, 100)
-    fig, axes = plt.subplots(2, 3, figsize=(13, 8.6), constrained_layout=True)
+    fig = Figure(figsize=(13, 8.6), layout="constrained")
+    axes = fig.subplots(2, 3)
     for ax, (title, dataset) in zip(axes.ravel(), panels, strict=True):
         image, extent = _grid_image(dataset, dataset.h10_sv_h * 1e6)
         mappable = ax.imshow(image, origin="lower", extent=extent, cmap=cmap, norm=norm)
@@ -222,7 +223,6 @@ def _gallery(original: Dataset, scenes: dict[str, Dataset], cmap, out: Path) -> 
     fig.suptitle("Dávkový příkon v poskytnutých datech a ve vybraných syntetických scénářích", x=0.01, ha="left",
                  fontsize=10, color=INK_SECONDARY)  # fmt: skip
     fig.savefig(out, dpi=90)
-    plt.close(fig)
 
 
 GALLERY = {
@@ -238,7 +238,8 @@ GALLERY = {
 def make_figures(out_dir: Path, model: KernelModel | None = None) -> list[Path]:
     """Write the comparison figures into out_dir and return their paths.
 
-    Styling is scoped with rc_context, so the caller's matplotlib settings are left unchanged.
+    Figures are built with the object-oriented API (no pyplot, no backend) and styling is
+    scoped with rc_context, so the caller's matplotlib settings are left unchanged.
     """
     import matplotlib as mpl
 
@@ -269,9 +270,6 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m synthgen.figures", description=__doc__)
     parser.add_argument("--out", type=Path, default=REPO_ROOT / "docs" / "img", help="output directory")
     args = parser.parse_args(argv)
-    import matplotlib as mpl
-
-    mpl.use("Agg")  # Command-line use only; the library function leaves the backend alone.
 
     def run() -> int:
         for path in make_figures(args.out):
