@@ -76,7 +76,8 @@ def isolines_geojson(results: list[LevelResult], source_crs: str, properties: di
     transformer = to_lonlat_transformer(source_crs)
     features = []
     for result in results:
-        if not result.reached:
+        coordinates = [c for p in result.polygons if (c := polygon_to_lonlat(p, transformer)) is not None]
+        if not coordinates:
             continue
         features.append(
             {
@@ -89,7 +90,7 @@ def isolines_geojson(results: list[LevelResult], source_crs: str, properties: di
                 },
                 "geometry": {
                     "type": "MultiPolygon",
-                    "coordinates": [polygon_to_lonlat(p, transformer) for p in result.polygons],
+                    "coordinates": coordinates,
                 },
             }
         )

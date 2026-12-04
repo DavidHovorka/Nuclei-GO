@@ -97,3 +97,27 @@ def test_maximum_equal_to_the_level_is_reached():
     east, north, dose = bump_grid(peak=9.9)  # peak value 0.1 + 9.9 = 10.0 exactly
     (result,) = compute_isolines(east, north, dose, (float(dose.max()),))
     assert result.reached and result.nodes_at_or_above == 1
+
+
+def test_signed_area_is_exact_at_utm_magnitudes():
+    square = np.array([[E0, N0], [E0 + 0.01, N0], [E0 + 0.01, N0 + 0.01], [E0, N0 + 0.01]])
+    assert signed_area(square) == pytest.approx(1e-4, rel=1e-6)
+    assert signed_area(square[::-1]) == pytest.approx(-1e-4, rel=1e-6)
+
+
+@pytest.mark.parametrize("peak", [1.01, 1.0001, 1.000001])
+def test_tiny_isolated_peaks_at_utm_coordinates(peak):
+    east, north = E0 + np.arange(4.0), N0 + np.arange(4.0)
+    dose = np.zeros((4, 4))
+    dose[1, 1] = peak
+    (result,) = compute_isolines(east, north, dose, (1.0,))
+    assert result.reached
+    if peak == 1.01:  # about 2e-4 m2, well above the degenerate-ring threshold
+        assert len(result.polygons) == 1
+        assert result.area_m2 == pytest.approx(1.96e-4, rel=0.05)
+    doc = isolines_geojson([result], "EPSG:3045", {})
+    for feature in doc["features"]:
+        for polygon in feature["geometry"]["coordinates"]:
+            for ring in polygon:
+                assert len({tuple(p) for p in ring}) >= 3
+                assert ring[0] == ring[-1]
