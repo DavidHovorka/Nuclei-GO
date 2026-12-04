@@ -146,9 +146,7 @@ class Axes:
         return self.left + self._t(value, self.xdom, self.xlog) * (self.width - self.left - self.right)
 
     def y(self, value):
-        return self.height - self.bottom - self._t(value, self.ydom, self.ylog) * (
-            self.height - self.top - self.bottom
-        )
+        return self.height - self.bottom - self._t(value, self.ydom, self.ylog) * (self.height - self.top - self.bottom)
 
     def frame(self, xticks, yticks, xlabel, ylabel, xfmt=fmt, yfmt=fmt):
         x0, x1 = self.left, self.width - self.right
@@ -165,10 +163,14 @@ class Axes:
             out.append(f'<line class="grid" x1="{xx:.1f}" x2="{xx:.1f}" y1="{y0}" y2="{y1}"/>')
             out.append(f'<text class="tick" x="{xx:.1f}" y="{y0 + 16}" text-anchor="middle">{xfmt(t)}</text>')
         out.append(f'<line class="axis" x1="{x0}" x2="{x1}" y1="{y0}" y2="{y0}"/>')
-        out.append(f'<text class="axis-title" x="{(x0 + x1) / 2}" y="{self.height - 8}" text-anchor="middle">'
-                   f"{esc(xlabel)}</text>")
-        out.append(f'<text class="axis-title" transform="translate(14 {(y0 + y1) / 2}) rotate(-90)" '
-                   f'text-anchor="middle">{esc(ylabel)}</text>')
+        out.append(
+            f'<text class="axis-title" x="{(x0 + x1) / 2}" y="{self.height - 8}" text-anchor="middle">'
+            f"{esc(xlabel)}</text>"
+        )
+        out.append(
+            f'<text class="axis-title" transform="translate(14 {(y0 + y1) / 2}) rotate(-90)" '
+            f'text-anchor="middle">{esc(ylabel)}</text>'
+        )
         self.parts[:0] = out
 
     def line(self, xs, ys, color, dashed=False, tips=None):
@@ -177,13 +179,17 @@ class Axes:
         self.parts.append(f'<polyline fill="none" stroke="{color}" stroke-width="2"{dash} points="{pts}"/>')
         if tips:
             for a, b, tip in zip(xs, ys, tips, strict=True):
-                self.parts.append(f'<circle class="hit" cx="{self.x(a):.1f}" cy="{self.y(b):.1f}" r="7">'
-                                  f"<title>{esc(tip)}</title></circle>")
+                self.parts.append(
+                    f'<circle class="hit" cx="{self.x(a):.1f}" cy="{self.y(b):.1f}" r="7">'
+                    f"<title>{esc(tip)}</title></circle>"
+                )
 
     def svg(self, label: str) -> str:
         body = "".join(self.parts)
-        return (f'<svg viewBox="0 0 {self.width} {self.height}" role="img" aria-label="{esc(label)}" '
-                f'class="chart">{body}</svg>')
+        return (
+            f'<svg viewBox="0 0 {self.width} {self.height}" role="img" aria-label="{esc(label)}" '
+            f'class="chart">{body}</svg>'
+        )
 
 
 def legend(items: list[tuple[str, str]], dashed: set[str] | None = None) -> str:
@@ -211,17 +217,20 @@ def heatmap(grid_id: str, values: np.ndarray, bins: list[float], palette: str, l
             rects.append(f'<rect class="{palette}{k}" x="{c * cell}" y="{y}" width="{run * cell}" height="{cell}"/>')
             c += run
     w, h = ncols * cell, nrows * cell
-    return (f'<svg viewBox="0 0 {w} {h}" class="heat" data-grid="{grid_id}" data-cell="{cell}" '
-            f'role="img" aria-label="{esc(label)}" shape-rendering="crispEdges">{"".join(rects)}'
-            f'<rect class="heat-cursor" width="{cell}" height="{cell}" visibility="hidden"/></svg>')
+    return (
+        f'<svg viewBox="0 0 {w} {h}" class="heat" data-grid="{grid_id}" data-cell="{cell}" '
+        f'role="img" aria-label="{esc(label)}" shape-rendering="crispEdges">{"".join(rects)}'
+        f'<rect class="heat-cursor" width="{cell}" height="{cell}" visibility="hidden"/></svg>'
+    )
 
 
 def bin_legend(bins: list[float], palette: str, unit: str) -> str:
     labels = [f"< {fmt(bins[0])}"]
     labels += [f"{fmt(a)} to {fmt(b)}" for a, b in zip(bins[:-1], bins[1:], strict=True)]
     labels += [f"≥ {fmt(bins[-1])}"]
-    swatches = "".join(f'<span class="bin"><i class="sw {palette}{k}"></i>{esc(t)}</span>'
-                       for k, t in enumerate(labels))
+    swatches = "".join(
+        f'<span class="bin"><i class="sw {palette}{k}"></i>{esc(t)}</span>' for k, t in enumerate(labels)
+    )
     return f'<div class="bins"><span class="unit">{esc(unit)}</span>{swatches}</div>'
 
 
@@ -242,10 +251,10 @@ def section_central(grid: Grid, data: dict) -> str:
     rate_bins = [300, 350, 400, 600, 1000, 2000, 5000, 10000]
     maps = (
         '<div class="pair">'
-        f'<figure><figcaption>Dose rate H*(10)</figcaption>'
-        f'{heatmap("dose", dose, dose_bins, "s", "Dose rate map")}{bin_legend(dose_bins, "s", "µSv/h")}</figure>'
-        f'<figure><figcaption>Total count rate, all channels</figcaption>'
-        f'{heatmap("rate", rate, rate_bins, "s", "Count rate map")}{bin_legend(rate_bins, "s", "cps")}</figure>'
+        f"<figure><figcaption>Dose rate H*(10)</figcaption>"
+        f"{heatmap('dose', dose, dose_bins, 's', 'Dose rate map')}{bin_legend(dose_bins, 's', 'µSv/h')}</figure>"
+        f"<figure><figcaption>Total count rate, all channels</figcaption>"
+        f"{heatmap('rate', rate, rate_bins, 's', 'Count rate map')}{bin_legend(rate_bins, 's', 'cps')}</figure>"
         "</div>"
     )
 
@@ -256,28 +265,41 @@ def section_central(grid: Grid, data: dict) -> str:
     dist_cs = np.min([np.hypot(rows - r, cols - c) for r, c in cs_sites], axis=0)
     category = np.where(dist_central <= 6, "central", np.where(dist_cs <= 8, "cs", "other"))
     ax = Axes(640, 360, (0.1, 60), (250, 30000), xlog=True, ylog=True)
-    ax.frame([0.1, 0.3, 1, 3, 10, 30], [300, 1000, 3000, 10000, 30000],
-             "Dose rate H*(10) [µSv/h], log scale", "Count rate [cps], log scale")
+    ax.frame(
+        [0.1, 0.3, 1, 3, 10, 30],
+        [300, 1000, 3000, 10000, 30000],
+        "Dose rate H*(10) [µSv/h], log scale",
+        "Count rate [cps], log scale",
+    )
     # Background points carry no tooltip, so draw them as one path of round dots to keep the page small.
-    dots = "".join(f"M{ax.x(dose[r, c]):.1f} {ax.y(rate[r, c]):.1f}h0"
-                   for r, c in zip(*np.nonzero(category == "other"), strict=True))
+    dots = "".join(
+        f"M{ax.x(dose[r, c]):.1f} {ax.y(rate[r, c]):.1f}h0"
+        for r, c in zip(*np.nonzero(category == "other"), strict=True)
+    )
     ax.parts.append(f'<path d="{dots}" stroke="{CATEGORY["other"]}" stroke-width="5" stroke-linecap="round"/>')
     for cat in ("cs", "central"):
         for r, c in zip(*np.nonzero(category == cat), strict=True):
-            tip = (f"E {grid.easting[c]:.1f}, N {grid.northing[r]:.1f}: "
-                   f"{fmt(dose[r, c])} µSv/h, {fmt(rate[r, c])} cps")
-            ax.parts.append(f'<circle class="dot" cx="{ax.x(dose[r, c]):.1f}" cy="{ax.y(rate[r, c]):.1f}" r="2.6" '
-                            f'fill="{CATEGORY[cat]}"><title>{esc(tip)}</title></circle>')
-    ax.parts.append(f'<text class="note" x="{ax.x(0.12):.0f}" y="{ax.y(15000):.0f}">Cs-137 hotspots: '
-                    "count rate grows with dose</text>")
-    ax.parts.append(f'<text class="note" x="{ax.width - ax.right}" y="{ax.y(470):.0f}" text-anchor="end">'
-                    "Central hotspot: dose grows, "
-                    "count rate stays flat</text>")
-    scatter = ax.svg("Count rate against dose rate") + legend([
-        ("Central hotspot, within 6 m", CATEGORY["central"]),
-        ("Cs-137 hotspots, within 8 m", CATEGORY["cs"]),
-        ("Rest of the site", CATEGORY["other"]),
-    ])
+            tip = f"E {grid.easting[c]:.1f}, N {grid.northing[r]:.1f}: {fmt(dose[r, c])} µSv/h, {fmt(rate[r, c])} cps"
+            ax.parts.append(
+                f'<circle class="dot" cx="{ax.x(dose[r, c]):.1f}" cy="{ax.y(rate[r, c]):.1f}" r="2.6" '
+                f'fill="{CATEGORY[cat]}"><title>{esc(tip)}</title></circle>'
+            )
+    ax.parts.append(
+        f'<text class="note" x="{ax.x(0.12):.0f}" y="{ax.y(15000):.0f}">Cs-137 hotspots: '
+        "count rate grows with dose</text>"
+    )
+    ax.parts.append(
+        f'<text class="note" x="{ax.width - ax.right}" y="{ax.y(470):.0f}" text-anchor="end">'
+        "Central hotspot: dose grows, "
+        "count rate stays flat</text>"
+    )
+    scatter = ax.svg("Count rate against dose rate") + legend(
+        [
+            ("Central hotspot, within 6 m", CATEGORY["central"]),
+            ("Cs-137 hotspots, within 8 m", CATEGORY["cs"]),
+            ("Rest of the site", CATEGORY["other"]),
+        ]
+    )
 
     # Radial profiles indexed to a common base: excess over the site background, 1 at the centre.
     quiet = dose <= np.quantile(dose, 0.2)
@@ -288,26 +310,37 @@ def section_central(grid: Grid, data: dict) -> str:
         return (prof - background[key]) / (prof[0] - background[key]), prof
 
     multiples = []
-    sites = (("Central hotspot (north half-ring)", center, True),
-             ("South-west Cs-137 hotspot", cs_sites[0], False))
+    sites = (("Central hotspot (north half-ring)", center, True), ("South-west Cs-137 hotspot", cs_sites[0], False))
     for title, site, north_only in sites:
         dose_idx, dose_raw = indexed(dose, "dose", site, north_only)
         rate_idx, rate_raw = indexed(rate, "rate", site, north_only)
         radii = list(range(16))
         sub = Axes(320, 240, (0, 15), (-0.1, 1.05), margin=(12, 12, 44, 48))
         sub.frame([0, 5, 10, 15], [0, 0.5, 1], "Distance from the hotspot [m]", "Excess, 1 = centre")
-        sub.line(radii, dose_idx, "var(--series-1)",
-                 tips=[f"{r} m: {fmt(v)} µSv/h" for r, v in zip(radii, dose_raw, strict=True)])
-        sub.line(radii, rate_idx, "var(--series-2)",
-                 tips=[f"{r} m: {fmt(v)} cps" for r, v in zip(radii, rate_raw, strict=True)])
+        sub.line(
+            radii,
+            dose_idx,
+            "var(--series-1)",
+            tips=[f"{r} m: {fmt(v)} µSv/h" for r, v in zip(radii, dose_raw, strict=True)],
+        )
+        sub.line(
+            radii,
+            rate_idx,
+            "var(--series-2)",
+            tips=[f"{r} m: {fmt(v)} cps" for r, v in zip(radii, rate_raw, strict=True)],
+        )
         ratio = (dose_raw[0] - background["dose"], rate_raw[0] - background["rate"])
         multiples.append(
             f"<figure><figcaption>{esc(title)}</figcaption>{sub.svg(title + ' radial profile')}"
             f'<p class="caption">Excess at the centre: {fmt(ratio[0])} µSv/h and {fmt(ratio[1])} cps, '
             f"so {fmt(ratio[1] / ratio[0])} cps per µSv/h.</p></figure>"
         )
-    profiles = ('<div class="pair">' + "".join(multiples) + "</div>"
-                + legend([("Dose rate", "var(--series-1)"), ("Count rate", "var(--series-2)")]))
+    profiles = (
+        '<div class="pair">'
+        + "".join(multiples)
+        + "</div>"
+        + legend([("Dose rate", "var(--series-1)"), ("Count rate", "var(--series-2)")])
+    )
 
     return f"""
 <section id="q1">
@@ -358,9 +391,11 @@ def section_band(grid: Grid, data: dict) -> str:
     z_smooth = box_mean(z, 3) * 3  # mean of 9 independent z-scores, rescaled to unit variance
     data["band"] = np.round(z_smooth, 2).tolist()
     zbins = [-6, -4.5, -3, -1.5, 1.5, 3, 4.5, 6]
-    heat = (f'<figure><figcaption>Unexplained counts in the 340 to 440 keV window, 3 × 3 m average</figcaption>'
-            f'{heatmap("band", z_smooth, zbins, "d", "Band excess map", cell=4)}'
-            f'{bin_legend(zbins, "d", "excess in σ")}</figure>')
+    heat = (
+        f"<figure><figcaption>Unexplained counts in the 340 to 440 keV window, 3 × 3 m average</figcaption>"
+        f"{heatmap('band', z_smooth, zbins, 'd', 'Band excess map', cell=4)}"
+        f"{bin_legend(zbins, 'd', 'excess in σ')}</figure>"
+    )
 
     diag = np.add.outer(np.arange(band.shape[0]), np.arange(band.shape[1]))
     rows, cols = np.indices(band.shape)
@@ -369,13 +404,18 @@ def section_band(grid: Grid, data: dict) -> str:
     steps = list(range(84, 113))
     means = [fraction[north_west & (diag == s)].mean() for s in steps]
     ax = Axes(640, 260, (84, 112), (5.4, 6.2), margin=(12, 16, 44, 56))
-    ax.frame([85, 90, 95, 100, 105, 110], [5.4, 5.6, 5.8, 6.0, 6.2],
-             "Diagonal index (column + row), north-west corner only", "340 to 440 keV share [%]")
+    ax.frame(
+        [85, 90, 95, 100, 105, 110],
+        [5.4, 5.6, 5.8, 6.0, 6.2],
+        "Diagonal index (column + row), north-west corner only",
+        "340 to 440 keV share [%]",
+    )
     x0, x1 = ax.x(96.5), ax.x(99.5)
-    ax.parts.append(f'<rect class="band-hl" x="{x0:.1f}" y="{ax.top}" width="{x1 - x0:.1f}" '
-                    f'height="{ax.height - ax.top - ax.bottom}"/>')
-    ax.line(steps, means, "var(--series-1)",
-            tips=[f"index {s}: {fmt(m)} %" for s, m in zip(steps, means, strict=True)])
+    ax.parts.append(
+        f'<rect class="band-hl" x="{x0:.1f}" y="{ax.top}" width="{x1 - x0:.1f}" '
+        f'height="{ax.height - ax.top - ax.bottom}"/>'
+    )
+    ax.line(steps, means, "var(--series-1)", tips=[f"index {s}: {fmt(m)} %" for s, m in zip(steps, means, strict=True)])
     profile = ax.svg("Band share across the diagonal")
 
     on = north_west & (diag >= 97) & (diag <= 99)
@@ -387,13 +427,20 @@ def section_band(grid: Grid, data: dict) -> str:
     e_bins = energy[keep].reshape(-1, width).mean(axis=1)
     c_bins = excess[keep].reshape(-1, width).sum(axis=1)
     sp = Axes(640, 280, (100, 720), (-40, 100), margin=(26, 16, 44, 56))
-    sp.frame([100, 200, 300, 400, 500, 600, 700], [-40, 0, 40, 80],
-             "Energy [keV]", "Excess counts per 15 keV")
-    markers = [(122.1, "Co-57"), (136.5, ""), (296.0, "Ir-192"), (308.5, ""), (316.5, ""), (468.1, "Ir-192"),
-               (661.7, "Cs-137")]
+    sp.frame([100, 200, 300, 400, 500, 600, 700], [-40, 0, 40, 80], "Energy [keV]", "Excess counts per 15 keV")
+    markers = [
+        (122.1, "Co-57"),
+        (136.5, ""),
+        (296.0, "Ir-192"),
+        (308.5, ""),
+        (316.5, ""),
+        (468.1, "Ir-192"),
+        (661.7, "Cs-137"),
+    ]
     for e, name in markers:
-        sp.parts.append(f'<line class="marker" x1="{sp.x(e):.1f}" x2="{sp.x(e):.1f}" y1="{sp.top}" '
-                        f'y2="{sp.height - sp.bottom}"/>')
+        sp.parts.append(
+            f'<line class="marker" x1="{sp.x(e):.1f}" x2="{sp.x(e):.1f}" y1="{sp.top}" y2="{sp.height - sp.bottom}"/>'
+        )
         if name:
             sp.parts.append(f'<text class="marker-label" x="{sp.x(e) + 3:.1f}" y="{sp.top - 8}">{name}</text>')
     zero = sp.y(0)
@@ -401,8 +448,10 @@ def section_band(grid: Grid, data: dict) -> str:
     for e, c in zip(e_bins, c_bins, strict=True):
         top = sp.y(max(c, 0))
         hgt = abs(sp.y(c) - zero)
-        sp.parts.append(f'<rect fill="var(--series-1)" x="{sp.x(e) - bw / 2:.1f}" y="{top:.1f}" width="{bw:.1f}" '
-                        f'height="{max(hgt, 0.5):.1f}" rx="1.5"><title>{fmt(e)} keV: {fmt(c)} counts</title></rect>')
+        sp.parts.append(
+            f'<rect fill="var(--series-1)" x="{sp.x(e) - bw / 2:.1f}" y="{top:.1f}" width="{bw:.1f}" '
+            f'height="{max(hgt, 0.5):.1f}" rx="1.5"><title>{fmt(e)} keV: {fmt(c)} counts</title></rect>'
+        )
     sp.parts.append(f'<line class="axis" x1="{sp.left}" x2="{sp.width - sp.right}" y1="{zero:.1f}" y2="{zero:.1f}"/>')
     spectrum = sp.svg("Excess spectrum of the band")
 
@@ -435,30 +484,46 @@ def section_sources(grid: Grid, tif: np.ndarray, data: dict) -> str:
     edges = np.arange(-21, 33, 3)
     counts, _ = np.histogram(rel, bins=edges)
     ax = Axes(640, 260, (edges[0], edges[-1]), (0, counts.max() * 1.1), margin=(12, 16, 44, 56))
-    ax.frame(list(range(-20, 31, 10)), [0, 1000, 2000, 3000],
-             "GeoTIFF relative to CSV [%]", "Grid points")
+    ax.frame(list(range(-20, 31, 10)), [0, 1000, 2000, 3000], "GeoTIFF relative to CSV [%]", "Grid points")
     bw = ax.x(edges[1]) - ax.x(edges[0]) - 2
     for lo, n in zip(edges[:-1], counts, strict=True):
-        ax.parts.append(f'<rect fill="var(--series-1)" x="{ax.x(lo) + 1:.1f}" y="{ax.y(n):.1f}" width="{bw:.1f}" '
-                        f'height="{ax.y(0) - ax.y(n):.1f}" rx="2"><title>{lo} to {lo + 3} %: {n} points'
-                        "</title></rect>")
+        ax.parts.append(
+            f'<rect fill="var(--series-1)" x="{ax.x(lo) + 1:.1f}" y="{ax.y(n):.1f}" width="{bw:.1f}" '
+            f'height="{ax.y(0) - ax.y(n):.1f}" rx="2"><title>{lo} to {lo + 3} %: {n} points'
+            "</title></rect>"
+        )
     hist = ax.svg("Relative difference histogram")
 
     cs_sites = find_cs_hotspots(grid)
     row = int(round(np.mean([r for r, _ in cs_sites])))
     cols = list(range(20, 81))
     pr = Axes(640, 280, (cols[0], cols[-1]), (0, 12), margin=(12, 16, 44, 56))
-    pr.frame([20, 30, 40, 50, 60, 70, 80], [0, 2, 4, 6, 8, 10, 12],
-             f"Grid column along the row through both Cs-137 hotspots (row {row})", "H*(10) [µSv/h]")
-    pr.parts.append(f'<line class="threshold" x1="{pr.left}" x2="{pr.width - pr.right}" '
-                    f'y1="{pr.y(10):.1f}" y2="{pr.y(10):.1f}"/>'
-                    f'<text class="note" x="{pr.left + 6}" y="{pr.y(10) - 6:.1f}">10 µSv/h isoline</text>')
-    pr.line(cols, [csv[row, c] for c in cols], "var(--series-1)",
-            tips=[f"col {c}: CSV {fmt(csv[row, c])} µSv/h" for c in cols])
-    pr.line(cols, [tif[row, c] for c in cols], "var(--series-2)",
-            tips=[f"col {c}: GeoTIFF {fmt(tif[row, c])} µSv/h" for c in cols])
+    pr.frame(
+        [20, 30, 40, 50, 60, 70, 80],
+        [0, 2, 4, 6, 8, 10, 12],
+        f"Grid column along the row through both Cs-137 hotspots (row {row})",
+        "H*(10) [µSv/h]",
+    )
+    pr.parts.append(
+        f'<line class="threshold" x1="{pr.left}" x2="{pr.width - pr.right}" '
+        f'y1="{pr.y(10):.1f}" y2="{pr.y(10):.1f}"/>'
+        f'<text class="note" x="{pr.left + 6}" y="{pr.y(10) - 6:.1f}">10 µSv/h isoline</text>'
+    )
+    pr.line(
+        cols,
+        [csv[row, c] for c in cols],
+        "var(--series-1)",
+        tips=[f"col {c}: CSV {fmt(csv[row, c])} µSv/h" for c in cols],
+    )
+    pr.line(
+        cols,
+        [tif[row, c] for c in cols],
+        "var(--series-2)",
+        tips=[f"col {c}: GeoTIFF {fmt(tif[row, c])} µSv/h" for c in cols],
+    )
     profile = pr.svg("Dose profile through Cs-137 hotspots") + legend(
-        [("CSV H10", "var(--series-1)"), ("GeoTIFF", "var(--series-2)")])
+        [("CSV H10", "var(--series-1)"), ("GeoTIFF", "var(--series-2)")]
+    )
 
     peaks = []
     rows_i, cols_i = np.indices(csv.shape)
@@ -470,10 +535,14 @@ def section_sources(grid: Grid, tif: np.ndarray, data: dict) -> str:
     for level in ISOLINE_LEVELS:
         a, b = csv >= level, tif >= level
         score = iou(a, b)
-        body.append(f"<tr><td>{fmt(level)}</td><td>{a.sum()}</td><td>{b.sum()}</td>"
-                    f"<td>{'n/a' if math.isnan(score) else f'{score:.3f}'}</td></tr>")
-    table = ("<table><thead><tr><th>Level [µSv/h]</th><th>Points, CSV</th><th>Points, GeoTIFF</th>"
-             f"<th>IoU CSV vs GeoTIFF</th></tr></thead><tbody>{''.join(body)}</tbody></table>")
+        body.append(
+            f"<tr><td>{fmt(level)}</td><td>{a.sum()}</td><td>{b.sum()}</td>"
+            f"<td>{'n/a' if math.isnan(score) else f'{score:.3f}'}</td></tr>"
+        )
+    table = (
+        "<table><thead><tr><th>Level [µSv/h]</th><th>Points, CSV</th><th>Points, GeoTIFF</th>"
+        f"<th>IoU CSV vs GeoTIFF</th></tr></thead><tbody>{''.join(body)}</tbody></table>"
+    )
 
     peak_text = "; ".join(f"{fmt(a)} (CSV) vs {fmt(b)} (GeoTIFF)" for a, b in peaks)
     return f"""
@@ -504,10 +573,13 @@ def section_pixels(grid: Grid, tif: np.ndarray, transform: list[float]) -> str:
         mask = np.kron(tif >= level, np.ones((2, 2), dtype=bool))
         shifted = np.zeros_like(mask)
         shifted[1:, 1:] = mask[:-1, :-1]
-        rows.append(f"<tr><td>{fmt(level)}</td><td>{int((tif >= level).sum())}</td>"
-                    f"<td>{iou(mask, shifted):.3f}</td></tr>")
-    table = ("<table><thead><tr><th>Level [µSv/h]</th><th>Pixels</th><th>IoU after a 0.5 m diagonal shift</th>"
-             f"</tr></thead><tbody>{''.join(rows)}</tbody></table>")
+        rows.append(
+            f"<tr><td>{fmt(level)}</td><td>{int((tif >= level).sum())}</td><td>{iou(mask, shifted):.3f}</td></tr>"
+        )
+    table = (
+        "<table><thead><tr><th>Level [µSv/h]</th><th>Pixels</th><th>IoU after a 0.5 m diagonal shift</th>"
+        f"</tr></thead><tbody>{''.join(rows)}</tbody></table>"
+    )
 
     # Schematic: 3 x 3 pixels. Dots are CSV points; crosses are pixel centres under PixelIsArea.
     s, pad = 80, 50
@@ -520,18 +592,27 @@ def section_pixels(grid: Grid, tif: np.ndarray, transform: list[float]) -> str:
             cx, cy = pad + c * s, pad + (3 - r) * s
             parts.append(f'<circle cx="{cx}" cy="{cy}" r="6" fill="var(--series-1)" class="dot"/>')
             mx, my = cx + s / 2, cy - s / 2
-            parts.append(f'<path d="M{mx - 6} {my - 6}L{mx + 6} {my + 6}M{mx - 6} {my + 6}L{mx + 6} {my - 6}" '
-                         'stroke="var(--series-2)" stroke-width="2.5"/>')
+            parts.append(
+                f'<path d="M{mx - 6} {my - 6}L{mx + 6} {my + 6}M{mx - 6} {my + 6}L{mx + 6} {my - 6}" '
+                'stroke="var(--series-2)" stroke-width="2.5"/>'
+            )
     ox, oy = pad, pad + 3 * s
     parts.append(f'<path class="arrow" d="M{ox} {oy}L{ox + s / 2 - 8} {oy - s / 2 + 8}"/>')
-    parts.append(f'<text class="note" x="{ox + 8}" y="{oy + 22}">origin from ModelTransformationTag = first CSV '
-                 "point</text>")
+    parts.append(
+        f'<text class="note" x="{ox + 8}" y="{oy + 22}">origin from ModelTransformationTag = first CSV point</text>'
+    )
     parts.append(f'<text class="tick" x="{pad + 3 * s + 10}" y="{pad + 3 * s}">south</text>')
     parts.append(f'<text class="tick" x="{pad + 3 * s + 10}" y="{pad + 12}">north</text>')
-    schematic = (f'<svg viewBox="0 0 {pad * 2 + 3 * s + 300} {pad * 2 + 3 * s}" class="chart" role="img" '
-                 f'aria-label="Pixel convention schematic">{"".join(parts)}</svg>'
-                 + legend([("CSV measurement point", "var(--series-1)"),
-                           ("Pixel centre if PixelIsArea is taken literally", "var(--series-2)")]))
+    schematic = (
+        f'<svg viewBox="0 0 {pad * 2 + 3 * s + 300} {pad * 2 + 3 * s}" class="chart" role="img" '
+        f'aria-label="Pixel convention schematic">{"".join(parts)}</svg>'
+        + legend(
+            [
+                ("CSV measurement point", "var(--series-1)"),
+                ("Pixel centre if PixelIsArea is taken literally", "var(--series-2)"),
+            ]
+        )
+    )
 
     origin = f"E {transform[3]:.4f}, N {transform[7]:.4f}"
     first = f"E {grid.easting[0]:.4f}, N {grid.northing[0]:.4f}"
@@ -647,8 +728,10 @@ def build_report(csv_path: Path, tif_path: Path) -> str:
         section_sources(grid, tif, data),
         section_pixels(grid, tif, transform),
     ]
-    nav = "".join(f'<a href="#q{i}">{i}. {t}</a>' for i, t in
-                  enumerate(["Central hotspot", "375 keV band", "CSV vs GeoTIFF", "Half-pixel shift"], start=1))
+    nav = "".join(
+        f'<a href="#q{i}">{i}. {t}</a>'
+        for i, t in enumerate(["Central hotspot", "375 keV band", "CSV vs GeoTIFF", "Half-pixel shift"], start=1)
+    )
     return f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>Dataset Open Questions</title>
 <style>{STYLE}{SEQ_CLASSES}{DIV_CLASSES}</style></head><body><main>
