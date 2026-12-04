@@ -24,6 +24,7 @@ public enum RecordingError: Error { case invalidContext, invalidTimeline, oversi
 
 public enum FieldRecording {
     public static let maximumBytes = 32 * 1024 * 1024
+    public static let maximumSensorDelay = 3.0
 
     public static func line(_ record: FieldRecord) throws -> Data {
         let encoder = JSONEncoder()
@@ -43,14 +44,19 @@ public enum FieldRecording {
         _ = try GeoJSONLoader.loadIsolines(geoJSON, frame: SiteFrame(origin: site.origin))
         var previous = -Double.infinity
         for record in records.dropFirst() {
-            guard let time = record.timestamp, time.isFinite, time >= 0, time >= previous else {
+            guard let time = record.timestamp, time.isFinite, time >= 0 else {
                 throw RecordingError.invalidTimeline
+            }
+            if time < previous {
+                guard case .sensor = record, previous - time <= maximumSensorDelay else {
+                    throw RecordingError.invalidTimeline
+                }
             }
             switch record {
             case let .sensor(event):
                 let values: [Double]
                 switch event {
-                case let .arPose(_, east, height, south, yaw, _): values = [east, height, south, yaw]
+                case let .arPose(_, east, height, south, yaw, _): values = [east, height, south] + (yaw.map { [$0] } ?? [])
                 case let .gps(_, latitude, longitude, accuracy):
                     guard (-90...90).contains(latitude), (-180...180).contains(longitude), accuracy > 0 else {
                         throw RecordingError.invalidTimeline
@@ -71,7 +77,7 @@ public enum FieldRecording {
             case .reset: break
             case .context: throw RecordingError.invalidContext
             }
-            previous = time
+            previous = max(previous, time)
         }
         return records
     }

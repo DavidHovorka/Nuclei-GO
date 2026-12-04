@@ -23,6 +23,7 @@ final class FieldModel: ObservableObject {
     private var groundHeight: Float?
     private var groundTime = -Double.infinity
     private var lastPoseTime = -Double.infinity
+    private var gridConvergenceDeg = 0.0
     private var needsReset = true
     private var isActive = false
 
@@ -64,6 +65,10 @@ final class FieldModel: ObservableObject {
             self.hideOverlay()
         }
         camera.onReset = { [weak self] in self?.sessionReset() }
+        camera.shouldResumeAfterInterruption = { [weak self] in
+            guard let self else { return false }
+            return self.isActive && !self.replayLoaded
+        }
         location.onGPS = { [weak self] value, time in
             guard let self, self.isActive, !self.replayLoaded else { return }
             self.accept(.gps(t: time, lat: value.coordinate.latitude, lon: value.coordinate.longitude, hAcc: value.horizontalAccuracy))
@@ -125,7 +130,14 @@ final class FieldModel: ObservableObject {
         rawGeoJSON = geoJSON
         layers = transformed
         let geographic = Projection.latLon(effectiveOrigin)
-        filter = GeoAlignFilter(config: FilterConfig(gridConvergenceDeg: Projection.gridConvergenceDeg(lat: geographic.lat, lon: geographic.lon)))
+        gridConvergenceDeg = Projection.gridConvergenceDeg(lat: geographic.lat, lon: geographic.lon)
+        resetFilter()
+        selectedPoint = site.controlPoints.first?.id ?? ""
+        renderer?.load(transformed)
+    }
+
+    private func resetFilter() {
+        filter = GeoAlignFilter(config: FilterConfig(gridConvergenceDeg: gridConvergenceDeg))
         smoother = RenderSmoother()
         pose = nil
         groundHeight = nil
@@ -134,8 +146,6 @@ final class FieldModel: ObservableObject {
         uncertainty = .infinity
         sigmaPosition = .infinity
         sigmaDegrees = .infinity
-        selectedPoint = site.controlPoints.first?.id ?? ""
-        renderer?.load(transformed)
     }
 
     func importFile(_ url: URL, kind: ImportKind) {
@@ -165,7 +175,7 @@ final class FieldModel: ObservableObject {
     private func receive(_ sample: PoseSample) {
         guard isActive, !replayLoaded else { return }
         pose = sample
-        let event = SensorEvent.arPose(t: sample.timestamp, x: Double(sample.position.x), y: Double(sample.position.y), z: Double(sample.position.z), yaw: sample.headingYaw ?? 0, tracking: sample.tracking)
+        let event = SensorEvent.arPose(t: sample.timestamp, x: Double(sample.position.x), y: Double(sample.position.y), z: Double(sample.position.z), yaw: sample.headingYaw, tracking: sample.tracking)
         accept(event)
         if sample.tracking == "normal", let ground = camera.groundHit(at: CGPoint(x: camera.view.bounds.midX, y: camera.view.bounds.height * 0.85)),
            simd_distance(ground, sample.position) < 8, ground.y < sample.position.y - 0.3 {
@@ -204,8 +214,7 @@ final class FieldModel: ObservableObject {
         let user = ARPlanar(arX: Double(pose.position.x), arZ: Double(pose.position.z))
         let shown = smoother.step(target: filter.alignment, userAR: user, dt: time - lastPoseTime)
         let boundaries = layers.flatMap { $0.polygons.flatMap { $0.flatMap { $0 } } }
-        uncertainty = filter.isInitialized ? OverlayGeometry.uncertaintyRadius(boundaries: boundaries, userAR: user,
-            target: filter.alignment, shown: shown.shown, sigmaPosition: filter.sigmaPos, sigmaTheta: filter.sigmaTheta) : .infinity
+        uncertainty = filter.isInitialized ? OverlayGeometry.uncertaintyRadius(boundaries: boundaries, filter: filter, shown: shown.shown) : .infinity
         lastPoseTime = time
         if shown.needsCrossfade { status = "Large alignment correction: overlay hidden until it settles." }
         let ground = time - groundTime < 3 ? groundHeight : nil
@@ -222,6 +231,7 @@ final class FieldModel: ObservableObject {
         calibrationTask?.cancel()
         replaying = false
         replayLoaded = false
+        resetFilter()
         camera.start(reset: true)
         location.start()
         status = "Live mode restarted. Recalibrate heading and verify control points."
@@ -237,6 +247,8 @@ final class FieldModel: ObservableObject {
         groundTime = -.infinity
         tracking = "unavailable"
         uncertainty = .infinity
+        sigmaPosition = filter.sigmaPos
+        sigmaDegrees = filter.sigmaTheta * 180 / .pi
         lastPoseTime = -.infinity
         hideOverlay()
     }
@@ -297,9 +309,9 @@ final class FieldModel: ObservableObject {
             lastRecordTime = 0
             recording = true
             exportURL = nil
+            resetFilter()
             camera.start(reset: true)
             status = "Recording from a fresh calibration. Logs contain location; share only deliberately."
-            self.pose = nil
             exportURL = url
         } catch { self.error = "Cannot start recording: \(error.localizedDescription)"; stopRecording() }
     }
@@ -313,8 +325,10 @@ final class FieldModel: ObservableObject {
     private func append(_ record: FieldRecord) {
         guard recording else { return }
         if let time = record.timestamp {
-            guard time >= lastRecordTime else { return }
-            lastRecordTime = time
+            if time < lastRecordTime {
+                guard case .sensor = record, lastRecordTime - time <= FieldRecording.maximumSensorDelay else { return }
+            }
+            lastRecordTime = max(lastRecordTime, time)
         }
         do {
             let data = try FieldRecording.line(record)
@@ -341,17 +355,21 @@ final class FieldModel: ObservableObject {
             for record in records.dropFirst() {
                 guard !Task.isCancelled, let time = record.timestamp else { return }
                 if let previous {
-                    do { try await Task.sleep(for: .seconds(time - previous)) } catch { return }
+                    do { try await Task.sleep(for: .seconds(max(0, time - previous))) } catch { return }
                 }
                 guard !Task.isCancelled else { return }
+                var shouldRefresh = false
                 switch record {
-                case let .sensor(event): self.accept(event, record: false)
+                case let .sensor(event):
+                    self.accept(event, record: false)
+                    if case .arPose = event { shouldRefresh = true }
                 case .reset: self.sessionReset()
                 case let .yaw(_, theta, sigma): self.filter.updateYaw(theta: theta, sigma: sigma)
                 case .context: break
                 }
-                self.refresh(time: time)
-                previous = time
+                let deliveryTime = max(previous ?? time, time)
+                if shouldRefresh { self.refresh(time: deliveryTime) }
+                previous = deliveryTime
             }
             self.replaying = false
             self.status = "Replay complete — still offline. Tap Live / restart to resume sensors."

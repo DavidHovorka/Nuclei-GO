@@ -15,6 +15,19 @@ public enum OverlayGeometry {
         return SafetyMargin.radius(distance: distance, sigmaPos: sigmaPosition, sigmaTheta: sigmaTheta) + lag
     }
 
+    public static func uncertaintyRadius(boundaries: [EN], filter: GeoAlignFilter, shown: Alignment, k: Double = 2) -> Double {
+        guard filter.isInitialized, k.isFinite, k >= 0 else { return .infinity }
+        if boundaries.isEmpty { return k * filter.sigmaPos }
+        let target = filter.alignment
+        let margin = boundaries.map { point in
+            let expected = target.toAR(point)
+            let rendered = shown.toAR(point)
+            let lag = hypot(expected.x - rendered.x, expected.y - rendered.y)
+            return k * filter.positionSigma(atMap: point) + lag
+        }.max() ?? 0
+        return margin.isFinite ? margin : .infinity
+    }
+
     private struct Edge {
         let start: EN
         let end: EN

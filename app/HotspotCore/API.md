@@ -73,6 +73,7 @@ public struct GeoAlignFilter: Sendable {
     public var sigmaPos: Double { get }
     public var sigmaTheta: Double { get }
     public var isInitialized: Bool { get }
+    public func positionSigma(atMap point: EN) -> Double
 }
 public enum SafetyMargin {
     public static func radius(distance d: Double, sigmaPos: Double, sigmaTheta: Double, k: Double = 2) -> Double
@@ -121,7 +122,7 @@ public struct SitePackage: Codable, Sendable {
     public static func load(_ data: Data) throws -> SitePackage
 }
 public enum SensorEvent: Codable, Sendable {
-    case arPose(t: Double, x: Double, y: Double, z: Double, yaw: Double, tracking: String)
+    case arPose(t: Double, x: Double, y: Double, z: Double, yaw: Double?, tracking: String)
     case gps(t: Double, lat: Double, lon: Double, hAcc: Double)
     case heading(t: Double, trueDeg: Double, accDeg: Double)
     case controlTap(t: Double, pointId: String, x: Double, y: Double, z: Double)

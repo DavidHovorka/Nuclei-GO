@@ -182,7 +182,7 @@ public enum RigidFit {
 public enum SafetyMargin {
     public static func radius(distance d: Double, sigmaPos: Double, sigmaTheta: Double, k: Double = 2) -> Double {
         guard [d, sigmaPos, sigmaTheta, k].allSatisfy(\.isFinite), d >= 0, sigmaPos >= 0, sigmaTheta >= 0, k >= 0 else { return .infinity }
-        return k * hypot(sigmaPos, d * sigmaTheta)
+        return k * (sigmaPos + d * sigmaTheta)
     }
 }
 

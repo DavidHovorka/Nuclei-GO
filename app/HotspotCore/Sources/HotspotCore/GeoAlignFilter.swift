@@ -60,6 +60,18 @@ public struct GeoAlignFilter: Sendable {
         return Alignment(theta: state[0], t: EN(e: state[1] - offset.e, n: state[2] - offset.n))
     }
 
+    public func positionSigma(atMap point: EN) -> Double {
+        guard isInitialized, point.e.isFinite, point.n.isFinite else { return .infinity }
+        let dx = point.e - state[1]
+        let dy = point.n - state[2]
+        let c00 = covariance[0], c01 = covariance[1], c02 = covariance[2]
+        let c11 = covariance[7], c12 = covariance[8], c22 = covariance[14]
+        let eastVar = c11 - 2 * dy * c01 + dy * dy * c00
+        let northVar = c22 + 2 * dx * c02 + dx * dx * c00
+        let crossCov = c12 + dx * c01 - dy * c02 - dx * dy * c00
+        return sqrt(max(0, (eastVar + northVar + hypot(eastVar - northVar, 2 * crossCov)) / 2))
+    }
+
     public mutating func predict(userAR: ARPlanar, timestamp: TimeInterval) {
         guard [userAR.x, userAR.y, timestamp].allSatisfy(\.isFinite) else { return }
         guard let lastTimestamp else {
@@ -70,12 +82,14 @@ public struct GeoAlignFilter: Sendable {
         let elapsed = timestamp - lastTimestamp
         let displacement = EN(e: userAR.x - self.userAR.x, n: userAR.y - self.userAR.y)
         let distance = hypot(displacement.e, displacement.n)
-        let delta = rotated(displacement, state[0])
+        let delta = hasYaw ? rotated(displacement, state[0]) : EN(e: 0, n: 0)
         guard elapsed.isFinite, distance.isFinite, delta.e.isFinite, delta.n.isFinite else { return }
         let decay = exp(-elapsed / config.tauB)
         var transition = Self.identity(6)
-        transition[6] = -delta.n
-        transition[12] = delta.e
+        if hasYaw {
+            transition[6] = -delta.n
+            transition[12] = delta.e
+        }
         transition[21] = decay
         transition[28] = decay
         var candidate = state
@@ -91,7 +105,8 @@ public struct GeoAlignFilter: Sendable {
                 }
             }
         }
-        let positionNoise = pow(config.vioDrift, 2) * distance * (2 * distanceSinceControl + distance)
+        let unknownHeadingVariance = hasYaw ? 0 : distance * distance
+        let positionNoise = pow(config.vioDrift, 2) * distance * (2 * distanceSinceControl + distance) + unknownHeadingVariance
         propagated[7] += positionNoise; propagated[14] += positionNoise
         propagated[0] += pow(0.1 * .pi / 180, 2) * distance + pow(0.02 * .pi / 180, 2) * elapsed
         let biasNoise = config.sigB * config.sigB * (1 - decay * decay)
@@ -107,20 +122,31 @@ public struct GeoAlignFilter: Sendable {
     public mutating func updateGPS(_ p: EN, horizontalAccuracy: Double, timestamp: TimeInterval) -> Bool {
         guard [p.e, p.n, horizontalAccuracy, timestamp].allSatisfy(\.isFinite), horizontalAccuracy > 0,
               lastGPSTimestamp.map({ timestamp > $0 }) ?? true else { return false }
-        lastGPSTimestamp = timestamp
         let sigma = max(0.05, horizontalAccuracy)
-        guard (sigma * sigma).isFinite else { return false }
+        let variance = sigma * sigma
+        guard variance.isFinite else { return false }
         if !hasPosition {
-            state[1] = p.e; state[2] = p.n
-            covariance[7] = sigma * sigma + config.sigB * config.sigB
-            covariance[14] = covariance[7]
+            guard (covariance[21] + variance).isFinite, (covariance[28] + variance).isFinite else { return false }
+            lastGPSTimestamp = timestamp
+            state[1] = p.e - state[3]; state[2] = p.n - state[4]
+            for other in [0, 3, 4, 5] {
+                covariance[6 + other] = -covariance[18 + other]
+                covariance[other * 6 + 1] = -covariance[other * 6 + 3]
+                covariance[12 + other] = -covariance[24 + other]
+                covariance[other * 6 + 2] = -covariance[other * 6 + 4]
+            }
+            covariance[7] = covariance[21] + variance
+            covariance[14] = covariance[28] + variance
+            covariance[8] = covariance[22]
+            covariance[13] = covariance[27]
             hasPosition = true
             gpsRejections = 0
             return true
         }
+        lastGPSTimestamp = timestamp
         let innovation = [p.e - state[1] - state[3], p.n - state[2] - state[4]]
         let accepted = correct(innovation: innovation, rows: [[0, 1, 0, 1, 0, 0], [0, 0, 1, 0, 1, 0]],
-                               variance: sigma * sigma, gate: gpsRejections >= config.rejectionLimit ? .infinity : config.gpsGate)
+                               variance: variance, gate: gpsRejections >= config.rejectionLimit ? .infinity : config.gpsGate)
         gpsRejections = accepted ? 0 : min(config.rejectionLimit, gpsRejections + 1)
         return accepted
     }
@@ -132,7 +158,12 @@ public struct GeoAlignFilter: Sendable {
         let thetaMeasurement = wrapped((config.gridConvergenceDeg - trueHeadingDeg) * .pi / 180 - deviceYawAR)
         let variance = pow(max(1, accuracyDeg) * .pi / 180, 2)
         if !hasYaw {
+            guard (variance + covariance[35]).isFinite else { return false }
             state[0] = wrapped(thetaMeasurement - state[5])
+            for other in 1..<6 {
+                covariance[other] = -covariance[30 + other]
+                covariance[other * 6] = -covariance[other * 6 + 5]
+            }
             covariance[0] = variance + covariance[35]
             hasYaw = true
             compassRejections = 0
@@ -148,39 +179,62 @@ public struct GeoAlignFilter: Sendable {
     public mutating func updateControlPoint(pointAR: ARPlanar, userAR: ARPlanar, map: EN, sigma: Double) {
         guard [pointAR.x, pointAR.y, userAR.x, userAR.y, map.e, map.n, sigma].allSatisfy(\.isFinite), sigma > 0,
               (sigma * sigma).isFinite else { return }
-        let oldPosition = alignment.toMap(userAR)
-        self.userAR = userAR
-        state[1] = oldPosition.e; state[2] = oldPosition.n
-        controlPairs.append((pointAR, map, sigma))
-        if let fit = try? RigidFit.solve(pairs: controlPairs) {
+        let existingIndex = controlPairs.firstIndex { hypot($0.map.e - map.e, $0.map.n - map.n) < 1e-6 }
+        var candidatePairs = controlPairs
+        if let existingIndex {
+            candidatePairs[existingIndex] = (pointAR, map, sigma)
+        } else {
+            candidatePairs.append((pointAR, map, sigma))
+        }
+        if let fit = try? RigidFit.solve(pairs: candidatePairs) {
             let position = fit.alignment.toMap(userAR)
-            state[0] = fit.alignment.theta; state[1] = position.e; state[2] = position.n
             var center = EN(e: 0, n: 0)
-            let weights = controlPairs.map { 1 / ($0.sigma * $0.sigma) }
+            let weights = candidatePairs.map { 1 / ($0.sigma * $0.sigma) }
             let total = weights.reduce(0, +)
-            for (pair, weight) in zip(controlPairs, weights) {
+            for (pair, weight) in zip(candidatePairs, weights) {
                 center.e += pair.ar.x * weight / total; center.n += pair.ar.y * weight / total
             }
-            let lever = rotated(EN(e: userAR.x - center.e, n: userAR.y - center.n), state[0])
+            let lever = rotated(EN(e: userAR.x - center.e, n: userAR.y - center.n), fit.alignment.theta)
+            let thetaVariance = fit.sigmaThetaRad * fit.sigmaThetaRad
+            let positionVariance = fit.sigmaPosM * fit.sigmaPosM
+            let c11 = positionVariance + lever.n * lever.n * thetaVariance
+            let c22 = positionVariance + lever.e * lever.e * thetaVariance
+            let c01 = -lever.n * thetaVariance
+            let c02 = lever.e * thetaVariance
+            let c12 = -lever.n * lever.e * thetaVariance
+            guard [position.e, position.n, thetaVariance, c11, c22, c01, c02, c12].allSatisfy(\.isFinite) else { return }
+            self.userAR = userAR
+            controlPairs = candidatePairs
+            state[0] = fit.alignment.theta; state[1] = position.e; state[2] = position.n
             for index in 0..<3 {
                 for other in 0..<6 { covariance[index * 6 + other] = 0; covariance[other * 6 + index] = 0 }
             }
-            let thetaVariance = fit.sigmaThetaRad * fit.sigmaThetaRad
-            let positionVariance = fit.sigmaPosM * fit.sigmaPosM
             covariance[0] = thetaVariance
-            covariance[7] = positionVariance + lever.n * lever.n * thetaVariance
-            covariance[14] = positionVariance + lever.e * lever.e * thetaVariance
-            covariance[1] = -lever.n * thetaVariance; covariance[6] = covariance[1]
-            covariance[2] = lever.e * thetaVariance; covariance[12] = covariance[2]
-            covariance[8] = -lever.n * lever.e * thetaVariance; covariance[13] = covariance[8]
+            covariance[7] = c11
+            covariance[14] = c22
+            covariance[1] = c01; covariance[6] = c01
+            covariance[2] = c02; covariance[12] = c02
+            covariance[8] = c12; covariance[13] = c12
             hasPosition = true; hasYaw = true
             distanceSinceControl = 0
             return
         }
+        if existingIndex != nil { return }
+        let previousState = state
+        let previousUserAR = self.userAR
+        let oldPosition = alignment.toMap(userAR)
+        self.userAR = userAR
+        state[1] = oldPosition.e; state[2] = oldPosition.n
         let offset = rotated(EN(e: pointAR.x - userAR.x, n: pointAR.y - userAR.y), state[0])
-        _ = correct(innovation: [map.e - state[1] - offset.e, map.n - state[2] - offset.n],
-                    rows: [[-offset.n, 1, 0, 0, 0, 0], [offset.e, 0, 1, 0, 0, 0]],
-                    variance: max(0.000001, sigma * sigma), gate: .infinity)
+        let accepted = correct(innovation: [map.e - state[1] - offset.e, map.n - state[2] - offset.n],
+                               rows: [[-offset.n, 1, 0, 0, 0, 0], [offset.e, 0, 1, 0, 0, 0]],
+                               variance: max(0.000001, sigma * sigma), gate: .infinity)
+        guard accepted else {
+            state = previousState
+            self.userAR = previousUserAR
+            return
+        }
+        controlPairs = candidatePairs
         hasPosition = true
         distanceSinceControl = 0
     }
@@ -188,7 +242,13 @@ public struct GeoAlignFilter: Sendable {
     public mutating func updateYaw(theta: Double, sigma: Double) {
         guard theta.isFinite, sigma.isFinite, sigma > 0, (sigma * sigma).isFinite else { return }
         if !hasYaw {
-            state[0] = wrapped(theta); covariance[0] = sigma * sigma; hasYaw = true
+            state[0] = wrapped(theta)
+            for other in 1..<6 {
+                covariance[other] = 0
+                covariance[other * 6] = 0
+            }
+            covariance[0] = sigma * sigma
+            hasYaw = true
             return
         }
         _ = correct(innovation: [wrapped(theta - state[0])], rows: [[1, 0, 0, 0, 0, 0]],
