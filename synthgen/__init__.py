@@ -13,8 +13,8 @@ from importlib import import_module
 _EXPORTS = {
     "Dataset": "synthgen.dataset",
     "load_dataset": "synthgen.dataset",
-    "GenerationSummary": "synthgen.generate",
-    "generate": "synthgen.generate",
+    "GenerationSummary": "synthgen.generation",
+    "generate": "synthgen.generation",
     "KernelModel": "synthgen.model",
     "learn_model": "synthgen.model",
     "Scene": "synthgen.scene",
@@ -24,9 +24,17 @@ _EXPORTS = {
 
 
 def __getattr__(name: str):
-    if name in _EXPORTS:
-        return getattr(import_module(_EXPORTS[name]), name)
-    raise AttributeError(f"module 'synthgen' has no attribute {name!r}")
+    if name not in _EXPORTS:
+        raise AttributeError(f"module 'synthgen' has no attribute {name!r}")
+    module = import_module(_EXPORTS[name])
+    for export, source in _EXPORTS.items():  # Cache every export of that module.
+        if source == _EXPORTS[name]:
+            globals()[export] = getattr(module, export)
+    return globals()[name]
+
+
+def __dir__() -> list[str]:
+    return sorted(set(globals()) | set(_EXPORTS))
 
 
 __all__ = [
