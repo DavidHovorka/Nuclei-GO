@@ -1,0 +1,10 @@
+{
+  "description": "Cs-137 and Co-60 six metres apart; tests stripping and hotspot separation.",
+  "seed": 8,
+  "origin": {"e": 458128.0275, "n": 5549483.632},
+  "size_m": 100,
+  "sources": [
+    {"nuclide": "Cs-137", "x_m": 47, "y_m": 50},
+    {"nuclide": "Co-60", "x_m": 53, "y_m": 50}
+  ]
+}

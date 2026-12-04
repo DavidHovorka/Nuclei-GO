@@ -53,7 +53,7 @@ def test_cli_reports_config_errors_without_traceback(tmp_path, capsys):
 
 def _private_setup(tmp_path):
     """A valid dataset inside a directory whose name must never appear in error output."""
-    from conftest import survey_frame
+    from survey_helpers import survey_frame
 
     base = tmp_path / "private-person-name"
     base.mkdir()
@@ -87,7 +87,7 @@ def test_unexpected_errors_show_only_the_type(tmp_path, capsys, monkeypatch):
 
 
 def test_geotiff_no_data_blocks_geotiff_source_but_not_comparison(tmp_path, capsys):
-    from conftest import ORIGIN, survey_frame, write_geotiff
+    from survey_helpers import ORIGIN, survey_frame, write_geotiff
 
     frame, dose = survey_frame(ncols=5, nrows=4, step=1.0)
     frame.to_csv(tmp_path / "data.csv", index=False)
@@ -109,7 +109,7 @@ def test_geotiff_no_data_blocks_geotiff_source_but_not_comparison(tmp_path, caps
 
 @pytest.mark.parametrize("kind", ["constant", "with_zero"])
 def test_summary_is_strict_json_for_degenerate_dose_fields(tmp_path, kind):
-    from conftest import ORIGIN, survey_frame, write_geotiff
+    from survey_helpers import ORIGIN, survey_frame, write_geotiff
 
     frame, dose = survey_frame(ncols=5, nrows=4, step=1.0, shuffle=False)
     if kind == "constant":

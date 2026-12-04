@@ -6,10 +6,12 @@ Cílem je převést simulovaná gama-spektrometrická měření na geografické 
 
 ## Aktuální stav
 
-Repozitář zatím obsahuje zadání, poskytnuté datasety a projektovou dokumentaci. Analytická pipeline je **rozpracovaná**: hotové je načtení dat a úroveň 1 (izolinie). Aplikace pro iPad **zatím není implementována**. Architektura a milníky níže popisují zamýšlenou implementaci; funkční je jen to, co popisuje kapitola [Spuštění analýzy](#spuštění-analýzy).
+Repozitář obsahuje zadání, poskytnuté datasety, projektovou dokumentaci a generátor syntetických testovacích datasetů. Analytická pipeline je **rozpracovaná**: hotové je načtení dat a úroveň 1 (izolinie). Aplikace pro iPad **zatím není implementována**. Architektura a milníky níže popisují zamýšlenou implementaci; funkční je jen to, co popisují kapitoly [Spuštění analýzy](#spuštění-analýzy) a [Syntetické testovací datasety](#syntetické-testovací-datasety).
 
 - [Úplné zadání úlohy 4](assignments/4/ASSIGNMENT.md): závazné požadavky a bodování.
 - [Archiv s datasetem](assignments/4/Dataset.zip): poskytnutá simulovaná měření.
+- [Průzkum datasetu](docs/dataset.md): struktura dat, ověřené vlastnosti a nalezené anomálie.
+- [Syntetické datasety](docs/synthetic-dataset.md): generátor vlastních testovacích dat se známou pravdou.
 - [Informace o akci](INFO.md): harmonogram a pokyny k odevzdání.
 - [Shrnutí úloh](TASKS.md): česká shrnutí s jasně označenými vysvětlujícími doplňky.
 - [Rešerše orientace iPadu v terénu](docs/research/README.md): **hotová**. Jak přesně umístit mapu v AR bez vstupu do nebezpečné plochy, viz [Orientace iPadu v terénu](#orientace-ipadu-v-terénu).
@@ -47,15 +49,36 @@ Zkopírujte `config.yaml` a upravte sekci `input`. Dataset může být archiv ZI
 - **Vyhlazení:** ve výchozím nastavení žádné (`dose.smoothing_sigma_m: 0`). Gaussovo vyhlazení s σ = 1 m sníží maximum centrálního hotspotu ze 49,6 na 28,8 µSv/h a s σ = 2 m na 16,0 µSv/h, Plocha izolinie 1 µSv/h přitom vzroste o 1,4 % (σ = 1 m) a 5,3 % (σ = 2 m), plocha malé oblasti 10 µSv/h o 10,9 % a 4,2 %. Vyhlazení tedy výrazně snižuje maxima a u malých oblastí mění i jejich plochu, proto ponecháváme surové hodnoty.
 - **Úrovně:** 1, 10 a 100 µSv/h podle zadání a navíc 2 a 5 µSv/h, na kterých se tři hotspoty oddělí. Úroveň **100 µSv/h není v poskytnutých datech dosažena** (maximum je 49,6 µSv/h). Úroveň 10 µSv/h je citlivá na šum: oba jižní hotspoty mají maxima 9,94 a 9,50 µSv/h, tedy těsně pod hranicí.
 
-### Testy a diagnostika
+### Diagnostika datasetu
 
 ```bash
-pip install -r requirements-dev.txt
-pytest
 python scripts/open_questions_report.py --csv <Hackathon_data.csv> --tif <Complete_dose_map.tif>
 ```
 
-Poslední příkaz vytvoří `build/open_questions.html`, přehled otevřených otázek k datasetu s grafy. Potřebuje rozbalený dataset.
+Příkaz vytvoří `build/open_questions.html`, přehled otevřených otázek k datasetu s grafy. Potřebuje rozbalený dataset.
+
+## Syntetické testovací datasety
+
+Generátor `synthgen` vyrábí datasety ve stejném formátu jako poskytnutý archiv, se zdroji Cs-137 a Co-60 na libovolném místě, s libovolnou velikostí plochy a se známou pravdou v adresáři `truth/`. Je určený k testování pipeline před hodnocením na skrytém datasetu. Potřeba je Python 3.12 nebo novější.
+
+```bash
+python3 -m venv .venv
+.venv/bin/pip install -r requirements.txt
+.venv/bin/python -m synthgen make synthetic/scenarios/*.json --out synthetic/output
+```
+
+Formát scén, připravené scénáře, ověření věrnosti a omezení popisuje [dokumentace syntetických datasetů](docs/synthetic-dataset.md).
+
+### Testy
+
+```bash
+.venv/bin/pip install -r requirements-dev.txt
+.venv/bin/ruff check .
+.venv/bin/ruff format --check .
+.venv/bin/python -m pytest
+```
+
+Testy generují data jen do dočasných adresářů a poskytnutý dataset nemění. Stejné kontroly spouští GitHub Actions při každém push a pull requestu.
 
 ## Struktura repozitáře
 

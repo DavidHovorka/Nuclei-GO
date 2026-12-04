@@ -1,48 +1,78 @@
-"""Shared fixtures: small synthetic surveys written in the same format as the provided dataset."""
-
-from __future__ import annotations
+from pathlib import Path
 
 import numpy as np
-import pandas as pd
 import pytest
-import tifffile
 
-ORIGIN = (458128.0275, 5549483.632)
+from synthgen.cli import DEFAULT_REFERENCE, load_reference_config
+from synthgen.dataset import load_dataset
+from synthgen.model import NODES_M, KernelModel, learn_model
+from synthgen.scene import parse_scene
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+REFERENCE_ORIGIN = {"e": 458128.0275, "n": 5549483.632}
+N_CHANNELS = 1024
+ENERGY_KEV = 3 * np.arange(N_CHANNELS) + 1.5
 
 
-def survey_frame(ncols=6, nrows=4, step=2.0, origin=ORIGIN, channels=8, seed=0, shuffle=True):
-    """Return (frame, dose_grid) with dose_grid[row, col] in Sv/h, row 0 south."""
-    rng = np.random.default_rng(seed)
-    dose = rng.uniform(1e-7, 5e-6, size=(nrows, ncols))
-    rows, cols = np.indices((nrows, ncols))
-    frame = pd.DataFrame(
-        {
-            "X": (origin[0] + cols * step).ravel(),
-            "Y": (origin[1] + rows * step).ravel(),
-            "Z": 1.05,
-            "H10": dose.ravel(),
-        }
+def _peak(center_kev: float, fwhm_kev: float) -> np.ndarray:
+    return np.exp(-0.5 * ((ENERGY_KEV - center_kev) / (fwhm_kev / 2.355)) ** 2)
+
+
+@pytest.fixture(scope="session")
+def toy_model() -> KernelModel:
+    """Small hand-built model with physically shaped kernels; no reference data needed."""
+    falloff = 1.0 / (NODES_M**2 + 1.5**2)
+    background = 40 * np.exp(-ENERGY_KEV / 400) + 5 * _peak(1460, 65)
+    background[ENERGY_KEV > 1700] = 0.0  # Mimic the always-empty high-energy channels.
+    cs_shape = 30 * _peak(662, 45) + 8 * (ENERGY_KEV < 480)
+    co_shape = 10 * _peak(1173, 58) + 9 * _peak(1332, 66) + 4 * (ENERGY_KEV < 1100)
+    return KernelModel(
+        nuclides=("Co-60", "Cs-137"),
+        background_spectrum=background,
+        background_dose_usv_h=0.12,
+        spectrum_kernels={"Co-60": np.outer(falloff, co_shape), "Cs-137": np.outer(falloff, cs_shape)},
+        dose_kernels={"Co-60": 20 * falloff, "Cs-137": 5 * falloff},
+        count_scale=6,
+        dose_noise=0.04,
+        reference_sha256="toy",
     )
-    counts = rng.integers(0, 50, size=(nrows * ncols, channels)) * 6
-    for k in range(channels):
-        frame[f"ch_{k}"] = counts[:, k]
-    if shuffle:
-        frame = frame.sample(frac=1, random_state=seed).reset_index(drop=True)
-    return frame, dose
 
 
-def write_geotiff(path, values_north_up, origin_xy, step, south_up=True, raster_type=1, epsg=3045, nodata=None):
-    """Write a GeoTIFF like the provided one: ModelTransformationTag, origin on a corner."""
-    data = values_north_up[::-1] if south_up else values_north_up
-    scale_y = step if south_up else -step
-    transform = [step, 0, 0, origin_xy[0], 0, scale_y, 0, origin_xy[1], 0, 0, 0, 0, 0, 0, 0, 1]
-    geokeys = [1, 1, 0, 3, 1024, 0, 1, 1, 1025, 0, 1, raster_type, 3072, 0, 1, epsg]
-    extratags = [(34264, "d", 16, transform, True), (34735, "H", len(geokeys), geokeys, True)]
-    if nodata is not None:
-        extratags.append((42113, "s", 0, str(nodata), True))
-    tifffile.imwrite(path, data.astype(np.float32), extratags=extratags)
+@pytest.fixture
+def small_scene_raw() -> dict:
+    return {
+        "seed": 11,
+        "origin": dict(REFERENCE_ORIGIN),
+        "size_m": [20, 12],
+        "step_m": 1,
+        "sources": [
+            {"nuclide": "Cs-137", "x_m": 5, "y_m": 6},
+            {"nuclide": "Co-60", "x_m": 15, "y_m": 4, "strength": 2.0},
+        ],
+    }
+
+
+@pytest.fixture
+def small_scene(small_scene_raw):
+    return parse_scene(small_scene_raw, name="small")
+
+
+@pytest.fixture(scope="session")
+def reference():
+    dataset_path, sources = load_reference_config(DEFAULT_REFERENCE)
+    if not dataset_path.exists():
+        pytest.skip("Reference dataset is not available.")
+    return load_dataset(dataset_path), sources
+
+
+@pytest.fixture(scope="session")
+def reference_model(reference) -> KernelModel:
+    dataset, sources = reference
+    return learn_model(dataset, sources)
 
 
 @pytest.fixture
 def survey():
+    from survey_helpers import survey_frame
+
     return survey_frame()
