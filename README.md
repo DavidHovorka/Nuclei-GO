@@ -14,6 +14,7 @@ Repozitář obsahuje zadání, poskytnuté datasety, projektovou dokumentaci a g
 - [Syntetické datasety](docs/synthetic-dataset.md): generátor vlastních testovacích dat se známou pravdou.
 - [Informace o akci](INFO.md): harmonogram a pokyny k odevzdání.
 - [Shrnutí úloh](TASKS.md): česká shrnutí s jasně označenými vysvětlujícími doplňky.
+- [Rešerše orientace iPadu v terénu](docs/research/README.md): **hotová**. Jak přesně umístit mapu v AR bez vstupu do nebezpečné plochy, viz [Orientace iPadu v terénu](#orientace-ipadu-v-terénu).
 
 Celá textová dokumentace repozitáře (README, `INFO.md`, `AI_USE.md`, `TASKS.md` a `assignments/*/ASSIGNMENT.md`) je v češtině. Původní anglické znění je v historii gitu. Binární podklady od organizátorů (`.pptx`, `.pdf`, `.docx`, `.zip`) a datové soubory zůstaly beze změny.
 
@@ -41,6 +42,18 @@ Formát scén, připravené scénáře, ověření věrnosti a omezení popisuje
 ```
 
 Testy generují data jen do dočasných adresářů a poskytnutý dataset nemění. Stejné kontroly spouští GitHub Actions při každém push a pull requestu.
+
+## Struktura repozitáře
+
+| Cesta | Obsah |
+| --- | --- |
+| `README.md` | Tato dokumentace projektu |
+| `TASKS.md`, `INFO.md` | Shrnutí úloh a informace o akci |
+| `assignments/` | Zadání úloh od organizátorů, u úlohy 4 i dataset (`assignments/4/Dataset.zip`) |
+| `docs/research/` | Rešerše orientace iPadu v terénu: [shrnutí](docs/research/README.md), hlavní report `orientace-ipadu-bez-vstupu.md`, starší report `geolokovane-ar-presnost.md` a dílčí poznámky v `notes/` |
+| `AI_USE.md` | Prohlášení o použití AI |
+| `AGENTS.md`, `CLAUDE.md` | Pokyny pro AI agenty (oba soubory musí být shodné) |
+| `LICENSE` | Licence MIT |
 
 ## Rozsah a výstupy
 
@@ -141,17 +154,38 @@ Kontinuum pod každým píkem odhadneme z vhodných postranních oken nebo jinou
 
 ## Určení polohy iPadu a LiDAR
 
-GPS určuje geografickou polohu, kompas dodává azimut a ARKit sleduje lokální pohyb. LiDAR může pomoct s blízkými povrchy, hloubkou a podporovanými funkcemi zakrývání (occlusion). **Neposkytuje** globální polohu v geodetické přesnosti ani model terénu celé lokality.
+Tým má **iPad Pro Wi‑Fi + Cellular**, tedy s vestavěnou GPS a LiDARem, bez externího RTK přijímače. GPS určuje hrubou geografickou polohu, kompas hrubý azimut a ARKit sleduje lokální pohyb. LiDAR měří vzdálenost k povrchům asi do 5 m: používáme ho k přesnému „ťuknutí“ na kontrolní body na okraji plochy a k položení mapy na zem. **Neposkytuje** globální polohu ani model terénu celé lokality.
 
-Oprávnění k přesné poloze nezaručuje centimetrovou přesnost. Polohovací hardware konkrétního iPadu, hlášenou přesnost polohy a azimutu i možnosti AR je třeba ověřit venku. Nepředpokládáme, že je v místě demonstrace k dispozici geografické sledování od Applu.
+Kompas (chyba 10–20°) ani GPS (chyba 3–5 m) na přesné umístění mapy nestačí. Rozhoduje natočení: aby roh mapy 141 m od středu seděl na 0,5 m, musí být azimut přesný asi na **0,2°**. Cílem je proto přesnost **~0,5 m** po kalibraci z okraje plochy, nikoli slib „0,5 m všude“. Aplikace vždy zobrazí aktuální nejistotu a podle ní zvětší nebezpečná místa (bezpečnostní rezerva). Postup je popsaný v sekci [Orientace iPadu v terénu](#orientace-ipadu-v-terénu).
 
-Navrhovaný postup je inicializovat lokální souřadnicový systém z geografické polohy a azimutu a pak používat ARKit pro plynulý relativní pohyb. Nebudeme každou zašuměnou aktualizaci GPS aplikovat přímo na veškerou vykreslovanou geometrii. Je potřeba definovat, jak se zpracují následné korekce, ztráta sledování a restart relace.
+ARKit poběží s `worldAlignment = .gravity`, takže po kalibraci kompas mapu nestáčí. Nebudeme každou zašuměnou aktualizaci GPS aplikovat přímo na vykreslovanou geometrii. Při ztrátě sledování nebo restartu relace je potřeba kalibraci zopakovat. Na geografické sledování od Applu (`ARGeoTrackingConfiguration`) ani na Google VPS se nespoléháme. Jejich dostupnost na místě je neověřená a přesnost (jednotky stupňů) nestačí.
 
-Ruční kalibrace počátku/azimutu může GPS a kompas doplnit, ale nemůže nahradit požadované geografické umístění. Kvalitu určení polohy zobrazíme a případnou kalibraci uděláme explicitní. Při chůzi ověříme výšku kamery, umístění na zem, drift a viditelnost.
+Kalibrace na bodech se známými souřadnicemi z ČÚZK geografické umístění podle zadání nenahrazuje, ale zpřesňuje: mapa zůstává svázaná s geografickými souřadnicemi, GPS a kompas dávají výchozí odhad. Ruční posuvník azimutu a posunu slouží jen k doladění po automatické kalibraci. Kvalitu určení polohy zobrazíme a kalibraci uděláme explicitní. Při chůzi ověříme výšku kamery, umístění na zem, drift a viditelnost.
 
 Zadání povoluje přesunout simulovanou lokalitu **pouze posunem a rotací**. Venku musí měřítko zůstat 1:1. Zmenšení je vhodné pro samostatnou stolní demonstraci.
 
 Pro úroveň 4 obstaráme vhodná data terénu a ortofota se zdokumentovanými zdroji a licencemi. Samotná LiDAR síť nejbližšího okolí tento požadavek na geografickou vizualizaci nesplňuje. Upřednostňujeme lokální zpracování a lokální data; přesnou polohu zařízení držíme na zařízení a neukládáme ji do logů ani neposíláme do telemetrie. Případné externí služby se snímky nebo terénem a jejich síťové požadavky zdokumentujeme.
+
+## Orientace iPadu v terénu
+
+Do plochy nesmíme vstoupit, dokud aplikace neukáže bezpečná místa. Kalibraci proto děláme **zvenku, z okraje plochy**. Zvolený postup (podrobně v [rešerši](docs/research/README.md)):
+
+1. **Příprava doma:** z katastru a ortofota ČÚZK vybrat 3–5 kontrolních bodů mimo plochu (rohy plotů, obrubníky, poklopy) a 1–3 vzdálené cíle (věž, komín). Převést je v Pythonu do EPSG:3045 přes EPSG:4258 s gridem ČÚZK, ne přímo z EPSG:5514.
+2. **Hrubé umístění** podle GPS a kompasu slouží jen k nalezení bodů. Nejistota je desítky metrů, žádná trasa dovnitř.
+3. **Kalibrace z okraje:** body na okraji zaměřit křížkem a LiDARem (medián z 5 ťuknutí), aplikace spočítá natočení a posun mapy (2D Helmert).
+4. **Vzdálená věž:** zaměření vzdáleného cíle dá nezávislý přesný azimut (kombinace s body ≈ 0,1–0,2°, odhad).
+5. **Kontrola na nezávislém bodě**, který nebyl ve výpočtu: chyba ≤ 0,3 m, jinak se nevstupuje.
+6. **Bezpečnostní rezerva:** nebezpečná místa se zvětší o r = k · √(σ₀² + (d · σθ)² + (c · s)²), k = 2.
+7. **Vstup** jen tam, kde je rezerva malá (< ~1 m). Po ~50 m chůze rekontrola na věž. Dozimetr zůstává hlavní ochranou.
+8. **V aplikaci:** všechna geo čísla v `Double`, do RealityKitu jen malé lokální offsety jako `Float`. Kompas po kalibraci vypnutý (`.gravity`).
+
+**Odkud vzít body** (podrobně v [rešerši, kapitola 9](docs/research/README.md#9-odkud-vzít-body)):
+
+- Přesné body (katastr s kódem kvality 3, bodové pole ČÚZK, technická mapa) jsou hlavně ve městech. Katastr je přesný jen asi v polovině katastrálních území, na venkově je často překreslená mapa s chybou ~1 m. Ortofoto ČÚZK je všude (chyba ~0,2–0,3 m) a vzdálené cíle (kostely, stožáry VVN) skoro všude. Stromy jako body nepoužíváme (chyba až 5 m).
+- Aplikace použije **záložní kaskádu**: přesné body na okraji → body z ortofota se vzdáleným cílem → jeden bod + vzdálený cíl + vlastní kolíky → Slunce → obejití plochy s GPS. Podle hrubého odhadu (ne měření) splní 0,5 m asi v 95 % lokalit, ve zbytku (hlavně les) ukáže velkou rezervu.
+- Body vybere předem skript v Pythonu ze služeb ČÚZK a OSM a předá je aplikaci jako GeoJSON.
+
+Čísla v rešerši jsou zčásti ověřená ze zdrojů a přepočtem, zčásti odhady. Drift ARKitu a přesnost zaměření musíme ověřit testem v terénu.
 
 ## Plán implementace
 
@@ -159,9 +193,10 @@ Všechny milníky níže jsou naplánované a zatím nesplněné.
 
 ### 1. Ověřit postup práce se zařízením a umístění v AR
 
-- Potvrdit přístup k Macu, Xcode, podepisování pro zařízení a ke konkrétnímu hardwaru iPadu.
+- Potvrdit přístup k Macu, Xcode a podepisování pro zařízení (hardware je známý: iPad Pro Cellular s GPS a LiDARem).
 - Spustit na iPadu minimální nativní aplikaci s oprávněními ke kameře, poloze a azimutu.
-- Umístit virtuální čtverec správné velikosti na známé místo venku a obejít ho.
+- Implementovat kalibraci z okraje plochy (body z ČÚZK + LiDAR, vzdálená věž, kontrolní bod) podle [rešerše](docs/research/README.md).
+- Venku ověřit osy a znaménka, drift při chůzi a reziduum na kontrolním bodu (testy T1–T8 v [hlavním reportu](docs/research/orientace-ipadu-bez-vstupu.md)).
 - Zaznamenat pozorované zarovnání, azimut, drift a selhání sledování. Rozhodnout, zda je úroveň 5 s kalibrací a dostupnými senzory proveditelná.
 - Zavést izolované vývojové/testovací prostředí, které používá zkopírované nebo syntetické vstupy a zapisuje výstupy do samostatné složky, aniž by měnilo zdrojové datasety nebo skutečná uživatelská data.
 
@@ -209,6 +244,13 @@ Všechny milníky níže jsou naplánované a zatím nesplněné.
 **Podmínka splnění:** jiný člověk dokáže zreprodukovat analýzu a načíst její výsledky podle README, aniž by se musel ptát týmu na chybějící kroky.
 
 Po dohodě na kontraktu souborů může práce běžet nezávisle: analýza, vizualizace na iPadu, určení polohy v AR a integrace/dokumentace. Práce s pomocí AI by měla mít explicitní vstupy, výstupy a akceptační kontroly. Vědeckou interpretaci by měla ověřit lidská kontrola a zpětná vazba mentorů; chování AR musí ověřit testování na skutečném zařízení.
+
+## Omezení a známé problémy
+
+- **Přesnost AR nemůže být lepší než georeferencování samotné mapy záření.** Pokud byly souřadnice dat změřené GPS bez RTK, nese mapa sama chybu řádově metrů a žádná kalibrace iPadu ji neopraví.
+- Kompas iPadu (10–20°) a GPS (3–5 m) samy na přesné umístění nestačí. Přesnost ~0,5 m závisí na kalibraci z okraje a na dostupnosti kontrolních bodů a výhledu na vzdálený cíl.
+- Drift ARKitu venku na našem iPadu zatím nikdo nezměřil (literatura 0,5–2 % ušlé vzdálenosti). Do rezervy ho proto započítáváme a po delší chůzi je nutná rekontrola.
+- AR je navigační pomůcka, ne bezpečnostní systém. Hlavní ochranou při vstupu do plochy zůstává dozimetr.
 
 ## Užitečné open-source projekty
 
