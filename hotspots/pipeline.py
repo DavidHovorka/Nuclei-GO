@@ -65,6 +65,7 @@ class Context:
     _net_rates: dict[str, NetRate] = field(default_factory=dict)
     _verdicts: dict[str, NuclideVerdict] | None = None
     summary: dict[str, Any] = field(default_factory=dict)
+    done: set[str] = field(default_factory=set)
 
     @property
     def grid(self) -> SurveyGrid:
@@ -115,7 +116,7 @@ class Context:
         """Presence verdict of every configured nuclide, in configuration order (see :mod:`hotspots.verdicts`)."""
         if self._verdicts is None:
             rates = {n.name: self.net_rate(n.name) for n in self.config.nuclides}
-            self._verdicts = compute_verdicts(self.grid, self.config, rates)
+            self._verdicts = compute_verdicts(self.grid, self.config, rates, dose_usv_h=self.dose)
         return self._verdicts
 
 
@@ -176,6 +177,7 @@ def step_isolines(ctx: Context) -> None:
         state = f"{len(r.polygons)} polygon(s), {r.area_m2:.0f} m2" if r.reached else "not reached"
         ctx.log(f"isolines: {r.level_usv_h:g} uSv/h: {state}")
     ctx.log(f"isolines: written {out.name} (source {cfg.dose.source}, max {top:.3g} uSv/h)")
+    ctx.done.add("isolines")
 
 
 def step_overview(ctx: Context) -> None:
@@ -183,6 +185,7 @@ def step_overview(ctx: Context) -> None:
     out = cfg.output_dir / "rough.png"
     drawn = plot_overview(out, ctx.grid, ctx.dose, cfg.input.crs, cfg.overview.basemap, ctx.log)
     ctx.log(f"overview: written {out.name} ({'with' if drawn else 'without'} basemap)")
+    ctx.done.add("overview")
 
 
 def step_spectra(ctx: Context) -> None:
@@ -192,10 +195,11 @@ def step_spectra(ctx: Context) -> None:
     out = cfg.output_dir
     verdicts = ctx.verdicts
     rates = {n.name: ctx.net_rate(n.name) for n in cfg.nuclides}
-    reference = spectral_reference(grid, cfg.spectra, cfg.spectrum, cfg.nuclides)
-    summary = summary_spectra(grid, cfg, reference)
+    dose = ctx.dose
+    reference = spectral_reference(grid, cfg.spectra, cfg.spectrum, cfg.nuclides, dose_usv_h=dose)
+    summary = summary_spectra(grid, cfg, reference, dose_usv_h=dose)
     peaks = identify_peaks(summary, cfg, verdicts)
-    anomaly = dose_anomaly(grid, cfg, rates)
+    anomaly = dose_anomaly(grid, cfg, rates, dose_usv_h=dose)
 
     render_summary(out / "summary_spectrum.png", summary, peaks, cfg, verdicts)
     render_hot_cold(out / "hot_vs_cold_spectra.png", summary, cfg)
@@ -210,6 +214,7 @@ def step_spectra(ctx: Context) -> None:
     if anomaly and anomaly["anomalous"]:
         ctx.log("spectra: point-like dose maximum without a matching count rate increase (see nuclides.md)")
     ctx.log(f"spectra: written nuclides.md, nuclides.json and figures ({len(peaks)} identified peaks)")
+    ctx.done.add("spectra")
 
 
 def nuclide_maps(ctx: Context) -> list[NuclideMap]:
@@ -241,10 +246,11 @@ def step_maps(ctx: Context) -> None:
     if maps:
         plot_nuclide_maps(folder / "nuclide_maps.png", grid, maps)
     ctx.log(f"maps: written {len(maps)} nuclide map(s) to {folder.name}/")
+    ctx.done.add("maps")
 
 
 def step_export(ctx: Context) -> None:
-    """Dose raster, KMZ and manifest. Runs the isolines and maps steps first when their results are missing."""
+    """Dose raster, KMZ and manifest. Runs the isolines and maps steps first when not already run."""
     cfg = ctx.config
     grid = ctx.grid
     out = cfg.output_dir
@@ -252,9 +258,9 @@ def step_export(ctx: Context) -> None:
     write_geotiff(out / "dose_uSv_h.tif", ctx.dose, grid.easting, grid.northing, cfg.input.crs)
     if png:
         write_overlay_png(out / "dose_uSv_h.png", ctx.dose, DOSE_SCALE)
-    if not (out / "isolines_total.geojson").is_file():
+    if "isolines" not in ctx.done:
         step_isolines(ctx)
-    if "maps" not in ctx.summary:
+    if "maps" not in ctx.done:
         step_maps(ctx)
 
     layers: list = list(
@@ -269,6 +275,7 @@ def step_export(ctx: Context) -> None:
         write_kmz(out / "results.kmz", out, layers, quad_lonlat(grid, cfg.input.crs))
     write_json(out / "manifest.json", build_manifest(cfg, grid, layers, ctx.verdicts, out))
     ctx.log(f"export: written dose_uSv_h.tif{', results.kmz' if cfg.outputs.kmz else ''} and manifest.json")
+    ctx.done.add("export")
 
 
 STEPS: dict[str, Callable[[Context], None]] = {
@@ -284,4 +291,5 @@ def run(config: Config, steps: list[str] | None = None, log: Callable[[str], Non
     ctx = Context(config=config, log=log)
     for name in steps or list(STEPS):
         STEPS[name](ctx)
+        ctx.done.add(name)
     return ctx

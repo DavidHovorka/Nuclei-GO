@@ -195,3 +195,27 @@ def test_unreadable_geotiff_gives_a_generic_dataset_error(tmp_path):
     with pytest.raises(DatasetError, match="could not be read") as info:
         load_dose_raster(cfg, load_survey(cfg))
     assert "private" not in str(info.value)
+
+
+def test_corrupt_zip_archive_raises_dataset_error_without_leaking_details(tmp_path):
+    base = tmp_path / "private-dir"
+    base.mkdir()
+    (base / "bad.zip").write_bytes(b"not-a-zip-secret-payload")
+    cfg = _config(base, archive="bad.zip").input
+    with pytest.raises(DatasetError, match="ZIP") as info:
+        load_survey(cfg)
+    assert "private" not in str(info.value) and "secret" not in str(info.value)
+
+
+def test_empty_csv_raises_dataset_error(tmp_path):
+    (tmp_path / "data.csv").write_text("")
+    cfg = _config(tmp_path).input
+    with pytest.raises(DatasetError, match="parsed"):
+        load_survey(cfg)
+
+
+def test_header_only_csv_raises_dataset_error(tmp_path):
+    (tmp_path / "data.csv").write_text("X,Y,Z,H10,ch_0\n")
+    cfg = _config(tmp_path).input
+    with pytest.raises(DatasetError, match="no data rows"):
+        load_survey(cfg)

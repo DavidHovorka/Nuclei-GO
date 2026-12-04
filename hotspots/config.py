@@ -247,7 +247,8 @@ def _name(section: str, key: str, value: Any, required: bool) -> str | None:
     if value is None and not required:
         return None
     if not isinstance(value, str) or not value.strip():
-        raise ConfigError(f"'{section}.{key}' must be a non-empty string")
+        full = f"{section}.{key}" if section else key
+        raise ConfigError(f"'{full}' must be a non-empty string")
     return value
 
 
@@ -259,6 +260,8 @@ def _crs(value: Any) -> str:
         raise ConfigError("'input.crs' is not a valid coordinate reference system") from exc
     if not crs.is_projected:
         raise ConfigError("'input.crs' must be a projected system with coordinates in metres")
+    if not crs.axis_info or not all(a.unit_conversion_factor == 1.0 for a in crs.axis_info):
+        raise ConfigError("'input.crs' must use coordinates in metres")
     return name
 
 
@@ -406,7 +409,7 @@ def parse_config(raw: Any, base_dir: Path) -> Config:
         crs=_crs(inp.get("crs", "EPSG:3045")),
     )
 
-    output_dir = _name("output_dir", "output_dir", raw.get("output_dir", "results"), required=True)
+    output_dir = _name("", "output_dir", raw.get("output_dir", "results"), required=True)
 
     spec = _section(raw, "spectrum", {"live_time_s", "channel_width_kev", "offset_kev", "fwhm_662_rel"})
     defaults = SpectrumConfig()
