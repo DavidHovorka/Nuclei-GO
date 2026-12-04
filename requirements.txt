@@ -3,6 +3,7 @@ contourpy==1.4.0
 matplotlib==3.11.2
 numpy==2.5.5
 pandas==3.1.2
+pillow==13.0.0
 pyproj==3.8.0
 PyYAML==6.0.4
 scipy==1.18.1
