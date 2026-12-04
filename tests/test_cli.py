@@ -250,7 +250,7 @@ def test_blocked_truth_path_is_detected_before_writing(toy_model, tmp_path, caps
     (out / "two").mkdir(parents=True)
     (out / "two" / "truth").write_text("a file where the truth directory belongs")
     assert main(["make", str(one), str(two), "--model", str(model), "--out", str(out), "--overwrite"]) == 2
-    assert "truth entry that is not a directory" in capsys.readouterr().err
+    assert "truth entry that is not a plain directory" in capsys.readouterr().err
     assert not (out / "one").exists()
 
 
@@ -268,4 +268,63 @@ def test_output_targets_are_checked_even_with_overwrite(toy_model, tmp_path, cap
     (out / "two").symlink_to(tmp_path / "missing-target")
     assert main(["make", str(one), str(two), "--model", str(model), "--out", str(out)]) == 2
     assert "broken symbolic link" in capsys.readouterr().err
+    assert not (out / "one").exists()
+
+
+def test_handlers_installed_during_a_command_are_sanitized(toy_model, small_scene, tmp_path, capsys, monkeypatch):
+    # Regression: a library handler attached while the command ran printed raw messages.
+    import logging
+
+    import synthgen.cli as cli
+
+    config = _reference_with_private_tiff_tag(toy_model, small_scene, tmp_path)
+    lib = logging.getLogger("tifffile")
+    original_learn = cli._learn
+    late = logging.StreamHandler(sys.stderr)
+
+    def learn_with_late_handler(reference):
+        lib.addHandler(late)
+        return original_learn(reference)
+
+    monkeypatch.setattr(cli, "_learn", learn_with_late_handler)
+    try:
+        main(["learn", "--reference", str(config), "--out", str(tmp_path / "model.npz")])
+    finally:
+        lib.removeHandler(late)
+    err = capsys.readouterr().err
+    assert "PRIVATE" not in err
+    assert "warning: tifffile reported a problem while reading input." in err
+
+
+def test_zip_destination_is_checked_only_with_zip(toy_model, tmp_path, capsys):
+    # Regression: a directory named Dataset.zip blocked generation even without --zip.
+    model = tmp_path / "model.npz"
+    toy_model.save(model)
+    out = tmp_path / "out"
+    (out / "Dataset.zip").mkdir(parents=True)
+    scene = _scene(tmp_path)
+    assert main(["make", str(scene), "--model", str(model), "--out", str(out), "--overwrite"]) == 0
+    capsys.readouterr()
+    assert main(["make", str(scene), "--model", str(model), "--out", str(out), "--overwrite", "--zip"]) == 2
+    assert "where an output file belongs" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("blocker", ["truth_json_dir", "truth_symlink", "csv_dangling_symlink"])
+def test_unsafe_paths_inside_outputs_are_rejected_before_writing(toy_model, tmp_path, capsys, blocker):
+    model = tmp_path / "model.npz"
+    toy_model.save(model)
+    one, two = _scene(tmp_path, "one"), _scene(tmp_path, "two")
+    out = tmp_path / "out"
+    target = out / "two"
+    (target / "truth").mkdir(parents=True)
+    if blocker == "truth_json_dir":
+        (target / "truth" / "truth.json").mkdir()
+    elif blocker == "truth_symlink":
+        (target / "truth").rmdir()
+        (tmp_path / "elsewhere").mkdir()
+        (target / "truth").symlink_to(tmp_path / "elsewhere")
+    else:
+        (target / "Hackathon_data.csv").symlink_to(tmp_path / "missing.csv")
+    assert main(["make", str(one), str(two), "--model", str(model), "--out", str(out), "--overwrite"]) == 2
+    assert "scene file 2 of 2" in capsys.readouterr().err
     assert not (out / "one").exists()

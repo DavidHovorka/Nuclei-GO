@@ -91,6 +91,7 @@ def test_random_sources_are_deterministic_and_inside_margin():
         ({"step_m": 1e-320}, "at least 0.01"),
         ({"origin": {"e": 10**400, "n": 1}}, "finite number"),
         ({"origin": {"e": 1e9, "n": 5549483.632}, "size_m": 1, "step_m": 0.01}, "too fine"),
+        ({"origin": {"e": 10000000004.99, "n": 0}, "size_m": 9.95, "step_m": 9.95}, "too fine"),
         ({"random_sources": {"count": 1, "nuclides": ["Cs-137"], "strength": [0, float("inf")]}}, "strength"),
         ({"sources": [{"nuclide": "Cs-137", "lat": 100, "lon": 14}]}, "out of range"),
         ({"sources": [{"nuclide": "../../x", "x_m": 1, "y_m": 1}]}, "nuclide"),
