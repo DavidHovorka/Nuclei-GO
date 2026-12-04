@@ -110,3 +110,17 @@ def test_non_numeric_values_are_rejected_without_echoing_them():
     with pytest.raises(DatasetError) as info:
         grid_from_frame(frame)
     assert "secret" not in str(info.value)
+
+
+@pytest.mark.parametrize("fill, nodata", [(9999.0, 9999), (np.nan, None), (-1.0, -1)])
+def test_geotiff_no_data_pixels_are_masked(tmp_path, fill, nodata):
+    frame, dose = survey_frame(ncols=5, nrows=4, step=1.0)
+    frame.to_csv(tmp_path / "data.csv", index=False)
+    north_up = dose[::-1].copy()
+    north_up[0, 2] = fill  # north row, middle column
+    write_geotiff(tmp_path / "dose.tif", north_up, ORIGIN, 1.0, nodata=nodata)
+    cfg = _config(tmp_path).input
+    raster = load_dose_raster(cfg, load_survey(cfg))
+    assert raster.missing_pixels == 1
+    assert np.isnan(raster.values_usv_h[3, 2])
+    assert np.isfinite(np.delete(raster.values_usv_h.ravel(), 3 * 5 + 2)).all()
