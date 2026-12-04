@@ -8,6 +8,7 @@
 - Several people work on this repository. Use a feature branch and a pull request targeting `main` for every change, including documentation changes. Do not push directly to `main`.
 - Open pull requests as drafts and mark them ready only after all requested changes and required verification are complete.
 - Before every push or merge, fetch the latest `origin/main` and compare it with the feature branch. If the branch is missing changes from `main`, integrate them, resolve conflicts, and rerun affected checks before proceeding.
+- After every push, update the local clone from the remote while preserving any local changes.
 - Integrate completed work by merging its pull request after required checks and reviews pass. Obtain explicit user authorization before merging.
 - Preserve other contributors' changes. Do not force-push shared branches.
 
