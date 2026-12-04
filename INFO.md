@@ -1,125 +1,125 @@
-# Welcome to HackFJFI
+# Vítejte na HackFJFI
 
-**When:** 4.-7. 12. 2026
-**Where:** Vector Space NTK
+**Kdy:** 4.–7. 12. 2026
+**Kde:** Vector Space NTK
 
-## Where to find things
+## Kde co najdete
 
-Join the official [Discord server](https://discord.gg/9Neur4YZK) to check the current information and announcements.
+Připojte se na oficiální [Discord server](https://discord.gg/9Neur4YZK), kde najdete aktuální informace a oznámení.
 
-## Schedule
+## Harmonogram
 
-**Fri 4. 12.** (Vector Space)
+**Pá 4. 12.** (Vector Space)
 
-- 15:00–16:00 Registration, refreshments
-- 16:00–17:50 Opening, rules, tasks
-- 17:50–20:00 Task choice, consultations
-- 20:00+ Work on site or remotely
+- 15:00–16:00 Registrace, občerstvení
+- 16:00–17:50 Zahájení, pravidla, úlohy
+- 17:50–20:00 Výběr úlohy, konzultace
+- 20:00+ Práce na místě nebo na dálku
 
-**Sat 5. 12.** (Vector Space, NTK or your own space)
+**So 5. 12.** (Vector Space, NTK nebo vlastní prostory)
 
-- All day: work, Discord support, refreshments
-- **23:59 Project deadline**
+- Celý den: práce, podpora na Discordu, občerstvení
+- **23:59 Termín odevzdání projektu**
 
-**Sun 6. 12.** (online, NTK or your own space)
+**Ne 6. 12.** (online, NTK nebo vlastní prostory)
 
-- 09:00–16:00 Technical review
-- 16:00 Finalists announced
-- **23:59 Finalists: final presentation due**
+- 09:00–16:00 Technické hodnocení
+- 16:00 Vyhlášení finalistů
+- **23:59 Finalisté: termín odevzdání finální prezentace**
 
-**Mon 7. 12.** (Vector Space)
+**Po 7. 12.** (Vector Space)
 
-- 12:30 Finalists arrive, tech check
-- 13:00 Finals open (5 min talk + 5 min Q&A)
-- 13:10–15:00 Presentations 1
-- 15:00–15:30 Coffee break
-- 15:30–17:20 Presentations 2
-- 17:20–18:00 Jury meets
-- 18:00–19:00 Results and prizes
+- 12:30 Příchod finalistů, technická zkouška
+- 13:00 Zahájení finále (5 min prezentace + 5 min dotazy)
+- 13:10–15:00 Prezentace 1
+- 15:00–15:30 Přestávka na kávu
+- 15:30–17:20 Prezentace 2
+- 17:20–18:00 Porada poroty
+- 18:00–19:00 Výsledky a ceny
 - 19:00+ Afterparty
 
-## Competition format
+## Formát soutěže
 
-1. **Choose a task**: after the tasks are introduced, each team chooses one. You can discuss the tasks with the jury and task guarantors.
-2. **Build your solution**: work on site or remotely.
-3. **Technical review**: the jury reviews the solutions and chooses **four finalist teams for every task**.
-4. **Prepare for the finals**: finalists submit their presentation.
-5. **Finals**: each finalist team has presents their work.
+1. **Vyberte si úlohu**: po představení úloh si každý tým jednu vybere. Úlohy můžete probrat s porotou a garanty úloh.
+2. **Vytvořte řešení**: pracujte na místě nebo na dálku.
+3. **Technické hodnocení**: porota zhodnotí řešení a pro každou úlohu vybere **čtyři finálové týmy**.
+4. **Příprava na finále**: finalisté odevzdají svou prezentaci.
+5. **Finále**: každý finálový tým představí svou práci.
 
-## How to submit your project
+## Jak odevzdat projekt
 
-Push your project to the `main` branch of your team's GitHub repository before the deadline.
+Před termínem odevzdání pushněte projekt do větve `main` v GitHub repozitáři svého týmu.
 
-- **GitHub account:** you need one to work on the project
-- **Team captains:** fill in the form from our email. We'll give you access to the repository. Add your teammates via Settings > Collaborators and teams > Add people
-- **Teammates:** your captain adds you to the repository. Accept the invitation to get access
+- **GitHub účet:** k práci na projektu ho potřebujete
+- **Kapitáni týmů:** vyplňte formulář z našeho e-mailu. Dáme vám přístup k repozitáři. Spoluhráče přidáte v Settings > Collaborators and teams > Add people
+- **Členové týmu:** kapitán vás přidá do repozitáře. Přijměte pozvánku, abyste získali přístup
 
-- **Code:** keep it readable and add comments
-- **README:** explain the whole repository and the code in detail
-- **Licence:** your project is released under the [MIT License](<https://opensource.org/license/mit>)
+- **Kód:** udržujte ho čitelný a přidávejte komentáře
+- **README:** podrobně vysvětlete celý repozitář a kód
+- **Licence:** váš projekt je zveřejněn pod [licencí MIT](<https://opensource.org/license/mit>)
 
-## Final presentations
+## Finální prezentace
 
-The four finalist teams for each task must submit their presentation as a **PDF** through [this form](<https://forms.gle/zpjmAa4spetNVw5ZA>).
+Čtyři finálové týmy z každé úlohy musí odevzdat prezentaci jako **PDF** přes [tento formulář](<https://forms.gle/zpjmAa4spetNVw5ZA>).
 
-- **Finalists announced:** Sunday, 6. 12. at 16:00
-- **Finals:** Monday, 7. 12. from 13:00 at Vector Space
-- **Format:** 5 minutes for the presentation + 5 minutes for questions
+- **Vyhlášení finalistů:** neděle 6. 12. v 16:00
+- **Finále:** pondělí 7. 12. od 13:00 ve Vector Space
+- **Formát:** 5 minut prezentace + 5 minut dotazy
 
-## Git tips
+## Tipy ke Gitu
 
-- Get your repo: `git clone <repo link>`
-- Before you start working: `git pull`
-- Keep your local repository up to date with the remote repository
-- Save and share: check `git status`, then run `git add .`, `git commit -m "What you changed"` and `git push`
-- Commit small and often, with clear messages
-- Work on a branch: `git switch -c my-feature`, first push with `git push -u origin my-feature`, then merge through a pull request
-- Never commit passwords, API keys or `.env` files. If you pushed one, revoke it right away
-- Don't force push to `main`
-- Don't wait until the last minute: your final work must be pushed and merged into `main` before the deadline
+- Stažení repozitáře: `git clone <odkaz na repo>`
+- Než začnete pracovat: `git pull`
+- Udržujte lokální repozitář aktuální vůči vzdálenému
+- Uložení a sdílení: zkontrolujte `git status`, pak spusťte `git add .`, `git commit -m "Co jste změnili"` a `git push`
+- Commitujte po malých kouscích a často, s jasnými zprávami
+- Pracujte ve větvi: `git switch -c my-feature`, první push přes `git push -u origin my-feature`, pak sloučení přes pull request
+- Nikdy necommitujte hesla, API klíče ani soubory `.env`. Pokud jste nějaký pushnuli, okamžitě ho zneplatněte
+- Nedělejte force push do `main`
+- Nečekejte na poslední chvíli: vaše finální práce musí být pushnutá a sloučená do `main` před termínem odevzdání
 
-## Git tutorials
+## Návody ke Gitu
 
 - [Git in 100 seconds](<https://www.youtube.com/watch?v=hwP7WQkmECE>) (Fireship)
 - [Git and GitHub crash course](<https://www.youtube.com/watch?v=RGOj5yH7evk>) (freeCodeCamp)
 - [Learn Git in 1 hour](<https://www.youtube.com/watch?v=8JJ101D3knE>) (Programming with Mosh)
 - [Git branches tutorial](<https://www.youtube.com/watch?v=e2IbNHi4uCI>) (freeCodeCamp)
-**For more in depth:** [MIT: version control](<https://missing.csail.mit.edu/2026/version-control/>)
+**Pro hlubší studium:** [MIT: version control](<https://missing.csail.mit.edu/2026/version-control/>)
 
-## Writing good code
+## Jak psát dobrý kód
 
-**Keep it readable**
+**Udržujte ho čitelný**
 
-- Use clear names: `total_price` is better than `tp`
-- Keep functions short, with one job each
-- Reuse code instead of copy-pasting it, where it makes sense
-- Comment to explain why, not what is already obvious
-- Delete unused and commented-out code
+- Používejte jasné názvy: `total_price` je lepší než `tp`
+- Funkce pište krátké, každou s jedním úkolem
+- Kde to dává smysl, kód znovu používejte místo kopírování
+- Komentáři vysvětlujte proč, ne to, co je zřejmé
+- Mažte nepoužívaný a zakomentovaný kód
 
-**Document complex functions**
-Add a docstring (or your language's equivalent) explaining what the function does, its inputs, its result and anything surprising.
+**Dokumentujte složité funkce**
+Přidejte docstring (nebo jeho obdobu ve vašem jazyce), který vysvětlí, co funkce dělá, jaké má vstupy, jaký je výsledek a co je na ní překvapivého.
 
-**Use type annotations when helpful**
-They make inputs and outputs easier to understand.
+**Kde to pomůže, používejte typové anotace**
+Usnadňují pochopení vstupů a výstupů.
 
-## Linters and formatters
+## Lintery a formátovače
 
-A **linter** finds likely mistakes and bad practices. A **formatter** keeps code style consistent.
+**Linter** hledá pravděpodobné chyby a špatné postupy. **Formátovač** udržuje jednotný styl kódu.
 
 - **Python:** Ruff
-- **JavaScript / TypeScript:** ESLint and Prettier
-- **Other languages:** use their common tools
-Most IDEs have extensions or built-in support for these tools.
+- **JavaScript / TypeScript:** ESLint a Prettier
+- **Ostatní jazyky:** použijte jejich běžné nástroje
+Většina IDE pro tyto nástroje nabízí rozšíření nebo vestavěnou podporu.
 
-## Good practices
+## Osvědčené postupy
 
-- **Start simple:** build a working version first, then add features
-- **Organise your project:** group related code into clearly named files and folders
-- **Handle errors:** check user input and external data, and don't silently ignore errors
-- **Test as you go:** check important features, invalid input and edge cases
-- **Protect secrets:** keep API keys and passwords out of your code and Git. Share an `.env.example` without real values
-- **List dependencies:** use files such as `pyproject.toml`, `requirements.txt` or `package.json`, and commit lock files if your tool creates them
-- **Avoid personal paths:** your project shouldn't depend on files that exist only on your computer
-- **Understand your code:** check anything copied or AI-generated, and follow the licences of code you reuse
-- **Consider using [uv](<https://docs.astral.sh/uv/>)**: it manages your project's Python version, virtual environment and packages.
-- **Don't commit:** `.venv/`
+- **Začněte jednoduše:** nejdřív postavte funkční verzi, pak přidávejte funkce
+- **Organizujte projekt:** související kód seskupte do jasně pojmenovaných souborů a složek
+- **Ošetřujte chyby:** kontrolujte uživatelský vstup a externí data a chyby tiše neignorujte
+- **Testujte průběžně:** ověřujte důležité funkce, neplatný vstup a okrajové případy
+- **Chraňte tajné údaje:** API klíče a hesla nepatří do kódu ani do Gitu. Sdílejte `.env.example` bez skutečných hodnot
+- **Uveďte závislosti:** použijte soubory jako `pyproject.toml`, `requirements.txt` nebo `package.json` a commitujte lock soubory, pokud je váš nástroj vytváří
+- **Vyhněte se osobním cestám:** projekt by neměl záviset na souborech, které existují jen na vašem počítači
+- **Rozumějte svému kódu:** kontrolujte vše zkopírované nebo vygenerované AI a dodržujte licence kódu, který znovu používáte
+- **Zvažte použití [uv](<https://docs.astral.sh/uv/>)**: spravuje verzi Pythonu, virtuální prostředí i balíčky projektu.
+- **Necommitujte:** `.venv/`
