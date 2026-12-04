@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -71,8 +72,8 @@ def _section(raw: dict[str, Any], key: str, allowed: set[str], required: bool = 
 
 
 def _positive(section: str, key: str, value: Any, allow_zero: bool = False) -> float:
-    if isinstance(value, bool) or not isinstance(value, int | float):
-        raise ConfigError(f"'{section}.{key}' must be a number")
+    if isinstance(value, bool) or not isinstance(value, int | float) or not math.isfinite(value):
+        raise ConfigError(f"'{section}.{key}' must be a finite number")
     if value < 0 or (value == 0 and not allow_zero):
         raise ConfigError(f"'{section}.{key}' must be {'non-negative' if allow_zero else 'positive'}")
     return float(value)
