@@ -1,0 +1,236 @@
+"""Reading the survey CSV and the dose GeoTIFF into a regular grid.
+
+The grid is always rebuilt from the coordinates, never from the row order or from fixed dimensions, so a dataset
+with a different size, step, origin or row order works without code changes. Row 0 of every array is the
+southernmost row and column 0 the westernmost column.
+"""
+
+from __future__ import annotations
+
+import io
+import re
+import zipfile
+from collections.abc import Iterator
+from contextlib import contextmanager
+from dataclasses import dataclass
+from functools import reduce
+from math import gcd
+from typing import IO
+
+import numpy as np
+import pandas as pd
+import tifffile
+
+from .config import InputConfig
+
+SV_TO_USV = 1e6
+COORD_DECIMALS = 3  # coordinates are compared at millimetre precision
+REQUIRED_COLUMNS = ("X", "Y", "Z", "H10")
+CHANNEL_PATTERN = re.compile(r"^ch_(\d+)$")
+
+# GeoTIFF tags and GeoKeys used below (GeoTIFF 1.1, OGC 19-008r4).
+TAG_PIXEL_SCALE = 33550
+TAG_TIEPOINT = 33922
+TAG_TRANSFORMATION = 34264
+TAG_GEOKEYS = 34735
+KEY_RASTER_TYPE = 1025
+KEY_PROJECTED_CRS = 3072
+RASTER_PIXEL_IS_POINT = 2
+
+
+class DatasetError(ValueError):
+    """Raised when input data cannot be interpreted. Messages contain no data values or paths."""
+
+
+@dataclass
+class SurveyGrid:
+    """Survey measurements on a regular grid."""
+
+    easting: np.ndarray  # (ncols,) ascending, metres
+    northing: np.ndarray  # (nrows,) ascending, metres
+    height_m: np.ndarray  # (nrows, ncols) detector height above ground
+    dose_usv_h: np.ndarray  # (nrows, ncols) H*(10) rate in uSv/h
+    counts: np.ndarray  # (nrows, ncols, nchannels) counts per channel
+
+    @property
+    def shape(self) -> tuple[int, int]:
+        return self.dose_usv_h.shape
+
+    @property
+    def step_m(self) -> tuple[float, float]:
+        """Grid step as (east, north) in metres."""
+        return float(np.diff(self.easting).mean()), float(np.diff(self.northing).mean())
+
+    def count_scale_factor(self) -> int:
+        """Greatest common divisor of all counts.
+
+        The provided spectra are integer multiples of 6, so their variance is about 6 times the counts instead of
+        the Poisson value. Uncertainties should use ``sqrt(factor * counts)``.
+        """
+        values = np.unique(self.counts[self.counts > 0]).astype(np.int64)
+        if values.size == 0:
+            return 1
+        return int(reduce(gcd, values.tolist()))
+
+
+@dataclass
+class DoseRaster:
+    """A single-band GeoTIFF resampled onto the survey grid orientation (row 0 south)."""
+
+    values_usv_h: np.ndarray
+    easting: np.ndarray  # sample position of each column
+    northing: np.ndarray  # sample position of each row
+    epsg: int | None
+    pixel_is_point: bool
+    samples_at_pixel_centres: bool  # False: the corner origin is the first sample
+
+
+@contextmanager
+def open_member(cfg: InputConfig, name: str) -> Iterator[IO[bytes]]:
+    """Open an input file either from the configured ZIP archive or from disk."""
+    if cfg.archive is not None:
+        if not cfg.archive.is_file():
+            raise DatasetError("input archive not found (input.archive)")
+        with zipfile.ZipFile(cfg.archive) as archive:
+            members = {info.filename.rsplit("/", 1)[-1]: info.filename for info in archive.infolist()}
+            if name not in members:
+                raise DatasetError("input file is not in the archive (input.csv or input.geotiff)")
+            with archive.open(members[name]) as handle:
+                yield io.BytesIO(handle.read())
+    else:
+        path = cfg.resolve(name)
+        if not path.is_file():
+            raise DatasetError("input file not found (input.csv or input.geotiff)")
+        with path.open("rb") as handle:
+            yield handle
+
+
+def _axis(values: np.ndarray, label: str) -> np.ndarray:
+    axis = np.unique(np.round(values, COORD_DECIMALS))
+    if axis.size < 2:
+        raise DatasetError(f"grid needs at least two distinct {label} coordinates")
+    steps = np.diff(axis)
+    if not np.allclose(steps, steps[0], rtol=0, atol=10**-COORD_DECIMALS):
+        raise DatasetError(f"{label} coordinates are not evenly spaced")
+    return axis
+
+
+def grid_from_frame(frame: pd.DataFrame) -> SurveyGrid:
+    """Build a :class:`SurveyGrid` from a table with X, Y, Z, H10 and ch_N columns in any row order."""
+    missing = [c for c in REQUIRED_COLUMNS if c not in frame.columns]
+    if missing:
+        raise DatasetError(f"CSV is missing columns: {', '.join(missing)}")
+    channels = sorted((int(m.group(1)), col) for col in frame.columns if (m := CHANNEL_PATTERN.match(col)))
+    if not channels or [i for i, _ in channels] != list(range(len(channels))):
+        raise DatasetError("CSV spectrum columns must be ch_0 to ch_N without gaps")
+    columns = list(REQUIRED_COLUMNS) + [col for _, col in channels]
+    data = frame[columns]
+    if data.isna().any().any():
+        raise DatasetError("CSV contains missing values")
+
+    x = data["X"].to_numpy(dtype=float)
+    y = data["Y"].to_numpy(dtype=float)
+    easting, northing = _axis(x, "X"), _axis(y, "Y")
+    cols = np.searchsorted(easting, np.round(x, COORD_DECIMALS))
+    rows = np.searchsorted(northing, np.round(y, COORD_DECIMALS))
+    shape = (northing.size, easting.size)
+    if len(data) != shape[0] * shape[1] or np.unique(rows * shape[1] + cols).size != len(data):
+        raise DatasetError("CSV points do not form a complete grid without duplicates")
+
+    counts_flat = data[[col for _, col in channels]].to_numpy()
+    if (counts_flat < 0).any():
+        raise DatasetError("CSV contains negative counts")
+    counts = np.zeros((*shape, counts_flat.shape[1]), dtype=np.int64)
+    counts[rows, cols] = counts_flat
+    dose = np.empty(shape)
+    dose[rows, cols] = data["H10"].to_numpy(dtype=float) * SV_TO_USV
+    height = np.empty(shape)
+    height[rows, cols] = data["Z"].to_numpy(dtype=float)
+    return SurveyGrid(easting, northing, height, dose, counts)
+
+
+def load_survey(cfg: InputConfig) -> SurveyGrid:
+    with open_member(cfg, cfg.csv) as handle:
+        try:
+            frame = pd.read_csv(handle)
+        except (pd.errors.ParserError, UnicodeDecodeError) as exc:
+            raise DatasetError("CSV could not be parsed") from exc
+    return grid_from_frame(frame)
+
+
+def _geokeys(page: tifffile.TiffPage) -> dict[int, int]:
+    tag = page.tags.get(TAG_GEOKEYS)
+    if tag is None:
+        return {}
+    raw = list(tag.value)
+    keys = {}
+    for i in range(4, 4 + 4 * raw[3], 4):
+        key, location, _count, value = raw[i : i + 4]
+        if location == 0:  # value stored inline
+            keys[key] = value
+    return keys
+
+
+def read_dose_raster(handle: IO[bytes], grid: SurveyGrid) -> DoseRaster:
+    """Read a north-up or south-up GeoTIFF in Sv/h and align it to the survey grid.
+
+    Raster samples are matched to grid nodes. A ``PixelIsArea`` raster whose corner origin sits exactly on the
+    first grid node (as in the provided data) is interpreted as point samples at the grid nodes; the alternative,
+    pixel centres shifted by half a pixel, is used only when it is the one that lands on the grid.
+    """
+    with tifffile.TiffFile(handle) as tif:
+        page = tif.pages[0]
+        values = page.asarray().astype(float)
+        if values.ndim != 2:
+            raise DatasetError("GeoTIFF must have a single band")
+        tags = page.tags
+        if TAG_TRANSFORMATION in tags:
+            m = list(tags[TAG_TRANSFORMATION].value)
+            if abs(m[1]) > 1e-9 or abs(m[4]) > 1e-9:
+                raise DatasetError("rotated GeoTIFFs are not supported")
+            scale_x, origin_x, scale_y, origin_y = m[0], m[3], m[5], m[7]
+        elif TAG_PIXEL_SCALE in tags and TAG_TIEPOINT in tags:
+            sx, sy, _ = tags[TAG_PIXEL_SCALE].value
+            i, j, _, tx, ty, _ = list(tags[TAG_TIEPOINT].value)[:6]
+            scale_x, scale_y = sx, -sy  # tiepoint convention: rows go south
+            origin_x, origin_y = tx - i * scale_x, ty - j * scale_y
+        else:
+            raise DatasetError("GeoTIFF has no georeferencing")
+        geokeys = _geokeys(page)
+
+    pixel_is_point = geokeys.get(KEY_RASTER_TYPE) == RASTER_PIXEL_IS_POINT
+    col_pos = origin_x + scale_x * np.arange(values.shape[1])
+    row_pos = origin_y + scale_y * np.arange(values.shape[0])
+
+    def lands_on_grid(cols: np.ndarray, rows: np.ndarray) -> bool:
+        tol = 0.05 * min(grid.step_m)
+        return (
+            cols.size == grid.easting.size
+            and rows.size == grid.northing.size
+            and np.allclose(np.sort(cols), grid.easting, rtol=0, atol=tol)
+            and np.allclose(np.sort(rows), grid.northing, rtol=0, atol=tol)
+        )
+
+    shifted = False
+    if not lands_on_grid(col_pos, row_pos):
+        centre_cols, centre_rows = col_pos + scale_x / 2, row_pos + scale_y / 2
+        if pixel_is_point or not lands_on_grid(centre_cols, centre_rows):
+            raise DatasetError("GeoTIFF pixels do not line up with the CSV grid")
+        col_pos, row_pos, shifted = centre_cols, centre_rows, True
+
+    aligned = values[np.argsort(row_pos)][:, np.argsort(col_pos)] * SV_TO_USV
+    return DoseRaster(
+        values_usv_h=aligned,
+        easting=np.sort(col_pos),
+        northing=np.sort(row_pos),
+        epsg=geokeys.get(KEY_PROJECTED_CRS),
+        pixel_is_point=pixel_is_point,
+        samples_at_pixel_centres=shifted,
+    )
+
+
+def load_dose_raster(cfg: InputConfig, grid: SurveyGrid) -> DoseRaster:
+    if cfg.geotiff is None:
+        raise DatasetError("no GeoTIFF configured (input.geotiff)")
+    with open_member(cfg, cfg.geotiff) as handle:
+        return read_dose_raster(handle, grid)

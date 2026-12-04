@@ -1,0 +1,28 @@
+# Analysis settings for the provided task 4 dataset.
+# Relative paths are resolved against the directory of this file.
+# To analyse another dataset, copy this file and change the input section.
+
+input:
+  # Optional ZIP archive. When set, csv and geotiff name members inside it.
+  archive: assignments/4/Dataset.zip
+  csv: Hackathon_data.csv
+  geotiff: Complete_dose_map.tif
+  # Coordinate reference system of X/Y and of the GeoTIFF.
+  crs: EPSG:3045
+
+output_dir: results
+
+spectrum:
+  live_time_s: 180
+  channel_width_kev: 3.0
+
+dose:
+  # csv: H10 column at the measurement points; geotiff: the provided raster.
+  source: csv
+  # Gaussian smoothing in metres before contouring. 0 keeps the raw values,
+  # because smoothing lowers hotspot peaks and can remove whole isoline islands.
+  smoothing_sigma_m: 0
+
+isolines:
+  # 1, 10 and 100 are required by the assignment; 2 and 5 separate the hotspots.
+  levels_uSv_h: [1, 2, 5, 10, 100]
