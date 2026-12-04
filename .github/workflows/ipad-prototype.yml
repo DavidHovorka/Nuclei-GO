@@ -14,7 +14,13 @@ jobs:
     runs-on: macos-15
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - name: Load source without external actions
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/tarball/$SOURCE_SHA" > "$RUNNER_TEMP/field-source.tar.gz"
+          tar -xzf "$RUNNER_TEMP/field-source.tar.gz" --strip-components=1
       - name: Test rigid calibration and input validation
         working-directory: prototype
         run: swift test --scratch-path "$RUNNER_TEMP/field-core"
