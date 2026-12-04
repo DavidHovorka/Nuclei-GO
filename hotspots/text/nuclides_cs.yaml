@@ -95,7 +95,8 @@ anomaly: >-
   {ring} m je příkon jen {dose_ring} µSv/h ({dose_ratio}× méně), maximum je tedy téměř bodové. Celková četnost
   impulzů spektrometru se přitom mezi maximem a okolím mění jen o {cps_change} % ({cps_max} cps proti
   {cps_ring} cps). Ze spektrálních signálů je v tomto místě nejsilnější {nuclide} s čistou četností
-  {net_max} cps, ale ten je prostorově široký (ve {ring} m ještě {net_ring} cps). Žádný radionuklid ve
+  {net_max} cps (nevyhlazený lokální průměr v okolí maxima), ale ten je prostorově široký (ve {ring} m
+  ještě {net_ring} cps). Žádný radionuklid ve
   spektru tedy bodové maximum příkonu dávky nevysvětluje. Možná vysvětlení: záření, které spektrometr
   nezaznamená (energie nad rozsahem spektra, beta nebo neutronové záření), silně stíněný nebo kolimovaný zdroj,
   nebo chyba měření příkonu. Místo doporučujeme před zahájením prací ověřit samostatným měřením.

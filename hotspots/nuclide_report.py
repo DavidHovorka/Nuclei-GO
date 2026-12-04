@@ -23,6 +23,7 @@ import numpy as np
 import yaml
 from matplotlib.backends.backend_agg import FigureCanvasAgg
 from matplotlib.figure import Figure
+from matplotlib.lines import Line2D
 from matplotlib.patches import Patch
 
 from .config import Config, NuclideConfig
@@ -45,7 +46,8 @@ SUMMARY_RANGE_FWHM = 2.5  # fit range around a line of the summary spectrum, in 
 SUMMARY_SEPARATION_FWHM = 1.0  # known lines at least this far from the fitted one get their own peak
 ANOMALY_RING_M = 3.0  # the dose maximum is compared with the nodes at about this distance
 ANOMALY_DOSE_RATIO = 3.0  # dose falling by this factor within the ring while ...
-ANOMALY_CPS_CHANGE = 0.2  # ... the total count rate changes by less than this fraction is reported
+ANOMALY_CPS_CHANGE = 0.2  # ... the total count rate changes by less than this fraction ...
+ANOMALY_MAX_NET_RATIO = 1.8  # ... and the strongest nuclide's net rate does not peak by at least this factor
 
 # Categorical colours in fixed order (validated palette of the dataviz guidelines), one per configured nuclide.
 PALETTE = ("#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2", "#ec4647")
@@ -309,6 +311,7 @@ def render_hot_cold(path: Path, summary: SummarySpectra, config: Config) -> None
     ax.set_title("Mean spectrum of hot and cold points", color=TEXT_COLOR, loc="left", fontsize=12)
     handles, _ = ax.get_legend_handles_labels()
     handles += [Patch(color=nuclide_color(i), alpha=0.5, label=n.name) for i, n in enumerate(config.nuclides)]
+    handles.append(Line2D([], [], color=MUTED_COLOR, linewidth=0.9, linestyle=":", label="candidate reference lines"))
     ax.legend(handles=handles, loc="upper right", fontsize=8, frameon=False)
     fig.tight_layout()
     _save(fig, path)
@@ -324,6 +327,12 @@ class FitPlot:
     error: np.ndarray
     fits: list[tuple[np.ndarray, np.ndarray, np.ndarray]]  # (centres, model, continuum) per fitted group
     note: str
+
+
+def _fmt_sigma(value: Any) -> str:
+    if isinstance(value, int | float) and not isinstance(value, bool) and math.isfinite(value):
+        return f"{value:.1f} σ"
+    return "–"
 
 
 def fit_plots(
@@ -349,17 +358,30 @@ def fit_plots(
         low = min(g.fit_range_kev[0] for g in groups)
         high = max(g.fit_range_kev[1] for g in groups)
         shown = (centres_all >= low) & (centres_all <= high)
+        valid_fits = sorted(
+            (
+                (group, fit)
+                for group, fit in zip(groups, fits, strict=True)
+                if fit is not None and fit.model is not None and fit.continuum is not None
+            ),
+            key=lambda pair: pair[0].energy_kev,
+        )
         curves = []
-        for fit in fits:
-            if fit is None or fit.model is None or fit.continuum is None:
-                continue
+        for idx, (group, fit) in enumerate(valid_fits):
             channels = np.arange(fit.first_channel, fit.first_channel + fit.model.size)
-            curves.append((centres_all[channels], fit.model * scale, fit.continuum * scale))
+            centres = centres_all[channels]
+            lo_clip = 0.5 * (valid_fits[idx - 1][0].energy_kev + group.energy_kev) if idx > 0 else -math.inf
+            hi_clip = (
+                0.5 * (group.energy_kev + valid_fits[idx + 1][0].energy_kev) if idx + 1 < len(valid_fits) else math.inf
+            )
+            keep = (centres >= lo_clip) & (centres <= hi_clip)
+            if keep.any():
+                curves.append((centres[keep], fit.model[keep] * scale, fit.continuum[keep] * scale))
         state = "present" if verdict and verdict.present else "absent"
         title = f"{nuclide.name}: {state}" + (
             f", score {verdict.score:.1f}" if verdict and verdict.score is not None else ""
         )
-        note = f"map {details.get('map_z')} sd, spectrum {details.get('spectral_z')} sd"
+        note = f"map {_fmt_sigma(details.get('map_z'))}, spectrum {_fmt_sigma(details.get('spectral_z'))}"
         plots.append(
             FitPlot(
                 name=nuclide.name,
@@ -401,7 +423,9 @@ def render_fits(path: Path, plots: list[FitPlot]) -> None:
         ax.set_xlabel("Energy (keV)", fontsize=9)
         ax.set_ylabel("Net cps per channel", fontsize=9)
         if i == 0:
-            ax.legend(loc="lower left", fontsize=7, frameon=False)
+            handles, _ = ax.get_legend_handles_labels()
+            handles.append(Patch(color=GRID_COLOR, label="±1 σ"))
+            ax.legend(handles=handles, loc="upper left", fontsize=7, frameon=False)
     fig.suptitle("Spectrum around the strongest candidate minus the cold reference", x=0.01, ha="left", fontsize=11)
     fig.tight_layout()
     _save(fig, path)
@@ -442,11 +466,14 @@ def dose_anomaly(
     dose_max = float(dose[row, col])
     dose_ratio = dose_max / dose_ring if (dose_max > 0 and dose_ring > 0) else math.nan
     cps_change = abs(cps_max / cps_ring - 1) if cps_ring > 0 else math.nan
+    net_ratio = net_max / net_ring if (net_max > 0 and net_ring > 0) else math.nan
+    spectral_peak = net_max > 1.0 and (net_ring <= 0 or net_ratio >= ANOMALY_MAX_NET_RATIO)
     anomalous = bool(
         math.isfinite(dose_ratio)
         and math.isfinite(cps_change)
         and dose_ratio >= ANOMALY_DOSE_RATIO
         and cps_change < ANOMALY_CPS_CHANGE
+        and not spectral_peak
     )
     return {
         "dose_max_uSv_h": round(dose_max, 3),
