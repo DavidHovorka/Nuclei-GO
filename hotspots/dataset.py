@@ -24,7 +24,7 @@ import tifffile
 from .config import InputConfig
 
 SV_TO_USV = 1e6
-COORD_DECIMALS = 3  # coordinates are compared at millimetre precision
+COORD_TOLERANCE_M = 1e-3  # coordinates closer than this are the same grid line
 REQUIRED_COLUMNS = ("X", "Y", "Z", "H10")
 CHANNEL_PATTERN = re.compile(r"^ch_(\d+)$")
 
@@ -105,14 +105,26 @@ def open_member(cfg: InputConfig, name: str) -> Iterator[IO[bytes]]:
             yield handle
 
 
-def _axis(values: np.ndarray, label: str) -> np.ndarray:
-    axis = np.unique(np.round(values, COORD_DECIMALS))
+def _axis(values: np.ndarray, label: str) -> tuple[np.ndarray, np.ndarray]:
+    """Return the evenly spaced grid lines of ``values`` and the line index of every value.
+
+    Coordinates closer than ``COORD_TOLERANCE_M`` belong to the same grid line. Spacing is checked on the
+    original values, so floating-point noise or an origin with many decimals does not break a regular grid.
+    """
+    order = np.argsort(values, kind="stable")
+    ordered = values[order]
+    line = np.cumsum(np.concatenate([[True], np.diff(ordered) > COORD_TOLERANCE_M])) - 1
+    axis = np.bincount(line, weights=ordered) / np.bincount(line)
     if axis.size < 2:
         raise DatasetError(f"grid needs at least two distinct {label} coordinates")
+    index = np.empty(values.size, dtype=np.int64)
+    index[order] = line
     steps = np.diff(axis)
-    if not np.allclose(steps, steps[0], rtol=0, atol=10**-COORD_DECIMALS):
+    if not np.allclose(steps, steps.mean(), rtol=0, atol=COORD_TOLERANCE_M):
         raise DatasetError(f"{label} coordinates are not evenly spaced")
-    return axis
+    if np.any(np.abs(values - axis[index]) > COORD_TOLERANCE_M):
+        raise DatasetError(f"{label} coordinates do not lie on straight grid lines")
+    return axis, index
 
 
 def grid_from_frame(frame: pd.DataFrame) -> SurveyGrid:
@@ -125,14 +137,14 @@ def grid_from_frame(frame: pd.DataFrame) -> SurveyGrid:
         raise DatasetError("CSV spectrum columns must be ch_0 to ch_N without gaps")
     columns = list(REQUIRED_COLUMNS) + [col for _, col in channels]
     data = frame[columns]
-    if data.isna().any().any():
-        raise DatasetError("CSV contains missing values")
+    if not all(pd.api.types.is_numeric_dtype(data[c]) for c in columns):
+        raise DatasetError("CSV contains non-numeric values")
+    if not np.isfinite(data.to_numpy(dtype=float)).all():
+        raise DatasetError("CSV contains missing or non-finite values")
 
     x = data["X"].to_numpy(dtype=float)
     y = data["Y"].to_numpy(dtype=float)
-    easting, northing = _axis(x, "X"), _axis(y, "Y")
-    cols = np.searchsorted(easting, np.round(x, COORD_DECIMALS))
-    rows = np.searchsorted(northing, np.round(y, COORD_DECIMALS))
+    (easting, cols), (northing, rows) = _axis(x, "X"), _axis(y, "Y")
     shape = (northing.size, easting.size)
     if len(data) != shape[0] * shape[1] or np.unique(rows * shape[1] + cols).size != len(data):
         raise DatasetError("CSV points do not form a complete grid without duplicates")
