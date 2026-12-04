@@ -1,0 +1,140 @@
+import json
+import zipfile
+
+import numpy as np
+import pandas as pd
+import pytest
+import tifffile
+
+from synthgen.dataset import load_dataset
+from synthgen.generate import generate
+from synthgen.geotiff import read_raster
+from synthgen.scene import parse_scene
+
+
+def _read_bytes(out):
+    return {name: (out / name).read_bytes() for name in ("Hackathon_data.csv", "Complete_dose_map.tif")}
+
+
+def test_csv_matches_reference_format(toy_model, small_scene, tmp_path):
+    summary = generate(small_scene, toy_model, tmp_path)
+    assert (summary.nx, summary.ny, summary.n_points) == (21, 13, 273)
+    raw = (tmp_path / "Hackathon_data.csv").read_bytes()
+    assert b"\r" not in raw and raw.endswith(b"\n")
+    lines = raw.decode("ascii").splitlines()
+    header = lines[0].split(",")
+    assert header[:4] == ["X", "Y", "Z", "H10"] and header[4:] == [f"ch_{k}" for k in range(1024)]
+    assert len(lines) == 1 + 273
+    first = lines[1].split(",")
+    assert first[:3] == ["458128.0275", "5549483.632", "1.05"]
+    assert len(first[3].replace("-", "").split("e")[0].replace(".", "")) <= 10  # %.10g
+    frame = pd.read_csv(tmp_path / "Hackathon_data.csv")
+    spectra = frame.filter(like="ch_").to_numpy()
+    assert np.issubdtype(spectra.dtype, np.integer)
+    assert (spectra % 6 == 0).all() and (spectra >= 0).all()
+    assert (frame["Z"] == 1.05).all()
+    # x_major: X is the outer loop, Y the inner one, as in the reference.
+    assert frame["X"].iloc[0] == frame["X"].iloc[12] != frame["X"].iloc[13]
+
+
+def test_empty_channels_stay_empty(toy_model, small_scene, tmp_path):
+    generate(small_scene, toy_model, tmp_path)
+    spectra = load_dataset(tmp_path).spectra
+    high = 3 * np.arange(1024) + 1.5 > 1700
+    assert (spectra[:, high] == 0).all()
+
+
+@pytest.mark.parametrize("row_order", ["x_major", "y_major", "shuffled"])
+def test_row_orders_describe_the_same_grid(toy_model, small_scene_raw, tmp_path, row_order):
+    small_scene_raw["row_order"] = row_order
+    generate(parse_scene(small_scene_raw), toy_model, tmp_path)
+    data = load_dataset(tmp_path)
+    grid = data.grid()
+    assert (grid.nx, grid.ny, grid.step_x, grid.step_y) == (21, 13, 1.0, 1.0)
+    assert grid.x0 == pytest.approx(458128.0275) and grid.y0 == pytest.approx(5549483.632)
+    if row_order == "y_major":
+        assert data.n[0] == data.n[20] != data.n[21]
+
+
+def test_same_seed_is_reproducible_and_independent_of_chunking(toy_model, small_scene, small_scene_raw, tmp_path):
+    a, b, c = tmp_path / "a", tmp_path / "b", tmp_path / "c"
+    generate(small_scene, toy_model, a)
+    generate(small_scene, toy_model, b, chunk_points=7)
+    assert _read_bytes(a) == _read_bytes(b)
+    small_scene_raw["seed"] = 12
+    generate(parse_scene(small_scene_raw), toy_model, c)
+    assert _read_bytes(a)["Hackathon_data.csv"] != _read_bytes(c)["Hackathon_data.csv"]
+
+
+def test_geotiff_is_south_up_and_matches_csv(toy_model, small_scene, tmp_path):
+    generate(small_scene, toy_model, tmp_path)
+    with tifffile.TiffFile(tmp_path / "Complete_dose_map.tif") as tif:
+        meta = tif.geotiff_metadata
+        assert tif.pages[0].dtype == np.float32
+    assert meta["ProjectedCSTypeGeoKey"] == 3045
+    assert meta["ModelTransformation"][1][1] == 1.0  # Positive y step: row 0 is the southern edge.
+    data = load_dataset(tmp_path)
+    raster = data.raster_at_points()
+    rel = raster / data.h10_sv_h - 1
+    assert abs(np.median(rel)) < 0.02
+    assert 0.03 < np.std(rel) < 0.09  # Two independent 4 % realisations.
+    # The hottest pixel sits on the hotter source (Co-60, x_m=15, y_m=4), so the south rows hold it.
+    row, col = np.unravel_index(np.argmax(data.raster.values), data.raster.values.shape)
+    assert (col, row) == (15, 4)
+
+
+def test_truth_files_describe_the_scene(toy_model, small_scene, tmp_path):
+    generate(small_scene, toy_model, tmp_path)
+    truth = json.loads((tmp_path / "truth" / "truth.json").read_text())
+    assert truth["synthetic"] is True and truth["seed"] == 11 and truth["crs"] == "EPSG:3045"
+    assert truth["nuclides_present"] == ["Co-60", "Cs-137"] and truth["nuclides_absent"] == []
+    assert [s["nuclide"] for s in truth["sources"]] == ["Cs-137", "Co-60"]
+    assert truth["sources"][1]["x_m"] == 15 and truth["sources"][1]["strength"] == 2.0
+    dose = read_raster(tmp_path / "truth" / "dose_Sv_h.tif").values.astype(float) * 1e6
+    e = small_scene.grid.x0 + np.arange(21)
+    n = np.full(21, small_scene.grid.y0 + 4)
+    _, expected, cps = toy_model.expected(e, n, list(small_scene.sources))
+    np.testing.assert_allclose(dose[4], expected, rtol=1e-6)
+    co = read_raster(tmp_path / "truth" / "Co-60_cps.tif").values
+    np.testing.assert_allclose(co[4], cps["Co-60"], rtol=1e-6)
+    assert truth["max_noise_free_dose_uSv_h"] == pytest.approx(dose.max(), rel=1e-5)
+
+
+def test_absent_nuclides_are_listed(toy_model, small_scene_raw, tmp_path):
+    small_scene_raw["sources"] = small_scene_raw["sources"][:1]
+    generate(parse_scene(small_scene_raw), toy_model, tmp_path)
+    truth = json.loads((tmp_path / "truth" / "truth.json").read_text())
+    assert truth["nuclides_present"] == ["Cs-137"] and truth["nuclides_absent"] == ["Co-60"]
+
+
+def test_zip_contains_dataset_files_and_loads(toy_model, small_scene, tmp_path):
+    generate(small_scene, toy_model, tmp_path, make_zip=True)
+    with zipfile.ZipFile(tmp_path / "Dataset.zip") as archive:
+        assert sorted(archive.namelist()) == ["Complete_dose_map.tif", "Hackathon_data.csv", "readme.txt"]
+    assert load_dataset(tmp_path / "Dataset.zip").n_points == 273
+    assert "SYNTHETIC" in (tmp_path / "readme.txt").read_text()
+
+
+def test_refuses_non_empty_directory_without_overwrite(toy_model, small_scene, tmp_path):
+    (tmp_path / "notes.txt").write_text("keep me")
+    with pytest.raises(ValueError, match="not empty"):
+        generate(small_scene, toy_model, tmp_path)
+    generate(small_scene, toy_model, tmp_path, overwrite=True)
+    assert (tmp_path / "notes.txt").read_text() == "keep me"
+
+
+def test_unsupported_nuclide_fails_before_writing(toy_model, small_scene_raw, tmp_path):
+    small_scene_raw["sources"].append({"nuclide": "Ir-192", "x_m": 1, "y_m": 1})
+    out = tmp_path / "out"
+    with pytest.raises(ValueError, match="Unsupported nuclide 'Ir-192'"):
+        generate(parse_scene(small_scene_raw), toy_model, out)
+    assert not out.exists()
+
+
+def test_counts_follow_scaled_poisson_statistics(toy_model, tmp_path):
+    scene = parse_scene({"seed": 3, "origin": {"e": 0, "n": 0}, "size_m": 60, "step_m": 1})
+    generate(scene, toy_model, tmp_path)
+    spectra = load_dataset(tmp_path).spectra
+    window = (3 * np.arange(1024) + 1.5 > 1400) & (3 * np.arange(1024) + 1.5 < 1520)
+    totals = spectra[:, window].sum(axis=1)
+    assert totals.var() / totals.mean() == pytest.approx(6, rel=0.1)
