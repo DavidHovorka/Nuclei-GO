@@ -13,7 +13,9 @@ Usage::
     python scripts/open_questions_report.py --csv <Hackathon_data.csv> --tif <Complete_dose_map.tif> \
         --out build/open_questions.html
 
-The grid is rebuilt from the coordinates, so the row order of the CSV does not matter.
+The grid is rebuilt from the coordinates, so the row order of the CSV does not matter. The report is a
+diagnostic for the provided dataset: some parts (the north-west band, the row through the Cs-137 hotspots) assume
+its layout and are not meant for other datasets.
 """
 
 from __future__ import annotations
@@ -21,7 +23,9 @@ from __future__ import annotations
 import argparse
 import html
 import json
+import logging
 import math
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -742,16 +746,37 @@ one cell per grid point; hover a map or a mark for values.</p>
 <script>const DATA = {json.dumps(data, separators=(",", ":"))};{SCRIPT}</script></body></html>"""
 
 
-def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+class SafeArgumentParser(argparse.ArgumentParser):
+    """Reports invalid arguments without echoing them, because an argument can be a path or other personal data."""
+
+    def error(self, message: str) -> None:
+        # argparse messages quote the offending argument, so only a generic message is shown.
+        self.print_usage(sys.stderr)
+        self.exit(2, f"{self.prog}: error: invalid command line arguments; run with --help for usage\n")
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = SafeArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--csv", type=Path, required=True, help="Hackathon_data.csv")
     parser.add_argument("--tif", type=Path, required=True, help="Complete_dose_map.tif")
     parser.add_argument("--out", type=Path, default=Path("build/open_questions.html"))
-    args = parser.parse_args()
-    args.out.parent.mkdir(parents=True, exist_ok=True)
-    args.out.write_text(build_report(args.csv, args.tif), encoding="utf-8")
-    print(f"Report written to {args.out}")
+    parser.add_argument("--debug", action="store_true", help="show full tracebacks (may include paths and values)")
+    args = parser.parse_args(argv)
+    # Paths and library messages can contain personal data, so by default only exception types are reported and
+    # tifffile, which logs raw tag values, is silenced.
+    logging.getLogger("tifffile").disabled = not args.debug
+    try:
+        report = build_report(args.csv, args.tif)
+        args.out.parent.mkdir(parents=True, exist_ok=True)
+        args.out.write_text(report, encoding="utf-8")
+    except Exception as exc:
+        if args.debug:
+            raise
+        print(f"error: {type(exc).__name__}; run with --debug for details", file=sys.stderr)
+        return 1
+    print(f"Report written ({len(report.encode('utf-8')) // 1024} KiB).")
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())
