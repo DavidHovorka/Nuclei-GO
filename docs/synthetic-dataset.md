@@ -151,7 +151,7 @@ dávka(bod) = pozadí_dávky + Σ síla_k · D_nuklid(vzdálenost_k)
 
 **Nezávislá kontrola GeoTIFFu přes GDAL 3.12** (rasterio): syntetické rastry mají stejný souřadnicový systém, stejnou orientaci jihem nahoru, stejné hranice a nejteplejší pixel na stejném místě jako originál.
 
-**Automatické testy:** 128 testů (`pytest`) pokrývá jádra, monotonii a nezápornost, fit se svázanými uzly, validaci scén, formát souborů, determinismus a nezávislost na velikosti bloků, GeoTIFF, `truth.json`, CLI, poškozené vstupy, chybová hlášení a diagnostiku bez zadaných hodnot, věrnost vůči poskytnutým datům a vykreslení obrázků. Kód prošel třemi koly nezávislých revizí (původní kód, opravy a opravy oprav spolu s obrázky) a každá nalezená chyba má regresní test, který na původním kódu selže. Testy a `ruff` běží v GitHub Actions ([`.github/workflows/tests.yml`](../.github/workflows/tests.yml)) a lokálně prošly na Pythonu 3.12 i 3.14, včetně čisté instalace z archivu repozitáře.
+**Automatické testy:** 133 testů (`pytest`) pokrývá jádra, monotonii a nezápornost, fit se svázanými uzly, validaci scén, formát souborů, determinismus a nezávislost na velikosti bloků, GeoTIFF, `truth.json`, CLI, poškozené vstupy, chybová hlášení a diagnostiku bez zadaných hodnot, věrnost vůči poskytnutým datům a vykreslení obrázků. Kód prošel třemi koly nezávislých revizí (původní kód, opravy a opravy oprav spolu s obrázky) a každá nalezená chyba má regresní test, který na původním kódu selže. Testy a `ruff` běží v GitHub Actions ([`.github/workflows/tests.yml`](../.github/workflows/tests.yml)) a lokálně prošly na Pythonu 3.12 i 3.14, včetně čisté instalace z archivu repozitáře.
 
 ## Porovnání s poskytnutými daty v obrázcích
 
