@@ -214,3 +214,48 @@ def test_model_save_load_round_trip(toy_model, tmp_path):
     for nu in toy_model.nuclides:
         np.testing.assert_array_equal(loaded.spectrum_kernels[nu], toy_model.spectrum_kernels[nu])
         np.testing.assert_array_equal(loaded.dose_kernels[nu], toy_model.dose_kernels[nu])
+
+
+def test_unknown_model_nuclide_names_are_not_echoed(toy_model):
+    model = KernelModel(
+        nuclides=("Xx-123",),
+        background_spectrum=toy_model.background_spectrum,
+        background_dose_usv_h=0.1,
+        spectrum_kernels={"Xx-123": toy_model.spectrum_kernels["Cs-137"]},
+        dose_kernels={"Xx-123": toy_model.dose_kernels["Cs-137"]},
+        count_scale=6,
+        dose_noise=0.04,
+    )
+    with pytest.raises(SynthgenError, match="supports 1 other nuclide") as info:
+        model.check_nuclide("Cs-137")
+    assert "Xx-123" not in str(info.value)
+
+
+def test_tie_matrix_error_names_no_nuclide():
+    from synthgen.model import _tie_matrix
+
+    blocks = [np.arange(1, 1 + len(NODES_M))]
+    with pytest.raises(SynthgenError, match="reference nuclide 1"):
+        _tie_matrix(np.zeros(1 + len(NODES_M), dtype=bool), blocks)
+
+
+@pytest.mark.parametrize("content", [b"", b"PK\x03\x04"])
+def test_empty_or_truncated_model_files_fail_cleanly(tmp_path, content):
+    path = tmp_path / "model.npz"
+    path.write_bytes(content)
+    with pytest.raises(SynthgenError, match="not a valid synthgen model"):
+        KernelModel.load(path)
+
+
+def test_model_with_infinite_count_scale_fails_cleanly(toy_model, tmp_path):
+    import json
+
+    path = tmp_path / "model.npz"
+    toy_model.save(path)
+    with np.load(path) as data:
+        arrays = {k: data[k] for k in data.files}
+    meta = json.loads(str(arrays.pop("meta")))
+    meta["count_scale"] = float("inf")
+    np.savez(path, meta=np.array(json.dumps(meta)), **arrays)
+    with pytest.raises(SynthgenError, match="not a valid synthgen model"):
+        KernelModel.load(path)

@@ -21,8 +21,10 @@ from synthgen.model import PlacedSource
 
 ROW_ORDERS = ("x_major", "y_major", "shuffled")
 MAX_POINTS_WITHOUT_CONFIRMATION = 5_000_000
+MIN_STEP_M = 0.01
 CSV_FLOAT_FORMAT = "%.10g"
 COORDINATE_TOLERANCE_M = 5e-4  # Must stay below synthgen.dataset.GRID_TOLERANCE_M.
+_FLOAT_SLACK_M = 1e-6  # Floating-point noise when comparing against the tolerance.
 _SCENE_KEYS = {
     "seed", "origin", "location", "size_m", "step_m", "row_order", "background_scale",
     "sources", "random_sources", "allow_large", "description",
@@ -72,7 +74,12 @@ def to_wgs84(e: float, n: float) -> tuple[float, float]:
 
 
 def _is_number(value: object) -> bool:
-    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return False
+    try:
+        return math.isfinite(float(value))
+    except OverflowError:  # Integers beyond the float range.
+        return False
 
 
 def _number(obj: dict, key: str, where: str, positive: bool = False) -> float:
@@ -118,12 +125,16 @@ def _check_serializable(start: float, step: float, count: int, axis: str) -> Non
     """Reject grids whose coordinates the 10-digit CSV format cannot keep apart."""
     values = start + np.arange(count) * step
     printed = np.array([float(CSV_FLOAT_FORMAT % v) for v in values])
-    if np.abs(printed - values).max() > min(COORDINATE_TOLERANCE_M, 0.05 * step):
+    error = np.abs(printed - values).max()
+    distinct = count == 1 or np.diff(printed).min() > 0.5 * step
+    if error > min(COORDINATE_TOLERANCE_M, 0.05 * step) + _FLOAT_SLACK_M or not distinct:
         raise SynthgenError(f"scene: step_m is too fine for the 10-digit CSV coordinates along {axis}.")
 
 
 def _grid_from(raw: dict) -> GridSpec:
     step = _number(raw, "step_m", "scene", positive=True) if "step_m" in raw else 1.0
+    if step < MIN_STEP_M:
+        raise SynthgenError(f"scene: 'step_m' must be at least {MIN_STEP_M} m.")
     size = raw.get("size_m")
     if isinstance(size, list):
         if len(size) != 2 or not all(_is_number(v) and v > 0 for v in size):
@@ -133,6 +144,8 @@ def _grid_from(raw: dict) -> GridSpec:
         width = height = _number(raw, "size_m", "scene", positive=True)
     counts = []
     for extent in (width, height):
+        if extent / step > 1e8:
+            raise SynthgenError("scene: size_m / step_m gives too many points.")
         intervals = round(extent / step)
         if intervals < 1 or abs(intervals * step - extent) > 1e-6:
             raise SynthgenError("scene: size_m must be a positive whole multiple of step_m.")

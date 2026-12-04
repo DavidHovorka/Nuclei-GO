@@ -95,7 +95,10 @@ def derive_grid(e: np.ndarray, n: np.ndarray) -> Grid:
 
 
 def _parse_csv(data: bytes) -> tuple[np.ndarray, ...]:
-    frame = pd.read_csv(io.BytesIO(data))
+    try:
+        frame = pd.read_csv(io.BytesIO(data))
+    except (ValueError, pd.errors.ParserError, UnicodeDecodeError, MemoryError):
+        raise SynthgenError("CSV could not be parsed.") from None
     missing = [c for c in ("X", "Y", "Z", "H10", "ch_0") if c not in frame.columns]
     if missing:
         raise SynthgenError(f"CSV is missing required columns: {', '.join(missing)}.")
@@ -124,13 +127,17 @@ def load_dataset(path: str | Path) -> Dataset:
         if (path / TIF_NAME).exists():
             tif_bytes = (path / TIF_NAME).read_bytes()
     elif zipfile.is_zipfile(path):
-        with zipfile.ZipFile(path) as archive:
-            names = {Path(name).name: name for name in archive.namelist()}
-            if CSV_NAME not in names:
-                raise SynthgenError(f"Archive does not contain {CSV_NAME}.")
-            csv_bytes = archive.read(names[CSV_NAME])
-            if TIF_NAME in names:
-                tif_bytes = archive.read(names[TIF_NAME])
+        try:
+            with zipfile.ZipFile(path) as archive:
+                names = {Path(name).name: name for name in archive.namelist()}
+                if CSV_NAME not in names:
+                    raise SynthgenError(f"Archive does not contain {CSV_NAME}.")
+                csv_bytes = archive.read(names[CSV_NAME])
+                if TIF_NAME in names:
+                    tif_bytes = archive.read(names[TIF_NAME])
+        except (zipfile.BadZipFile, EOFError, NotImplementedError, RuntimeError):
+            # Messages from zipfile name archive members, so they are not passed on.
+            raise SynthgenError("Dataset archive is damaged or unsupported.") from None
     else:
         csv_bytes = path.read_bytes()
     digest = hashlib.sha256(csv_bytes).hexdigest()

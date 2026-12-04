@@ -4,16 +4,17 @@ from __future__ import annotations
 
 import argparse
 import json
+import logging
 import sys
 import time
 import warnings
 from pathlib import Path
 
 from synthgen.dataset import load_dataset
-from synthgen.errors import SynthgenError, is_nuclide_name
+from synthgen.errors import SynthgenError, describe_nuclides, is_nuclide_name
 from synthgen.generate import DEFAULT_CHUNK_POINTS, generate
 from synthgen.model import KernelModel, PlacedSource, learn_model
-from synthgen.scene import Scene, load_scene
+from synthgen.scene import LocationWarning, Scene, load_scene
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_REFERENCE = REPO_ROOT / "synthetic" / "reference.json"
@@ -53,7 +54,7 @@ def _cmd_learn(args: argparse.Namespace) -> int:
     model = _learn(args.reference)
     model.save(args.out)
     d = model.diagnostics
-    print(f"Learned model for {', '.join(model.nuclides)} from {d['n_points']} points.")
+    print(f"Learned model for {describe_nuclides(model.nuclides)} from {d['n_points']} points.")
     print(
         f"  count scale {model.count_scale}, dose noise {model.dose_noise * 100:.2f} %, "
         f"spectrum chi2/dof {d['spectrum_chi2_per_dof']:.3f}"
@@ -71,16 +72,25 @@ def _output_dirs(args: argparse.Namespace) -> list[Path]:
     return outs
 
 
+def _check_outputs(base: Path, outs: list[Path], overwrite: bool) -> None:
+    """Fail before any scene is written if an output target cannot be used."""
+    if base.exists() and not base.is_dir():
+        raise SynthgenError("The output path exists and is not a directory.")
+    for i, out in enumerate(outs):
+        where = f"Output for scene file {i + 1} of {len(outs)}"
+        if out.is_symlink() and not out.exists():
+            raise SynthgenError(f"{where} is a broken symbolic link.")
+        if out.exists() and not out.is_dir():
+            raise SynthgenError(f"{where} exists and is not a directory.")
+        if not overwrite and out.is_dir() and any(out.iterdir()):
+            raise SynthgenError(f"{where} is not an empty directory; use --overwrite.")
+
+
 def _cmd_make(args: argparse.Namespace) -> int:
     # Validate every scene and output directory before writing anything.
     scenes = _load_scenes(args.scenes)
     outs = _output_dirs(args)
-    if not args.overwrite:
-        for i, out in enumerate(outs):
-            if out.exists() and (not out.is_dir() or any(out.iterdir())):
-                raise SynthgenError(
-                    f"Output for scene file {i + 1} of {len(outs)} is not an empty directory; use --overwrite."
-                )
+    _check_outputs(args.out, outs, args.overwrite)
     model = KernelModel.load(args.model) if args.model else _learn(args.reference)
     for i, (scene, out) in enumerate(zip(scenes, outs, strict=True)):
         started = time.perf_counter()
@@ -133,19 +143,42 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+class _LibraryLogHandler(logging.Handler):
+    """Reports library log records without their messages, which may contain file metadata."""
+
+    def emit(self, record: logging.LogRecord) -> None:
+        library = record.name.split(".")[0] or "a library"
+        print(f"warning: {library} reported a problem while reading input.", file=sys.stderr)
+
+
+def _show_warning(message, category, *_args, **_kwargs) -> None:
+    if issubclass(category, LocationWarning):
+        print(f"warning: {message}", file=sys.stderr)  # Written by this package; contains no input values.
+    elif not issubclass(category, ResourceWarning):
+        print(f"warning: a library reported a problem ({category.__name__}).", file=sys.stderr)
+
+
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
-    with warnings.catch_warnings():
-        warnings.simplefilter("always")
-        warnings.showwarning = lambda message, *_args, **_kwargs: print(f"warning: {message}", file=sys.stderr)
-        # Error output never echoes input values, coordinates, file names or contents:
-        # SynthgenError messages are written to be safe, everything else is summarised.
-        try:
-            return args.func(args)
-        except SynthgenError as exc:
-            print(f"error: {exc}", file=sys.stderr)
-        except OSError as exc:
-            print(f"error: a file could not be read or written ({exc.strerror or 'I/O error'}).", file=sys.stderr)
-        except (ValueError, TypeError, KeyError):
-            print("error: input data could not be processed.", file=sys.stderr)
-        return 2
+    # Diagnostic output never echoes input values, coordinates, file names or contents:
+    # SynthgenError messages and LocationWarning are written to be safe; library
+    # warnings, log records and other exceptions are reduced to their type or source.
+    root = logging.getLogger()
+    saved_handlers, saved_level = root.handlers[:], root.level
+    root.handlers = [_LibraryLogHandler(logging.WARNING)]
+    root.setLevel(logging.WARNING)
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("always")
+            warnings.showwarning = _show_warning
+            try:
+                return args.func(args)
+            except SynthgenError as exc:
+                print(f"error: {exc}", file=sys.stderr)
+            except OSError as exc:
+                print(f"error: a file could not be read or written ({exc.strerror or 'I/O error'}).", file=sys.stderr)
+            except Exception as exc:
+                print(f"error: input data could not be processed ({type(exc).__name__}).", file=sys.stderr)
+            return 2
+    finally:
+        root.handlers, root.level = saved_handlers, saved_level

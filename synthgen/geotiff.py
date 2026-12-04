@@ -60,9 +60,14 @@ class Raster:
 
 def read_raster(source) -> Raster:
     """Read a single-band GeoTIFF from a path or a binary file object."""
-    with tifffile.TiffFile(source) as tif:
-        values = tif.pages[0].asarray()
-        meta = tif.geotiff_metadata or {}
+    try:
+        with tifffile.TiffFile(source) as tif:
+            values = tif.pages[0].asarray()
+            meta = tif.geotiff_metadata or {}
+    except SynthgenError:
+        raise
+    except Exception:  # tifffile raises many types; their messages may contain file metadata.
+        raise SynthgenError("GeoTIFF could not be read.") from None
     epsg = meta.get("ProjectedCSTypeGeoKey")
     epsg = int(epsg) if epsg is not None else None
     if "ModelTransformation" in meta:

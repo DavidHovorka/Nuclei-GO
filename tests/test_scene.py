@@ -86,7 +86,11 @@ def test_random_sources_are_deterministic_and_inside_margin():
         ({"sources": [None]}, r"sources\[0\]: must be a JSON object"),
         ({"random_sources": None}, "random_sources: must be a JSON object"),
         ({"size_m": 3000, "allow_large": "false"}, "allow_large"),
-        ({"size_m": 0.001, "step_m": 0.0001}, "too fine"),
+        ({"size_m": 0.001, "step_m": 0.0001}, "at least 0.01"),
+        ({"size_m": 1e-12, "step_m": 1e-12}, "at least 0.01"),
+        ({"step_m": 1e-320}, "at least 0.01"),
+        ({"origin": {"e": 10**400, "n": 1}}, "finite number"),
+        ({"origin": {"e": 1e9, "n": 5549483.632}, "size_m": 1, "step_m": 0.01}, "too fine"),
         ({"random_sources": {"count": 1, "nuclides": ["Cs-137"], "strength": [0, float("inf")]}}, "strength"),
         ({"sources": [{"nuclide": "Cs-137", "lat": 100, "lon": 14}]}, "out of range"),
         ({"sources": [{"nuclide": "../../x", "x_m": 1, "y_m": 1}]}, "nuclide"),
@@ -142,3 +146,10 @@ def test_error_messages_do_not_echo_input_values(overrides):
     with pytest.raises(SynthgenError) as info:
         parse_scene(_base(**overrides))
     assert "secret" not in str(info.value).lower()
+
+
+@pytest.mark.parametrize("step", [0.5, 1, 2, 5])
+def test_ordinary_grids_pass_the_serialization_check(step):
+    # Regression: floating-point noise at the 0.5 mm threshold rejected ordinary grids.
+    scene = parse_scene({"seed": 1, "origin": {"e": 458128.0275, "n": 5549483.6325}, "size_m": 100, "step_m": step})
+    assert scene.grid.ny == 100 / step + 1

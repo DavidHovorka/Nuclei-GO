@@ -18,7 +18,7 @@ from pathlib import Path
 import numpy as np
 
 from synthgen.dataset import Dataset
-from synthgen.errors import SynthgenError, is_nuclide_name
+from synthgen.errors import SynthgenError, describe_nuclides, is_nuclide_name
 
 FORMAT_VERSION = 1
 NODES_M = np.array([0, 0.5, 1, 1.5, 2, 2.5, 3, 4, 5, 6, 7, 8, 10, 12, 14, 17, 20.0])
@@ -143,6 +143,13 @@ class KernelModel:
             raise SynthgenError("Model contains an invalid nuclide name.")
         if set(self.spectrum_kernels) != set(self.nuclides) or set(self.dose_kernels) != set(self.nuclides):
             raise SynthgenError("Model kernels do not match its nuclide list.")
+        if not (isinstance(self.count_scale, int) and 1 <= self.count_scale <= 1_000_000):
+            raise SynthgenError("Model count scale must be a positive integer.")
+        if not (np.isfinite(self.dose_noise) and 0 <= self.dose_noise < 1):
+            raise SynthgenError("Model dose noise must be between 0 and 1.")
+        arrays = [self.background_spectrum, *self.spectrum_kernels.values(), *self.dose_kernels.values()]
+        if not all(np.isfinite(np.asarray(a, dtype=float)).all() for a in arrays):
+            raise SynthgenError("Model contains non-finite values.")
 
     @property
     def n_channels(self) -> int:
@@ -150,7 +157,9 @@ class KernelModel:
 
     def check_nuclide(self, nuclide: str, where: str = "source") -> None:
         if nuclide not in self.nuclides:
-            raise SynthgenError(f"{where}: unsupported nuclide; this model supports {', '.join(self.nuclides)}.")
+            raise SynthgenError(
+                f"{where}: unsupported nuclide; this model supports {describe_nuclides(self.nuclides)}."
+            )
 
     def expected(
         self, e: np.ndarray, n: np.ndarray, sources: list[PlacedSource], background_scale: float = 1.0
@@ -188,7 +197,7 @@ class KernelModel:
     @classmethod
     def load(cls, path: str | Path) -> KernelModel:
         try:
-            with np.load(path, allow_pickle=False) as data:
+            with open(path, "rb") as fh, np.load(fh, allow_pickle=False) as data:
                 meta = json.loads(str(data["meta"]))
                 if meta.get("format_version") != FORMAT_VERSION:
                     raise SynthgenError("Unsupported model format version.")
@@ -208,7 +217,7 @@ class KernelModel:
                 )
         except SynthgenError:
             raise
-        except (KeyError, TypeError, ValueError, AttributeError, zipfile.BadZipFile):
+        except (KeyError, TypeError, ValueError, AttributeError, OverflowError, EOFError, zipfile.BadZipFile):
             raise SynthgenError("Model file is not a valid synthgen model.") from None
 
 
@@ -252,8 +261,8 @@ def fit_kernels(
     # r < 1 m) is mostly noise. A weak node is tied to the nearest well-supported
     # node of the same kernel: both share one coefficient, so the observations of
     # the weak node still take part in the fit instead of biasing other terms.
-    spec_tie, spec_free = _tie_matrix(weight >= MIN_SPECTRAL_NODE_WEIGHT, blocks, nuclides)
-    dose_tie, dose_free = _tie_matrix(weight > 1e-9, blocks, nuclides)
+    spec_tie, spec_free = _tie_matrix(weight >= MIN_SPECTRAL_NODE_WEIGHT, blocks)
+    dose_tie, dose_free = _tie_matrix(weight > 1e-9, blocks)
     spectra = dataset.spectra[sel].astype(float)
     spec_design = design @ spec_tie
     spec_coef = spec_tie @ np.linalg.lstsq(spec_design, spectra, rcond=None)[0]
@@ -281,9 +290,7 @@ def fit_kernels(
     return nuclides, spec_tie @ spec_coef[spec_free], dose_tie @ dose_coef[dose_free]
 
 
-def _tie_matrix(
-    supported: np.ndarray, blocks: list[np.ndarray], nuclides: tuple[str, ...]
-) -> tuple[np.ndarray, np.ndarray]:
+def _tie_matrix(supported: np.ndarray, blocks: list[np.ndarray]) -> tuple[np.ndarray, np.ndarray]:
     """Map full coefficients to free ones: unsupported nodes share the nearest supported node.
 
     Returns the tie matrix (full rows x free columns) and the row index of each free column.
@@ -291,10 +298,10 @@ def _tie_matrix(
     supported = supported.copy()
     supported[0] = True  # Background.
     target = np.arange(len(supported))
-    for name, idx in zip(nuclides, blocks, strict=True):
+    for number, idx in enumerate(blocks, start=1):
         have = idx[supported[idx]]
         if len(have) == 0:
-            raise SynthgenError(f"No reference points near the {name} sources.")
+            raise SynthgenError(f"No reference points near the sources of reference nuclide {number}.")
         for i in idx[~supported[idx]]:
             target[i] = have[np.argmin(np.abs(NODES_M[have - idx[0]] - NODES_M[i - idx[0]]))]
     free = np.nonzero(supported)[0]
