@@ -33,6 +33,7 @@ def test_provided_dataset_levels(provided):
     assert levels[2.0]["polygons"] == 3
     assert levels[1.0]["area_m2"] == pytest.approx(levels[1.0]["grid_points_at_or_above"], rel=0.05)
     assert summary["geotiff_vs_csv"]["correlation"] > 0.99  # orientation read correctly
+    assert (provided / "isolines_total.png").is_file()
 
 
 def test_central_hotspot_is_where_the_peak_is(provided):

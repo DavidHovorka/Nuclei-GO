@@ -15,10 +15,12 @@ Manifest schema (``schema_version`` 1)::
     schema, schema_version, tool_version
     crs:        {source, source_epsg, geographic: "EPSG:4326"}
     grid:       {ncols, nrows, step_m: [east, north], measured_nodes, missing_nodes, first_node_projected,
-                 bounds_projected: {west, south, east, north}, quad_lonlat, centre_lonlat}
+                 bounds_projected: {west, south, east, north}, quad_lonlat,
+                 quad_lonlat_order: ["SW", "SE", "NE", "NW"], raster_orientation: "north-up", centre_lonlat}
     survey:     {live_time_s, detector_height_m}
     relocation: null | {anchor_source: {easting, northing}, anchor_source_lonlat, anchor_target: {lat, lon},
-                 rotation_deg, rotation_sense: "clockwise"}
+                 rotation_deg, rotation_sense: "clockwise", rotation_frame: "local_enu_true_north",
+                 rotation_pivot: "anchor_target"}
     verdicts:   [{nuclide, present, method, score}]
     layers:     [raster | polygons], each with id, kind, title, quantity, unit
                 (per-nuclide layers also carry nuclide, present, verdict_method, baseline_cps;
@@ -57,6 +59,7 @@ LONLAT_DECIMALS = 8
 MM = 4  # decimals of projected coordinates (0.1 mm)
 DOCUMENTS = {
     "overview": "rough.png",
+    "isolines_figure": "isolines_total.png",
     "isolines_summary": "isolines_total_summary.json",
     "summary_spectrum": "summary_spectrum.png",
     "hot_vs_cold_spectra": "hot_vs_cold_spectra.png",
@@ -234,6 +237,8 @@ def build_manifest(
             "anchor_target": {"lat": reloc.anchor_target.lat, "lon": reloc.anchor_target.lon},
             "rotation_deg": reloc.rotation_deg,
             "rotation_sense": "clockwise",
+            "rotation_frame": "local_enu_true_north",
+            "rotation_pivot": "anchor_target",
         }
     return {
         "schema": SCHEMA,
@@ -254,6 +259,8 @@ def build_manifest(
                 "north": round(north, MM),
             },
             "quad_lonlat": quad,
+            "quad_lonlat_order": ["SW", "SE", "NE", "NW"],
+            "raster_orientation": "north-up",
             "centre_lonlat": [round(float(clon), LONLAT_DECIMALS), round(float(clat), LONLAT_DECIMALS)],
         },
         "survey": {
