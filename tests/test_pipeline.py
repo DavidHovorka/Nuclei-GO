@@ -84,3 +84,24 @@ def test_unexpected_errors_show_only_the_type(tmp_path, capsys, monkeypatch):
     assert "ValueError" in err and "private" not in err and "123.456" not in err
     with pytest.raises(ValueError):
         main(["--config", str(base / "config.yaml"), "--debug"])
+
+
+def test_geotiff_no_data_blocks_geotiff_source_but_not_comparison(tmp_path, capsys):
+    from conftest import ORIGIN, survey_frame, write_geotiff
+
+    frame, dose = survey_frame(ncols=5, nrows=4, step=1.0)
+    frame.to_csv(tmp_path / "data.csv", index=False)
+    north_up = dose[::-1].copy()
+    north_up[1, 1] = 9999.0
+    write_geotiff(tmp_path / "dose.tif", north_up, ORIGIN, 1.0, nodata=9999)
+    base = "input: {csv: data.csv, geotiff: dose.tif}\n"
+    (tmp_path / "geotiff.yaml").write_text(base + "dose: {source: geotiff}\n")
+    assert main(["--config", str(tmp_path / "geotiff.yaml")]) == 2
+    assert "no-data" in capsys.readouterr().err
+
+    (tmp_path / "csv.yaml").write_text(base)
+    assert main(["--config", str(tmp_path / "csv.yaml")]) == 0
+    summary = json.loads((tmp_path / "results" / "isolines_total_summary.json").read_text())
+    assert summary["geotiff_vs_csv"]["missing_pixels"] == 1
+    assert summary["geotiff_vs_csv"]["compared_pixels"] == 19
+    assert summary["geotiff_vs_csv"]["max_geotiff_uSv_h"] < 9999

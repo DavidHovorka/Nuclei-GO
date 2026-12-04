@@ -33,6 +33,7 @@ TAG_PIXEL_SCALE = 33550
 TAG_TIEPOINT = 33922
 TAG_TRANSFORMATION = 34264
 TAG_GEOKEYS = 34735
+TAG_GDAL_NODATA = 42113
 KEY_RASTER_TYPE = 1025
 KEY_PROJECTED_CRS = 3072
 RASTER_PIXEL_IS_POINT = 2
@@ -77,7 +78,8 @@ class SurveyGrid:
 class DoseRaster:
     """A single-band GeoTIFF resampled onto the survey grid orientation (row 0 south)."""
 
-    values_usv_h: np.ndarray
+    values_usv_h: np.ndarray  # NaN where the raster has no data
+    missing_pixels: int  # pixels tagged as no-data (GDAL_NODATA) or not finite
     easting: np.ndarray  # sample position of each column
     northing: np.ndarray  # sample position of each row
     epsg: int | None
@@ -196,6 +198,14 @@ def read_dose_raster(handle: IO[bytes], grid: SurveyGrid) -> DoseRaster:
         if values.ndim != 2:
             raise DatasetError("GeoTIFF must have a single band")
         tags = page.tags
+        missing = ~np.isfinite(values)
+        if TAG_GDAL_NODATA in tags:
+            try:
+                nodata = float(str(tags[TAG_GDAL_NODATA].value).strip("\x00 "))
+            except ValueError as exc:
+                raise DatasetError("GeoTIFF no-data tag is not a number") from exc
+            missing |= values == nodata
+        values[missing] = np.nan
         if TAG_TRANSFORMATION in tags:
             m = list(tags[TAG_TRANSFORMATION].value)
             if abs(m[1]) > 1e-9 or abs(m[4]) > 1e-9:
@@ -233,6 +243,7 @@ def read_dose_raster(handle: IO[bytes], grid: SurveyGrid) -> DoseRaster:
     aligned = values[np.argsort(row_pos)][:, np.argsort(col_pos)] * SV_TO_USV
     return DoseRaster(
         values_usv_h=aligned,
+        missing_pixels=int(missing.sum()),
         easting=np.sort(col_pos),
         northing=np.sort(row_pos),
         epsg=geokeys.get(KEY_PROJECTED_CRS),

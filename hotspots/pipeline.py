@@ -10,7 +10,7 @@ import numpy as np
 
 from . import __version__
 from .config import Config
-from .dataset import DoseRaster, SurveyGrid, load_dose_raster, load_survey
+from .dataset import DatasetError, DoseRaster, SurveyGrid, load_dose_raster, load_survey
 from .geo import write_json
 from .isolines import compute_isolines, isolines_geojson, smooth
 
@@ -48,12 +48,16 @@ class Context:
 
 def dose_comparison(grid: SurveyGrid, raster: DoseRaster) -> dict[str, float]:
     """How well the GeoTIFF and the CSV agree; a low correlation hints at a misread orientation."""
-    rel = raster.values_usv_h / grid.dose_usv_h - 1
+    valid = np.isfinite(raster.values_usv_h)
+    tif, csv = raster.values_usv_h[valid], grid.dose_usv_h[valid]
+    rel = tif / csv - 1
     return {
-        "correlation": round(float(np.corrcoef(raster.values_usv_h.ravel(), grid.dose_usv_h.ravel())[0, 1]), 4),
+        "compared_pixels": int(valid.sum()),
+        "missing_pixels": raster.missing_pixels,
+        "correlation": round(float(np.corrcoef(tif, csv)[0, 1]), 4),
         "relative_difference_sd": round(float(rel.std()), 4),
         "max_csv_uSv_h": round(float(grid.dose_usv_h.max()), 3),
-        "max_geotiff_uSv_h": round(float(raster.values_usv_h.max()), 3),
+        "max_geotiff_uSv_h": round(float(tif.max()), 3),
     }
 
 
@@ -63,7 +67,9 @@ def step_isolines(ctx: Context) -> None:
     raster = ctx.raster
     if cfg.dose.source == "geotiff":
         if raster is None:
-            raise ValueError("dose source geotiff needs input.geotiff")
+            raise DatasetError("dose source geotiff needs input.geotiff")
+        if raster.missing_pixels:
+            raise DatasetError("GeoTIFF has no-data pixels; set dose.source to csv")
         dose = raster.values_usv_h
     else:
         dose = grid.dose_usv_h
