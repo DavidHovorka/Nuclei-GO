@@ -118,12 +118,23 @@ def open_member(cfg: InputConfig, name: str) -> Iterator[IO[bytes]]:
     if cfg.archive is not None:
         if not cfg.archive.is_file():
             raise DatasetError("input archive not found (input.archive)")
-        with zipfile.ZipFile(cfg.archive) as archive:
-            members = {info.filename.rsplit("/", 1)[-1]: info.filename for info in archive.infolist()}
-            if name not in members:
-                raise DatasetError("input file is not in the archive (input.csv or input.geotiff)")
-            with archive.open(members[name]) as handle:
-                yield io.BytesIO(handle.read())
+        try:
+            with zipfile.ZipFile(cfg.archive) as archive:
+                infos = [info for info in archive.infolist() if not info.is_dir()]
+                target = name.lstrip("./")
+                exact = [info.filename for info in infos if info.filename.lstrip("./") == target]
+                if exact:
+                    member = exact[0]
+                else:
+                    by_base = [info.filename for info in infos if info.filename.rsplit("/", 1)[-1] == target]
+                    if len(by_base) != 1:
+                        raise DatasetError("input file is not in the archive (input.csv or input.geotiff)")
+                    member = by_base[0]
+                with archive.open(member) as handle:
+                    data = handle.read()
+        except zipfile.BadZipFile as exc:
+            raise DatasetError("input archive is not a valid ZIP file (input.archive)") from exc
+        yield io.BytesIO(data)
     else:
         path = cfg.resolve(name)
         if not path.is_file():
@@ -140,6 +151,8 @@ def _axis(values: np.ndarray, label: str) -> tuple[np.ndarray, np.ndarray]:
     missing row or column becomes invalid nodes). Positions are checked on the original values, so floating-point
     noise or an origin with many decimals does not break a regular grid.
     """
+    if values.size == 0:
+        raise DatasetError(f"grid needs at least two distinct {label} coordinates")
     order = np.argsort(values, kind="stable")
     ordered = values[order]
     line = np.cumsum(np.concatenate([[True], np.diff(ordered) > COORD_TOLERANCE_M])) - 1
@@ -176,6 +189,8 @@ def grid_from_frame(frame: pd.DataFrame) -> SurveyGrid:
         raise DatasetError("CSV spectrum columns must be ch_0 to ch_N without gaps")
     columns = list(REQUIRED_COLUMNS) + [col for _, col in channels]
     data = frame[columns]
+    if data.empty:
+        raise DatasetError("CSV contains no data rows")
     if not all(pd.api.types.is_numeric_dtype(data[c]) for c in columns):
         raise DatasetError("CSV contains non-numeric values")
     if not np.isfinite(data.to_numpy(dtype=float)).all():
@@ -214,7 +229,7 @@ def load_survey(cfg: InputConfig) -> SurveyGrid:
     with open_member(cfg, cfg.csv) as handle:
         try:
             frame = pd.read_csv(handle)
-        except (pd.errors.ParserError, UnicodeDecodeError) as exc:
+        except (pd.errors.ParserError, pd.errors.EmptyDataError, UnicodeDecodeError) as exc:
             raise DatasetError("CSV could not be parsed") from exc
     return grid_from_frame(frame)
 
