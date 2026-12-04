@@ -69,3 +69,145 @@ def test_unknown_keys_and_crs_values_are_not_echoed(tmp_path):
         with pytest.raises(ConfigError) as info:
             parse_config(raw, tmp_path)
         assert "private" not in str(info.value) and "secret" not in str(info.value)
+
+
+BASE = {"input": {"csv": "a.csv"}}
+CS = {"lines_keV": [661.7], "windows": [{"peak": [615, 711], "left": [510, 546], "right": [729, 765]}]}
+
+
+def _with(**sections):
+    return {**BASE, **sections}
+
+
+def test_defaults_of_the_newer_sections(tmp_path):
+    cfg = parse_config(BASE, tmp_path)
+    assert cfg.spectrum.offset_kev == 0 and cfg.spectrum.fwhm_662_rel == 0.07
+    assert cfg.overview.basemap == "Esri.WorldImagery"
+    assert cfg.spectra.hot_quantile == 0.95 and cfg.spectra.detection_z == 5
+    assert cfg.nuclides == ()
+    assert cfg.maps.levels_cps == "auto" and cfg.maps.smoothing_sigma_m == 1
+    assert cfg.relocation is None
+    assert cfg.outputs.kmz and cfg.outputs.png_overlays
+
+
+def test_nuclides_keep_order_and_parse_present(tmp_path):
+    raw = _with(
+        nuclides={
+            "Cs-137": CS,
+            "Co-60": {**CS, "present": True, "smoothing_sigma_m": 2, "note": " text \n"},
+            "Tc-99m": {**CS, "present": False},
+        }
+    )
+    cfg = parse_config(raw, tmp_path)
+    assert [n.name for n in cfg.nuclides] == ["Cs-137", "Co-60", "Tc-99m"]
+    cs, co, tc = cfg.nuclides
+    assert cs.present is None and co.present is True and tc.present is False
+    assert cs.windows[0].peak == (615.0, 711.0) and cs.windows[0].left == (510.0, 546.0)
+    assert co.note == "text"
+    assert cfg.map_smoothing_sigma_m(co) == 2 and cfg.map_smoothing_sigma_m(cs) == 1
+    assert cfg.nuclide("Co-60") is co
+
+
+def test_shared_side_band_between_two_windows_is_allowed(tmp_path):
+    windows = [
+        {"peak": [1110, 1236], "left": [1059, 1110], "right": [1239, 1269]},
+        {"peak": [1269, 1395], "left": [1239, 1269], "right": [1527, 1587]},
+    ]
+    cfg = parse_config(_with(nuclides={"Co-60": {"lines_keV": [1173.2, 1332.5], "windows": windows}}), tmp_path)
+    assert len(cfg.nuclides[0].windows) == 2
+
+
+def test_levels_cps_list_and_relocation(tmp_path):
+    raw = _with(
+        maps={"levels_cps": [5, 1, 5]},
+        relocation={
+            "anchor_source": {"easting": 458178.03, "northing": 5549533.63},
+            "anchor_target": {"lat": 50.0, "lon": 14.0},
+            "rotation_deg": 30,
+        },
+        overview={"basemap": None},
+        outputs={"kmz": False},
+    )
+    cfg = parse_config(raw, tmp_path)
+    assert cfg.maps.levels_cps == (1.0, 5.0)
+    assert cfg.relocation.anchor_source.northing == 5549533.63
+    assert cfg.relocation.anchor_target.lon == 14.0 and cfg.relocation.rotation_deg == 30
+    assert cfg.overview.basemap is None and not cfg.outputs.kmz and cfg.outputs.png_overlays
+
+
+def _window(**parts):
+    return {"lines_keV": [661.7], "windows": [{"peak": [615, 711], "left": [510, 546], "right": [729, 765], **parts}]}
+
+
+@pytest.mark.parametrize(
+    "raw, message",
+    [
+        (_with(spectrum={"offset_kev": "x"}), "spectrum.offset_kev"),
+        (_with(spectrum={"fwhm_662_rel": 1.5}), "spectrum.fwhm_662_rel"),
+        (_with(spectrum={"gain": 3}), "unknown key in 'spectrum'"),
+        (_with(overview={"basemap": "http://tiles/{z}"}), "overview.basemap"),
+        (_with(spectra={"hot_quantile": 0.2, "cold_quantile": 0.3}), "cold_quantile"),
+        (_with(spectra={"hot_quantile": 1}), "spectra.hot_quantile"),
+        (_with(spectra={"detection_z": 0}), "spectra.detection_z"),
+        (_with(nuclides=[CS]), "nuclides"),
+        (_with(nuclides={"cesium": CS}), "symbol-mass number"),
+        (_with(nuclides={"Cs-137": {**CS, "present": "maybe"}}), r"nuclides.Cs-137.present"),
+        (_with(nuclides={"Cs-137": {**CS, "typo": 1}}), r"unknown key in 'nuclides.Cs-137'"),
+        (_with(nuclides={"Cs-137": {"lines_keV": [661.7]}}), "needs keys"),
+        (_with(nuclides={"Cs-137": {**CS, "lines_keV": []}}), "lines_keV"),
+        (_with(nuclides={"Cs-137": {**CS, "windows": []}}), "windows"),
+        (_with(nuclides={"Cs-137": _window(peak=[711, 615])}), r"windows\[0\].peak"),
+        (_with(nuclides={"Cs-137": _window(left=[600, 650])}), r"windows\[0\].left"),
+        (_with(nuclides={"Cs-137": _window(right=[700, 760])}), r"windows\[0\].right"),
+        (_with(nuclides={"Cs-137": _window(peak=[615])}), r"\[low, high\]"),
+        (_with(nuclides={"Cs-137": {**CS, "windows": [{"peak": [1, 2]}]}}), "needs keys"),
+        (
+            _with(nuclides={"Cs-137": {**CS, "windows": CS["windows"] * 2}}),
+            "peak ranges must not overlap",
+        ),
+        (
+            _with(
+                nuclides={
+                    "Cs-137": {
+                        **CS,
+                        "windows": CS["windows"] + [{"peak": [520, 540], "left": [500, 510], "right": [550, 560]}],
+                    }
+                }
+            ),
+            "side bands",
+        ),
+        (_with(nuclides={"Cs-137": {**CS, "smoothing_sigma_m": -1}}), "smoothing_sigma_m"),
+        (_with(maps={"levels_cps": "some"}), "maps.levels_cps"),
+        (_with(maps={"levels_cps": [0]}), "maps.levels_cps"),
+        (_with(maps={"min_polygon_area_m2": -1}), "maps.min_polygon_area_m2"),
+        (_with(relocation={"anchor_source": {"easting": 1, "northing": 2}}), "anchor_target"),
+        (
+            _with(relocation={"anchor_source": {"easting": 1, "northing": 2}, "anchor_target": {"lat": 91, "lon": 0}}),
+            "lat",
+        ),
+        (
+            _with(relocation={"anchor_source": {"easting": 1}, "anchor_target": {"lat": 50, "lon": 14}}),
+            "anchor_source",
+        ),
+        (_with(outputs={"kmz": "yes please"}), "outputs.kmz"),
+        (_with(outputs={"geojson": True}), "unknown key in 'outputs'"),
+    ],
+)
+def test_invalid_sections_are_rejected(tmp_path, raw, message):
+    with pytest.raises(ConfigError, match=message):
+        parse_config(raw, tmp_path)
+
+
+def test_invalid_nuclide_names_are_not_echoed(tmp_path):
+    with pytest.raises(ConfigError) as info:
+        parse_config(_with(nuclides={"private-name": CS}), tmp_path)
+    assert "private" not in str(info.value)
+
+
+def test_repository_config_lists_all_candidates_with_auto_verdicts():
+    from pathlib import Path
+
+    cfg = load_config(Path(__file__).resolve().parents[1] / "config.yaml")
+    assert [n.name for n in cfg.nuclides] == ["Cs-137", "Co-60", "Co-57", "Ir-192"]
+    assert all(n.present is None for n in cfg.nuclides)
+    assert cfg.relocation is None
