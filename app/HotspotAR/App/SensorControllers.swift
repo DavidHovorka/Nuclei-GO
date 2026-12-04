@@ -17,8 +17,11 @@ final class ARSessionController: NSObject, @preconcurrency ARSessionDelegate {
     var onPose: ((PoseSample) -> Void)?
     var onFailure: ((String) -> Void)?
     var onReset: (() -> Void)?
+    var shouldResumeAfterInterruption: (() -> Bool)?
     private var lastTimestamp = -Double.infinity
+    private var minimumTimestamp = -Double.infinity
     private var interrupted = false
+    private var running = false
 
     override init() {
         super.init()
@@ -29,6 +32,7 @@ final class ARSessionController: NSObject, @preconcurrency ARSessionDelegate {
 
     func start(reset: Bool = false) {
         guard ARWorldTrackingConfiguration.isSupported else {
+            running = false
             onFailure?("World tracking is unavailable on this device. Use replay instead.")
             return
         }
@@ -37,14 +41,24 @@ final class ARSessionController: NSObject, @preconcurrency ARSessionDelegate {
         configuration.planeDetection = [.horizontal]
         if ARWorldTrackingConfiguration.supportsSceneReconstruction(.mesh) { configuration.sceneReconstruction = .mesh }
         if ARWorldTrackingConfiguration.supportsFrameSemantics(.sceneDepth) { configuration.frameSemantics.insert(.sceneDepth) }
-        if reset { onReset?(); lastTimestamp = -.infinity }
+        running = true
+        interrupted = false
+        if reset {
+            minimumTimestamp = ProcessInfo.processInfo.systemUptime
+            lastTimestamp = -.infinity
+            onReset?()
+        }
         view.session.run(configuration, options: reset ? [.resetTracking, .removeExistingAnchors] : [])
     }
 
-    func pause() { view.session.pause() }
+    func pause() {
+        running = false
+        interrupted = false
+        view.session.pause()
+    }
 
     func session(_ session: ARSession, didUpdate frame: ARFrame) {
-        guard frame.timestamp - lastTimestamp >= 0.1 else { return }
+        guard running, frame.timestamp >= minimumTimestamp, frame.timestamp - lastTimestamp >= 0.1 else { return }
         lastTimestamp = frame.timestamp
         let transform = frame.camera.transform
         let top = transform.columns.1
@@ -65,7 +79,9 @@ final class ARSessionController: NSObject, @preconcurrency ARSessionDelegate {
         onFailure?("Camera interrupted. Resume live mode to recalibrate.")
     }
     func sessionInterruptionEnded(_ session: ARSession) {
-        if interrupted { interrupted = false; start(reset: true) }
+        let canResume = running && interrupted && (shouldResumeAfterInterruption?() ?? true)
+        interrupted = false
+        if canResume { start(reset: true) }
     }
 
     func groundHit(at point: CGPoint? = nil) -> SIMD3<Float>? {

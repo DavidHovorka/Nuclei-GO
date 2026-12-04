@@ -6,7 +6,7 @@ Cílem je převést simulovaná gama-spektrometrická měření na geografické 
 
 ## Aktuální stav
 
-Repozitář obsahuje zadání, poskytnuté datasety, projektovou dokumentaci a generátor syntetických testovacích datasetů. Analytická pipeline ani aplikace pro iPad **zatím nejsou implementovány**. Architektura a milníky níže popisují zamýšlenou implementaci, ne funkční vlastnosti.
+Repozitář obsahuje zadání, poskytnuté datasety, projektovou dokumentaci, generátor syntetických testovacích datasetů, výpočetní jádro [`app/HotspotCore`](app/HotspotCore/README.md) a nativní aplikaci pro iPad [`app/HotspotAR`](app/HotspotAR/README.md). Analytická pipeline v Pythonu **zatím není implementována** a chování na fyzickém iPadu v terénu ještě nebylo ověřeno na zařízení.
 
 - [Úplné zadání úlohy 4](assignments/4/ASSIGNMENT.md): závazné požadavky a bodování.
 - [Archiv s datasetem](assignments/4/Dataset.zip): poskytnutá simulovaná měření.
@@ -15,10 +15,11 @@ Repozitář obsahuje zadání, poskytnuté datasety, projektovou dokumentaci a g
 - [Informace o akci](INFO.md): harmonogram a pokyny k odevzdání.
 - [Shrnutí úloh](TASKS.md): česká shrnutí s jasně označenými vysvětlujícími doplňky.
 - [Rešerše orientace iPadu v terénu](docs/research/README.md): **hotová**. Jak přesně umístit mapu v AR bez vstupu do nebezpečné plochy, viz [Orientace iPadu v terénu](#orientace-ipadu-v-terénu).
+- [Nativní iPad AR prohlížeč (`app/HotspotAR`)](app/HotspotAR/README.md) a [výpočetní jádro (`app/HotspotCore`)](app/HotspotCore/README.md): implementované, testy balíčků a nepodepsané sestavení pro simulátor i iOS procházejí; podepsání a ověření na reálném iPadu čekají na spárování zařízení a Apple účet v Xcode.
 
 Celá textová dokumentace repozitáře (README, `INFO.md`, `AI_USE.md`, `TASKS.md` a `assignments/*/ASSIGNMENT.md`) je v češtině. Původní anglické znění je v historii gitu. Binární podklady od organizátorů (`.pptx`, `.pdf`, `.docx`, `.zip`) a datové soubory zůstaly beze změny.
 
-Příkazy pro instalaci a spuštění analytické pipeline zatím nejsou k dispozici. Zdokumentujeme a ověříme je, jakmile bude implementace hotová.
+Postup spuštění a testování nativní iPad aplikace je v [`app/HotspotAR/README.md`](app/HotspotAR/README.md); příkazy pro analytickou pipeline doplníme po její implementaci.
 
 ## Syntetické testovací datasety
 
@@ -48,6 +49,8 @@ Testy generují data jen do dočasných adresářů a poskytnutý dataset neměn
 | Cesta | Obsah |
 | --- | --- |
 | `README.md` | Tato dokumentace projektu |
+| `app/HotspotCore/` | Samostatný Swift balíček pro projekci EPSG:3045, EKF zarovnání, rigidní fit a parsování GeoJSON / `site.json` |
+| `app/HotspotAR/` | Nativní SwiftUI / ARKit / RealityKit aplikace pro iPad (`HotspotAR.xcodeproj`) a podpůrný balíček `Support` |
 | `TASKS.md`, `INFO.md` | Shrnutí úloh a informace o akci |
 | `assignments/` | Zadání úloh od organizátorů, u úlohy 4 i dataset (`assignments/4/Dataset.zip`) |
 | `docs/research/` | Rešerše orientace iPadu v terénu: [shrnutí](docs/research/README.md), hlavní report `orientace-ipadu-bez-vstupu.md`, starší report `geolokovane-ar-presnost.md` a dílčí poznámky v `notes/` |

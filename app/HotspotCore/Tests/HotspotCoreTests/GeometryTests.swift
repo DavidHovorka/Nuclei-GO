@@ -94,9 +94,21 @@ final class GeometryTests: XCTestCase {
     }
 
     func testSafetyMarginConservativeInvalidInputs() {
-        XCTAssertEqual(SafetyMargin.radius(distance: 100, sigmaPos: 3, sigmaTheta: 0.04), 10, accuracy: 1e-12)
+        XCTAssertEqual(SafetyMargin.radius(distance: 100, sigmaPos: 3, sigmaTheta: 0.04), 14, accuracy: 1e-12)
         XCTAssertTrue(SafetyMargin.radius(distance: 100, sigmaPos: .nan, sigmaTheta: 0).isInfinite)
         XCTAssertTrue(SafetyMargin.radius(distance: -1, sigmaPos: 1, sigmaTheta: 0).isInfinite)
+    }
+
+    func testBoundaryCovariancePropagationMatchesCorrelatedFit() {
+        var filter = GeoAlignFilter()
+        let user = ARPlanar(x: 0, y: 50)
+        filter.predict(userAR: user, timestamp: 0)
+        filter.updateControlPoint(pointAR: ARPlanar(x: -5, y: 0), userAR: user, map: EN(e: -5, n: 0), sigma: 1)
+        filter.updateControlPoint(pointAR: ARPlanar(x: 5, y: 0), userAR: user, map: EN(e: 5, n: 0), sigma: 1)
+        let exact = 2 * filter.positionSigma(atMap: EN(e: 0, n: 100))
+        let conservative = SafetyMargin.radius(distance: 50, sigmaPos: filter.sigmaPos, sigmaTheta: filter.sigmaTheta, k: 2)
+        XCTAssertEqual(exact, 2 * sqrt(200.5), accuracy: 1e-9)
+        XCTAssertGreaterThanOrEqual(conservative, exact - 1e-9)
     }
 
     func testRenderSmootherCapsStepsAndSignalsCrossfade() {

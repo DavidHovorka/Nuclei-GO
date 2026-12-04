@@ -63,6 +63,23 @@ private func recording(_ records: [FieldRecord]) throws -> Data {
     #expect(try FieldRecording.decode(Data(text.utf8)).count == 2)
 }
 
+@Test func recordingPreservesLateSensorDeliveryWithoutSorting() throws {
+    let data = try recording([context(),
+        .sensor(.arPose(t: 10, x: 0, y: 1.5, z: 0, yaw: nil, tracking: "normal")),
+        .sensor(.gps(t: 9.8, lat: 50, lon: 15, hAcc: 4)),
+        .sensor(.heading(t: 9.9, trueDeg: 90, accDeg: 5)), .reset(t: 11)])
+    let decoded = try FieldRecording.decode(data)
+    #expect(decoded.map(\.timestamp) == [nil, 10, 9.8, 9.9, 11])
+    guard case let .sensor(.arPose(_, _, _, _, yaw, _)) = decoded[1] else { Issue.record("Expected AR pose"); return }
+    #expect(yaw == nil)
+}
+
+@Test func recordingRejectsExcessivelyLateSensors() throws {
+    #expect(throws: RecordingError.self) {
+        try FieldRecording.decode(recording([context(), .reset(t: 10), .sensor(.gps(t: 6, lat: 50, lon: 15, hAcc: 4))]))
+    }
+}
+
 @Test func recordingRejectsOversizedInput() {
     #expect(throws: RecordingError.self) {
         try FieldRecording.decode(Data(repeating: 32, count: FieldRecording.maximumBytes + 1))
@@ -104,7 +121,17 @@ private func area(_ vertices: [EN]) -> Double {
     let shown = Alignment(theta: 0, t: EN(e: 3, n: 0))
     let result = OverlayGeometry.uncertaintyRadius(boundaries: [EN(e: 200, n: 0)], userAR: ARPlanar(x: 0, y: 0),
         target: target, shown: shown, sigmaPosition: 1, sigmaTheta: 0.1)
-    #expect(abs(result - (2 * hypot(1, 20) + 3)) < 1e-10)
+    #expect(abs(result - (2 * (1 + 20) + 3)) < 1e-10)
+}
+
+@Test func marginUsesFullCovarianceWhenFilterProvided() {
+    var filter = GeoAlignFilter()
+    let user = ARPlanar(x: 0, y: 50)
+    filter.predict(userAR: user, timestamp: 0)
+    filter.updateControlPoint(pointAR: ARPlanar(x: -5, y: 0), userAR: user, map: EN(e: -5, n: 0), sigma: 1)
+    filter.updateControlPoint(pointAR: ARPlanar(x: 5, y: 0), userAR: user, map: EN(e: 5, n: 0), sigma: 1)
+    let result = OverlayGeometry.uncertaintyRadius(boundaries: [EN(e: 0, n: 100)], filter: filter, shown: filter.alignment)
+    #expect(abs(result - 2 * sqrt(200.5)) < 1e-9)
 }
 
 @Test func bundledDemoLoadsWithoutNetworkOrMeasuredData() throws {

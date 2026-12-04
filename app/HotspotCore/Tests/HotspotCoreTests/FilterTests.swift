@@ -149,5 +149,66 @@ final class FilterTests: XCTestCase {
         XCTAssertEqual(filter.alignment.t, initial.t)
         XCTAssertEqual(filter.alignment.theta, initial.theta)
     }
+
+    func testFirstYawAfterMotionPreservesCovarianceAndAcceptsGPS() {
+        for afterReset in [false, true] {
+            var filter = GeoAlignFilter()
+            if afterReset {
+                filter.predict(userAR: ARPlanar(x: 0, y: 0), timestamp: 0)
+                filter.updateYaw(theta: 0, sigma: 0.01)
+                XCTAssertTrue(filter.updateGPS(EN(e: 0, n: 0), horizontalAccuracy: 1, timestamp: 0))
+                filter.onSessionReset(userAR: ARPlanar(x: 0, y: 0))
+            } else {
+                XCTAssertTrue(filter.updateGPS(EN(e: 0, n: 0), horizontalAccuracy: 1, timestamp: 0))
+            }
+            filter.predict(userAR: ARPlanar(x: 0, y: 0), timestamp: 1)
+            filter.predict(userAR: ARPlanar(x: 10, y: 0), timestamp: 2)
+            filter.updateYaw(theta: .pi / 2, sigma: 0.01)
+            filter.updateYaw(theta: .pi / 2 + 0.01, sigma: 0.01)
+            let position = filter.alignment.toMap(ARPlanar(x: 10, y: 0))
+            XCTAssertLessThan(abs(position.n), 15)
+            XCTAssertGreaterThan(filter.sigmaPos, 9)
+            XCTAssertTrue(filter.updateGPS(EN(e: 0, n: 10), horizontalAccuracy: 1, timestamp: 3))
+        }
+    }
+
+    func testRepeatedControlPointTapNeverCollapsesMapSigma() {
+        var single = GeoAlignFilter()
+        single.updateYaw(theta: 0, sigma: 0.001)
+        for _ in 0..<100 {
+            single.updateControlPoint(pointAR: ARPlanar(x: 0, y: 0), userAR: ARPlanar(x: 0, y: 0), map: EN(e: 0, n: 0), sigma: 1)
+        }
+        XCTAssertGreaterThanOrEqual(single.sigmaPos, 0.999)
+
+        var pair = GeoAlignFilter()
+        pair.updateControlPoint(pointAR: ARPlanar(x: -5, y: 0), userAR: ARPlanar(x: 0, y: 0), map: EN(e: -5, n: 0), sigma: 1)
+        for _ in 0..<100 {
+            pair.updateControlPoint(pointAR: ARPlanar(x: 5, y: 0), userAR: ARPlanar(x: 0, y: 0), map: EN(e: 5, n: 0), sigma: 1)
+        }
+        XCTAssertEqual(pair.sigmaPos, 1 / sqrt(2), accuracy: 1e-12)
+    }
+
+    func testRepeatedStationaryGPSAndCompassRespectBiasUncertainty() {
+        var gpsFilter = GeoAlignFilter()
+        for step in 0..<21 {
+            XCTAssertTrue(gpsFilter.updateGPS(EN(e: 0, n: 0), horizontalAccuracy: 1, timestamp: Double(step)))
+        }
+        XCTAssertGreaterThanOrEqual(gpsFilter.sigmaPos, 4)
+
+        var compassFilter = GeoAlignFilter()
+        for _ in 0..<20 {
+            XCTAssertTrue(compassFilter.updateCompass(trueHeadingDeg: 90, accuracyDeg: 5, deviceYawAR: 0))
+        }
+        XCTAssertGreaterThanOrEqual(compassFilter.sigmaTheta * 180 / .pi, 10)
+    }
+
+    func testRejectedControlPointDoesNotInitializeOrResetDrift() {
+        var filter = GeoAlignFilter()
+        filter.updateYaw(theta: 0, sigma: 0.01)
+        filter.predict(userAR: ARPlanar(x: 0, y: 0), timestamp: 0)
+        filter.predict(userAR: ARPlanar(x: 10, y: 0), timestamp: 1)
+        filter.updateControlPoint(pointAR: ARPlanar(x: 0, y: 0), userAR: ARPlanar(x: 10, y: 0), map: EN(e: 0, n: 0), sigma: 1e100)
+        XCTAssertFalse(filter.isInitialized)
+    }
 }
 

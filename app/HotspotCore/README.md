@@ -56,16 +56,16 @@ Předání `CLHeading` bez sjednocení orientace displeje a směru referenčníh
 3. GPS bias je Gauss–Markov: `b <- exp(-dt/tauB)*b`, `Qb = sigB²*(1-exp(-2dt/tauB))`; výchozí `sigB=4 m`, `tauB=300 s`.
 4. VIO drift má výchozí 1,5 % ušlé dráhy. Přírůstek poziční variance je `vioDrift² * (s_new²-s_old²)` na osu, takže nezávisí na dělení dráhy na snímky. Dráha se nuluje při kontrolním bodu nebo resetu. Úhlový procesní šum je `0,1°/√m` a `0,02°/√s`, drift biasu kompasu `0,02°/√s`; tyto hodnoty jsou pracovní model, nikoli měření hardwaru.
 5. Inovace GPS mají χ² bránu **13,8 / 2 DoF**, kompas **10,8 / 1 DoF**. Osm po sobě jdoucích platných odlehlých měření se odmítne, deváté projde bez brány, pak se čítač vynuluje. Neplatná měření se do obnovy nepočítají. Kovová anomálie trvající déle může proto filtr ovlivnit; nejde o bezpečnostní certifikaci.
-6. Jediný kontrolní bod používá EKF model `c + R(theta)*(pointAR-userAR)`. Dva a více bodů ve stejném AR sezení zároveň umožní dávkový vážený rigidní fit: přenastaví blok `theta,c`, uchovají biasy a z geometrie přepočtou korelovanou nejistotu polohy u uživatele. Nepočítají stejné body dvakrát jako nezávislá měření. Dva odlišné body stačí; kolineární dvojice v rovině není degenerací. Shodné body nebo nulová rotační informace ano. Další ťuknutí se považuje za nové pozorování; opakovaným přehráním stejného ťuknutí by se nejistota uměle zmenšovala.
+6. Jediný kontrolní bod používá EKF model `c + R(theta)*(pointAR-userAR)`. Dva a více bodů ve stejném AR sezení zároveň umožní dávkový vážený rigidní fit: přenastaví blok `theta,c`, uchovají biasy a z geometrie přepočtou korelovanou nejistotu polohy u uživatele. Opakované ťuknutí na bod se stejnými mapovými souřadnicemi v témže sezení nahradí jeho předchozí AR pozorování pro dávkový fit a v jednobodové EKF větvi znovu nezmenšuje mapovou nejistotu bodu. Dva odlišné body stačí; kolineární dvojice v rovině není degenerací. Shodné body nebo nulová rotační informace ano.
 7. `updateYaw` měří přímo úhel z dobře známého vzdáleného cíle. `YawSighting.theta` porovnává úhel uživatel→cíl s AR paprskem, `sigma` kombinuje `userPosSigma / distance` a chybu zamíření kvadraticky.
 8. Po `onSessionReset` zůstanou poloha uživatele a biasy, zruší se staré AR kontrolní dvojice a otevře `sigmaTheta=π`. `isInitialized` je znovu `false`, dokud nepřijde kompas, zaměření yaw nebo dvojice bodů. Reset volejte s novou AR pozicí a bezprostředně navazujte predikcí; starou a novou AR soustavu nelze odčítat.
 
-Kovariance se aktualizuje Josephovým tvarem. `sigmaPos` je odmocnina největšího vlastního čísla pozičního bloku, tedy nejistota nejhoršího směru (m); `sigmaTheta` je 1σ v radiánech. Samotné `isInitialized` znamená jen dostupný odhad polohy i natočení, **nikoli oprávnění vstoupit do nebezpečné oblasti**.
+Kovariance se aktualizuje Josephovým tvarem. `sigmaPos` je odmocnina největšího vlastního čísla pozičního bloku, tedy nejistota nejhoršího směru (m); `sigmaTheta` je 1σ v radiánech. `positionSigma(atMap:)` přenáší celý korelovaný blok `[theta, cE, cN]` kovariance na zadaný mapový bod. Samotné `isInitialized` znamená jen dostupný odhad polohy i natočení, **nikoli oprávnění vstoupit do nebezpečné oblasti**.
 
 ## Rezerva a vykreslení
 
-`SafetyMargin.radius(distance:sigmaPos:sigmaTheta:k:)` vrací
-`r = k * sqrt(sigmaPos² + (distance*sigmaTheta)²)`, standardně `k=2`. Záporné nebo neplatné vstupy vracejí nekonečnou rezervu, nikdy nulu. Drift od poslední kalibrace je již v `sigmaPos` filtru, proto se podruhé nepřičítá. Vzorec je zjednodušený odhad, ne přesný kvantil 2D rozdělení ani garantovaná mez. Nezahrnuje nepřesnost radiační mapy, terénu, systémové chyby zaměření ani možné selhání AR. Dozimetr a nezávislá kontrola v terénu zůstávají nezbytné.
+`SafetyMargin.radius(distance:sigmaPos:sigmaTheta:k:)` vrací konzervativní mez
+`r = k * (sigmaPos + distance * sigmaTheta)`, standardně `k=2`, aby při korelaci mezi polohou a azimutem chybu nepodhodnotila; přesnou propagaci na konkrétní bod poskytuje `GeoAlignFilter.positionSigma(atMap:)`. Záporné nebo neplatné vstupy vracejí nekonečnou rezervu, nikdy nulu. Drift od poslední kalibrace je již v `sigmaPos` filtru, proto se podruhé nepřičítá. Vzorec je zjednodušený odhad, ne přesný kvantil 2D rozdělení ani garantovaná mez. Nezahrnuje nepřesnost radiační mapy, terénu, systémové chyby zaměření ani možné selhání AR. Dozimetr a nezávislá kontrola v terénu zůstávají nezbytné.
 
 `RenderSmoother` vyhlazuje polohu kolem aktuálního uživatele a úhel nejkratší cestou přes ±π, s časovou konstantou 1,5 s. Časový krok se pro opravy omezuje na 0,1 s (pauza nesmí vyvolat skok), rychlost opravy polohy na 2,5 m/s a úhlu na 1°/s. První platný cíl se zobrazí přímo, protože předchozí obraz ještě neexistuje. Neplatný cíl zachová předchozí obraz, neplatné `dt` obraz zmrazí. `needsCrossfade` je **úrovňový signál**, dokud rozdíl poloh u uživatele přesahuje 8 m; aplikace obstará prolnutí a nemá znovu spouštět animaci v každém snímku. Čistá rotace kolem uživatele tuto translační podmínku nespouští. Vykreslené vyhlazení není změnou odhadu filtru: bezpečnostní rozhodování musí zohlednit i rozdíl mezi vyhlazeným a odhadnutým umístěním.
 
@@ -93,6 +93,8 @@ Přesné veřejné deklarace jsou v [API.md](API.md); původní integrační kon
 ```json
 {"heading":{"accDeg":5,"t":3,"trueDeg":90}}
 ```
+
+`arPose.yaw` může být `null`: zařízení je příliš nakloněné pro spolehlivý vodorovný směr. Přehrávač nesmí chybějící směr nahradit nulovým úhlem.
 
 Záznam neobsahuje snímky, ale **obsahuje polohu**. Balíček nic neukládá sám; export do souboru musí být výslovný lokální úkon uživatele. V testech nejsou terénní exporty ani záznamy zařízení.
 
