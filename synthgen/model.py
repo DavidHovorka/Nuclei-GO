@@ -10,6 +10,7 @@ which keeps the background identifiable in the least-squares fit.
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import zipfile
 from dataclasses import dataclass, field
@@ -161,7 +162,9 @@ class KernelModel:
         if not (np.isfinite(self.dose_noise) and 0 <= self.dose_noise < 1):
             raise SynthgenError("Model dose noise must be between 0 and 1.")
         arrays = [self.background_spectrum, *self.spectrum_kernels.values(), *self.dose_kernels.values()]
-        if not all(np.isfinite(np.asarray(a, dtype=float)).all() for a in arrays):
+        if not np.isfinite(self.background_dose_usv_h) or not all(
+            np.isfinite(np.asarray(a, dtype=float)).all() for a in arrays
+        ):
             raise SynthgenError("Model contains non-finite values.")
 
     @property
@@ -348,7 +351,8 @@ def learn_model(dataset: Dataset, sources: list[PlacedSource]) -> KernelModel:
     scale = estimate_count_scale(dataset.spectra)
     model = model_from_coefficients(nuclides, spec_coef, dose_coef, scale, 0.0)
     mean, dose, _ = model.expected(dataset.e, dataset.n, sources)
-    model.dose_noise, noise_method = estimate_dose_noise(dataset, dose)
+    noise, noise_method = estimate_dose_noise(dataset, dose)
+    model = dataclasses.replace(model, dose_noise=noise)  # Re-runs validation on the finished model.
     model.reference_sha256 = dataset.sha256
     model.diagnostics = {
         "n_points": dataset.n_points,

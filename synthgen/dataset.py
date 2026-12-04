@@ -16,7 +16,7 @@ from synthgen.geotiff import Raster, read_raster
 
 CSV_NAME = "Hackathon_data.csv"
 TIF_NAME = "Complete_dose_map.tif"
-GRID_TOLERANCE_M = 1e-3
+GRID_TOLERANCE_M = 1e-3  # Absolute floor; the tolerance also scales with the step (1 %).
 
 
 @dataclass(frozen=True)
@@ -69,7 +69,8 @@ class Dataset:
         return self.raster.values[row, col].astype(float)
 
 
-def _axis(values: np.ndarray, name: str) -> tuple[float, float, int]:
+def infer_axis(values: np.ndarray, name: str) -> tuple[float, float, int]:
+    """Start, step and count of a regular axis; raises SynthgenError otherwise."""
     unique = np.unique(np.round(values, 6))
     if len(unique) == 1:
         return float(unique[0]), 1.0, 1
@@ -78,15 +79,16 @@ def _axis(values: np.ndarray, name: str) -> tuple[float, float, int]:
     # 0.333 and 0.334 m), and a step taken from one gap drifts along the axis.
     step = float((unique[-1] - unique[0]) / (len(unique) - 1))
     index = np.rint((unique - unique[0]) / step)
-    if np.abs(unique - (unique[0] + index * step)).max() > GRID_TOLERANCE_M or len(unique) != index[-1] + 1:
+    tolerance = max(GRID_TOLERANCE_M, 0.01 * step)
+    if np.abs(unique - (unique[0] + index * step)).max() > tolerance or len(unique) != index[-1] + 1:
         raise SynthgenError(f"Coordinate {name} does not form a regular grid.")
     return float(unique[0]), step, len(unique)
 
 
 def derive_grid(e: np.ndarray, n: np.ndarray) -> Grid:
     """Reconstruct a regular grid from coordinates, independent of row order."""
-    x0, step_x, nx = _axis(e, "X")
-    y0, step_y, ny = _axis(n, "Y")
+    x0, step_x, nx = infer_axis(e, "X")
+    y0, step_y, ny = infer_axis(n, "Y")
     ix = np.rint((e - x0) / step_x).astype(np.int64)
     iy = np.rint((n - y0) / step_y).astype(np.int64)
     if len(np.unique(ix * ny + iy)) != len(e):
