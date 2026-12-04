@@ -328,3 +328,27 @@ def test_unsafe_paths_inside_outputs_are_rejected_before_writing(toy_model, tmp_
     assert main(["make", str(one), str(two), "--model", str(model), "--out", str(out), "--overwrite"]) == 2
     assert "scene file 2 of 2" in capsys.readouterr().err
     assert not (out / "one").exists()
+
+
+@pytest.mark.parametrize("module", ["synthgen", "synthgen.figures"])
+def test_argument_errors_do_not_echo_arguments(module):
+    # Regression: argparse repeated the offending argument, which may be a private path.
+    env = {**os.environ, "PYTHONPATH": str(REPO_ROOT)}
+    result = subprocess.run(
+        [sys.executable, "-m", module, "--bogus", "/home/private_user_name/secret.json"],
+        capture_output=True, text=True, env=env,
+    )  # fmt: skip
+    assert result.returncode == 2
+    assert "invalid command-line arguments" in result.stderr
+    assert "private_user_name" not in result.stderr
+
+
+def test_interrupt_is_reported_without_traceback(capsys):
+    from synthgen.cli import run_safely
+
+    def interrupted() -> int:
+        raise KeyboardInterrupt
+
+    assert run_safely(interrupted) == 130
+    err = capsys.readouterr().err
+    assert err == "error: interrupted.\n"

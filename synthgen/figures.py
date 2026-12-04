@@ -8,13 +8,12 @@ in the Czech project documentation.
 
 from __future__ import annotations
 
-import argparse
 import tempfile
 from pathlib import Path
 
 import numpy as np
 
-from synthgen.cli import DEFAULT_REFERENCE, REPO_ROOT, load_reference_config, run_safely
+from synthgen.cli import DEFAULT_REFERENCE, REPO_ROOT, SafeArgumentParser, load_reference_config, run_safely
 from synthgen.dataset import Dataset, load_dataset
 from synthgen.generate import generate
 from synthgen.model import KernelModel, learn_model
@@ -267,7 +266,7 @@ def _make_figures(out_dir: Path, model: KernelModel | None, cmap) -> list[Path]:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="python -m synthgen.figures", description=__doc__)
+    parser = SafeArgumentParser(prog="python -m synthgen.figures", description=__doc__)
     parser.add_argument("--out", type=Path, default=REPO_ROOT / "docs" / "img", help="output directory")
     args = parser.parse_args(argv)
 
