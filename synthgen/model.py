@@ -60,27 +60,39 @@ def radial_basis(r: np.ndarray) -> np.ndarray:
     return weights
 
 
-def decreasing_fit(values: np.ndarray) -> np.ndarray:
-    """Least-squares non-increasing fit (pool adjacent violators)."""
-    blocks: list[list[float]] = []  # [sum, count]
-    for v in values:
-        blocks.append([float(v), 1.0])
+def decreasing_fit(values: np.ndarray, weights: np.ndarray | None = None) -> np.ndarray:
+    """Weighted least-squares non-increasing fit (pool adjacent violators)."""
+    weights = np.ones(len(values)) if weights is None else np.asarray(weights, dtype=float)
+    blocks: list[list[float]] = []  # [weighted sum, weight, item count]
+    for v, w in zip(values, weights, strict=True):
+        blocks.append([float(v) * w, float(w), 1])
         while len(blocks) > 1 and blocks[-2][0] / blocks[-2][1] < blocks[-1][0] / blocks[-1][1]:
-            total, count = blocks.pop()
+            total, weight, count = blocks.pop()
             blocks[-1][0] += total
-            blocks[-1][1] += count
-    return np.concatenate([np.full(int(c), s / c) for s, c in blocks])
+            blocks[-1][1] += weight
+            blocks[-1][2] += count
+    return np.concatenate([np.full(c, s / w) for s, w, c in blocks])
 
 
-def _band_targets(totals: np.ndarray) -> np.ndarray:
-    """Non-negative target totals: own total inside MONOTONE_FROM_M, a non-increasing fit beyond."""
-    far = NODES_M >= MONOTONE_FROM_M
+def _band_targets(totals: np.ndarray, groups: np.ndarray | None = None) -> np.ndarray:
+    """Non-negative target totals that never increase with distance beyond MONOTONE_FROM_M.
+
+    `groups` labels tied nodes (equal labels share one coefficient; labels grow with
+    distance). Tied nodes are fitted as one unit weighted by their count, and a group
+    that crosses MONOTONE_FROM_M is constrained as a whole, so ties survive the fit.
+    Unconstrained inner nodes keep their own total.
+    """
+    groups = np.arange(len(NODES_M)) if groups is None else np.asarray(groups)
+    first_far = int(np.argmax(NODES_M >= MONOTONE_FROM_M))
+    constrained = groups >= groups[first_far]
     targets = np.clip(totals, 0, None)
-    targets[far] = np.clip(decreasing_fit(totals[far]), 0, None)
+    _, inverse, counts = np.unique(groups[constrained], return_inverse=True, return_counts=True)
+    group_totals = np.bincount(inverse, weights=totals[constrained]) / counts
+    targets[constrained] = np.clip(decreasing_fit(group_totals, counts), 0, None)[inverse]
     return targets
 
 
-def make_monotone(kernel: np.ndarray) -> np.ndarray:
+def make_monotone(kernel: np.ndarray, groups: np.ndarray | None = None) -> np.ndarray:
     """Return a non-negative kernel that never increases with distance beyond MONOTONE_FROM_M.
 
     Dose kernels (nodes,) are fitted directly. Spectral kernels (nodes x channels)
@@ -94,13 +106,14 @@ def make_monotone(kernel: np.ndarray) -> np.ndarray:
     that has one. Channels that are zero at every node (empty in every reference
     spectrum) stay zero. Fitting per band stops noise in one energy region (for
     example scatter from other sources) from distorting photopeaks elsewhere.
+    With `groups`, tied nodes (which must hold equal values) stay equal.
     """
     out = np.array(kernel, dtype=float, copy=True)
     if out.ndim == 1:
-        return _band_targets(out)
+        return _band_targets(out, groups)
     for start in range(0, out.shape[1], MONOTONE_BAND_CHANNELS):
         band = out[:, start : start + MONOTONE_BAND_CHANNELS]
-        targets = _band_targets(band.sum(axis=1))
+        targets = _band_targets(band.sum(axis=1), groups)
         positive = np.clip(band, 0, None)
         weight_sums = positive.sum(axis=1)
         has_pattern = np.nonzero(weight_sums > 0)[0]
@@ -267,27 +280,27 @@ def fit_kernels(
     spec_design = design @ spec_tie
     spec_coef = spec_tie @ np.linalg.lstsq(spec_design, spectra, rcond=None)[0]
     dose_coef = dose_tie @ np.linalg.lstsq(design @ dose_tie, dataset.h10_sv_h[sel] * 1e6, rcond=None)[0]
+    # Tie groups per kernel block: the row of the supported node each node is tied to.
+    spec_groups = [spec_free[spec_tie[idx].argmax(axis=1)] for idx in blocks]
+    dose_groups = [dose_free[dose_tie[idx].argmax(axis=1)] for idx in blocks]
     # One constrained pass: make each spectral kernel monotone and non-negative,
     # then refit the background and the other kernels with it fixed. Without the
     # refit, misfit that an unconstrained kernel absorbed (for example Cs-137
     # scatter in the Co-60 kernel about 20 m out, which causes rings around moved
     # sources) would be lost instead of being picked up by the kernel it belongs to.
-    # After each constraint the ties are restored: tied nodes take the value of their
-    # supported target again. Copying the nearest supported node keeps the kernel
-    # non-negative and non-increasing beyond MONOTONE_FROM_M.
-    for idx in blocks:
+    # The constraint treats each tie group as one unit, so tied nodes stay equal.
+    for idx, groups in zip(blocks, spec_groups, strict=True):
         block = np.zeros(design.shape[1], dtype=bool)
         block[idx] = True
-        spec_coef[block] = make_monotone(spec_coef[block])
-        spec_coef = spec_tie @ spec_coef[spec_free]
+        spec_coef[block] = make_monotone(spec_coef[block], groups)
         free = ~(spec_tie[block].any(axis=0))
         residual = spectra - design[:, block] @ spec_coef[block]
         refit = spec_tie[:, free] @ np.linalg.lstsq(spec_design[:, free], residual, rcond=None)[0]
         spec_coef[~block] = refit[~block]
-    for idx in blocks:
-        spec_coef[idx] = make_monotone(spec_coef[idx])
-        dose_coef[idx] = make_monotone(dose_coef[idx])
-    return nuclides, spec_tie @ spec_coef[spec_free], dose_tie @ dose_coef[dose_free]
+    for idx, spec_g, dose_g in zip(blocks, spec_groups, dose_groups, strict=True):
+        spec_coef[idx] = make_monotone(spec_coef[idx], spec_g)
+        dose_coef[idx] = make_monotone(dose_coef[idx], dose_g)
+    return nuclides, spec_coef, dose_coef
 
 
 def _tie_matrix(supported: np.ndarray, blocks: list[np.ndarray]) -> tuple[np.ndarray, np.ndarray]:

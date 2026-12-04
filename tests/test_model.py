@@ -259,3 +259,50 @@ def test_model_with_infinite_count_scale_fails_cleanly(toy_model, tmp_path):
     np.savez(path, meta=np.array(json.dumps(meta)), **arrays)
     with pytest.raises(SynthgenError, match="not a valid synthgen model"):
         KernelModel.load(path)
+
+
+def _tie_groups_hold(kernel: np.ndarray, groups: np.ndarray) -> bool:
+    return all(np.allclose(kernel[groups == g], kernel[groups == g][0]) for g in np.unique(groups))
+
+
+def test_ties_crossing_one_metre_inwards_stay_equal_and_monotone():
+    # Regression: nodes at 1 m and 1.5 m tied to the supported 0.5 m node were
+    # re-tied after the monotone step, which made the kernel rise beyond 1 m and
+    # let model construction break the ties again (spectra and dose).
+    angles = np.linspace(0, 2 * np.pi, 8, endpoint=False)
+    radii = [0.5, 2.0, 20.0, 25.0, 30.0]
+    e = np.array([r * np.cos(a) for r in radii for a in angles])
+    n = np.array([r * np.sin(a) for r in radii for a in angles])
+    kernel_nodes = np.zeros(len(NODES_M))
+    kernel_nodes[NODES_M == 0.5], kernel_nodes[NODES_M == 2.0], kernel_nodes[NODES_M == 20.0] = 1.0, 10.0, 1.0
+    profile = radial_basis(np.hypot(e, n)) @ kernel_nodes
+    dataset = Dataset(e=e, n=n, z=np.full(len(e), 1.05), h10_sv_h=(0.1 + profile / 50) * 1e-6,
+                      spectra=10.0 + np.outer(profile, [1.0, 1.0]), raster=None, sha256="")  # fmt: skip
+    nuclides, spec_coef, dose_coef = fit_kernels(dataset, [PlacedSource("Cs-137", 0.0, 0.0)])
+    block = slice(1, 1 + len(NODES_M))
+    tied = (NODES_M >= 0.5) & (NODES_M <= 1.5)  # 1 m and 1.5 m are nearest to the 0.5 m node.
+    model = model_from_coefficients(nuclides, spec_coef, dose_coef, 1, 0.0)
+    far = NODES_M >= MONOTONE_FROM_M
+    for fitted, final in ((spec_coef[block].sum(axis=1), model.spectrum_kernels["Cs-137"].sum(axis=1)),
+                          (dose_coef[block], model.dose_kernels["Cs-137"])):  # fmt: skip
+        np.testing.assert_allclose(fitted[tied], fitted[tied][0])
+        assert (np.diff(fitted[far]) <= 1e-9).all()
+        np.testing.assert_allclose(final, fitted, atol=1e-12)  # Model construction keeps the ties.
+
+
+def test_grouped_monotone_keeps_random_ties_and_is_stable():
+    rng = np.random.default_rng(5)
+    nodes = len(NODES_M)
+    for _ in range(300):
+        cuts = np.sort(rng.choice(np.arange(1, nodes), size=rng.integers(1, nodes), replace=False))
+        groups = np.searchsorted(cuts, np.arange(nodes), side="right")
+        values = rng.normal(5, 4, size=(groups.max() + 1, MONOTONE_BAND_CHANNELS))
+        kernel = values[groups]  # Tie-consistent input.
+        fixed = make_monotone(kernel, groups)
+        assert (fixed >= 0).all() and _tie_groups_hold(fixed, groups)
+        totals = fixed.sum(axis=1)
+        assert (np.diff(totals[NODES_M >= MONOTONE_FROM_M]) <= 1e-9).all()
+        np.testing.assert_allclose(make_monotone(fixed), fixed, atol=1e-9)  # Ungrouped pass changes nothing.
+        dose = make_monotone(values[groups, 0], groups)
+        assert _tie_groups_hold(dose, groups) and (np.diff(dose[NODES_M >= MONOTONE_FROM_M]) <= 1e-9).all()
+        np.testing.assert_allclose(make_monotone(dose), dose, atol=1e-9)
