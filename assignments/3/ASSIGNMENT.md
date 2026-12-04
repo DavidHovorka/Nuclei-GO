@@ -1,103 +1,103 @@
-# HackFJFI 2026 Task 3
+# HackFJFI 2026 – Úloha 3
 
-**Validating Synthetic CT Quality**
+**Ověření kvality syntetického CT**
 
-## Background
+## Úvod
 
-In radiotherapy, a **planning CT (pCT)** is the standard image used to plan a patient's treatment, since its Hounsfield Unit (HU) values are needed to calculate radiation dose. Recent AI methods can generate a **synthetic CT (sCT)** from other imaging, such as MRI, which could reduce the need for an extra CT scan. Before an sCT can be trusted, we have to check how closely it matches the real CT. **Your challenge is to build a Python tool that does this check automatically.**
+V radioterapii je **plánovací CT (pCT)** standardní snímek používaný k plánování léčby pacienta, protože jeho hodnoty v Hounsfieldových jednotkách (HU) jsou potřeba k výpočtu dávky záření. Novější metody AI dokážou vygenerovat **syntetické CT (sCT)** z jiných zobrazovacích metod, například z MRI, což by mohlo snížit potřebu dalšího CT vyšetření. Než lze sCT důvěřovat, musíme ověřit, jak dobře odpovídá skutečnému CT. **Vaším úkolem je vytvořit nástroj v Pythonu, který tuto kontrolu provede automaticky.**
 
-## Objective
+## Cíl
 
-Write a Python script that takes pairs of pCT and sCT images, focus on the region where the change is visible (disregard the unchanged areas – crop trem), and evaluates how similar they are, both **qualitatively** (visually) and **quantitatively** (with numbers).
+Napište skript v Pythonu, který vezme dvojice snímků pCT a sCT, zaměří se na oblast, kde je změna viditelná (nezměněné oblasti ignorujte – ořízněte je), a vyhodnotí, jak jsou si podobné, a to **kvalitativně** (vizuálně) i **kvantitativně** (čísly).
 
-## Input
+## Vstup
 
-You will be given **5 patient cases (image pairs)**. Each case consists of:
+Dostanete **5 pacientských případů (dvojic snímků)**. Každý případ obsahuje:
 
-- one pCT (the reference image)
-- one sCT (the generated image to be evaluated)
+- jedno pCT (referenční snímek)
+- jedno sCT (vygenerovaný snímek, který se má vyhodnotit)
 
-The two images of a pair will not necessarily be perfectly aligned.
+Oba snímky z dvojice nemusí být dokonale zarovnané.
 
-## Tasks
+## Úkoly
 
-### Rigid Image Registration (RIR)
+### Rigidní registrace obrazu (RIR)
 
-Align the sCT to the pCT using rigid registration (translation and rotation only, no deformation). Do the registration only for the region where the change is clearly visible and crop the rest, since we want to treat the shifted region, the match there is most important (the sCT images are already cropped, but crop them even more, do the same for the pCT). This ensures that any differences measured afterwards reflect image quality rather than patient positioning.
+Zarovnejte sCT na pCT pomocí rigidní registrace (pouze posun a rotace, žádná deformace). Registraci proveďte jen pro oblast, kde je změna jasně viditelná, a zbytek ořízněte, protože chceme ošetřovat posunutou oblast a shoda je nejdůležitější právě tam (snímky sCT jsou už oříznuté, ale ořízněte je ještě víc, a totéž udělejte s pCT). Díky tomu budou všechny následně měřené rozdíly odrážet kvalitu obrazu, nikoli polohu pacienta.
 
-You are free to choose your registration strategy, for example:
+Strategii registrace si můžete zvolit sami, například:
 
-- **Intensity-based** (optimising a similarity metric such as mutual information or mean squares)
-- **Center-of-image-based** (aligning the geometric centres or centres of mass of the images)
-- **Contour-based** (aligning the body outline or other structures)
+- **Založenou na intenzitě** (optimalizace metriky podobnosti, jako je vzájemná informace nebo střední kvadratická odchylka)
+- **Založenou na středu obrazu** (zarovnání geometrických středů nebo těžišť snímků)
+- **Založenou na konturách** (zarovnání obrysu těla nebo jiných struktur)
 
-Choose the approach you consider most appropriate and be ready to justify it. You may also combine strategies (e.g. a centre-based initialisation followed by an intensity-based refinement). The approach you choose is part of the evaluation.
+Zvolte přístup, který považujete za nejvhodnější, a buďte připraveni ho zdůvodnit. Strategie můžete i kombinovat (např. inicializace podle středu následovaná zpřesněním podle intenzity). Zvolený přístup je součástí hodnocení.
 
-### Qualitative Validation: HU Difference Map
+### Kvalitativní validace: mapa rozdílů HU
 
-Once the images are registered, subtract them voxel by voxel to produce an **HU difference image**:
+Po registraci snímky odečtěte voxel po voxelu a vytvořte **obraz rozdílů HU**:
 
 > *HU_difference = sCT − pCT*
 
-Visualise this map (for example, with a diverging colormap centred on zero) alongside the pCT and sCT, so a viewer can see where the sCT deviates and by how much.
+Tuto mapu zobrazte (například divergentní barevnou škálou se středem v nule) vedle pCT a sCT, aby bylo vidět, kde a o kolik se sCT odchyluje.
 
-### Quantitative Validation
+### Kvantitativní validace
 
-Compute the following for each patient:
+Pro každého pacienta spočítejte:
 
-- **HU statistics** of the difference image, such as Mean Absolute Error (MAE), Mean Error (bias), standard deviation, and optionally the full distribution (histogram).
-- **PSNR** (Peak Signal-to-Noise Ratio)
-- **SSIM** (Structural Similarity Index)
+- **Statistiky HU** obrazu rozdílů, například střední absolutní chybu (MAE), střední chybu (bias), směrodatnou odchylku a volitelně celé rozdělení (histogram).
+- **PSNR** (Peak Signal-to-Noise Ratio, špičkový poměr signálu k šumu)
+- **SSIM** (Structural Similarity Index, index strukturální podobnosti)
 
-Think carefully about the details: which region should be evaluated (the whole image or only the patient body, excluding the background air?), and which intensity range should be used for PSNR and SSIM? Justify your choices in your report.
+Pečlivě promyslete detaily: jaká oblast se má vyhodnocovat (celý snímek, nebo jen tělo pacienta bez okolního vzduchu?) a jaký rozsah intenzit použít pro PSNR a SSIM? Svá rozhodnutí ve zprávě zdůvodněte.
 
-### Clear Result Reporting
+### Srozumitelné výpisy výsledků
 
-Your script should print an understandable summary of the validation results for each sCT in the terminal (for example, the metrics per patient and an overall verdict on how well the sCT matches the pCT). A user who is not familiar with your code should be able to run it, read the output, and understand the quality of each sCT immediately.
+Skript by měl pro každé sCT vypsat do terminálu srozumitelné shrnutí výsledků validace (například metriky pro každého pacienta a celkový verdikt, jak dobře sCT odpovídá pCT). Uživatel, který váš kód nezná, by ho měl umět spustit, přečíst výstup a okamžitě pochopit kvalitu každého sCT.
 
-## Recommended Tools
+## Doporučené nástroje
 
-We recommend using the open-source software **3D Slicer** ([https://www.slicer.org](https://www.slicer.org)) to explore and visualise your data. It is useful for:
+K prozkoumání a vizualizaci dat doporučujeme open-source software **3D Slicer** ([https://www.slicer.org](https://www.slicer.org)). Hodí se k:
 
-- Inspecting the images and understanding the data before coding
-- Visually checking your registration results
-- Comparing your script's outputs (e.g. the difference map) with what you see in Slicer
+- prohlédnutí snímků a pochopení dat před psaním kódu,
+- vizuální kontrole výsledků registrace,
+- porovnání výstupů vašeho skriptu (např. mapy rozdílů) s tím, co vidíte ve Sliceru.
 
-Python libraries that may be helpful: NumPy, SimpleITK (or ITK-Elastix), scikit-image, Matplotlib, Pandas, and nibabel or pydicom depending on the image format.
+Užitečné knihovny Pythonu: NumPy, SimpleITK (nebo ITK-Elastix), scikit-image, Matplotlib, Pandas a nibabel nebo pydicom podle formátu snímků.
 
-## Deliverables
+## Výstupy
 
-1. **A well-documented Python script** that runs end-to-end on all patient pairs with a single command.
-2. **Qualitative output:** figures showing the pCT, registered sCT, and HU difference map for each patient.
-3. **Quantitative output:** a summary table (CSV or similar) with the HU statistics, PSNR, and SSIM for every patient, plus an average across patients.
-4. **A short write-up (1-2 pages)** explaining your methodology and design choices, interpreting your results (Which patient is best? Where are the largest errors? Do the metrics agree with what you see visually?), and discussing the limitations of your approach.
+1. **Dobře zdokumentovaný skript v Pythonu**, který jedním příkazem proběhne celý na všech dvojicích snímků.
+2. **Kvalitativní výstup:** obrázky s pCT, registrovaným sCT a mapou rozdílů HU pro každého pacienta.
+3. **Kvantitativní výstup:** souhrnná tabulka (CSV nebo podobná) se statistikami HU, PSNR a SSIM pro každého pacienta a průměrem přes všechny pacienty.
+4. **Krátká zpráva (1–2 strany)** vysvětlující metodiku a rozhodnutí, interpretaci výsledků (Který pacient je nejlepší? Kde jsou největší chyby? Odpovídají metriky tomu, co vidíte vizuálně?) a diskusi omezení vašeho přístupu.
 
-## Evaluation Criteria
+## Kritéria hodnocení
 
-The winning solution will be chosen based on the following criteria:
+Vítězné řešení bude vybráno podle následujících kritérií:
 
-| Criterion | What we look for |
+| Kritérium | Na co se díváme |
 | :-- | :-- |
-| **Correctness** | Registration, subtraction and metrics are implemented properly |
-| **Optimization** | The script is efficient and makes good use of resources (vectorised operations, no unnecessary computation, sensible memory usage) |
-| **Speed** | The script has a short total runtime on all patient pairs (execution time will be measured on the same machine for all teams) |
-| **Registration approach** | The choice and implementation of the registration method (intensity-based, center-of-image-based, contour-based, or a combination) and how well it is justified |
-| **User-friendliness** | The script is easy to run, and its printed output clearly communicates the validation results of each sCT |
-| **Code quality** | Readable, well-structured, commented, reproducible |
-| **Visualisation** | Clear and informative figures |
-| **Interpretation & critical thinking** | Sensible discussion of the results and their clinical meaning, justified choices (masking, intensity range), and awareness of limitations |
+| **Správnost** | Registrace, odečet a metriky jsou implementovány správně |
+| **Optimalizace** | Skript je efektivní a dobře využívá prostředky (vektorizované operace, žádné zbytečné výpočty, rozumné využití paměti) |
+| **Rychlost** | Skript má krátkou celkovou dobu běhu na všech dvojicích (doba běhu se měří na stejném stroji pro všechny týmy) |
+| **Přístup k registraci** | Volba a implementace registrační metody (založené na intenzitě, na středu obrazu, na konturách nebo kombinace) a jak dobře je zdůvodněna |
+| **Uživatelská přívětivost** | Skript se snadno spouští a jeho výpis jasně sděluje výsledky validace každého sCT |
+| **Kvalita kódu** | Čitelný, dobře strukturovaný, okomentovaný, reprodukovatelný |
+| **Vizualizace** | Jasné a informativní obrázky |
+| **Interpretace a kritické myšlení** | Rozumná diskuse výsledků a jejich klinického významu, zdůvodněná rozhodnutí (maskování, rozsah intenzit) a povědomí o omezeních |
 
-*Note: speed and optimization should not come at the expense of correctness. A fast script with poor registration or incorrect metrics will be penalised.*
+*Poznámka: rychlost a optimalizace by neměly jít na úkor správnosti. Rychlý skript se špatnou registrací nebo nesprávnými metrikami bude penalizován.*
 
-## Bonus Ideas (optional)
+## Bonusové nápady (volitelné)
 
-- Include extra metrics beyond the proposed ones for the validation.
-- Compare HU errors across tissue types (air, soft tissue, bone).
-- Evaluate how sensitive the metrics are to registration quality.
-- Automatically generate a summary report (PDF or HTML).
+- Přidejte k validaci další metriky nad rámec navržených.
+- Porovnejte chyby HU napříč typy tkání (vzduch, měkká tkáň, kost).
+- Vyhodnoťte, jak citlivé jsou metriky na kvalitu registrace.
+- Automaticky vygenerujte souhrnnou zprávu (PDF nebo HTML).
 
-## Final Note
+## Závěrem
 
-There is no single "correct" answer. A good solution is technically sound, fast, easy to use, clearly explained, and shows that you understand *why* each step matters for clinical use.
+Neexistuje jediná „správná“ odpověď. Dobré řešení je technicky v pořádku, rychlé, snadno použitelné, jasně vysvětlené a ukazuje, že rozumíte, *proč* je každý krok důležitý pro klinické použití.
 
-**Good luck, and have fun!**
+**Hodně štěstí a užijte si to!**
