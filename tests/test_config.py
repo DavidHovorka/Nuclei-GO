@@ -22,7 +22,9 @@ def test_levels_are_sorted_and_deduplicated(tmp_path):
     [
         ({}, "missing section 'input'"),
         ({"input": {"csv": "a.csv"}, "extra": 1}, "unknown top-level"),
-        ({"input": {"csv": "a.csv", "typo": 1}}, "unknown keys in 'input'"),
+        ({"input": {"csv": "a.csv", "typo": 1}}, "unknown key in 'input'"),
+        ({"input": {"csv": "a.csv", "crs": "EPSG:999999"}}, "not a valid"),
+        ({"input": {"csv": "a.csv", "crs": "EPSG:4326"}}, "projected"),
         ({"input": {"csv": ""}}, "input.csv"),
         ({"input": {"csv": "a.csv"}, "dose": {"source": "grid"}}, "dose.source"),
         ({"input": {"csv": "a.csv"}, "dose": {"source": "geotiff"}}, "input.geotiff"),
@@ -60,3 +62,10 @@ def test_yaml_nan_and_inf_are_rejected(tmp_path):
     path.write_text("input: {csv: a.csv}\nisolines: {levels_uSv_h: [1, .nan]}\ndose: {smoothing_sigma_m: .inf}\n")
     with pytest.raises(ConfigError, match="finite"):
         load_config(path)
+
+
+def test_unknown_keys_and_crs_values_are_not_echoed(tmp_path):
+    for raw in ({"input": {"csv": "a.csv", "private-key-name": 1}}, {"input": {"csv": "a.csv", "crs": "secret-crs"}}):
+        with pytest.raises(ConfigError) as info:
+            parse_config(raw, tmp_path)
+        assert "private" not in str(info.value) and "secret" not in str(info.value)

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import errno
 import sys
 from pathlib import Path
 
@@ -16,12 +17,26 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="hotspots", description="Analyse a gamma survey dataset.")
     parser.add_argument("--config", type=Path, default=Path("config.yaml"), help="YAML configuration file")
     parser.add_argument("--steps", nargs="+", choices=list(STEPS), help="run only these steps (default: all)")
+    parser.add_argument("--debug", action="store_true", help="show full tracebacks (may include paths and values)")
     parser.add_argument("--version", action="version", version=f"hotspots {__version__}")
     args = parser.parse_args(argv)
     try:
         config = load_config(args.config)
         run(config, args.steps)
     except (ConfigError, DatasetError) as exc:
+        # These messages are written to name keys and columns only, never paths or data values.
         print(f"error: {exc}", file=sys.stderr)
         return 2
+    except OSError as exc:
+        if args.debug:
+            raise
+        reason = errno.errorcode.get(exc.errno, "unknown") if exc.errno else "unknown"
+        print(f"error: could not read or write a file ({type(exc).__name__}, {reason})", file=sys.stderr)
+        return 2
+    except Exception as exc:
+        # Library messages can quote paths or raw values, so only the exception type is shown by default.
+        if args.debug:
+            raise
+        print(f"error: unexpected {type(exc).__name__}; run with --debug for details", file=sys.stderr)
+        return 1
     return 0

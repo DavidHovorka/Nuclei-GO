@@ -8,6 +8,8 @@ from pathlib import Path
 from typing import Any
 
 import yaml
+from pyproj import CRS
+from pyproj.exceptions import CRSError
 
 DOSE_SOURCES = ("csv", "geotiff")
 
@@ -65,9 +67,8 @@ def _section(raw: dict[str, Any], key: str, allowed: set[str], required: bool = 
         return {}
     if not isinstance(value, dict):
         raise ConfigError(f"section '{key}' must be a mapping")
-    unknown = set(value) - allowed
-    if unknown:
-        raise ConfigError(f"unknown keys in '{key}': {', '.join(sorted(unknown))}")
+    if set(value) - allowed:
+        raise ConfigError(f"unknown key in '{key}'; allowed keys: {', '.join(sorted(allowed))}")
     return value
 
 
@@ -87,13 +88,24 @@ def _name(section: str, key: str, value: Any, required: bool) -> str | None:
     return value
 
 
+def _crs(value: Any) -> str:
+    name = _name("input", "crs", value, required=True)
+    try:
+        crs = CRS.from_user_input(name)
+    except CRSError as exc:
+        raise ConfigError("'input.crs' is not a valid coordinate reference system") from exc
+    if not crs.is_projected:
+        raise ConfigError("'input.crs' must be a projected system with coordinates in metres")
+    return name
+
+
 def parse_config(raw: Any, base_dir: Path) -> Config:
     """Validate a parsed YAML document. Relative paths are resolved against ``base_dir``."""
     if not isinstance(raw, dict):
         raise ConfigError("configuration must be a mapping")
-    unknown = set(raw) - {"input", "output_dir", "spectrum", "dose", "isolines"}
-    if unknown:
-        raise ConfigError(f"unknown top-level keys: {', '.join(sorted(unknown))}")
+    top_level = {"input", "output_dir", "spectrum", "dose", "isolines"}
+    if set(raw) - top_level:
+        raise ConfigError(f"unknown top-level key; allowed keys: {', '.join(sorted(top_level))}")
 
     inp = _section(raw, "input", {"archive", "csv", "geotiff", "crs"}, required=True)
     archive = _name("input", "archive", inp.get("archive"), required=False)
@@ -102,7 +114,7 @@ def parse_config(raw: Any, base_dir: Path) -> Config:
         geotiff=_name("input", "geotiff", inp.get("geotiff"), required=False),
         archive=base_dir / archive if archive else None,
         base_dir=base_dir,
-        crs=_name("input", "crs", inp.get("crs", "EPSG:3045"), required=True),
+        crs=_crs(inp.get("crs", "EPSG:3045")),
     )
 
     output_dir = _name("output_dir", "output_dir", raw.get("output_dir", "results"), required=True)
