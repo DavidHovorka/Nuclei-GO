@@ -72,12 +72,15 @@ class SummarySpectra:
     count_quantum: int
 
 
-def summary_spectra(grid: SurveyGrid, config: Config, reference: SpectralReference) -> SummarySpectra:
-    valid = grid.valid & np.isfinite(grid.dose_usv_h)
+def summary_spectra(
+    grid: SurveyGrid, config: Config, reference: SpectralReference, dose_usv_h: np.ndarray | None = None
+) -> SummarySpectra:
+    dose_field = grid.dose_usv_h if dose_usv_h is None else dose_usv_h
+    valid = grid.valid & np.isfinite(dose_field)
     total = grid.counts[grid.valid].sum(axis=0).astype(float)
     hot_mask = np.zeros(grid.shape, dtype=bool)
     if valid.any():
-        hot_mask = valid & (grid.dose_usv_h >= np.quantile(grid.dose_usv_h[valid], config.spectra.hot_quantile))
+        hot_mask = valid & (dose_field >= np.quantile(dose_field[valid], config.spectra.hot_quantile))
     n_hot, n_cold = int(hot_mask.sum()), int(reference.cold.sum())
     hot = grid.counts[hot_mask].sum(axis=0) / max(n_hot, 1)
     cold = grid.counts[reference.cold].sum(axis=0) / max(n_cold, 1)
@@ -229,11 +232,11 @@ def render_summary(
     counts = np.where(summary.total > 0, summary.total, np.nan)
     _shade_windows(ax, config)
     ax.plot(centres[shown], counts[shown], color=TEXT_COLOR, linewidth=0.8)
-    ax.set_yscale("log")
-    ax.set_xlim(0, limit)
     positive = summary.total[shown & (summary.total > 0)]
     if positive.size:
+        ax.set_yscale("log")
         ax.set_ylim(max(positive.min() * 0.5, 0.5), positive.max() * 30)
+    ax.set_xlim(0, limit)
     ax.set_xlabel("Energy (keV)", color=TEXT_COLOR)
     ax.set_ylabel(f"Counts per {config.spectrum.channel_width_kev:g} keV channel, all points")
     ax.set_title(
@@ -288,13 +291,18 @@ def render_hot_cold(path: Path, summary: SummarySpectra, config: Config) -> None
         (summary.hot, f"hot: highest {hot_q} % of dose rate ({summary.n_hot} points)", PALETTE[7]),
         (summary.cold, f"cold: lowest {cold_q} % of dose rate ({summary.n_cold} points)", PALETTE[0]),
     )
+    has_positive = False
     for values, label, color in series:
-        ax.plot(centres[shown], np.where(values > 0, values * rate, np.nan)[shown], color=color, lw=0.9, label=label)
+        plotted = np.where(values > 0, values * rate, np.nan)[shown]
+        if np.isfinite(plotted).any():
+            has_positive = True
+        ax.plot(centres[shown], plotted, color=color, lw=0.9, label=label)
     for index, nuclide in enumerate(config.nuclides):
         for line in nuclide.lines_kev:
             if line <= limit:
                 ax.axvline(line, color=nuclide_color(index), linewidth=0.8, linestyle=":")
-    ax.set_yscale("log")
+    if has_positive:
+        ax.set_yscale("log")
     ax.set_xlim(0, limit)
     ax.set_xlabel("Energy (keV)")
     ax.set_ylabel("Mean count rate per channel and point (cps)")
@@ -402,10 +410,13 @@ def render_fits(path: Path, plots: list[FitPlot]) -> None:
 # ---------------------------------------------------------------------------------------------------- anomaly check
 
 
-def dose_anomaly(grid: SurveyGrid, config: Config, rates: dict[str, Any]) -> dict[str, Any] | None:
+def dose_anomaly(
+    grid: SurveyGrid, config: Config, rates: dict[str, Any], dose_usv_h: np.ndarray | None = None
+) -> dict[str, Any] | None:
     """Compare the dose maximum with its surroundings: a point-like dose peak without a matching rise of the total
     count rate is reported, with the strongest net signal at that place and how broad that signal is."""
-    dose = np.where(grid.valid, grid.dose_usv_h, np.nan)
+    dose_field = grid.dose_usv_h if dose_usv_h is None else dose_usv_h
+    dose = np.where(grid.valid, dose_field, np.nan)
     if not np.isfinite(dose).any():
         return None
     row, col = np.unravel_index(int(np.nanargmax(dose)), dose.shape)
@@ -428,10 +439,17 @@ def dose_anomaly(grid: SurveyGrid, config: Config, rates: dict[str, Any]) -> dic
         rise = (centre - around) / noise
         if strongest is None or rise > best_rise:
             strongest, best_rise, net_max, net_ring = name, rise, centre - baseline, around - baseline
-    dose_ratio = float(dose[row, col]) / dose_ring if dose_ring > 0 else math.inf
-    cps_change = abs(cps_max / cps_ring - 1) if cps_ring > 0 else math.inf
+    dose_max = float(dose[row, col])
+    dose_ratio = dose_max / dose_ring if (dose_max > 0 and dose_ring > 0) else math.nan
+    cps_change = abs(cps_max / cps_ring - 1) if cps_ring > 0 else math.nan
+    anomalous = bool(
+        math.isfinite(dose_ratio)
+        and math.isfinite(cps_change)
+        and dose_ratio >= ANOMALY_DOSE_RATIO
+        and cps_change < ANOMALY_CPS_CHANGE
+    )
     return {
-        "dose_max_uSv_h": round(float(dose[row, col]), 3),
+        "dose_max_uSv_h": round(dose_max, 3),
         "easting": round(float(grid.easting[col]), 2),
         "northing": round(float(grid.northing[row]), 2),
         "ring_m": ANOMALY_RING_M,
@@ -443,7 +461,7 @@ def dose_anomaly(grid: SurveyGrid, config: Config, rates: dict[str, Any]) -> dic
         "strongest_nuclide": strongest,
         "net_cps_max": round(net_max, 3),
         "net_cps_ring": round(net_ring, 3),
-        "anomalous": bool(dose_ratio >= ANOMALY_DOSE_RATIO and cps_change < ANOMALY_CPS_CHANGE),
+        "anomalous": anomalous,
     }
 
 
@@ -537,17 +555,22 @@ def nuclides_markdown(
     grid: SurveyGrid,
 ) -> str:
     t = _load_text()
-    threshold = _fmt(config.spectra.detection_z, 0)
+    threshold = _fmt(config.spectra.detection_z, 1).removesuffix(",0")
     rows_n, cols_n = grid.shape
+    sx = _fmt(grid.step_m[0], 2).removesuffix(",00")
+    sy = _fmt(grid.step_m[1], 2).removesuffix(",00")
+    step = f"{sx} × {sy}" if abs(grid.step_m[0] - grid.step_m[1]) > 1e-6 else sx
+    hours_val = summary.n_points * config.spectrum.live_time_s / 3600
+    hours = _fmt(hours_val, 1).removesuffix(",0") if hours_val < 10 else _fmt(hours_val, 0)
     out = [t["title"], "", t["intro"], ""]
     out += [
         t["dataset"].format(
             points=summary.n_points,
             live_time=_fmt(config.spectrum.live_time_s, 0),
-            hours=_fmt(summary.n_points * config.spectrum.live_time_s / 3600, 0),
+            hours=hours,
             cols=cols_n,
             rows=rows_n,
-            step=_fmt(grid.step_m[0], 2).removesuffix(",00"),
+            step=step,
             quantum=summary.count_quantum,
         ),
         "",

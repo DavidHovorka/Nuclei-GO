@@ -76,6 +76,9 @@ def test_linear_continuum_is_removed_exactly():
     window = EnergyWindow(peak=(615, 711), left=(510, 546), right=(729, 765))
     expected = _spectrum(peak_area=0.0)
     assert window_net(expected, EDGES, [window]).net == pytest.approx(0.0, abs=1e-9)
+    # Even when window boundaries do not fall on channel edges, using selected channel centres keeps subtraction exact.
+    misaligned = EnergyWindow(peak=(616, 711), left=(511, 546), right=(729, 764))
+    assert window_net(expected, EDGES, [misaligned]).net == pytest.approx(0.0, abs=1e-9)
     with_peak = _spectrum(peak_area=2000.0)
     inside = window_net(with_peak, EDGES, [window]).net
     assert 0.95 * 2000 < inside < 2000  # most of the peak area is inside +-1 FWHM; the bands see only its tails

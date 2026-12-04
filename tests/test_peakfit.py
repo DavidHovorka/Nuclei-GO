@@ -33,11 +33,14 @@ def test_fit_group_recovers_area_and_shift_of_single_line():
 
 
 def test_fit_group_handles_blended_line_group():
-    # Ir-192 296/308/316 keV lines blend into one NaI peak.
+    # Ir-192 296/308/316 keV lines blend into one NaI peak with nuclear branching ratios.
     lines = (296.0, 308.5, 316.5)
     group = LineGroup(lines, (205.0, 410.0))
     true_area = 6000.0
-    peak = sum((true_area / len(lines)) * gaussian_counts(EDGES, e, fwhm_kev(e, SPECTRUM.fwhm_662_rel)) for e in lines)
+    peak = sum(
+        (true_area * w) * gaussian_counts(EDGES, e, fwhm_kev(e, SPECTRUM.fwhm_662_rel))
+        for e, w in zip(lines, group.weights, strict=True)
+    )
     continuum = 500.0 + 0.3 * (CENTRES - 300.0) + 0.002 * (CENTRES - 300.0) ** 2
     spectrum = continuum + peak
     variance = 6.0 * np.clip(spectrum, 1.0, None)
@@ -46,6 +49,44 @@ def test_fit_group_handles_blended_line_group():
     assert fit is not None
     assert fit.area == pytest.approx(true_area, rel=0.05)
     assert fit.z > 10
+
+
+def test_fit_group_co57_uses_realistic_branching_ratio():
+    # Co-57 122.1 keV (~85.6%) dominates 136.5 keV (~10.7%); centroid sits near 123.7 keV, not 129.3 keV.
+    lines = (122.1, 136.5)
+    group = LineGroup(lines, (65.0, 200.0))
+    assert group.energy_kev == pytest.approx(123.7, abs=0.2)
+    true_area = 10000.0
+    peak = sum(
+        (true_area * w) * gaussian_counts(EDGES, e, fwhm_kev(e, SPECTRUM.fwhm_662_rel))
+        for e, w in zip(lines, group.weights, strict=True)
+    )
+    continuum = 300.0 + 0.2 * (CENTRES - 130.0)
+    spectrum = continuum + peak
+    variance = 6.0 * np.clip(spectrum, 1.0, None)
+
+    fit = fit_group(spectrum, variance, EDGES, group, SPECTRUM.fwhm_662_rel)
+    assert fit is not None
+    assert fit.area == pytest.approx(true_area, rel=0.05)
+    assert fit.chi2_dof < 0.01
+    assert fit.order == 2
+
+
+def test_shifted_peak_keeps_minimal_continuum_order_on_flat_background():
+    group = LineGroup((661.7,), (510.0, 795.0))
+    fwhm = fwhm_kev(661.7, SPECTRUM.fwhm_662_rel)
+    spectrum = 100.0 + 50000.0 * gaussian_counts(EDGES, 667.0, fwhm)
+    variance = 6.0 * np.clip(spectrum, 1.0, None)
+    fit = fit_group(spectrum, variance, EDGES, group, SPECTRUM.fwhm_662_rel)
+    assert fit is not None
+    assert fit.order == 2
+
+
+def test_nuisance_lines_merges_near_coincident_candidates():
+    group = LineGroup((351.9,), (200.0, 460.0))
+    kept = nuisance_lines(group, [295.2, 296.0, 308.5], SPECTRUM.fwhm_662_rel, separation_fwhm=1.0)
+    # 295.2, 296.0 and 308.5 are within half a FWHM of each other -> merged into a single nuisance line.
+    assert len(kept) == 1
 
 
 def test_curved_continuum_without_peak_does_not_create_false_signal():
