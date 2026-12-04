@@ -11,6 +11,7 @@ import warnings
 from collections.abc import Callable
 from contextlib import contextmanager
 from pathlib import Path
+from typing import NoReturn
 
 from synthgen.dataset import CSV_NAME, TIF_NAME, load_dataset
 from synthgen.errors import SynthgenError, describe_nuclides, is_nuclide_name
@@ -128,8 +129,15 @@ def _cmd_validate(args: argparse.Namespace) -> int:
     return 0
 
 
+class SafeArgumentParser(argparse.ArgumentParser):
+    """Argument parser whose errors do not repeat the offending arguments, which may be paths."""
+
+    def error(self, message: str) -> NoReturn:
+        self.exit(2, f"error: invalid command-line arguments; see {self.prog} --help.\n")
+
+
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="python -m synthgen", description=__doc__)
+    parser = SafeArgumentParser(prog="python -m synthgen", description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
 
     learn = sub.add_parser("learn", help="learn a kernel model from the reference dataset")
@@ -183,6 +191,9 @@ def run_safely(command: Callable[[], int]) -> int:
         warnings.showwarning = _show_warning
         try:
             return command()
+        except KeyboardInterrupt:
+            print("error: interrupted.", file=sys.stderr)
+            return 130
         except SynthgenError as exc:
             print(f"error: {exc}", file=sys.stderr)
         except OSError as exc:
