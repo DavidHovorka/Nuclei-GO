@@ -232,3 +232,6 @@ Complete_dose_map.tif
 /readme.txt
 /assignments/4/readme.txt
 Dataset/
+
+# Generated synthetic datasets
+/synthetic/output/
