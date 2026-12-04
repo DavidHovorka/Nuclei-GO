@@ -19,4 +19,6 @@
 ## Instruction files
 
 - Keep `AGENTS.md` and `CLAUDE.md` tracked in Git. Do not ignore them.
+- Keep both files byte-for-byte identical. Apply every instruction change to both files in the same commit.
+- Run `cmp AGENTS.md CLAUDE.md` before committing, pushing, or merging. Resolve any mismatch before proceeding; the GitHub Actions consistency check must pass.
 - Before pushing changes to either instruction file, show the user the full proposed contents and wait for approval to push.
