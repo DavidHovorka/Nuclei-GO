@@ -203,3 +203,48 @@ def test_provided_dataset_context_and_verdicts():
     }
     assert all(v.method == "auto" for v in verdicts.values())
     json.dumps([v.details for v in verdicts.values()], allow_nan=False)
+
+
+@pytest.fixture(scope="module")
+def provided_maps(tmp_path_factory):
+    from hotspots.config import OverviewConfig
+
+    out = tmp_path_factory.mktemp("maps")
+    base = load_config(ROOT / "config.yaml")
+    cfg = dataclasses.replace(base, output_dir=out, overview=OverviewConfig(basemap=None))
+    ctx = run(cfg, ["maps", "export"], log=lambda _: None)
+    return out, ctx
+
+
+def _top_level_centroids(path):
+    doc = json.loads(path.read_text())
+    feature = doc["features"][-1]
+    to_projected = Transformer.from_crs("EPSG:4326", "EPSG:3045", always_xy=True)
+    centres = []
+    for polygon in feature["geometry"]["coordinates"]:
+        ring = polygon[0][:-1]
+        lon = sum(p[0] for p in ring) / len(ring)
+        lat = sum(p[1] for p in ring) / len(ring)
+        east, north = to_projected.transform(lon, lat)
+        centres.append((east - 458128.0275, north - 5549483.632))
+    return sorted(centres)
+
+
+def test_provided_dataset_nuclide_hotspots(provided_maps):
+    out, _ = provided_maps
+    cs = _top_level_centroids(out / "maps" / "Cs-137_cps.geojson")
+    assert len(cs) == 2
+    np.testing.assert_allclose(cs, [(36.0, 30.0), (61.0, 27.0)], atol=1.5)
+    (co,) = _top_level_centroids(out / "maps" / "Co-60_cps.geojson")
+    np.testing.assert_allclose(co, (50.0, 50.0), atol=1.5)
+    for absent in ("Co-57", "Ir-192"):  # no contours, but the map and its verdict are there
+        doc = json.loads((out / "maps" / f"{absent}_cps.geojson").read_text())
+        assert doc["features"] == [] and doc["metadata"]["present"] is False
+        assert (out / "maps" / f"{absent}_cps.tif").is_file()
+
+
+def test_provided_dataset_ir192_offset_is_removed(provided_maps):
+    _, ctx = provided_maps
+    ir = next(m for m in ctx.summary["maps"] if m.name == "Ir-192")
+    assert -1.5 < ir.baseline_cps < -1.0
+    assert ir.max_excess_cps < ir.levels[0]
