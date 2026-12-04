@@ -6,10 +6,10 @@ Data: 10201 měřicích bodů × 180 s, celkem 510 h měření; mřížka 101 ×
 
 | Radionuklid | Verdikt | Rozhodnutí | Skóre | Mapa (σ) | Spektrum (σ) | Místo nejsilnějšího signálu (E, N) | Čistá četnost |
 | --- | --- | --- | ---: | ---: | ---: | --- | ---: |
-| Cs-137 | **přítomen** | automaticky | 264 | 1299 | 264 | 458164, 5549515 | 3601 cps |
-| Co-60 | **přítomen** | automaticky | 59,7 | 60,4 | 59,7 | 458178, 5549534 | 9,24 cps |
+| Cs-137 | **přítomen** | automaticky | 264 | 1863 | 264 | 458164, 5549515 | 3601 cps |
+| Co-60 | **přítomen** | automaticky | 60,5 | 60,5 | 67,9 | 458178, 5549534 | 9,24 cps |
 | Co-57 | nepřítomen | automaticky | 3,4 | 3,4 | 4,0 | 458227, 5549485 | 1,49 cps |
-| Ir-192 | nepřítomen | automaticky | 3,2 | 4,9 | 3,2 | 458152, 5549581 | 0,67 cps |
+| Ir-192 | nepřítomen | automaticky | 3,0 | 4,1 | 3,0 | 458164, 5549584 | 0,72 cps |
 
 ## Postup vyhodnocení
 
@@ -45,7 +45,7 @@ Prahy jsme ověřili na syntetických datech z generátoru `synthgen` (scénář
 
 Linie 662 keV; okna píku 615–711 keV.
 
-Přítomen. Nejsilnější signál je v bodě E = 458164, N = 5549515 (souřadnice v EPSG:3045): přebytek 3601 cps nad pozadím mapy, významnost mapy 1299 σ, ve spektru 264 σ.
+Přítomen. Nejsilnější signál je v bodě E = 458164, N = 5549515 (souřadnice v EPSG:3045): přebytek 3601 cps nad pozadím mapy, významnost mapy 1863 σ, ve spektru 264 σ.
 
 - skupina 662 keV: fitovaná poloha 667 keV, čistá četnost 3829 cps, 264 σ, χ²/dof 54,82
 
@@ -53,9 +53,9 @@ Přítomen. Nejsilnější signál je v bodě E = 458164, N = 5549515 (souřadni
 
 Linie 1173; 1332 keV; okna píku 1110–1236; 1269–1395 keV.
 
-Přítomen. Nejsilnější signál je v bodě E = 458178, N = 5549534 (souřadnice v EPSG:3045): přebytek 9,24 cps nad pozadím mapy, významnost mapy 60,4 σ, ve spektru 59,7 σ.
+Přítomen. Nejsilnější signál je v bodě E = 458178, N = 5549534 (souřadnice v EPSG:3045): přebytek 9,24 cps nad pozadím mapy, významnost mapy 60,5 σ, ve spektru 67,9 σ.
 
-- skupina 1173 keV: fitovaná poloha 1171 keV, čistá četnost 5,54 cps, 42,2 σ, χ²/dof 0,95
+- skupina 1173 keV: fitovaná poloha 1171 keV, čistá četnost 5,22 cps, 48,0 σ, χ²/dof 1,11
 - skupina 1332 keV: fitovaná poloha 1327 keV, čistá četnost 5,00 cps, 55,9 σ, χ²/dof 1,06
 
 ### Co-57
@@ -64,15 +64,15 @@ Linie 122; 136 keV; okna píku 108–147 keV.
 
 Nepřítomen. Mapa ani spektrum nemají významný signál: nejlepší místo (E = 458227, N = 5549485) má v mapě 3,4 σ a ve spektru 4,0 σ (práh 5 σ), což odpovídá šumu.
 
-- skupina 122; 136 keV: fitovaná poloha 128 keV, čistá četnost 1,75 cps, 4,0 σ, χ²/dof 0,92
+- skupina 122; 136 keV: fitovaná poloha 122 keV, čistá četnost 1,45 cps, 4,0 σ, χ²/dof 0,90
 
 ### Ir-192
 
 Linie 296; 308; 316; 468 keV; okna píku 285–333 keV.
 
-Nepřítomen. Mapa ani spektrum nemají významný signál: nejlepší místo (E = 458152, N = 5549581) má v mapě 4,9 σ a ve spektru 3,2 σ (práh 5 σ), což odpovídá šumu.
+Nepřítomen. Mapa ani spektrum nemají významný signál: nejlepší místo (E = 458164, N = 5549584) má v mapě 4,1 σ a ve spektru 3,0 σ (práh 5 σ), což odpovídá šumu.
 
-- skupina 296; 308; 316 keV: fitovaná poloha 304 keV, čistá četnost 0,59 cps, 3,2 σ, χ²/dof 1,19
+- skupina 296; 308; 316 keV: fitovaná poloha 310 keV, čistá četnost 0,65 cps, 3,0 σ, χ²/dof 1,04
 
 ## Píky identifikované v sumárním spektru
 
