@@ -1,6 +1,7 @@
 import numpy as np
 import pytest
 
+from synthgen.dataset import Dataset
 from synthgen.model import (
     MONOTONE_BAND_CHANNELS,
     MONOTONE_FROM_M,
@@ -10,7 +11,9 @@ from synthgen.model import (
     PlacedSource,
     decreasing_fit,
     estimate_count_scale,
+    fit_kernels,
     make_monotone,
+    model_from_coefficients,
     radial_basis,
 )
 
@@ -50,7 +53,7 @@ def test_make_monotone_works_per_energy_band():
     bumped = int(np.searchsorted(NODES_M, 10))
     kernel[bumped, :MONOTONE_BAND_CHANNELS] *= 3  # Noise bump in the first band only.
     fixed = make_monotone(kernel)
-    np.testing.assert_array_equal(fixed[:, MONOTONE_BAND_CHANNELS:], kernel[:, MONOTONE_BAND_CHANNELS:])
+    np.testing.assert_allclose(fixed[:, MONOTONE_BAND_CHANNELS:], kernel[:, MONOTONE_BAND_CHANNELS:], rtol=1e-12)
     first = fixed[:, :MONOTONE_BAND_CHANNELS].sum(axis=1)
     assert (np.diff(first[NODES_M >= MONOTONE_FROM_M]) <= 1e-12).all()
 
@@ -68,6 +71,46 @@ def test_make_monotone_is_bounded_for_mixed_sign_noise():
     assert (np.diff(fixed.sum(axis=1)[NODES_M >= MONOTONE_FROM_M]) <= 1e-9).all()
 
 
+def test_make_monotone_output_is_non_negative():
+    rng = np.random.default_rng(2)
+    kernel = rng.normal(5, 20, size=(len(NODES_M), 3 * MONOTONE_BAND_CHANNELS))
+    fixed = make_monotone(kernel)
+    assert (fixed >= 0).all()
+    for start in range(0, fixed.shape[1], MONOTONE_BAND_CHANNELS):
+        totals = fixed[:, start : start + MONOTONE_BAND_CHANNELS].sum(axis=1)
+        assert (np.diff(totals[NODES_M >= MONOTONE_FROM_M]) <= 1e-9).all()
+
+
+def test_make_monotone_fills_a_leading_empty_node():
+    # Regression: a zero node before the first non-zero one kept total 0 instead of the fitted value.
+    kernel = np.zeros((len(NODES_M), MONOTONE_BAND_CHANNELS))
+    first_far = int(np.argmax(NODES_M >= MONOTONE_FROM_M))
+    kernel[first_far + 1, 0] = 2.0
+    totals = make_monotone(kernel).sum(axis=1)
+    assert totals[first_far] == pytest.approx(1.0) and totals[first_far + 1] == pytest.approx(1.0)
+
+
+def test_fit_ties_weak_nodes_instead_of_dropping_them():
+    # Regression: dropping weakly supported nodes left their observations to bias the background.
+    angles = np.linspace(0, 2 * np.pi, 8, endpoint=False)
+    radii = [r for r in NODES_M if r >= 1] + [25.0, 30.0, 40.0]
+    e = [0.0, 0.5] + [r * np.cos(a) for r in radii for a in angles]
+    n = [0.0, 0.0] + [r * np.sin(a) for r in radii for a in angles]
+    e, n = np.array(e), np.array(n)
+    kernel_nodes = 100.0 / (1 + np.maximum(NODES_M, 1.0) ** 2)  # Inner nodes equal the 1 m node.
+    background = 10.0
+    profile = radial_basis(np.hypot(e, n)) @ kernel_nodes
+    spectra = background + np.outer(profile, [1.0, 2.0, 3.0, 4.0])
+    dose = 0.1 + profile / 50
+    dataset = Dataset(e=e, n=n, z=np.full(len(e), 1.05), h10_sv_h=dose * 1e-6, spectra=spectra, raster=None, sha256="")
+    source = [PlacedSource("Cs-137", 0.0, 0.0)]
+    model = model_from_coefficients(*fit_kernels(dataset, source), 1, 0.0)
+    np.testing.assert_allclose(model.background_spectrum, background, rtol=1e-9)
+    mean, fitted_dose, _ = model.expected(e, n, source)
+    np.testing.assert_allclose(mean, spectra, rtol=1e-9)
+    np.testing.assert_allclose(fitted_dose, dose, rtol=1e-9)
+
+
 def test_make_monotone_removes_bumps_and_keeps_shape():
     totals = np.array([10, 12, 9, 8, 8.5, 7, 7.2, 6, 5, 4, 3, 3.1, 2, 1.5, 1.4, 1.6, 1.0])
     shape = np.linspace(1, 2, 8)
@@ -76,7 +119,7 @@ def test_make_monotone_removes_bumps_and_keeps_shape():
     fixed_totals = fixed.sum(axis=1)
     beyond = NODES_M >= MONOTONE_FROM_M
     assert (np.diff(fixed_totals[beyond]) <= 1e-12).all()
-    np.testing.assert_array_equal(fixed[NODES_M < MONOTONE_FROM_M], kernel[NODES_M < MONOTONE_FROM_M])
+    np.testing.assert_allclose(fixed[NODES_M < MONOTONE_FROM_M], kernel[NODES_M < MONOTONE_FROM_M], rtol=1e-12)
     for row in fixed:
         np.testing.assert_allclose(row / row.sum(), shape / shape.sum())
     np.testing.assert_allclose(make_monotone(totals), fixed_totals)

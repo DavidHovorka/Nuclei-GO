@@ -70,36 +70,45 @@ def decreasing_fit(values: np.ndarray) -> np.ndarray:
     return np.concatenate([np.full(int(c), s / c) for s, c in blocks])
 
 
+def _band_targets(totals: np.ndarray) -> np.ndarray:
+    """Non-negative target totals: own total inside MONOTONE_FROM_M, a non-increasing fit beyond."""
+    far = NODES_M >= MONOTONE_FROM_M
+    targets = np.clip(totals, 0, None)
+    targets[far] = np.clip(decreasing_fit(totals[far]), 0, None)
+    return targets
+
+
 def make_monotone(kernel: np.ndarray) -> np.ndarray:
-    """Make the kernel non-increasing with distance beyond MONOTONE_FROM_M.
+    """Return a non-negative kernel that never increases with distance beyond MONOTONE_FROM_M.
 
     Dose kernels (nodes,) are fitted directly. Spectral kernels (nodes x channels)
     are handled per energy band of MONOTONE_BAND_CHANNELS channels: the band total
-    is fitted and the change is spread over the band's channels in proportion to
-    their magnitude. For all-positive bands that is plain rescaling, which keeps
-    the spectral shape; unlike rescaling it stays bounded when noisy channels of
-    mixed sign nearly cancel. Fitting per band stops noise in one energy region
-    (for example scatter from other sources) from distorting photopeaks elsewhere.
-    Channels that are exactly zero (empty in every reference spectrum) stay zero;
-    an all-zero node borrows the channel weights of the nearest inner node.
-    Fitted totals are clipped at zero, which keeps them non-increasing.
+    of every node is replaced by its target (see _band_targets) and spread over
+    the node's positive channels in proportion to their values. For all-positive
+    bands that is plain rescaling, which keeps the spectral shape. Negative noise
+    channels become zero, so the summed mean never needs clipping and the band
+    totals, and therefore the total count rate, are exactly as fitted. A node with
+    no positive channel in a band uses the channel pattern of the nearest node
+    that has one. Channels that are zero at every node (empty in every reference
+    spectrum) stay zero. Fitting per band stops noise in one energy region (for
+    example scatter from other sources) from distorting photopeaks elsewhere.
     """
     out = np.array(kernel, dtype=float, copy=True)
-    far = NODES_M >= MONOTONE_FROM_M
     if out.ndim == 1:
-        out[far] = np.clip(decreasing_fit(out[far]), 0, None)
-        return out
+        return _band_targets(out)
     for start in range(0, out.shape[1], MONOTONE_BAND_CHANNELS):
-        band = out[far, start : start + MONOTONE_BAND_CHANNELS]
-        delta = np.clip(decreasing_fit(band.sum(axis=1)), 0, None) - band.sum(axis=1)
-        weights = None
+        band = out[:, start : start + MONOTONE_BAND_CHANNELS]
+        targets = _band_targets(band.sum(axis=1))
+        positive = np.clip(band, 0, None)
+        weight_sums = positive.sum(axis=1)
+        has_pattern = np.nonzero(weight_sums > 0)[0]
+        new_band = np.zeros_like(band)
         for i in range(len(band)):
-            magnitude = np.abs(band[i])
-            if magnitude.sum() > 0:
-                weights = magnitude / magnitude.sum()
-            if weights is not None:
-                band[i] += delta[i] * weights
-        out[far, start : start + MONOTONE_BAND_CHANNELS] = band
+            if targets[i] <= 0 or len(has_pattern) == 0:
+                continue
+            j = i if weight_sums[i] > 0 else has_pattern[np.argmin(np.abs(NODES_M[has_pattern] - NODES_M[i]))]
+            new_band[i] = targets[i] * positive[j] / weight_sums[j]
+        out[:, start : start + MONOTONE_BAND_CHANNELS] = new_band
     return out
 
 
@@ -222,44 +231,50 @@ def fit_kernels(
     sel = slice(None) if points is None else points
     design = _design(dataset.e[sel], dataset.n[sel], nuclides, sources)
     weight = np.abs(design).sum(axis=0)
-    # A node needs nearby points to be estimated. Dose is smooth, so any support
-    # suffices; a spectral node resting on one or two Poisson spectra (typically
-    # r < 1 m) is mostly noise, so it borrows the nearest well-supported node.
-    dose_ok = weight > 1e-9
-    spec_ok = weight >= MIN_SPECTRAL_NODE_WEIGHT
-    dose_ok[0] = spec_ok[0] = True
-    spectra = dataset.spectra[sel].astype(float)
-    spec_coef = np.zeros((design.shape[1], spectra.shape[1]))
-    dose_coef = np.zeros(design.shape[1])
-    spec_coef[spec_ok], *_ = np.linalg.lstsq(design[:, spec_ok], spectra, rcond=None)
-    dose_coef[dose_ok], *_ = np.linalg.lstsq(design[:, dose_ok], dataset.h10_sv_h[sel] * 1e6, rcond=None)
     k = len(NODES_M)
     blocks = [np.arange(1 + b * k, 1 + (b + 1) * k) for b in range(len(nuclides))]
-    _fill_unsupported(spec_coef, spec_ok, blocks, nuclides)
-    # One constrained pass: make each spectral kernel monotone, then refit the
-    # background and the other kernels with it fixed. Without the refit, misfit
-    # that an unconstrained kernel absorbed (for example Cs-137 scatter in the
-    # Co-60 kernel about 20 m out, which causes rings around moved sources) would
-    # be lost instead of being picked up by the kernel it belongs to.
+    # A node needs nearby points to be estimated. Dose is smooth, so any support
+    # suffices; a spectral node resting on one or two Poisson spectra (typically
+    # r < 1 m) is mostly noise. A weak node is tied to the nearest well-supported
+    # node of the same kernel: both share one coefficient, so the observations of
+    # the weak node still take part in the fit instead of biasing other terms.
+    spec_tie = _tie_matrix(weight >= MIN_SPECTRAL_NODE_WEIGHT, blocks, nuclides)
+    dose_tie = _tie_matrix(weight > 1e-9, blocks, nuclides)
+    spectra = dataset.spectra[sel].astype(float)
+    spec_design = design @ spec_tie
+    spec_coef = spec_tie @ np.linalg.lstsq(spec_design, spectra, rcond=None)[0]
+    dose_coef = dose_tie @ np.linalg.lstsq(design @ dose_tie, dataset.h10_sv_h[sel] * 1e6, rcond=None)[0]
+    # One constrained pass: make each spectral kernel monotone and non-negative,
+    # then refit the background and the other kernels with it fixed. Without the
+    # refit, misfit that an unconstrained kernel absorbed (for example Cs-137
+    # scatter in the Co-60 kernel about 20 m out, which causes rings around moved
+    # sources) would be lost instead of being picked up by the kernel it belongs to.
     for idx in blocks:
         block = np.zeros(design.shape[1], dtype=bool)
         block[idx] = True
         spec_coef[block] = make_monotone(spec_coef[block])
-        free = spec_ok & ~block
+        free = ~(spec_tie[block].any(axis=0))
         residual = spectra - design[:, block] @ spec_coef[block]
-        spec_coef[free], *_ = np.linalg.lstsq(design[:, free], residual, rcond=None)
-        _fill_unsupported(spec_coef, spec_ok, blocks, nuclides)
-    _fill_unsupported(dose_coef, dose_ok, blocks, nuclides)
+        refit = spec_tie[:, free] @ np.linalg.lstsq(spec_design[:, free], residual, rcond=None)[0]
+        spec_coef[~block] = refit[~block]
     return nuclides, spec_coef, dose_coef
 
 
-def _fill_unsupported(coef: np.ndarray, ok: np.ndarray, blocks: list[np.ndarray], nuclides: tuple[str, ...]) -> None:
+def _tie_matrix(supported: np.ndarray, blocks: list[np.ndarray], nuclides: tuple[str, ...]) -> np.ndarray:
+    """Map full coefficients to free ones: unsupported nodes share the nearest supported node."""
+    supported = supported.copy()
+    supported[0] = True  # Background.
+    target = np.arange(len(supported))
     for name, idx in zip(nuclides, blocks, strict=True):
-        have = idx[ok[idx]]
+        have = idx[supported[idx]]
         if len(have) == 0:
             raise ValueError(f"No reference points near the {name} sources.")
-        for i in idx[~ok[idx]]:
-            coef[i] = coef[have[np.argmin(np.abs(have - i))]]
+        for i in idx[~supported[idx]]:
+            target[i] = have[np.argmin(np.abs(NODES_M[have - idx[0]] - NODES_M[i - idx[0]]))]
+    free = np.nonzero(supported)[0]
+    tie = np.zeros((len(supported), len(free)))
+    tie[np.arange(len(supported)), np.searchsorted(free, target)] = 1.0
+    return tie
 
 
 def model_from_coefficients(
