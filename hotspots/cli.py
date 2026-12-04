@@ -13,8 +13,17 @@ from .dataset import DatasetError
 from .pipeline import STEPS, run
 
 
+class SafeArgumentParser(argparse.ArgumentParser):
+    """Reports invalid arguments without echoing them, because an argument can be a path or other personal data."""
+
+    def error(self, message: str) -> None:
+        # argparse messages quote the offending argument, so only a generic message is shown.
+        self.print_usage(sys.stderr)
+        self.exit(2, f"{self.prog}: error: invalid command line arguments; run with --help for usage\n")
+
+
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="hotspots", description="Analyse a gamma survey dataset.")
+    parser = SafeArgumentParser(prog="hotspots", description="Analyse a gamma survey dataset.")
     parser.add_argument("--config", type=Path, default=Path("config.yaml"), help="YAML configuration file")
     parser.add_argument("--steps", nargs="+", choices=list(STEPS), help="run only these steps (default: all)")
     parser.add_argument("--debug", action="store_true", help="show full tracebacks (may include paths and values)")

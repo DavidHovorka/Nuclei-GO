@@ -137,3 +137,16 @@ def test_write_json_refuses_nan(tmp_path):
     with pytest.raises(ValueError):
         write_json(tmp_path / "x.json", {"value": float("nan")})
     assert not (tmp_path / "x.json").exists()
+
+
+@pytest.mark.parametrize(
+    "argv", [["--steps", "private-person-name"], ["--private-token=secret-value"], ["private-positional"]]
+)
+def test_invalid_arguments_are_not_echoed(argv, capsys):
+    with pytest.raises(SystemExit) as info:
+        main(argv)
+    assert info.value.code == 2
+    captured = capsys.readouterr()
+    assert "invalid command line arguments" in captured.err
+    for text in (captured.out, captured.err):
+        assert "private" not in text and "secret" not in text
