@@ -119,10 +119,21 @@ def make_monotone(kernel: np.ndarray, groups: np.ndarray | None = None) -> np.nd
         weight_sums = positive.sum(axis=1)
         has_pattern = np.nonzero(weight_sums > 0)[0]
         new_band = np.zeros_like(band)
+        labels = np.arange(len(band)) if groups is None else np.asarray(groups)
+        donors: dict[int, int] = {}  # One pattern per tie group, so tied nodes stay identical.
         for i in range(len(band)):
             if targets[i] <= 0 or len(has_pattern) == 0:
                 continue
-            j = i if weight_sums[i] > 0 else has_pattern[np.argmin(np.abs(NODES_M[has_pattern] - NODES_M[i]))]
+            label = int(labels[i])
+            if label not in donors:
+                members = np.nonzero(labels == label)[0]
+                own = members[weight_sums[members] > 0]
+                if len(own):
+                    donors[label] = int(own[0])
+                else:
+                    gaps = np.abs(NODES_M[has_pattern][:, None] - NODES_M[members][None, :]).min(axis=1)
+                    donors[label] = int(has_pattern[np.argmin(gaps)])
+            j = donors[label]
             new_band[i] = targets[i] * positive[j] / weight_sums[j]
         out[:, start : start + MONOTONE_BAND_CHANNELS] = new_band
     return out

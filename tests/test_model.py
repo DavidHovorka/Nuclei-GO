@@ -265,10 +265,29 @@ def _tie_groups_hold(kernel: np.ndarray, groups: np.ndarray) -> bool:
     return all(np.allclose(kernel[groups == g], kernel[groups == g][0]) for g in np.unique(groups))
 
 
+def _fit_tie_groups(dataset: Dataset, sources) -> tuple[np.ndarray, np.ndarray]:
+    """Spectral and dose tie-group labels of the first kernel block, as fit_kernels derives them."""
+    from synthgen.model import MIN_SPECTRAL_NODE_WEIGHT, _design, _tie_matrix
+
+    weight = np.abs(_design(dataset.e, dataset.n, ("Cs-137",), sources)).sum(axis=0)
+    idx = np.arange(1, 1 + len(NODES_M))
+    labels = []
+    for supported in (weight >= MIN_SPECTRAL_NODE_WEIGHT, weight > 1e-9):
+        tie, free = _tie_matrix(supported, [idx])
+        labels.append(free[tie[idx].argmax(axis=1)])
+    return labels[0], labels[1]
+
+
+def _assert_rows_tied(rows: np.ndarray, groups: np.ndarray) -> None:
+    for label in np.unique(groups):
+        members = rows[groups == label]
+        np.testing.assert_allclose(members, np.broadcast_to(members[0], members.shape), atol=1e-12)
+
+
 def test_ties_crossing_one_metre_inwards_stay_equal_and_monotone():
-    # Regression: nodes at 1 m and 1.5 m tied to the supported 0.5 m node were
-    # re-tied after the monotone step, which made the kernel rise beyond 1 m and
-    # let model construction break the ties again (spectra and dose).
+    # Regression: the 1 m node tied inward to the supported 0.5 m node was re-tied
+    # after the monotone step, which made the kernel rise beyond 1 m and let model
+    # construction break the ties again (spectra and dose).
     angles = np.linspace(0, 2 * np.pi, 8, endpoint=False)
     radii = [0.5, 2.0, 20.0, 25.0, 30.0]
     e = np.array([r * np.cos(a) for r in radii for a in angles])
@@ -278,16 +297,47 @@ def test_ties_crossing_one_metre_inwards_stay_equal_and_monotone():
     profile = radial_basis(np.hypot(e, n)) @ kernel_nodes
     dataset = Dataset(e=e, n=n, z=np.full(len(e), 1.05), h10_sv_h=(0.1 + profile / 50) * 1e-6,
                       spectra=10.0 + np.outer(profile, [1.0, 1.0]), raster=None, sha256="")  # fmt: skip
-    nuclides, spec_coef, dose_coef = fit_kernels(dataset, [PlacedSource("Cs-137", 0.0, 0.0)])
+    source = [PlacedSource("Cs-137", 0.0, 0.0)]
+    nuclides, spec_coef, dose_coef = fit_kernels(dataset, source)
+    spec_groups, dose_groups = _fit_tie_groups(dataset, source)
+    one_metre = int(np.argmax(NODES_M == 1.0))
+    assert NODES_M[spec_groups[one_metre] - 1] == 0.5  # The 1 m node is tied inward across 1 m.
     block = slice(1, 1 + len(NODES_M))
-    tied = (NODES_M >= 0.5) & (NODES_M <= 1.5)  # 1 m and 1.5 m are nearest to the 0.5 m node.
     model = model_from_coefficients(nuclides, spec_coef, dose_coef, 1, 0.0)
     far = NODES_M >= MONOTONE_FROM_M
-    for fitted, final in ((spec_coef[block].sum(axis=1), model.spectrum_kernels["Cs-137"].sum(axis=1)),
-                          (dose_coef[block], model.dose_kernels["Cs-137"])):  # fmt: skip
-        np.testing.assert_allclose(fitted[tied], fitted[tied][0])
-        assert (np.diff(fitted[far]) <= 1e-9).all()
+    for fitted, final, groups in (
+        (spec_coef[block], model.spectrum_kernels["Cs-137"], spec_groups),
+        (dose_coef[block], model.dose_kernels["Cs-137"], dose_groups),
+    ):
+        _assert_rows_tied(fitted, groups)
+        totals = fitted.sum(axis=1) if fitted.ndim == 2 else fitted
+        assert (np.diff(totals[far]) <= 1e-9).all()
         np.testing.assert_allclose(final, fitted, atol=1e-12)  # Model construction keeps the ties.
+
+
+def test_empty_bands_do_not_split_tie_groups():
+    # Regression: in a band without positive channels, each tied node borrowed the
+    # channel pattern of its own nearest node, so tied nodes got different shapes.
+    angles = np.linspace(0, 2 * np.pi, 8, endpoint=False)
+    radii = [0.5, 2.0, 4.0, 20.0, 25.0, 30.0]
+    e = np.array([r * np.cos(a) for r in radii for a in angles])
+    n = np.array([r * np.sin(a) for r in radii for a in angles])
+    r = np.hypot(e, n)
+    spectra = np.zeros((len(e), 1024))
+    spectra[:, :16] = 100.0
+    spectra[np.isclose(r, 0.5), :8] += 10.0
+    spectra[np.isclose(r, 2.0), :16] -= 1.0
+    spectra[np.isclose(r, 4.0), 8:16] += 10.0
+    dataset = Dataset(e=e, n=n, z=np.full(len(e), 1.05), h10_sv_h=np.full(len(e), 1e-7), spectra=spectra,
+                      raster=None, sha256="")  # fmt: skip
+    source = [PlacedSource("Cs-137", 0.0, 0.0)]
+    nuclides, spec_coef, dose_coef = fit_kernels(dataset, source)
+    spec_groups, _ = _fit_tie_groups(dataset, source)
+    two_metres = spec_groups == spec_groups[int(np.argmax(NODES_M == 2.0))]
+    assert two_metres.sum() >= 3  # Several nodes share the 2 m node.
+    _assert_rows_tied(spec_coef[1 : 1 + len(NODES_M)], spec_groups)
+    model = model_from_coefficients(nuclides, spec_coef, dose_coef, 1, 0.0)
+    _assert_rows_tied(model.spectrum_kernels["Cs-137"], spec_groups)
 
 
 def test_grouped_monotone_keeps_random_ties_and_is_stable():
@@ -297,6 +347,7 @@ def test_grouped_monotone_keeps_random_ties_and_is_stable():
         cuts = np.sort(rng.choice(np.arange(1, nodes), size=rng.integers(1, nodes), replace=False))
         groups = np.searchsorted(cuts, np.arange(nodes), side="right")
         values = rng.normal(5, 4, size=(groups.max() + 1, MONOTONE_BAND_CHANNELS))
+        values[rng.random(len(values)) < 0.3] *= -1  # Some groups with an entirely non-positive band.
         kernel = values[groups]  # Tie-consistent input.
         fixed = make_monotone(kernel, groups)
         assert (fixed >= 0).all() and _tie_groups_hold(fixed, groups)
