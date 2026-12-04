@@ -16,7 +16,6 @@ from scipy.ndimage import gaussian_filter
 
 from .geo import feature_collection, polygon_to_lonlat, signed_area, to_lonlat_transformer
 
-
 MIN_RING_AREA_M2 = 1e-6  # drops degenerate rings around a single node that equals the level
 
 
