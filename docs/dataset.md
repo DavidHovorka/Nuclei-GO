@@ -135,6 +135,20 @@ CSV a GeoTIFF obsahují stejné pole s jiným šumem (viz [GeoTIFF](#geotiff-com
 
 Viz `PixelIsArea` výše. Posun 0,5 m je malý, ale u izolinií hodnocených pomocí IoU a u AR se může projevit.
 
+## Jak data pravděpodobně vznikla
+
+Zadání uvádí, že data jsou simulovaná a že při jejich přípravě byly použity nástroje projektu POSTŘEH (výcvikové středisko pro týmy radiační havarijní připravenosti). Konkrétní postup organizátoři nepopisují. Z dat samotných lze odvodit následující. Jde o **odhady**, ne o potvrzená fakta:
+
+- **Spektra jsou složená z předpočítaných šablon odezvy detektoru.** Stejných 189 kanálů nad 1,6 MeV je nulových ve všech spektrech a sumární spektrum je tam „zubaté“. To odpovídá šablonám z Monte Carlo simulace s omezenou statistikou, které se pro každý bod škálují podle geometrie.
+- **Šum počtů byl přidán zvlášť.** Počty jsou násobky 6 a rozptyl odpovídá 6násobku střední hodnoty, tedy Poissonovu vzorkování za kratší dobu (asi 30 s) a vynásobení šesti. Model `6 · Poisson(μ / 6)` sedí na nezávislých kontrolních bodech v oknech Co-60 i K-40 se směrodatnou odchylkou z-skóre 1,00.
+- **Geometrie je idealizovaná:** dokonalá mřížka, konstantní výška, žádný rozptyl polohy jako u skutečné pochůzky.
+- **Dávka se počítá odděleně od spekter.** Šum dávky je multiplikativní, zhruba 3,9 % na jednu realizaci. CSV a GeoTIFF mají každý vlastní realizaci šumu, jejich rozdíl má proto směrodatnou odchylku 5,5 % (≈ √2 · 3,9 %).
+- **Zdroje mají společnou „sílu“.** Při fitu modelem `A / (r² + h²)` vychází amplituda dávky A pro všechny tři zdroje téměř stejná (83,5 až 83,9 µSv/h · m²), liší se jen efektivní vzdálenost h.
+- **Zdroje Cs-137 se chovají jako kontaminované kruhové plochy, ne jako body.** Jejich radiální profil je plochý zhruba do 3 m a mezi 4 a 6 m prudce klesá, což odpovídá disku o poloměru asi 5 m. Dávka Co-60 naopak přesně odpovídá bodovému zdroji v efektivní vzdálenosti asi 1,4 m od detektoru.
+- **Četnost impulzů od Co-60 klesá se vzdáleností mnohem pomaleji než dávka** (viz anomálie 1). Fyzikálně to není konzistentní a podporuje to hypotézu, že dávka a spektra pocházejí z odlišných modelů.
+
+Jak tato zjištění využít k výrobě vlastních testovacích dat, popisuje [návrh syntetických datasetů](synthetic-dataset.md).
+
 ## Důsledky pro pipeline
 
 - Mřížku, její krok i orientaci odvozovat ze souřadnic, ne z pořadí řádků ani z napevno zadaných rozměrů.

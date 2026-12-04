@@ -11,6 +11,7 @@ Repozitář zatím obsahuje zadání, poskytnuté datasety a projektovou dokumen
 - [Úplné zadání úlohy 4](assignments/4/ASSIGNMENT.md): závazné požadavky a bodování.
 - [Archiv s datasetem](assignments/4/Dataset.zip): poskytnutá simulovaná měření.
 - [Průzkum datasetu](docs/dataset.md): struktura dat, ověřené vlastnosti a nalezené anomálie.
+- [Syntetické datasety](docs/synthetic-dataset.md): návrh výroby vlastních testovacích dat se známou pravdou.
 - [Informace o akci](INFO.md): harmonogram a pokyny k odevzdání.
 - [Shrnutí úloh](TASKS.md): česká shrnutí s jasně označenými vysvětlujícími doplňky.
 
