@@ -14,7 +14,7 @@ Steps, in run order:
 
 ``overview``  L0: ``rough.png``, dose raster on a basemap
 ``isolines``  L1: ``isolines_total.geojson`` and its summary
-``spectra``   L2: ``summary_spectrum.png``, ``hot_vs_cold_spectra.png``, ``nuclide_fits.png``, ``nuclides.md``, ``nuclides.json``
+``spectra``   L2: ``summary_spectrum.png``, ``hot_vs_cold_spectra.png``, ``nuclide_fits.png``, ``nuclides.{md,json}``
 ``maps``      L3: ``maps/<nuclide>_cps.{tif,geojson,png}`` for every configured nuclide, ``maps/nuclide_maps.png``
 ``export``    ``dose_uSv_h.{tif,png}``, ``results.kmz``, ``manifest.json`` for the AR viewer
 """
