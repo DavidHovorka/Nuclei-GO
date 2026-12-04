@@ -14,7 +14,7 @@ from pathlib import Path
 
 import numpy as np
 
-from synthgen.cli import DEFAULT_REFERENCE, REPO_ROOT, load_reference_config
+from synthgen.cli import DEFAULT_REFERENCE, REPO_ROOT, load_reference_config, run_safely
 from synthgen.dataset import Dataset, load_dataset
 from synthgen.generate import generate
 from synthgen.model import KernelModel, learn_model
@@ -37,11 +37,7 @@ LABEL_ORIGINAL = "Poskytnutá data"
 LABEL_SYNTHETIC = "Syntetická replika"
 
 
-def _style():
-    import matplotlib as mpl
-
-    mpl.use("Agg")
-    mpl.rcParams.update({
+_RC = {
         "font.family": "sans-serif",
         "font.size": 9,
         "text.color": INK,
@@ -58,7 +54,10 @@ def _style():
         "figure.facecolor": "white",
         "axes.facecolor": "white",
         "savefig.facecolor": "white",
-    })  # fmt: skip
+}  # fmt: skip
+
+
+def _colormap():
     from matplotlib.colors import LinearSegmentedColormap
 
     return LinearSegmentedColormap.from_list("sequential_blue", SEQUENTIAL)
@@ -237,8 +236,17 @@ GALLERY = {
 
 
 def make_figures(out_dir: Path, model: KernelModel | None = None) -> list[Path]:
-    """Write the comparison figures into out_dir and return their paths."""
-    cmap = _style()
+    """Write the comparison figures into out_dir and return their paths.
+
+    Styling is scoped with rc_context, so the caller's matplotlib settings are left unchanged.
+    """
+    import matplotlib as mpl
+
+    with mpl.rc_context(_RC):
+        return _make_figures(out_dir, model, _colormap())
+
+
+def _make_figures(out_dir: Path, model: KernelModel | None, cmap) -> list[Path]:
     dataset_path, sources = load_reference_config(DEFAULT_REFERENCE)
     original = load_dataset(dataset_path)
     model = model or learn_model(original, sources)
@@ -261,9 +269,16 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m synthgen.figures", description=__doc__)
     parser.add_argument("--out", type=Path, default=REPO_ROOT / "docs" / "img", help="output directory")
     args = parser.parse_args(argv)
-    for path in make_figures(args.out):
-        print(path)
-    return 0
+    import matplotlib as mpl
+
+    mpl.use("Agg")  # Command-line use only; the library function leaves the backend alone.
+
+    def run() -> int:
+        for path in make_figures(args.out):
+            print(path)
+        return 0
+
+    return run_safely(run)
 
 
 if __name__ == "__main__":

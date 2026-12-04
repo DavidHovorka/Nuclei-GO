@@ -8,6 +8,7 @@ import logging
 import sys
 import time
 import warnings
+from collections.abc import Callable
 from pathlib import Path
 
 from synthgen.dataset import load_dataset
@@ -158,11 +159,13 @@ def _show_warning(message, category, *_args, **_kwargs) -> None:
         print(f"warning: a library reported a problem ({category.__name__}).", file=sys.stderr)
 
 
-def main(argv: list[str] | None = None) -> int:
-    args = build_parser().parse_args(argv)
-    # Diagnostic output never echoes input values, coordinates, file names or contents:
-    # SynthgenError messages and LocationWarning are written to be safe; library
-    # warnings, log records and other exceptions are reduced to their type or source.
+def run_safely(command: Callable[[], int]) -> int:
+    """Run a command-line action with diagnostics that never echo input values.
+
+    SynthgenError messages and LocationWarning are written to be safe; library
+    warnings, log records and other exceptions are reduced to their type or source,
+    because their text may contain file names, paths or file contents.
+    """
     root = logging.getLogger()
     saved_handlers, saved_level = root.handlers[:], root.level
     root.handlers = [_LibraryLogHandler(logging.WARNING)]
@@ -172,7 +175,7 @@ def main(argv: list[str] | None = None) -> int:
             warnings.simplefilter("always")
             warnings.showwarning = _show_warning
             try:
-                return args.func(args)
+                return command()
             except SynthgenError as exc:
                 print(f"error: {exc}", file=sys.stderr)
             except OSError as exc:
@@ -182,3 +185,8 @@ def main(argv: list[str] | None = None) -> int:
             return 2
     finally:
         root.handlers, root.level = saved_handlers, saved_level
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+    return run_safely(lambda: args.func(args))
