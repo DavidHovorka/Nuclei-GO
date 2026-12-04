@@ -84,9 +84,14 @@ class SpectralReference:
 
 
 def spectral_reference(
-    grid: SurveyGrid, spectra: SpectraConfig, spectrum: SpectrumConfig, nuclides: tuple[NuclideConfig, ...] = ()
+    grid: SurveyGrid,
+    spectra: SpectraConfig,
+    spectrum: SpectrumConfig,
+    nuclides: tuple[NuclideConfig, ...] = (),
+    dose_usv_h: np.ndarray | None = None,
 ) -> SpectralReference:
-    dose = np.where(grid.valid, grid.dose_usv_h, np.nan)
+    dose_field = grid.dose_usv_h if dose_usv_h is None else dose_usv_h
+    dose = np.where(grid.valid, dose_field, np.nan)
     finite = np.isfinite(dose)
     cold = np.zeros(grid.shape, dtype=bool)
     if finite.any():
@@ -110,17 +115,24 @@ def _finite(value: float | None, digits: int = 3) -> float | None:
 
 
 def overdispersion(rate: NetRate) -> float:
-    """Ratio of the observed to the predicted scatter of differences between neighbouring nodes (at least 1).
+    """Ratio of the observed to the predicted scatter of second differences between neighbouring nodes (at least 1).
 
-    Differences of neighbours cancel smooth signals, and the median absolute deviation ignores the few pairs at a
-    hotspot, so this tests the counting-statistics model itself.
+    Second differences cancel both constant offsets and linear spatial gradients of smooth sources, and the median
+    absolute deviation ignores the few points right on a sharp peak, so this tests the counting-statistics model
+    itself without being inflated by a broad plume.
     """
     diffs = []
     for axis in (0, 1):
         a = np.moveaxis(rate.cps, axis, 0)
         s = np.moveaxis(rate.sigma_cps, axis, 0)
+        if a.shape[0] < 3:
+            continue
         with np.errstate(invalid="ignore", divide="ignore"):
-            diffs.append(((a[1:] - a[:-1]) / np.hypot(s[1:], s[:-1])).ravel())
+            d2 = a[2:] - 2.0 * a[1:-1] + a[:-2]
+            denom = np.sqrt(s[2:] ** 2 + 4.0 * s[1:-1] ** 2 + s[:-2] ** 2)
+            diffs.append((d2 / denom).ravel())
+    if not diffs:
+        return 1.0
     d = np.concatenate(diffs)
     d = d[np.isfinite(d)]
     if d.size < 10:
@@ -275,14 +287,17 @@ def detect(
 
 
 def compute_verdicts(
-    grid: SurveyGrid, config: Config, rates: dict[str, NetRate] | None = None
+    grid: SurveyGrid,
+    config: Config,
+    rates: dict[str, NetRate] | None = None,
+    dose_usv_h: np.ndarray | None = None,
 ) -> dict[str, NuclideVerdict]:
     """Verdicts for all configured nuclides. ``rates`` may supply precomputed net count rates by name."""
     rates = dict(rates or {})
     for nuclide in config.nuclides:
         if nuclide.name not in rates:
             rates[nuclide.name] = nuclide_net_rate(grid, nuclide, config.spectrum)
-    reference = spectral_reference(grid, config.spectra, config.spectrum, config.nuclides)
+    reference = spectral_reference(grid, config.spectra, config.spectrum, config.nuclides, dose_usv_h=dose_usv_h)
     verdicts = {}
     for nuclide in config.nuclides:
         others = {name: rate for name, rate in rates.items() if name != nuclide.name}

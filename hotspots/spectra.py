@@ -62,6 +62,7 @@ def window_weights(edges_kev: np.ndarray, windows: Sequence[EnergyWindow], label
 
     ``label`` names the configuration key in the error raised when a range contains no whole channel.
     """
+    centres = 0.5 * (edges_kev[:-1] + edges_kev[1:])
     weights = np.zeros(edges_kev.size - 1)
     for i, window in enumerate(windows):
         masks = []
@@ -72,7 +73,7 @@ def window_weights(edges_kev: np.ndarray, windows: Sequence[EnergyWindow], label
             masks.append(mask)
         peak, left, right = masks
         n_peak, n_left, n_right = (int(m.sum()) for m in masks)
-        centre_peak, centre_left, centre_right = (sum(r) / 2 for r in (window.peak, window.left, window.right))
+        centre_peak, centre_left, centre_right = (float(centres[m].mean()) for m in masks)
         # Linear interpolation of the per-channel continuum level to the peak centre.
         w_left = (centre_right - centre_peak) / (centre_right - centre_left)
         w_right = 1.0 - w_left
