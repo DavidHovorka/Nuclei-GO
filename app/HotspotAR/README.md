@@ -31,7 +31,7 @@ Alternativně použijte **Clear all layers → Import → Analysis results folde
 
 Manifest při prvním importu po vymazání odvodí lokalitu ze středu mřížky a převede svůj `relocation` do jediné konfigurace `SitePackage.Relocation`. Při přidávání do neprázdné kolekce nebo po výslovném importu lokality zůstává dosavadní lokalita i přesun pro všechny vrstvy společný. Kladné stupně manifestu jsou po směru hodinových ručiček vůči skutečnému severu; kladné `rotationDeg` v `site.json` jsou proti směru hodinových ručiček v projektované rovině. Převod zahrnuje změnu znaménka a rozdíl konvergence poledníků. `SitePackage.placed` přesouvá obrysy i rastry stejným postupem. Pro jiný dataset použijte **Clear all layers**, vyberte druhou složku a znovu kalibrujte; aplikaci není nutné sestavovat znovu. Pro vlastní kontrolní body vložte `site.json` přímo do složky výsledků, nebo načtěte lokalitu samostatně a pak manifest.
 
-Limity importu jsou 32 MiB pro jeden manifest se soubory a pro uložené PNG, 64 vrstev manifestu, 256 vykreslovaných položek, souhrnně 4000 vrcholů a 4096 × 4096 pixelů na PNG. Dosavadní viditelnost vrstev se při přidání zachová. Celý manifest je atomický; více vybraných GeoJSON se zpracovává jednotlivě. **Clear all layers** vymaže kolekci, nikoli původní soubory. Záznam senzorů analytické vrstvy zahrnuje, viz [Záznam senzorů a offline přehrávání](#záznam-senzorů-a-offline-přehrávání).
+Limity importu jsou 32 MiB pro jeden manifest se soubory a pro uložené PNG, 64 vrstev manifestu, 256 vykreslovaných položek, souhrnně 4000 vrcholů a 4096 × 4096 pixelů na PNG (kontroluje se jen z hlavičky PNG, bez dekódování). Do AR se rastry dekódují zmenšené podle společného rozpočtu, viz [Paměť a výkon v terénu](#paměť-a-výkon-v-terénu). Dosavadní viditelnost vrstev se při přidání zachová. Celý manifest je atomický; více vybraných GeoJSON se zpracovává jednotlivě. **Clear all layers** vymaže kolekci, nikoli původní soubory. Záznam senzorů analytické vrstvy zahrnuje, viz [Záznam senzorů a offline přehrávání](#záznam-senzorů-a-offline-přehrávání).
 
 ### Zapamatování dat mezi spuštěními
 
@@ -65,7 +65,7 @@ Jde o doplněk existujícího manifestu, nikoli úplný manifest. `site` odkazuj
 
 Cesty jsou relativní vůči zvolené složce. Stejné kontroly proti průchodu mimo složku, symlinkům a souhrnnému limitu 32 MiB platí pro lokalitu, metadata i obrázky. PNG má nejvýše 4096 × 4096 pixelů, metadata i seznam obrázků nejvýše 1000 položek. Neplatný nebo chybějící výslovně odkazovaný soubor odmítne celý import. Aplikace načte soubory do paměti ještě při aktivním přístupu k vybrané složce, takže karta nezávisí na pozdějším oprávnění. Odkaz na místopis se otevře až po klepnutí; samotný import je lokální.
 
-V sekci **Calibration** má každý zemní bod kartu s výřezem (pokud je dostupný), poznámkou, σ, zdrojem, odkazem **Point description** a přibližnou vzdáleností podle GPS ne starší než 15 s. **Sample** používá stejných sedm raycast vzorků jako dosavadní kalibrace. Po každém zaměření se přepočítají rezidua všech zaměřených bodů; po alespoň třech zahrnutých bodech se reziduum větší než 3σ označí **Suspicious**. Jde o reziduum vůči fitu, nikoli nezávislé měření přesnosti.
+V sekci **Calibration** má každý zemní bod kartu s výřezem (pokud je dostupný), původem bodu, poznámkou, σ, zdrojem, odkazem **Point description** a přibližnou vzdáleností podle GPS. Rozdělení bodů do skupin popisuje [Ovládací panel v AR](#ovládací-panel-v-ar). **Sample** používá stejných sedm raycast vzorků jako dosavadní kalibrace. Po každém zaměření se přepočítají rezidua všech zaměřených bodů; po alespoň třech zahrnutých bodech se reziduum větší než 3σ označí **Suspicious**. Jde o reziduum vůči fitu, nikoli nezávislé měření přesnosti.
 
 **Exclude and refit** vyřadí bod a znovu vypočte zarovnání pouze ze zbývajících vzorků. Musí zbýt alespoň dva prostorově odlišné body a sledování musí být `normal`; při neúspěchu se původní fit zachová. Vyřazený bod zůstává v kartě označený **Excluded** s odchylkou vůči novému fitu. **Sample again** jej novým zaměřením vrátí do výpočtu. Reset AR nebo **Live / restart** vymaže vzorky i vyřazení. Vyřazování je během záznamu a offline přehrávání zablokované, protože dosavadní formát JSONL tuto akci neukládá. Obrázky a metadata se samostatně neukládají; po spuštění se znovu načtou ze zapamatované složky výsledků.
 
@@ -110,6 +110,39 @@ Bez proměnné prostředí se pouze tento volitelný integrační test přeskoč
 - Standardní GeoJSON `FeatureCollection` v **RFC 7946** (pořadí souřadnic `[lon, lat]`, nikoli `[lat, lon]`), geometrie `Polygon` nebo `MultiPolygon`.
 - Volitelná číselná nezáporná vlastnost `level_uSv_h` určuje barvu vrstvy (žlutá < 10, oranžová ≥ 10, červená ≥ 100 µSv/h; bez hodnoty fialová) a popisek v legendě.
 
+## Ovládací panel v AR
+
+Panel vpravo dole (`App/FieldView.swift`) ukazuje vždy jen to, co je potřeba pro aktuální krok: stav sledování a GPS, nejistotu zarovnání, kalibraci a nahrávání. Ostatní je v rozbalovacích sekcích (`DisclosureGroup`), které jsou při spuštění sbalené. Hlavička každé sekce i sbalená stručně říká, co obsahuje:
+
+- **Layers**, např. „2 of 5 shown“: počítá skupiny vrstev stejně jako přepínače (`LayerListView.groups`), tedy jeden importovaný soubor nebo skupinu výsledků jako jednu položku. Sbalení sekce viditelnost vrstev v AR nemění.
+- **Farther points** / **All unsampled points**: zemní body mimo okruh 50 m, případně všechny nezaměřené body, když GPS blízkost nepotvrdí. Body se zobrazují po 20, další přidá tlačítko **Show 20 more**, takže ani lokalita se stovkami bodů nevytváří stovky karet naráz.
+- **Distant sight targets**: vzdálené cíle pro **Sight <id>**, oddělené od zemních bodů. Jejich vzdálenost přes 30 m je záměrná.
+- **Data and setup**: **Import**, **Live / restart** a **Place site here**.
+
+Stav rozbalení drží `@State` ve `FieldView`, ne `FieldModel`. Aktualizace senzorů 10× za sekundu ani otevření mapy ho proto nemění a sekce se samy neotevírají ani nezavírají. **Hide controls** dál skryje celý panel.
+
+### Výběr kalibračních bodů
+
+Seznam sestavuje `CalibrationSelection` v `HotspotCore` (testy `CalibrationSelectionTests`):
+
+1. **Ground points within 50 m**: nezaměřené zemní body do `NearbySelection.displayRadius` (50 m, stejný okruh jako hledání veřejných bodů na mapě), seřazené od nejbližšího. Okruh se testuje na přesné vzdálenosti, zobrazená vzdálenost je zaokrouhlená na metry. U přesunuté lokality se měří k bodu po přesunu.
+2. **Sampled and excluded points**: všechny zaměřené a vyřazené body bez ohledu na vzdálenost, aby jejich rezidua a **Exclude and refit** zůstala dostupná.
+3. Ostatní body ve sbalené sekci s vysvětlením, proč se nenabízejí jako první.
+
+GPS se hodnotí jako chybějící (žádná poloha), stará (15 s a víc), nepřesná (nahlášená nejistota nad 30 m, stejný limit jako hledání veřejných bodů) nebo použitelná. Jen použitelná GPS plní seznam do 50 m. Jinak panel oranžově uvede důvod a všechny nezaměřené body nabídne k ručnímu výběru. Kvalita GPS **Sample** neblokuje: kalibrace na bodech funguje i bez GPS a raycast do 8 m ověří povrch, ne totožnost bodu. Uživatel proto vždy musí najít fyzickou značku. Vzdálenost na kartě je při nespolehlivé GPS označená „GPS uncertain“.
+
+Karta uvádí původ bodu (`ControlPointOrigin`): syntetický bod dema (oranžově, „not surveyed“), bod vybraný na mapě (přibližná poloha), bod registru ČÚZK s názvem vrstvy, bod OpenStreetMap, nebo importovaný bod se zdrojem z `control_points.geojson`. Původ se pozná z poznámky, kterou aplikace bodům přidaným na iPadu zapisuje.
+
+### Plynulost panelu při živém AR
+
+ARKit doručuje pózu zhruba 10× za sekundu. Aby se při každé póze nepřekresloval celý `ScrollView`:
+
+- σ polohy, σ natočení a rezerva 2σ jsou v samostatném `FieldTelemetry`, který sleduje jen malý `FieldTelemetryView`. Hodnoty se zaokrouhlí **nahoru** na zobrazovaných 0,1 a publikují se jen při změně této hodnoty. Renderer dostává nezaokrouhlený poloměr.
+- `FieldModel` přiřazuje `tracking`, `status`, `locationStatus` a varování kompasu jen při skutečné změně. Seznam kalibračních bodů se přepočítá nejvýš jednou za sekundu, po zaměření nebo vyřazení bodu a po resetu; publikuje se jen tehdy, když se změní zaokrouhlený výsledek.
+- Rezerva se počítá ze čtyř rohů obdélníku kolem všech hranic vrstev (`BoundaryEnvelope` v `Support`), spočítaných jednou při importu, místo průchodu všemi vrcholy při každé póze. Rezerva (2σ polohy z kovariance plus zpoždění vyhlazení) je konvexní funkce polohy na mapě, takže její maximum přes obdélník leží v rohu a nikdy není menší než maximum přes skutečné vrcholy. Může být o něco větší. Ověřuje to `BoundaryEnvelopeTests` včetně 200 náhodných vrstev.
+
+Na fyzickém iPadu to zatím nikdo neprofiloval (Instruments, SwiftUI). Postup ručního testu je v PR #23.
+
 ## Kalibrace v terénu
 
 Před zaměřením bodů sledujte panel **GPS warm-up** nad posuvným ovládáním kamery. Postavte se pod otevřenou oblohu mimo budovy a zůstaňte 20 sekund na místě. Odpočet začne až po první čerstvé poloze se zapnutou volbou **Precise Location**. Panel zůstává vidět i po **Hide controls**. Pokud nemá aplikace oprávnění nebo přesnou polohu, nabídne příslušný pokyn a podle potřeby **Open Settings**. Při ztrátě čerstvého signálu odpočet začne znovu; po návratu z pozadí nebo po **Live / restart** proběhne příprava znovu. V offline přehrávání se panel nezobrazuje.
@@ -119,12 +152,12 @@ Před zaměřením bodů sledujte panel **GPS warm-up** nad posuvným ovládán�
 Omezení fúze, přesný význam resetů a postup nezávislé kontroly při chůzi popisuje [fúze polohy a ověření v terénu](../../docs/research/fuze-polohy-gps-arkit.md). Výzkumné simulace nepředstavují měření této aplikace na iPadu.
 
 1. Miřte kamerou na texturovanou zem, dokud sledování není `normal`.
-2. Udržte křížek na prvním známém zemním bodu (`ground`) a v sekci Calibration klepněte na tlačítko **Sample <id>** u daného bodu (každý bod má vlastní tlačítko a stav) (aplikace odebere 7 vzorků raycastu po 100 ms do 8 m a vyžaduje rozptyl < 25 cm).
+2. Udržte křížek na prvním známém zemním bodu (`ground`), nejlépe z blízkého seznamu (viz [Výběr kalibračních bodů](#výběr-kalibračních-bodů)), a v sekci Calibration klepněte na tlačítko **Sample** na kartě daného bodu (každý bod má vlastní tlačítko a stav) (aplikace odebere 7 vzorků raycastu po 100 ms do 8 m a vyžaduje rozptyl < 25 cm).
 3. Přesuňte se nebo zamiřte na druhý prostorově oddělený zemní bod a postup zopakujte — dva odlišné body spustí dávkový rigidní fit.
 4. Ověřte zarovnání na **třetím, nezávislém** kontrolním bodu.
 3a. **Test mimo skutečnou lokalitu:** po importu `site.json` z `scripts/make_field_test_site.py` se postavte na první zemní bod, zamiřte kamerou na druhý a stiskněte **Place site here (stand on A, aim at B)**. Lokalita i vrstvy se přesunou tak, aby první bod ležel na poloze GPS a druhý ve směru kamery. Vyžaduje sledování `normal`, inicializovaný filtr s nejistotou natočení < 30° a čerstvou polohu GPS s přesností ≤ 25 m. Poté zaměřte oba body.
 4a. Po zaměření každého bodu aplikace vypíše potvrzení a v sekci Calibration označí bod zeleně (reziduum v cm). Po dvou zaměřených bodech se v AR objeví značky všech známých zemních bodů: zelené u zaměřených, **oranžové tam, kde má ležet ještě nezaměřený bod**. Od dvou zaměřených bodů filtr přestane poslouchat kompas (jeho chyby uvnitř budov jsou systematické a pomalu by otáčely zkalibrovanou mapu); obnovení kompasu vyžaduje reset sezení nebo **Live / restart**. Každý zaměřený bod přepne překryv na nový fit okamžitě (bez vyhlazování) a značky bodů se kreslí přímo podle filtru, aby po velké opravě natočení neležely metry vedle pásky.
-5. Pro zpřesnění azimutu můžete zamířit vzdálený cíl (`distantTarget` ve vzdálenosti **> 30 m**) tlačítkem **Sight distant target**.
+5. Pro zpřesnění azimutu můžete zamířit vzdálený cíl (`distantTarget` ve vzdálenosti **> 30 m**) tlačítkem **Sight <id>** ve sbalené sekci **Distant sight targets**.
 
 ## Mapa s ortofotem a kontrolní body z leteckého snímku
 
@@ -214,6 +247,19 @@ Sloupce tabulky kontrolních bodů (metry):
 
 Knihovna je v `Support/Sources/HotspotReplay` (dekódování, přehrání, výstupy), spustitelný cíl `Support/Sources/hotspot-replay` je jen tenké CLI. Záznam se čte tolerantně: neznámá pole se ignorují a neznámé druhy řádků se přeskočí a spočítají, takže nástroj zvládne i záznamy z novější verze aplikace. Testy (`Support/Tests/HotspotReplayTests`) generují syntetické záznamy se známou pravdou; **skutečné záznamy obsahují přesnou polohu a do repozitáře nepatří**.
 
+## Paměť a výkon v terénu
+
+Po hlášení zpomalení v terénu ([issue #19](https://github.com/HackFJFI-2026/strazci-mesicniho-svitu/issues/19)) jsme staticky prošli životní cyklus AR sezení, textur, úloh a cache a omezili konkrétní zdroje spotřeby. **Únik paměti nebyl prokázán ani vyvrácen:** fyzický iPad ani Instruments při úpravě nebyly k dispozici. Přesný postup měření je v popisu PR #24.
+
+Testovatelná logika je v `Support/Sources/HotspotSupport/RasterTextureBudget.swift`, `RasterImageDecoder.swift` a `OverlayGeometry.swift` (testy `RasterTextureBudgetTests.swift`). Omezení cache je v `HotspotCore/NearbyControlPoints.swift` (testy `NearbyControlPointsTests.swift`). Aplikace je napojuje v `OverlayRenderer.swift`, `GroundTexture.swift`, `LayerImport.swift`, `NearbyControlPointService.swift`, `SensorControllers.swift` a ve dvou řádcích `FieldModel.activate/deactivate`.
+
+- **ARKit zapíná jen to, co aplikace používá.** `ARSessionController.start` nastavuje world tracking, gravitaci a detekci vodorovných rovin. Rekonstrukce sítě (`sceneReconstruction = .mesh`) ani `sceneDepth` se už nezapínají: aplikace nečte mesh anchory ani hloubkové mapy a obojí drží každý snímek další buffery. Ťuknutí na zem používá raycast na roviny (`existingPlaneGeometry`, pak `estimatedPlane`). Na zařízení je potřeba ověřit, že se přesnost ťuknutí LiDARem bez rekonstrukce nezhoršila.
+- **Rozpočet dekódovaných textur.** `RasterTextureBudget` (balíček `Support`) dovolí všem rastrům dohromady nejvýš 8 Mpx (asi 32 MiB jako RGBA8 před mipmapami) a jednomu rastru nejvýš 2048 px na delší straně. Při N rastrech je delší strana nejvýš √(8 Mpx / N), takže součet zůstane v rozpočtu bez ohledu na počet vrstev. Dřív se každé PNG dekódovalo v plné velikosti; jeden obraz 4096 × 4096 sám zabíral asi 64 MiB.
+- **Dekódování mimo hlavní vlákno.** `RasterImageDecoder` je actor: PNG zmenší už při dekódování (`CGImageSourceCreateThumbnailAtIndex` s `kCGImageSourceThumbnailMaxPixelSize`), takže bitmapa v plné velikosti nikdy nevznikne, a dekóduje vždy jen jeden rastr najednou. `GroundTexture` pak vytvoří texturu asynchronním `TextureResource(image:options:)`. Import kontroluje rozměry PNG jen z hlavičky (`RasterImageDecoder.pixelSize`), bez dekódování.
+- **Zrušení a uvolnění.** `OverlayRenderer` načítá textury v jedné úloze s číslem generace. Nový import, **Clear all layers** nebo přechod aplikace na pozadí (`FieldModel.deactivate` → `renderer.suspend()`) úlohu zruší a pozdní výsledek se zahodí. Po návratu (`activate` → `resume`) se dočtou jen chybějící rastry. Při novém načtení se zahodí všechny staré entity, takže se uvolní i jejich meshe, materiály a textury. Opakované načtení stejné kolekce nic nepřestavuje.
+- **Výstražný pás bez generování nových zdrojů.** `WarningBand` (v `OverlayGeometry.swift`) si pro každou vrstvu jednou uloží body hranice a jednotkové odsazení. Při změně poloměru se jen přepočítají polohy vrcholů a zapíšou do existující mesh přes `MeshResource.replace(with:)`. Počet vrcholů ani entit se nemění (jedna entita na vrstvu). Test ověřuje, že výsledek je pro každý poloměr totožný s původním `boundaryBand`. Obrysy izolinií sdílejí jednu jednotkovou kvádrovou mesh (škálovanou pro každý úsek) a jeden materiál na vrstvu. Dřív měl každý úsek vlastní mesh. Průhlednost a viditelnost se nastavují jen při skutečné změně, ne každý snímek.
+- **Ohraničené cache a síť.** `NearbyCache` drží nejvýš 16 oblastí a v každé nejvýš 512 kandidátů. Nový výsledek pro stejný střed nahradí starý, místo aby přibyl další záznam. `NearbyControlPointService.suspend()` při přechodu na pozadí zruší běžící dotaz a do návratu ignoruje polohy. Při uvolnění služby se zruší i její `URLSession`.
+
 ## Ověřené příkazy a známá omezení
 
 Z kořene repozitáře na Macu s Xcode:
@@ -225,7 +271,7 @@ xcodebuild -project app/HotspotAR/HotspotAR.xcodeproj -scheme HotspotAR -configu
 xcodebuild -project app/HotspotAR/HotspotAR.xcodeproj -scheme HotspotAR -configuration Debug -destination 'generic/platform=iOS' -derivedDataPath .cache/HotspotAR-ios CODE_SIGNING_ALLOWED=NO build
 ```
 
-Workflow `.github/workflows/ipad-checks.yml` spouští oba Swift balíčky a nepodepsaná sestavení pro iOS Simulator i zařízení na macOS. Kontroluje také shodu verze sestavené aplikace s `MARKETING_VERSION`. Aktuální verze je 0.1.6 (2); podepisovací tým si každý vývojář nastavuje lokálně v Xcode. CI neověřuje vzhled ani přesnost na fyzickém zařízení.
+Workflow `.github/workflows/ipad-checks.yml` spouští oba Swift balíčky a nepodepsaná sestavení pro iOS Simulator i zařízení na macOS. Kontroluje také shodu verze sestavené aplikace s `MARKETING_VERSION`. Aktuální verze je 0.1.7 (2); podepisovací tým si každý vývojář nastavuje lokálně v Xcode. CI neověřuje vzhled ani přesnost na fyzickém zařízení.
 
 **Omezení aktuální verze:**
 - Aplikace používá lokální aproximaci roviny země z ARKit raycastu; **neobsahuje** 3D model terénu (DMR) ani stolní (tabletop) náhled; ortofoto je jen v 2D mapě (**Map**), ne v AR. Dávkový a nuklidový rastr už načítá jako PNG, ne jako výškový terén. Volitelné výřezy ortofota jsou součástí karet kontrolních bodů.
@@ -233,6 +279,7 @@ Workflow `.github/workflows/ipad-checks.yml` spouští oba Swift balíčky a nep
 - Kód `HotspotCore` a `HotspotAR` nevychází z odstraněného `prototype/`.
 - Dne 5. 12. kolem 00:14 Europe/Prague bylo ověřeno podepsané sestavení, instalace aktualizace bez odinstalování a úspěšné spuštění na fyzickém iPadu Pro 11″ (3. generace). Po instalaci zůstaly všechny tři senzorové záznamy zachovány. Kontrola vzhledu AR člověkem na zařízení, chůze s touto verzí a absolutní přesnost proti nezávislým bodům zatím ověřeny nejsou.
 - Nový záznam z 00:03 obsahuje kompas s nahlášenou nejistotou přibližně 36°. Filtr podle stávajícího limitu 25° správně odmítne azimut a bez kontrolních bodů se neinicializuje; aplikace nyní tento důvod zobrazuje. Limit nebyl uvolněn kvůli demonstraci.
-- Výstražný pás má konzervativní čtvercové spoje rohů a poloměr zaokrouhlený nahoru po 0,25 m. Výplně, pásy a obrysy jsou v oddělených výškových pásmech. Pás používá jednu mesh na vrstvu, nikoli novou entitu pro každou hranu při změně poloměru; výkon RealityKit na fyzickém zařízení ale zatím nebyl změřen.
+- Výstražný pás má konzervativní čtvercové spoje rohů a poloměr zaokrouhlený nahoru po 0,25 m. Výplně, pásy a obrysy jsou v oddělených výškových pásmech. Pás používá jednu mesh na vrstvu a při změně poloměru jen přepíše její vrcholy (viz [Paměť a výkon v terénu](#paměť-a-výkon-v-terénu)). Výkon RealityKit ani paměť na fyzickém zařízení zatím nebyly změřené.
+- Plynulost scrollování panelu (#20) je zatím ošetřená jen podle statické analýzy aktualizačních cest; měření na zařízení chybí. Rezerva v telemetrii je počítaná nad obdélníkem kolem vrstev, takže u protáhlých nebo šikmých ploch může být větší než nad skutečnými hranicemi.
 
 Izolinie na mapě zachovávají vnitřní otvory polygonů. Navigace nepoužívá polohu starší než 15 sekund; při chybě nebo odebrání oprávnění se poslední poloha a směr vymažou. Přípravu geometrie mapy ověřují testy `SurveyMapContentTests` v `HotspotCore`.
