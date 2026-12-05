@@ -72,3 +72,8 @@ def test_peak_at_a_candidate_line_is_labelled():
     assert _known_line(316.0, _config(), {"Ir-192"}, 0.07) == "Ir-192 316.5 keV (present candidate)"
     assert _known_line(1460.0, _config(), set(), 0.07) == "K-40 1460.8 keV (natural)"
     assert _known_line(384.0, _config(), set(), 0.07) is None
+
+
+def test_peak_of_a_present_candidate_is_not_reported():
+    grid = _grid(line_kev=316.5)
+    assert find_features(grid, _config(), StrippingResult(rates={}), {"Ir-192"}) == []
