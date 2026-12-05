@@ -13,6 +13,7 @@ Sections and the pipeline level that uses them:
 ``spectra``                summary spectra and automatic nuclide verdicts (L2)
 ``nuclides``               candidate nuclides, their energy windows and manual verdicts (L2, L3)
 ``maps``                   per-nuclide net count rate maps (L3)
+``view3d``                 DEM, orthophoto and embedded tabletop scene (L4)
 ``relocation``             optional rigid move of all layers for the AR demonstration (L4, L5)
 ``outputs``                optional export formats
 """
@@ -85,6 +86,49 @@ class OverviewConfig:
     """Level 0. ``basemap`` is a contextily provider name; ``None`` draws the raster without a basemap (offline)."""
 
     basemap: str | None = "Esri.WorldImagery"
+
+
+@dataclass(frozen=True)
+class View3DConfig:
+    """Level 4 sources and bounded scene sizes; omitted URLs keep generation offline."""
+
+    dem_path: Path | None = None
+    dem_url: str | None = None
+    orthophoto_url: str | None = None
+    orthophoto_layer: str = "0"
+    attribution: str = "Terrain/imagery: configured providers; survey: CC BY-SA 4.0"
+    margin_m: float = 20.0
+    resolution: int = 128
+    texture_size: int = 768
+    timeout_s: float = 10.0
+
+
+def _view3d(raw: dict[str, Any], base_dir: Path) -> View3DConfig:
+    defaults = View3DConfig()
+    allowed = set(defaults.__dataclass_fields__)
+    values = _section(raw, "view3d", allowed)
+    options: dict[str, Any] = {}
+    for key in ("dem_url", "orthophoto_url"):
+        value = values.get(key)
+        if value is not None and (not isinstance(value, str) or not value.startswith("https://")):
+            raise ConfigError(f"'view3d.{key}' must be an HTTPS URL or null")
+        options[key] = value
+    path = _name("view3d", "dem_path", values.get("dem_path"), required=False)
+    options["dem_path"] = base_dir / path if path else None
+    for key, upper in (("resolution", 512), ("texture_size", 2048)):
+        value = values.get(key, getattr(defaults, key))
+        if isinstance(value, bool) or not isinstance(value, int) or not 8 <= value <= upper:
+            raise ConfigError(f"'view3d.{key}' must be an integer between 8 and {upper}")
+        options[key] = value
+    options["orthophoto_layer"] = _name(
+        "view3d", "orthophoto_layer", values.get("orthophoto_layer", defaults.orthophoto_layer), required=True
+    )
+    options["attribution"] = _name(
+        "view3d", "attribution", values.get("attribution", defaults.attribution), required=True
+    )
+    options["margin_m"] = _positive("view3d", "margin_m", values.get("margin_m", defaults.margin_m), True)
+    options["timeout_s"] = _positive("view3d", "timeout_s", values.get("timeout_s", defaults.timeout_s))
+    return View3DConfig(**options)
 
 
 @dataclass(frozen=True)
@@ -184,6 +228,7 @@ class Config:
     maps: MapsConfig = MapsConfig()
     relocation: RelocationConfig | None = None
     outputs: OutputsConfig = OutputsConfig()
+    view3d: View3DConfig = View3DConfig()
 
     def nuclide(self, name: str) -> NuclideConfig:
         for nuclide in self.nuclides:
@@ -403,6 +448,7 @@ def _relocation(value: Any, crs: str) -> RelocationConfig | None:
 
 
 TOP_LEVEL = {
+    "view3d",
     "input",
     "output_dir",
     "spectrum",
@@ -519,6 +565,7 @@ def parse_config(raw: Any, base_dir: Path) -> Config:
         maps=maps,
         relocation=_relocation(raw.get("relocation"), input_cfg.crs),
         outputs=outputs,
+        view3d=_view3d(raw, base_dir),
     )
 
 

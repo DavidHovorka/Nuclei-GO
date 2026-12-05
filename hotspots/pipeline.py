@@ -16,6 +16,7 @@ Steps, in run order:
 ``isolines``  L1: ``isolines_total.geojson``, ``isolines_total.png`` and its summary
 ``spectra``   L2: ``summary_spectrum.png``, ``hot_vs_cold_spectra.png``, ``nuclide_fits.png``, ``nuclides.{md,json}``
 ``maps``      L3: ``maps/<nuclide>_cps.{tif,geojson,png}`` for every configured nuclide, ``maps/nuclide_maps.png``
+``view3d``    L4: embedded ``view3d/index.html`` tabletop scene and ``view3d/scene.json`` provenance
 ``export``    ``dose_uSv_h.{tif,png}``, ``results.kmz``, ``manifest.json`` for the AR viewer (runs ``isolines``,
               ``spectra`` and ``maps`` first when they were not selected; lists only documents of this run)
 """
@@ -52,6 +53,7 @@ from .raster import write_geotiff
 from .smoothing import smooth
 from .spectra import NetRate, nuclide_net_rate
 from .verdicts import NuclideVerdict, compute_verdicts, spectral_reference
+from .view3d import build_viewer
 
 
 @dataclass
@@ -263,6 +265,11 @@ def step_maps(ctx: Context) -> None:
     ctx.done.add("maps")
 
 
+def step_view3d(ctx: Context) -> None:
+    ctx.summary["view3d"] = build_viewer(ctx.config, ctx.grid, ctx.dose, nuclide_maps(ctx), ctx.log)
+    ctx.done.add("view3d")
+
+
 def step_export(ctx: Context) -> None:
     """Dose raster, KMZ and manifest. Runs the isolines, spectra and maps steps first when not already run; the
     overview is not run implicitly (it may download basemap tiles), so it is listed only when it ran too."""
@@ -300,6 +307,7 @@ STEPS: dict[str, Callable[[Context], None]] = {
     "isolines": step_isolines,
     "spectra": step_spectra,
     "maps": step_maps,
+    "view3d": step_view3d,
     "export": step_export,  # must stay last: the manifest lists the files of the other steps
 }
 
