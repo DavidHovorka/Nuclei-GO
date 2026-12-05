@@ -69,3 +69,10 @@ def reference():
 def reference_model(reference) -> KernelModel:
     dataset, sources = reference
     return learn_model(dataset, sources)
+
+
+@pytest.fixture
+def survey():
+    from survey_helpers import survey_frame
+
+    return survey_frame()

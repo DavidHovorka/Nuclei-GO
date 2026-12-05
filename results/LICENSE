@@ -1,0 +1,25 @@
+Creative Commons Attribution-ShareAlike 4.0 International (CC BY-SA 4.0)
+
+Soubory ve složce `results/` jsou odvozeny ze zadání a datasetu úlohy 4
+(„Ukažte mi hotspoty!“) soutěže HackFJFI 2026 a jsou zveřejněny pod licencí
+Creative Commons Uveďte původ-Zachovejte licenci 4.0 Mezinárodní
+(Attribution-ShareAlike 4.0 International, CC BY-SA 4.0):
+
+https://creativecommons.org/licenses/by-sa/4.0/
+
+Zdrojový kód projektu je zveřejněn samostatně pod licencí MIT v kořenovém
+souboru [LICENSE](../LICENSE).
+
+Uvedení původních autorů (Attribution)
+--------------------------------------
+Původní zadání a simulovaný dataset úlohy 4 HackFJFI 2026:
+Václav Štěpán, Martin Kaschner, Fakulta jaderná a fyzikálně inženýrská ČVUT
+v Praze (FJFI ČVUT).
+
+Odvozené výsledky:
+Copyright (c) 2026 Chi tau upsilon (Strážci měsíčního svitu).
+
+Poděkování
+----------
+V rámci přípravy dat bylo použito nástrojů vyvinutých v rámci projektu POSTŘEH.
+Projekt „Pozemní a letecké výcvikové středisko pro týmy radiační havarijní připravenosti“ (POSTŘEH) byl podpořen Ministerstvem vnitra z programu Otevřené výzvy v bezpečnostním výzkumu 2023–2029 (OPSEC).
