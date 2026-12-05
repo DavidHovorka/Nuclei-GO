@@ -6,7 +6,7 @@ Open-source řešení úlohy 4 (*„Ukažte mi hotspoty!“*) pro **HackFJFI 202
 
 Repozitář obsahuje:
 * **Analytickou pipeline v Pythonu** — konfigurovatelné zpracování dat z měření - výpočet izolinií a identifikace radionuklidů.
-* **Stolní 3D prohlížeč** — samostatná webová vizualizace dávkového pole a terénu (DMR5G + ortofoto ČÚZK).
+* **3D prohlížeč analyzovaných dat** — samostatná webová vizualizace dávkového pole a terénu (DMR5G + ortofoto ČÚZK).
 * **Nativní aplikaci HotspotAR** — rozšířená realita pro iPad Pro Cellular s LiDARem (iPadOS 18+) určená k prostorové vizualizaci hotspotů přímo v terénu.
 
 <p align="center">
