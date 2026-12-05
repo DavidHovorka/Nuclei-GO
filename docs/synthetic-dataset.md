@@ -35,7 +35,7 @@ Bez `--model` se model naučí automaticky z poskytnutého datasetu podle [`synt
 | Volba | Význam |
 | --- | --- |
 | `--zip` | zabalí dataset také do `Dataset.zip` jako u originálu |
-| `--overwrite` | dovolí zapisovat do neprázdného adresáře; přepíše jen generované soubory, jiné nemaže |
+| `--overwrite` | dovolí zapisovat do neprázdného adresáře; přepíše jen generované soubory a smaže starý `Dataset.zip`, pokud se nový nevytváří; jiné soubory nemaže |
 | `--per-scene-dirs` | podadresář podle názvu scény i pro jedinou scénu |
 | `--chunk-points` | počet bodů zpracovaných najednou (výchozí 5000), ovlivňuje jen paměť, ne výsledek |
 
@@ -45,7 +45,7 @@ Každý vygenerovaný dataset má stejné soubory a formát jako poskytnutý arc
 
 | Soubor | Obsah |
 | --- | --- |
-| `Hackathon_data.csv` | stejné sloupce, čísla ve formátu `%.10g`, konce řádků LF, počty jako celá čísla |
+| `Hackathon_data.csv` | stejné sloupce, souřadnice `X`, `Y` ve formátu `%.15g`, ostatní čísla `%.10g`, konce řádků LF, počty jako celá čísla |
 | `Complete_dose_map.tif` | GeoTIFF se stejnými tagy jako originál: EPSG:3045, uložený jihem nahoru, `PixelIsArea`, vlastní realizace šumu |
 | `readme.txt` | popis formátu s výrazným označením, že jde o syntetická data |
 | `truth/truth.json` | scéna, semínko, zdroje (EPSG:3045, WGS 84 i offset od počátku), přítomné a nepřítomné radionuklidy, parametry šumu |
@@ -88,7 +88,7 @@ Scéna je soubor JSON. Příklad:
 | `allow_large` | ne | nutné pro mřížky nad 5 milionů bodů |
 | `description` | ne | volný popis |
 
-Zdroj má `nuclide` (`Cs-137` nebo `Co-60`; název musí mít tvar jako `Cs-137`), volitelně `strength` (1 = síla zdroje v poskytnutých datech) a polohu právě jedním ze tří způsobů: `x_m`/`y_m` (offset od počátku mřížky v metrech), `e`/`n` (EPSG:3045) nebo `lat`/`lon` (WGS 84). Zdroj může ležet i mimo mřížku. Neznámé klíče, neplatné hodnoty, souřadnice mimo rozsah a nepodporované radionuklidy se odmítnou s chybou ještě před zápisem jakéhokoli souboru. Odmítne se i krok tak jemný, že by ho desetimístný formát souřadnic v CSV nedokázal zachovat. Pro místa mimo rozsah platnosti EPSG:3045 (12° až 18° v. d.) se vypíše varování.
+Zdroj má `nuclide` (`Cs-137` nebo `Co-60`; název musí mít tvar jako `Cs-137`), volitelně `strength` (1 = síla zdroje v poskytnutých datech) a polohu právě jedním ze tří způsobů: `x_m`/`y_m` (offset od počátku mřížky v metrech), `e`/`n` (EPSG:3045) nebo `lat`/`lon` (WGS 84). Zdroj může ležet i mimo mřížku. Neznámé klíče, neplatné hodnoty, souřadnice mimo rozsah a nepodporované radionuklidy se odmítnou s chybou ještě před zápisem jakéhokoli souboru. Odmítne se i mřížka, jejíž souřadnice by formát `%.15g` v CSV nedokázal zachovat s přesností na milimetr (to nastane až u souřadnic řádově od 10^12 m). Pro místa mimo rozsah platnosti EPSG:3045 (12° až 18° v. d.) se vypíše varování.
 
 Chybová hlášení nikdy neobsahují zadané hodnoty, souřadnice, názvy ani obsah souborů. Místo názvu souboru uvádějí jeho pořadí, například `scene file 2 of 10`. Při generování více scén se před zápisem ověří, že se výstupní adresáře nepřekrývají a že jsou prázdné (pokud není zadáno `--overwrite`).
 
@@ -151,7 +151,7 @@ dávka(bod) = pozadí_dávky + Σ síla_k · D_nuklid(vzdálenost_k)
 
 **Nezávislá kontrola GeoTIFFu přes GDAL 3.12** (rasterio): syntetické rastry mají stejný souřadnicový systém, stejnou orientaci jihem nahoru, stejné hranice a nejteplejší pixel na stejném místě jako originál.
 
-**Automatické testy:** 134 testů (`pytest`) pokrývá jádra, monotonii a nezápornost, fit se svázanými uzly, validaci scén, formát souborů, determinismus a nezávislost na velikosti bloků, GeoTIFF, `truth.json`, CLI, poškozené vstupy, chybová hlášení a diagnostiku bez zadaných hodnot, věrnost vůči poskytnutým datům a vykreslení obrázků. Kód prošel třemi koly nezávislých revizí (původní kód, opravy a opravy oprav spolu s obrázky) a každá nalezená chyba má regresní test, který na původním kódu selže. Testy a `ruff` běží v GitHub Actions ([`.github/workflows/tests.yml`](../.github/workflows/tests.yml)) a lokálně prošly na Pythonu 3.12 i 3.14, včetně čisté instalace z archivu repozitáře.
+**Automatické testy:** 207 testů (`pytest`) pokrývá jádra, monotonii a nezápornost, fit se svázanými uzly, validaci scén, formát souborů, determinismus a nezávislost na velikosti bloků, GeoTIFF, `truth.json`, CLI, poškozené vstupy, chybová hlášení a diagnostiku bez zadaných hodnot, věrnost vůči poskytnutým datům a vykreslení obrázků. Kód prošel třemi koly nezávislých revizí (původní kód, opravy a opravy oprav spolu s obrázky) a každá nalezená chyba má regresní test, který na původním kódu selže. Testy a `ruff` běží v GitHub Actions ([`.github/workflows/tests.yml`](../.github/workflows/tests.yml)) a lokálně prošly na Pythonu 3.12 i 3.14, včetně čisté instalace z archivu repozitáře.
 
 ## Porovnání s poskytnutými daty v obrázcích
 
@@ -188,7 +188,7 @@ U velkých ploch je vhodné zvážit větší krok, protože s takovým objemem 
 ## Známá omezení
 
 - **Jen Cs-137, Co-60 a pozadí.** Co-57 a Ir-192 v poskytnutých datech nejsou, takže jejich jádra se z dat naučit nedají.
-- **Nejjemnější krok mřížky je 1 cm.** Jemnější krok by desetimístný formát souřadnic v CSV nedokázal spolehlivě zachovat.
+- **Nejjemnější krok mřížky je 1 cm.** Čtení dat (`hotspots` i `synthgen`) kontroluje pravidelnost mřížky s tolerancí 1 mm, takže jemnější krok by se od zaokrouhlovacích odchylek spolehlivě neodlišil.
 - **Pevný tvar zdroje:** každý zdroj Cs-137 je stejný disk o poloměru asi 5 m, jen jinak silný. Bodový nebo liniový zdroj Cs-137 tímto způsobem nevznikne.
 - **Okraj disku Cs-137:** v okně Cs-137 zůstává chyba modelu asi 5 % ve vzdálenosti 3 až 8 m od středu (směrodatná odchylka z-skóre 1,9 místo 1).
 - **Vzdálenost nad 20 m:** pevný fyzikální ocas mezi 20 a 50 m mírně podhodnocuje nízkoenergetickou četnost (o 0,5 až 0,7 %) a nad 50 m ji nadhodnocuje asi o 1,5 až 2 % (dávku asi o 1 %). Medián celkového počtu impulzů repliky proto vychází asi o 1 % nižší než v originálu. Do 20 m souhlasí model s daty na ±0,5 %.

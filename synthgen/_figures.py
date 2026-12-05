@@ -13,6 +13,7 @@ import numpy as np
 
 from synthgen.cli import DEFAULT_REFERENCE, REPO_ROOT, SafeArgumentParser, load_reference_config, run_safely
 from synthgen.dataset import Dataset, load_dataset
+from synthgen.errors import SynthgenError
 from synthgen.generation import generate
 from synthgen.model import KernelModel, learn_model
 from synthgen.scene import load_scene
@@ -64,8 +65,8 @@ def _grid_image(dataset: Dataset, values: np.ndarray) -> tuple[np.ndarray, list[
     g = dataset.grid()
     image = np.full((g.ny, g.nx), np.nan)
     image[g.iy, g.ix] = values
-    half = g.step_x / 2
-    extent = [-half, (g.nx - 1) * g.step_x + half, -half, (g.ny - 1) * g.step_y + half]
+    half_x, half_y = g.step_x / 2, g.step_y / 2
+    extent = [-half_x, (g.nx - 1) * g.step_x + half_x, -half_y, (g.ny - 1) * g.step_y + half_y]
     return image, extent
 
 
@@ -97,9 +98,7 @@ def _maps(original: Dataset, replica: Dataset, cmap, out: Path) -> None:
         for dataset in (original, replica):
             image, extent = _grid_image(dataset, quantity(dataset))
             images.append((_smooth3(image) if smooth else image, extent))
-        low = min(np.nanpercentile(img, 0.5) for img, _ in images)
-        high = max(np.nanmax(img) for img, _ in images)
-        norm = LogNorm(low, high) if scale == "log" else Normalize(low, high)
+        norm = _norm([img for img, _ in images], scale == "log", LogNorm, Normalize)
         for row, (image, extent) in enumerate(images):
             ax = axes[row, col]
             mappable = ax.imshow(image, origin="lower", extent=extent, cmap=cmap, norm=norm)
@@ -116,6 +115,32 @@ def _maps(original: Dataset, replica: Dataset, cmap, out: Path) -> None:
     fig.savefig(out, dpi=90)
 
 
+def _norm(images: list[np.ndarray], log: bool, log_norm, linear_norm):
+    """Shared colour scale over finite values; a log scale uses only positive values.
+
+    Without any positive value a log scale falls back to a linear one.
+    """
+    finite = [img[np.isfinite(img)] for img in images]
+    if log:
+        positive = [v[v > 0] for v in finite if (v > 0).any()]
+        if positive:
+            low = min(np.percentile(v, 0.5) for v in positive)
+            high = max(v.max() for v in positive)
+            return log_norm(low, high if high > low else low * 10)
+    finite = [v for v in finite if v.size]
+    if not finite:
+        return linear_norm(0, 1)
+    return linear_norm(min(np.percentile(v, 0.5) for v in finite), max(v.max() for v in finite))
+
+
+def _source(sources, nuclide: str):
+    """The first reference source of `nuclide`; the figures need one Cs-137 and one Co-60 source."""
+    for s in sources:
+        if s.nuclide == nuclide:
+            return s
+    raise SynthgenError("The comparison figures need a Cs-137 and a Co-60 source in the reference config.")
+
+
 def _near(dataset: Dataset, e: float, n: float, radius: float) -> np.ndarray:
     return np.hypot(dataset.e - e, dataset.n - n) <= radius
 
@@ -123,8 +148,7 @@ def _near(dataset: Dataset, e: float, n: float, radius: float) -> np.ndarray:
 def _spectra(original: Dataset, replica: Dataset, sources, out: Path) -> None:
     from matplotlib.figure import Figure
 
-    cs = next(s for s in sources if s.nuclide == "Cs-137")
-    co = next(s for s in sources if s.nuclide == "Co-60")
+    cs, co = _source(sources, "Cs-137"), _source(sources, "Co-60")
     panels = [
         ("Součet všech 10 201 spekter", lambda d: d.spectra.sum(axis=0), (0, 3072)),
         ("Průměrné spektrum do 2 m od zdroje Cs-137", lambda d: d.spectra[_near(d, cs.e, cs.n, 2)].mean(axis=0),
@@ -171,8 +195,7 @@ def _binned(r: np.ndarray, values: np.ndarray, edges: np.ndarray) -> tuple[np.nd
 def _profiles(original: Dataset, replica: Dataset, sources, out: Path) -> None:
     from matplotlib.figure import Figure
 
-    cs = next(s for s in sources if s.nuclide == "Cs-137")
-    co = next(s for s in sources if s.nuclide == "Co-60")
+    cs, co = _source(sources, "Cs-137"), _source(sources, "Co-60")
     panels = [
         ("H*(10) kolem zdroje Co-60", co, lambda d: d.h10_sv_h * 1e6, "Dávkový příkon [µSv/h]", "log"),
         ("Okno Cs-137 kolem zdroje Cs-137", cs, lambda d: _window_cps(d, CS_WINDOW), "Četnost v okně [imp./s]",
@@ -208,9 +231,13 @@ def _gallery(original: Dataset, scenes: dict[str, Dataset], cmap, out: Path) -> 
 
     panels = [(LABEL_ORIGINAL, original)] + list(scenes.items())
     norm = LogNorm(0.1, 100)
-    fig = Figure(figsize=(13, 8.6), layout="constrained")
-    axes = fig.subplots(2, 3)
-    for ax, (title, dataset) in zip(axes.ravel(), panels, strict=True):
+    ncols = 3
+    nrows = -(-len(panels) // ncols)
+    fig = Figure(figsize=(13, 4.3 * nrows), layout="constrained")
+    axes = fig.subplots(nrows, ncols, squeeze=False)
+    for ax in axes.ravel()[len(panels) :]:
+        ax.set_visible(False)
+    for ax, (title, dataset) in zip(axes.ravel()[: len(panels)], panels, strict=True):
         image, extent = _grid_image(dataset, dataset.h10_sv_h * 1e6)
         mappable = ax.imshow(image, origin="lower", extent=extent, cmap=cmap, norm=norm)
         ax.set_title(title, loc="left")
