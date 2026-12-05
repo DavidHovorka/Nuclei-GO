@@ -114,7 +114,7 @@ Výstup musí být neexistující nebo prázdný podadresář ignorovaného `syn
    - `relocation: null` a `synthetic: true`,
    - kontrolní body ze zmraženého souboru [`synthetic/ntk_control_points.json`](../synthetic/ntk_control_points.json) **na jejich skutečných souřadnicích**, nikdy přesunuté s mřížkou:
      - **kalibrační body** `PPBP-729272-1055` a `PPBP-729272-539`,
-     - **nezávislý kontrolní bod** `CHECK-PPBP-729272-1054` s poznámkou „do not sample“. Předpona `CHECK-` ho na první pohled odliší.
+     - **nezávislý kontrolní bod** `CHECK-PPBP-729272-1054` s historickou poznámkou „do not sample“. Předpona `CHECK-` nyní v aplikaci vynucuje nezávislost: tlačítko **Ověřit** pouze změří chybu, bod se nikdy nepoužije ke kalibraci ani pro směr.
    
    Skript odmítne soubor bodů, pokud:
    - má méně než dva kalibrační body,
@@ -159,8 +159,8 @@ HOTSPOT_SYNTHETIC_RESULTS="$PWD/synthetic/output/ntk-forecourt/ipad/NTK-SYNTHETI
    Pokud něco chybí, import zopakujte. Bez pruhu data nepoužívejte.
 5. Na místě:
    1. Nechte zahřát GPS.
-   2. Dojděte k bodům 1055 a 539 (Survey mark A a B) a podle místopisu najděte značky. Karta ukazuje, kolik metrů zbývá; zaměřujte do ~5 m od značky (nejvýš 15 m) tlačítkem **Sample**. Špatný vzorek vrátí **Undo sample**, vše od začátku **Reset calibration**.
-   3. Pak dojděte k bodu 1054 (Check point 1). Postavte se na značku a porovnejte ji se značkou v AR. Bod **nezaměřujte**, jinak přestane být nezávislý.
+   2. Dojděte k bodům 1055 a 539 (Survey mark A a B) a podle místopisu najděte značky. Karta ukazuje, kolik metrů zbývá; zaměřujte do ~5 m od značky (nejvýš 15 m) tlačítkem **Zaměřit**. Špatný vzorek vraťte šipkou na kartě, vše od začátku přes **Reset kalibrace**.
+   3. Pak dojděte k bodu 1054 (Check point 1). Namiřte křížek na skutečnou značku zblízka a klepněte na **Ověřit**. Karta ukáže například **Kontrolní bod: 0,42 m**, délku chůze od posledního přijatého kalibračního vzorku a dostupnou základnu. Ověření nepřidává vzorek do kalibrace a nemění zarovnání. Bez přijaté kalibrace dvěma body je tlačítko blokované s řádkem **Nejdřív zkalibruj dvěma body.**
    4. Když hledání v okolí nabídne `PPBP-729272-1054`, nepřidávejte ho přes **Use for calibration** ze stejného důvodu.
    5. Nepoužívejte **Place site here**. Přesunul by lokalitu i s body ČÚZK pryč z jejich skutečných souřadnic.
 6. **Po restartu** aplikace obnoví pouze lokalitu NTK s referenčními body. Složku s vrstvami importujte znovu a body znovu zaměřte. **New run** vymaže aktuální vzorky, kalibraci a vrstvy; předchozí soubory a senzorové záznamy zůstanou zachované.
@@ -195,8 +195,22 @@ Výsledky doplňte do issue #17 nebo do PR.
 
 Po zahřátí GPS a kompasu a při normálním sledování můžete zůstat na místě. Namiřte křížek na skutečnou patku známé lampy a na její kartě klepněte na **Zamiř směr**. Opakujte pro další dvě nebo více značek v různých směrech. Nepoužívejte přibližné AR značky jako cíl. U bodů nad 15 m (vhodných už nad 8 m) karta směr doporučí krátkým textem; po selhání blízkého raycastu zůstává **Zaměřit** pro nový pokus. Špatný směr vrátí **Vrátit směr** bez resetu kalibrace.
 
-Lampy OSM mají σ 3 m. Směr přijímáme až od vzdálenosti asi 11,2 m (`atan(3 / vzdálenost) ≤ 15°`), s dalším 1° nejistoty míření. Při 20 m je celková úhlová nejistota asi 8,6°, tedy jen hrubá orientace. ČÚZK s σ 0,144 m dává mnohem přesnější směry. Tři dobře rozložené směry mohou vedle natočení zpřesnit i polohu v EKF, nejsou zárukou přesné resekce při špatné geometrii nebo chybném výchozím odhadu. Kontrolní bod 1054 stále nezaměřujte, má zůstat nezávislý.
+Lampy OSM mají σ 3 m. Směr přijímáme až od vzdálenosti asi 11,2 m (`atan(3 / vzdálenost) ≤ 15°`), s dalším 1° nejistoty míření. Při 20 m je celková úhlová nejistota asi 8,6°, tedy jen hrubá orientace. ČÚZK s σ 0,144 m dává mnohem přesnější směry. Tři dobře rozložené směry mohou vedle natočení zpřesnit i polohu v EKF, nejsou zárukou přesné resekce při špatné geometrii nebo chybném výchozím odhadu. Kontrolní bod 1054 měřte pouze přes **Ověřit** po zemní kalibraci; směrové zaměření ani inicializace z něj nejsou dovoleny.
 
-Ve tmě může ARKit hůře detekovat roviny i sledovat polohu. **Zamiř** rovinu nepotřebuje, ale při omezeném sledování je blokováno stejně jako měření země. Aplikace ukáže **Namiř na zem** a skryje překryv. Pomalu prohlédněte osvětlenou texturovanou dlažbu.
+Ve tmě může ARKit hůře detekovat roviny i sledovat polohu. **Zamiř směr** rovinu nepotřebuje, ale při omezeném sledování je blokováno stejně jako měření země. Aplikace ukáže hlášku podle důvodu, za tmy obvykle **Málo detailů. Posviť na zem a pomalu pohni iPadem.**, a skryje překryv. Pomalu prohlédněte osvětlenou texturovanou dlažbu.
 
 Na fyzickém iPadu je třeba ověřit: tři různé směry z jednoho místa, odmítnutí příliš blízké OSM lampy, blízký raycast, nabídku směru po jeho selhání, blokování při ztrátě trackingu, shodu značek a vrstev po korekci a nezávislý kontrolní bod. Události `bearing_sighting` v `Documents/Diagnostics` obsahují id, vzdálenost, úhlovou σ a přijetí či důvod odmítnutí, bez souřadnic. Přijatý směr nelze opakovaně přidat do stejného odhadu. Reset nebo nový zemní fit uložené směry zruší. Při odmítnuté zemní kalibraci nejprve vraťte chybný vzorek nebo resetujte; bod s uloženým zemním vzorkem nelze zároveň přidat směrem. Toto chování dosud nebylo ověřeno na zařízení.
+
+
+## 9. Nezávislá chyba pro porotu
+
+1. Zapněte **Záznam senzorů**, zaměřte skutečné značky 1055 a 539 a vyčkejte na přijatou zemní kalibraci. GPS ani samotné směry k ověření nestačí. Při odmítnuté nebo zmrazené kalibraci nejprve opravte kalibrační body.
+2. U skutečné značky `CHECK-PPBP-729272-1054` klepněte na **Ověřit**. Používá se stejný blízký zemní záchyt jako při kalibraci, včetně kontroly stability a LiDARu, je-li zapnutý. Po neúspěchu dojděte blíž a zkuste znovu; kontrolní bod nikdy nepřepne na směr.
+3. Zapište první vodorovnou chybu v metrech a zobrazenou délku chůze. Jde o vzdálenost mezi zachycenou značkou převedenou aktuálním kalibrovaným zarovnáním a katalogovou polohou, nikoli o reziduum fitu nebo odhad σ. Výška se do ní nepočítá. Chůze je odometrie AR, nikoli geodeticky změřená délka.
+4. Projděte předprostor a vraťte se ke stejné značce bez nového zaměření kalibračních bodů. Znovu klepněte na **Ověřit** a zapište chybu po chůzi včetně délky chůze. Pro porotu uveďte obě hodnoty, kalibrační body, základnu a podmínky sledování. Nový přijatý kalibrační vzorek začíná počítání chůze znovu; ověření samo ho nenuluje.
+5. Karta uchová poslední tři výsledky daného bodu, běh nejvýše dvacet ověření. Reset AR, nový běh nebo změna lokality historii vymaže. Každé přijaté ověření se uloží lokálně do JSONL v `Documents/Diagnostics` jako `check_point_verification`: id bodu, `error_m`, `walked_since_calibration_m`, zdroj záchytu, σ záchytu, počet kalibračních bodů, verze aplikace a dostupná geometrie. Tato událost neobsahuje surové souřadnice. Senzorový záznam je samostatný, obsahuje polohy a sdílí se vědomě jako citlivý soubor.
+6. Zastavte a sdílejte senzorový záznam. Na Macu spusťte `hotspot-replay zaznam.jsonl`: body s předponou `CHECK-` automaticky dostanou roli `check`, jejich `error_before_m` vstoupí do existujícího souhrnu **Independent error RMS**. Není potřeba `--check`. Souhrn může obsahovat také leave-one-out chyby kalibračních bodů, proto pro porotu přiložte konkrétní řádky `check` před chůzí a po ní. Nevydávejte `fit_residual_m` za nezávislou přesnost.
+
+Nezávislost vyžaduje i správný výběr fyzické značky. Stejný bod 1054 nepřidávejte pod jiným identifikátorem z hledání v okolí a nepoužívejte ho jako kalibrační bod. Ochrana `CHECK-` se vztahuje na identifikátor v lokalitě i záznamu.
+
+Tento postup ani senzorový záchyt zatím nebyl ověřen na fyzickém iPadu. CI ověřuje pouze sestavení a čistou logiku, nikoli přesnost v terénu.

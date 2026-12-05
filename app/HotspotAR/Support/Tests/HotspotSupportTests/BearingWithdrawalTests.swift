@@ -156,3 +156,23 @@ private func expectSameFilter(_ left: FieldAlignmentSession, _ right: FieldAlign
     let data = try records.reduce(into: Data()) { $0.append(try FieldRecording.line($1)) }
     #expect(throws: RecordingError.self) { try FieldRecording.decode(data) }
 }
+
+@Test func checkPointNeverTakesABearingAndItsTapKeepsStoredBearings() {
+    let origin = withdrawalOrigin
+    let site = SitePackage(origin: origin, controlPoints: withdrawalSite().controlPoints + [
+        ControlPoint(id: "CHECK-1", utm: UTM33(easting: origin.easting + 10, northing: origin.northing + 10),
+                     sigma: 0.05, kind: .ground)
+    ])
+    var session = FieldAlignmentSession(site: site)
+    session.apply(.sensor(.arPose(t: 1, x: 0, y: 1.5, z: 0, yaw: 0, tracking: "normal")))
+    session.apply(.sensor(.gps(t: 1, lat: 49, lon: 15, hAcc: 4)))
+    session.apply(.sensor(.heading(t: 1, trueDeg: 360, accDeg: 10)))
+    #expect(session.apply(.bearing(t: 1, pointId: "CHECK-1", azimuthAR: .pi / 4)) == .ignored)
+    #expect(session.apply(.removeBearing(t: 1, pointId: "CHECK-1")) == .ignored)
+    #expect(session.apply(.bearing(t: 1, pointId: "lamp", azimuthAR: 0)) == .bearing)
+    // A check tap before any ground fit is not a calibration sample and does not withdraw the lamp bearing.
+    session.apply(.sensor(.controlTap(t: 1, pointId: "CHECK-1", x: 10, y: 0, z: -10)))
+    #expect(session.bearingPointIDs == ["lamp"])
+    #expect(session.lastReplacedBearingID == nil)
+    #expect(session.acceptedPointIDs.isEmpty)
+}

@@ -12,6 +12,8 @@ struct PoseSample {
     let position: SIMD3<Float>
     let headingYaw: Double?
     let tracking: String
+    /// `TrackingGuidance.Reason` raw value while tracking is limited, otherwise nil.
+    var trackingReason: String? = nil
 }
 
 @MainActor
@@ -94,22 +96,43 @@ final class ARSessionController: NSObject, @preconcurrency ARSessionDelegate {
         let horizontalLength = hypot(top.x, top.z)
         let yaw = horizontalLength > 0.25 ? atan2(-Double(top.x), -Double(top.z)) : nil
         let tracking: String
+        var reason: TrackingGuidance.Reason?
         switch frame.camera.trackingState {
         case .normal: tracking = "normal"
         case .notAvailable: tracking = "unavailable"
-        case .limited: tracking = "limited"
+        case let .limited(limit):
+            tracking = "limited"
+            reason = Self.reason(limit)
         }
         let detail = String(describing: frame.camera.trackingState)
         if detail != lastTrackingDetail {
             lastTrackingDetail = detail
-            FieldDiagnostics.log.record("ar_tracking", ["state": tracking, "reason": detail])
+            let shown: String = TrackingGuidance.text(tracking: tracking, reason: reason?.rawValue) ?? ""
+            FieldDiagnostics.log.record("ar_tracking", ["state": tracking, "reason": detail,
+                                                        "reason_code": reason?.rawValue ?? "", "shown_text": shown])
         }
         let mapping = String(describing: frame.worldMappingStatus)
         if mapping != lastMapping {
             lastMapping = mapping
             FieldDiagnostics.log.record("world_mapping", ["status": mapping])
         }
-        onPose?(PoseSample(timestamp: frame.timestamp, position: SIMD3(transform.columns.3.x, transform.columns.3.y, transform.columns.3.z), headingYaw: yaw, tracking: tracking))
+        onPose?(PoseSample(timestamp: frame.timestamp, position: SIMD3(transform.columns.3.x, transform.columns.3.y, transform.columns.3.z), headingYaw: yaw, tracking: tracking, trackingReason: reason?.rawValue))
+    }
+
+    private static func reason(_ limit: ARCamera.TrackingState.Reason) -> TrackingGuidance.Reason {
+        switch limit {
+        case .insufficientFeatures: return .insufficientFeatures
+        case .excessiveMotion: return .excessiveMotion
+        case .initializing: return .initializing
+        case .relocalizing: return .relocalizing
+        @unknown default: return .unknown
+        }
+    }
+
+    /// Anchors ARKit currently tracks (all and horizontal planes), for memory diagnostics.
+    func anchorCounts() -> (all: Int, planes: Int) {
+        let anchors: [ARAnchor] = view.session.currentFrame?.anchors ?? []
+        return (anchors.count, anchors.filter { $0 is ARPlaneAnchor }.count)
     }
 
     func session(_ session: ARSession, didFailWithError error: any Error) {
@@ -176,34 +199,6 @@ final class ARSessionController: NSObject, @preconcurrency ARSessionDelegate {
 
     private func cancelGroundCapture(reason: String) {
         if let id = depthCaptureID { endGroundCapture(id, reason: reason) }
-    }
-
-    /// Separate from groundHit so background floor-height estimates always keep the existing plane path.
-    func captureGroundHit() -> SIMD3<Float>? {
-        guard let id = depthCaptureID else { return groundHit() }
-        // ARFrame and CVPixelBuffer references stay inside this synchronous scope, never across Task.sleep.
-        let sample = autoreleasepool { depthSample() }
-        let hit: SIMD3<Float>?
-        if let depthHit = sample.hit {
-            lastRaycastSource = "depth"
-            depthHitCount += 1
-            hit = depthHit
-        } else {
-            hit = groundHit()
-            depthFallbackReasons.insert(sample.reason)
-        }
-        depthSampleCount += 1
-        depthFractionSum += sample.fraction
-        depthConfidenceSum += sample.confidence
-        if let distance = sample.distance {
-            depthDistanceSum += distance
-            depthDistanceCount += 1
-        }
-        FieldDiagnostics.log.record("capture_depth_sample", ["capture_id": id.uuidString,
-            "source": sample.hit == nil ? "plane" : "depth", "hit": String(hit != nil),
-            "valid_pixel_fraction": String(sample.fraction), "mean_confidence": String(sample.confidence),
-            "depth_distance_m": sample.distance.map { String($0) } ?? "unavailable", "fallback_reason": sample.reason])
-        return hit
     }
 
     private func depthSample() -> DepthSample {
@@ -301,6 +296,68 @@ final class ARSessionController: NSObject, @preconcurrency ARSessionDelegate {
             }
         }
         return nil
+    }
+
+    /// One capture sample with a hit for every source that has one, so the attempt can use a single source for all
+    /// its samples (`CaptureSourceSelection`). Extrapolated plane hits that are too flat or too far are dropped and
+    /// counted in `grazingRejected`.
+    struct CaptureHits {
+        var hits: [CaptureSource: SIMD3<Float>] = [:]
+        var incidence: [CaptureSource: Double] = [:]
+        var grazingRejected = false
+    }
+
+    func captureGroundHits() -> CaptureHits {
+        var result = CaptureHits()
+        guard let frame = view.session.currentFrame else { return result }
+        let camera = frame.camera.transform.columns.3
+        let origin = SIMD3(camera.x, camera.y, camera.z)
+        let center = CGPoint(x: view.bounds.midX, y: view.bounds.midY)
+        let targets: [(ARRaycastQuery.Target, CaptureSource)] = [
+            (.existingPlaneGeometry, .planeExisting), (.existingPlaneInfinite, .planeInfinite), (.estimatedPlane, .planeEstimated)
+        ]
+        for (target, source) in targets {
+            guard let query = view.makeRaycastQuery(from: center, allowing: target, alignment: .horizontal) else { continue }
+            for hit in view.session.raycast(query) {
+                let column = hit.worldTransform.columns.3
+                let position = SIMD3(column.x, column.y, column.z)
+                let range = Double(simd_distance(position, origin))
+                let offset = Double(position.y - origin.y)
+                guard CaptureGeometry.accepts(source: source, range: range, verticalOffset: offset) else {
+                    if source.isExtrapolated, GroundSampling.acceptsHit(range: range, verticalOffset: offset) {
+                        result.grazingRejected = true
+                    }
+                    continue
+                }
+                result.hits[source] = position
+                result.incidence[source] = CaptureGeometry.incidenceDegrees(range: range, verticalOffset: offset)
+                break
+            }
+        }
+        if let id = depthCaptureID {
+            // ARFrame and CVPixelBuffer references stay inside this synchronous scope, never across Task.sleep.
+            let sample = autoreleasepool { depthSample() }
+            if let depthHit = sample.hit {
+                depthHitCount += 1
+                result.hits[.depth] = depthHit
+                let range = Double(simd_distance(depthHit, origin))
+                result.incidence[.depth] = CaptureGeometry.incidenceDegrees(range: range, verticalOffset: Double(depthHit.y - origin.y))
+            } else {
+                depthFallbackReasons.insert(sample.reason)
+            }
+            depthSampleCount += 1
+            depthFractionSum += sample.fraction
+            depthConfidenceSum += sample.confidence
+            if let distance = sample.distance {
+                depthDistanceSum += distance
+                depthDistanceCount += 1
+            }
+            FieldDiagnostics.log.record("capture_depth_sample", ["capture_id": id.uuidString,
+                "source": sample.hit == nil ? "plane" : "depth", "hit": String(!result.hits.isEmpty),
+                "valid_pixel_fraction": String(sample.fraction), "mean_confidence": String(sample.confidence),
+                "depth_distance_m": sample.distance.map { String($0) } ?? "unavailable", "fallback_reason": sample.reason])
+        }
+        return result
     }
 
     func sightRay() -> SIMD3<Float>? {
@@ -412,8 +469,8 @@ enum FieldDiagnostics {
     static let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
     static let log = DiagnosticsLog(directory: documents?.appendingPathComponent("Diagnostics", isDirectory: true))
 
-    static func startRun(_ event: String) {
-        var fields = ["app_version": Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "unknown",
+    static func startRun(_ event: String, extra: [String: String] = [:]) {
+        var fields: [String: String] = ["app_version": Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "unknown",
                       "build": Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "unknown",
                       "thermal_state": String(ProcessInfo.processInfo.thermalState.rawValue)]
         // BUILD.txt is written by the deployment tooling. Bound reads and never echo it into UI or os.Logger.
@@ -424,6 +481,7 @@ enum FieldDiagnostics {
             let tokens = text.components(separatedBy: CharacterSet.alphanumerics.inverted)
             fields["commit"] = tokens.first { (7...40).contains($0.count) && $0.allSatisfy { $0.isHexDigit } } ?? "unknown"
         }
+        fields.merge(extra) { current, _ in current }
         log.startRun(event: event, fields: fields)
     }
 }
