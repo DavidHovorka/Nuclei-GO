@@ -1,4 +1,4 @@
-"""Level 0: ``rough.png``, the raw H*(10) dose rate raster on a basemap at its true position.
+"""Level 0: selected-source ``rough.png`` and independent ``overview_geotiff.png`` dose maps.
 
 The figure is drawn in the projected CRS of the survey (``input.crs``), so the raster needs no resampling; basemap
 tiles (``overview.basemap``, a contextily/xyzservices provider such as ``CUZK.Ortofoto``) are warped into
@@ -71,15 +71,15 @@ def add_basemap(ax, provider_name: str, crs: str, log: Callable[[str], None]) ->
 
         provider = contextily.providers.query_name(provider_name)
     except Exception:  # unknown provider or missing optional dependency
-        log("warning: overview: basemap provider not found; rough.png is drawn without a basemap")
+        log("warning: overview: basemap provider not found; overview is drawn without a basemap")
         return False
     if provider.requires_token():
-        log("warning: overview: basemap provider needs an API key; rough.png is drawn without a basemap")
+        log("warning: overview: basemap provider needs an API key; overview is drawn without a basemap")
         return False
     try:
         contextily.add_basemap(ax, crs=crs, source=provider, attribution_size=6, zorder=0, timeout=TILE_TIMEOUT_S)
     except Exception as exc:  # no network, blocked tiles, server errors: never fatal
-        log(f"warning: overview: basemap download failed ({type(exc).__name__}); rough.png has no basemap")
+        log(f"warning: overview: basemap download failed ({type(exc).__name__}); overview has no basemap")
         return False
     return True
 
@@ -148,8 +148,10 @@ def plot_overview(
     crs: str,
     basemap: str | None,
     log: Callable[[str], None] = print,
+    *,
+    source_label: str = "raw survey values",
 ) -> bool:
-    """Write ``rough.png``; returns whether a basemap was drawn."""
+    """Write a geographic dose overview; returns whether a basemap was drawn."""
     west, east, south, north = grid_extent(grid)
     width, height = east - west, north - south
     pad = PADDING * max(width, height)
@@ -162,7 +164,7 @@ def plot_overview(
     ax.set_aspect("equal")
     drawn = False
     if basemap is None:
-        log("overview: no basemap configured; rough.png is drawn without one")
+        log("overview: no basemap configured; overview is drawn without one")
     else:
         drawn = add_basemap(ax, basemap, crs, log)
     if not drawn:
@@ -181,7 +183,7 @@ def plot_overview(
     basemap_label = f"basemap {basemap}" if drawn else "no basemap"
     top = float(np.nanmax(dose_usv_h)) if np.isfinite(dose_usv_h).any() else math.nan
     ax.set_title(
-        f"H*(10) dose rate, raw survey values (max {top:.3g} µSv/h)\n"
+        f"H*(10) dose rate, {source_label} (max {top:.3g} µSv/h)\n"
         f"centre {abs(lat):.5f}° {ns}, {abs(lon):.5f}° {ew}; {crs}; {basemap_label}",
         fontsize=10,
     )

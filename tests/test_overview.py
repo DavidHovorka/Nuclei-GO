@@ -1,17 +1,99 @@
 """Level 0 figure. No test touches the network: the basemap is either off or its download is replaced."""
 
 import inspect
+import json
 
 import numpy as np
 import pytest
-from survey_helpers import ORIGIN
+import tifffile
+from survey_helpers import ORIGIN, survey_frame, write_geotiff
 
 from hotspots import overview
 from hotspots.colors import DOSE_SCALE, ColorBin, ColorScale, level_scale
+from hotspots.config import ConfigError, parse_config
 from hotspots.dataset import SurveyGrid
 from hotspots.overview import grid_extent, nice_length, plot_overview, stepped_colorbar
+from hotspots.pipeline import run
 
 PNG = b"\x89PNG\r\n\x1a\n"
+
+
+def test_source_and_cartographic_annotations(tmp_path, monkeypatch):
+    figures = []
+    monkeypatch.setattr(overview, "save_figure", lambda figure, *_args: figures.append(figure))
+    grid = _grid()
+    plot_overview(tmp_path / "map.png", grid, grid.dose_usv_h, "EPSG:3045", None, source_label="GeoTIFF")
+    axis = figures[0].axes[0]
+    assert "GeoTIFF" in axis.get_title() and "EPSG:3045" in axis.get_title()
+    assert figures[0].axes[1].get_ylabel() == "H*(10) dose rate [µSv/h]"
+    assert any(text.get_text() == "N" for text in axis.texts)
+    assert any(text.get_text().endswith(" m") for text in axis.texts)
+
+
+def _geotiff_config(tmp_path, enabled=True):
+    frame, dose = survey_frame()
+    frame.to_csv(tmp_path / "data.csv", index=False)
+    raster = dose * 3
+    raster[0, 0] = np.nan
+    write_geotiff(tmp_path / "dose.tif", raster[::-1], ORIGIN, 2.0)
+    config = parse_config(
+        {
+            "input": {"csv": "data.csv", "geotiff": "dose.tif"},
+            "overview": {"basemap": None, "geotiff": enabled},
+            "nuclides": {},
+        },
+        tmp_path,
+    )
+    return config, dose, raster
+
+
+def test_geotiff_overview_is_independent_of_csv_and_preserves_no_data(tmp_path, monkeypatch):
+    import hotspots.pipeline as pipeline
+
+    plotted = {}
+
+    def capture(path, grid, values, *args, **kwargs):
+        plotted[path.name] = values.copy()
+        return plot_overview(path, grid, values, *args, **kwargs)
+
+    monkeypatch.setattr(pipeline, "plot_overview", capture)
+    config, dose, raster = _geotiff_config(tmp_path)
+    context = run(config, ["overview", "export"], log=lambda _: None)
+    np.testing.assert_allclose(context.dose, dose * 1e6)
+    np.testing.assert_allclose(plotted["rough.png"], dose * 1e6)
+    np.testing.assert_allclose(plotted["overview_geotiff.png"], raster * 1e6, rtol=1e-6)
+    out = config.output_dir
+    assert (out / "rough.png").read_bytes()[:8] == PNG
+    assert (out / "overview_geotiff.png").read_bytes()[:8] == PNG
+    with tifffile.TiffFile(out / "overview_geotiff_uSv_h.tif") as image:
+        np.testing.assert_allclose(image.asarray()[::-1], raster * 1e6, rtol=1e-6)
+        assert image.pages[0].geotiff_tags["ProjectedCSTypeGeoKey"] == 3045
+        assert image.pages[0].tags[42113].value == "nan"
+    manifest = json.loads((out / "manifest.json").read_text())
+    assert manifest["documents"]["overview_geotiff"] == "overview_geotiff.png"
+    assert manifest["documents"]["overview_geotiff_raster"] == "overview_geotiff_uSv_h.tif"
+
+
+@pytest.mark.parametrize("mode", ["disabled", "missing", "invalid", "export_only"])
+def test_manifest_never_links_stale_geotiff_overview(tmp_path, mode):
+    from dataclasses import replace
+
+    config, _, _ = _geotiff_config(tmp_path, enabled=mode != "disabled")
+    config.output_dir.mkdir()
+    for name in ("overview_geotiff.png", "overview_geotiff_uSv_h.tif"):
+        (config.output_dir / name).write_bytes(b"stale")
+    if mode == "missing":
+        config = replace(config, input=replace(config.input, geotiff=None))
+    elif mode == "invalid":
+        (tmp_path / "dose.tif").write_bytes(b"invalid")
+    run(config, ["export"] if mode == "export_only" else ["overview", "export"], log=lambda _: None)
+    documents = json.loads((config.output_dir / "manifest.json").read_text())["documents"]
+    assert not any(key.startswith("overview_geotiff") for key in documents)
+
+
+def test_overview_geotiff_flag_requires_boolean(tmp_path):
+    with pytest.raises(ConfigError, match="overview.geotiff"):
+        _geotiff_config(tmp_path, enabled="yes")
 
 
 def _grid():
