@@ -235,6 +235,22 @@ def test_manual_low_levels_are_not_dropped_by_auto_min_sigma():
     assert nuclide_geojson(auto_map, "EPSG:3045")["features"][0]["properties"]["polygons"] == 1
 
 
+def test_source_on_an_empty_background_still_gets_levels_and_polygons():
+    grid = _grid()
+    live_time = _config().spectrum.live_time_s
+    signal = _rate(grid, 270.0, sigma=0.0, width_m=1.5).cps
+    counts = np.random.default_rng(1).poisson(np.clip(signal, 0, None) * live_time)  # mostly zero far away
+    cps = counts / live_time
+    rate = NetRate(cps=cps, sigma_cps=np.sqrt(counts) / live_time)
+    nmap = compute_nuclide_map(grid, _config(), NUCLIDE, rate, _verdict())
+    assert nmap.noise_cps > 0
+    assert nmap.levels
+    features = nuclide_geojson(nmap, "EPSG:3045")["features"]
+    assert features and features[0]["properties"]["polygons"] >= 1
+    x, y = _centroid(features[0]["geometry"]["coordinates"][0][0])
+    assert x - ORIGIN[0] == pytest.approx(30.0, abs=1.5) and y - ORIGIN[1] == pytest.approx(15.0, abs=1.5)
+
+
 def test_nuclide_geojson_polygon_count_matches_emitted_coordinates():
     normal = np.array(
         [
