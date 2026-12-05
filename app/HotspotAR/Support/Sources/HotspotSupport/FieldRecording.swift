@@ -8,6 +8,7 @@ public enum FieldRecord: Codable, Sendable {
     case sensor(SensorEvent)
     /// Explicit calibration resets also discard the fitted position. Missing in older recordings and interruptions.
     case reset(t: Double, clearCalibration: Bool? = nil)
+    case bearing(t: Double, pointId: String, azimuthAR: Double)
     case yaw(t: Double, theta: Double, sigma: Double)
 
     public var timestamp: Double? {
@@ -18,7 +19,7 @@ public enum FieldRecord: Codable, Sendable {
             case let .arPose(time, _, _, _, _, _), let .gps(time, _, _, _),
                  let .heading(time, _, _), let .controlTap(time, _, _, _, _, _): time
             }
-        case let .reset(time, _), let .yaw(time, _, _): time
+        case let .reset(time, _), let .yaw(time, _, _), let .bearing(time, _, _): time
         }
     }
 }
@@ -79,6 +80,10 @@ public enum FieldRecording {
                 guard values.allSatisfy(\.isFinite) else { throw RecordingError.invalidTimeline }
             case let .yaw(_, theta, sigma):
                 guard theta.isFinite, sigma.isFinite, sigma > 0 else { throw RecordingError.invalidTimeline }
+            case let .bearing(_, identifier, azimuth):
+                guard azimuth.isFinite, site.controlPoints.contains(where: { $0.id == identifier }) else {
+                    throw RecordingError.invalidTimeline
+                }
             case .reset: break
             case .context: throw RecordingError.invalidContext
             }
