@@ -274,6 +274,9 @@ def _crs(value: Any) -> str:
     # north/east system into that order, but keeps a south/west one (EPSG:5513, S-JTSK), which would be mirrored.
     if sorted(a.direction.lower() for a in crs.axis_info[:2]) != ["east", "north"]:
         raise ConfigError("'input.crs' must have east and north axes (for S-JTSK use EPSG:5514, not EPSG:5513)")
+    # Exported GeoTIFFs store the CRS by its EPSG code; a custom definition would leave them without a usable CRS.
+    if crs.to_epsg() is None:
+        raise ConfigError("'input.crs' must be a coordinate reference system with an EPSG code")
     return name
 
 

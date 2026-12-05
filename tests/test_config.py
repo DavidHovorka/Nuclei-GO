@@ -28,6 +28,15 @@ def test_levels_are_sorted_and_deduplicated(tmp_path):
         ({"input": {"csv": "a.csv", "crs": "EPSG:2227"}}, "metres"),
         ({"input": {"csv": "a.csv", "crs": "EPSG:2992"}}, "metres"),
         ({"input": {"csv": "a.csv", "crs": "+proj=utm +zone=33 +units=km"}}, "metres"),
+        (
+            {
+                "input": {
+                    "csv": "a.csv",
+                    "crs": "+proj=tmerc +lat_0=0 +lon_0=15 +k=1 +x_0=0 +y_0=0 +datum=WGS84 +units=m",
+                }
+            },
+            "EPSG code",
+        ),
         # S-JTSK with south/west axes: pyproj keeps that order even with always_xy, so maps would be mirrored.
         ({"input": {"csv": "a.csv", "crs": "EPSG:5513"}}, "east and north"),
         ({"input": {"csv": "a.csv", "crs": "EPSG:2065"}}, "east and north"),
