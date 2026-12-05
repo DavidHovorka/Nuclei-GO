@@ -275,6 +275,11 @@ def test_package_is_built_offline_flagged_and_keeps_real_points(toy_model, small
     manifest = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
     assert manifest["synthetic"] is True and "NOT MEASURED" in manifest["synthetic_notice"]
     assert manifest["site"] == "site.json" and manifest["relocation"] is None
+    # Cards in the app: description sheet links and the committed orthophoto crops of every point.
+    links = manifest["control_points"]
+    assert links["geojson"] == "control_points.geojson"
+    assert set(links["images"]) == {p["id"] for p in site["controlPoints"]}
+    assert all((folder / path).is_file() for path in links["images"].values())
     assert manifest["layers"] and all(layer["title"].startswith("SYNTHETIC - ") for layer in manifest["layers"])
     bounds = manifest["grid"]["bounds_projected"]
     assert bounds["west"] == pytest.approx(scene.grid.x0 - 0.5)
