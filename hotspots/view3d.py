@@ -27,7 +27,7 @@ from rasterio.enums import Resampling
 from rasterio.io import MemoryFile
 from rasterio.transform import from_bounds
 from rasterio.warp import reproject, transform_bounds
-from scipy.ndimage import maximum_filter
+from scipy.ndimage import gaussian_filter, maximum_filter, zoom
 
 from . import __version__
 from .colors import DOSE_BREAKS_USV_H, DOSE_SCALE
@@ -153,11 +153,13 @@ def terrain(config: Config, bounds: tuple, log: Callable) -> tuple[np.ndarray, d
         return np.zeros((size, size)), {"source": "flat fallback", "flat": True}
 
 
-def _terrain_grid(dataset, bounds, config):
+def _terrain_grid(dataset, bounds, config, size=None):
     if dataset.crs is None or dataset.count != 1:
         raise ValueError("DEM must be a single band georeferenced elevation raster")
     values = dataset.read(1, masked=True).astype(float).filled(np.nan)
-    heights = resample(values, dataset.transform, dataset.crs, bounds, config.input.crs, config.view3d.resolution)
+    heights = resample(
+        values, dataset.transform, dataset.crs, bounds, config.input.crs, size or config.view3d.resolution
+    )
     if not np.isfinite(heights).all():
         raise ValueError("DEM does not cover the full survey extent and margin")
     return heights[::-1].astype(float)
@@ -196,6 +198,62 @@ def jpeg_uri(rgb: np.ndarray, quality: int = JPEG_QUALITY) -> str:
     buffer = io.BytesIO()
     Image.fromarray(np.clip(np.nan_to_num(rgb), 0, 255).astype(np.uint8)).save(buffer, format="JPEG", quality=quality)
     return "data:image/jpeg;base64," + base64.b64encode(buffer.getvalue()).decode("ascii")
+
+
+def canopy(config: Config, bounds: tuple, dem_heights: np.ndarray, dem_info: dict, log: Callable) -> dict | None:
+    """Fetch a Digital Surface Model (trees + structures) and return above-ground heights as a compact uint8 grid."""
+    url = config.view3d.dsm_url
+    if not url or dem_info.get("flat"):
+        return None
+    size = min(200, max(config.view3d.resolution, 160))
+    west, south, east, north = bounds
+    step_e, step_n = (east - west) / (size - 1), (north - south) / (size - 1)
+    sample_bounds = (west - step_e / 2, south - step_n / 2, east + step_e / 2, north + step_n / 2)
+    try:
+        remote_bounds = transform_bounds(config.input.crs, "EPSG:3857", *sample_bounds)
+        data = download(
+            url.rstrip("/") + "/exportImage",
+            {
+                "f": "image",
+                "bbox": ",".join(map(str, remote_bounds)),
+                "bboxSR": 3857,
+                "imageSR": 3857,
+                "size": f"{size},{size}",
+                "format": "tiff",
+                "pixelType": "F32",
+                "noData": -9999,
+                "renderingRule": json.dumps({"rasterFunction": "None"}),
+                "interpolation": "RSP_BilinearInterpolation",
+            },
+            config.view3d.timeout_s,
+        )
+        with MemoryFile(data) as memory:
+            with memory.open() as dataset:
+                dsm = _terrain_grid(dataset, sample_bounds, config, size=size)
+    except Exception as exc:
+        log(f"warning: view3d: DSM unavailable ({type(exc).__name__}); skipping 3D canopy")
+        return None
+    dem_resized = (
+        dem_heights
+        if dem_heights.shape == (size, size)
+        else zoom(dem_heights, (size / dem_heights.shape[0], size / dem_heights.shape[1]), order=1)
+    )
+    rel = np.clip(dsm - dem_resized, 0.0, 50.0)
+    # Suppress low ground roughness while blending tree crowns smoothly into bare earth.
+    rel = rel * np.clip((rel - 0.8) / 1.2, 0.0, 1.0)
+    rel = gaussian_filter(rel, sigma=0.7)
+    rel = np.where(rel < 0.25, 0.0, rel)
+    max_m = float(rel.max())
+    if max_m < 1.0:
+        return None
+    quantized = np.clip(np.rint(rel / max_m * 255.0), 0, 255).astype(np.uint8)
+    return {
+        "shape": [size, size],
+        "row_order": HEIGHTS_ROW_ORDER,
+        "max_m": round(max_m, 3),
+        "encoding": "u8-b64",
+        "data": base64.b64encode(quantized.tobytes()).decode("ascii"),
+    }
 
 
 def texture(config: Config, bounds: tuple, fallback: str, log: Callable) -> tuple[str, dict]:
@@ -603,6 +661,7 @@ def build_viewer(config: Config, grid: SurveyGrid, dose: np.ndarray, maps: list[
     margin = config.view3d.margin_m
     bounds = (west - margin, south - margin, east + margin, north + margin)
     heights, dem_info = terrain(config, bounds, log)
+    canopy_data = canopy(config, bounds, heights, dem_info, log)
     size = config.view3d.texture_size
     survey_transform = from_bounds(west, south, east, north, grid.easting.size, grid.northing.size)
 
@@ -702,6 +761,7 @@ def build_viewer(config: Config, grid: SurveyGrid, dose: np.ndarray, maps: list[
         "width": bounds[2] - bounds[0],
         "depth": bounds[3] - bounds[1],
         "heights": (heights - heights.min()).round(5).tolist(),
+        "canopy": canopy_data,
         "orthophoto": ortho,
         "layers": layers,
         "contours": contours,
