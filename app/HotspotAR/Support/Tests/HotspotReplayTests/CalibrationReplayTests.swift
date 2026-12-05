@@ -164,9 +164,13 @@ private let calibration = [
     for point in report.controlPoints {
         #expect(try #require(point.markerError) < 0.05)
     }
+    // C is withheld in both AR sessions, so each session has its own independent check of C.
     let checks = report.controlPoints.filter { $0.role == .check }
-    #expect(checks.map(\.pointId) == ["C"])
-    #expect(try #require(checks.first?.errorBefore) < 0.05)
+    #expect(checks.map(\.pointId) == ["C", "C"])
+    #expect(checks.map(\.segment) == [1, 2])
+    for check in checks {
+        #expect(try #require(check.errorBefore) < 0.05)
+    }
     #expect(report.samples.filter { $0.event == "reset" }.count == 2)
 }
 
