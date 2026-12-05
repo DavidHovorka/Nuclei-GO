@@ -73,7 +73,9 @@ final class ARSessionController: NSObject, @preconcurrency ARSessionDelegate {
         onPose?(PoseSample(timestamp: frame.timestamp, position: SIMD3(transform.columns.3.x, transform.columns.3.y, transform.columns.3.z), headingYaw: yaw, tracking: tracking))
     }
 
-    func session(_ session: ARSession, didFailWithError error: any Error) { onFailure?(error.localizedDescription) }
+    func session(_ session: ARSession, didFailWithError error: any Error) {
+        onFailure?("Camera tracking failed. Check camera access and restart live mode.")
+    }
     func sessionWasInterrupted(_ session: ARSession) {
         interrupted = true
         onFailure?("Camera interrupted. Resume live mode to recalibrate.")
@@ -149,5 +151,7 @@ final class LocationController: NSObject, @preconcurrency CLLocationManagerDeleg
         onHeading?(heading, timestamp(heading.timestamp))
     }
 
-    func locationManager(_ manager: CLLocationManager, didFailWithError error: any Error) { onStatus?(error.localizedDescription) }
+    func locationManager(_ manager: CLLocationManager, didFailWithError error: any Error) {
+        onStatus?("Location updates failed. Check location access and try again.")
+    }
 }

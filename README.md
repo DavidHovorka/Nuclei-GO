@@ -16,15 +16,13 @@ Repozitář obsahuje zadání, poskytnuté datasety, projektovou dokumentaci, ge
 - [Shrnutí úloh](TASKS.md): česká shrnutí s jasně označenými vysvětlujícími doplňky.
 - [Rešerše orientace iPadu v terénu](docs/research/README.md): **hotová**. Jak přesně umístit mapu v AR bez vstupu do nebezpečné plochy, viz [Orientace iPadu v terénu](#orientace-ipadu-v-terénu).
 - [Fúze GPS, ARKitu a kompasu](docs/research/fuze-polohy-gps-arkit.md): vztah výzkumného modelu ke skutečné aplikaci, reprodukovatelné syntetické experimenty a postup ověření v terénu.
-- [Nativní iPad AR prohlížeč (`app/HotspotAR`)](app/HotspotAR/README.md) a [výpočetní jádro (`app/HotspotCore`)](app/HotspotCore/README.md): implementované. V noci 4.–5. 12. 2026 byl připojen fyzický iPad Pro 11″ (3. generace) s nainstalovanou aplikací a byly zálohovány tři jeho senzorové záznamy. Samotná instalace ani záznamy bez nezávislých kontrolních bodů nepotvrzují přesnost AR. Aktuální ověření a další postup eviduje [noční pracovní záznam](docs/night-work-2026-12-05.md); soukromé souřadnice a data zařízení zůstávají mimo Git.
+- [Nativní iPad AR prohlížeč (`app/HotspotAR`)](app/HotspotAR/README.md) a [výpočetní jádro (`app/HotspotCore`)](app/HotspotCore/README.md): implementované. Postup importu, kalibrace a ověření je v dokumentaci aplikace; instalace sama nepotvrzuje přesnost AR.
 
 Celá textová dokumentace repozitáře (README, `INFO.md`, `AI_USE.md`, `TASKS.md` a `assignments/*/ASSIGNMENT.md`) je v češtině. Původní anglické znění je v historii gitu. Binární podklady od organizátorů (`.pptx`, `.pdf`, `.docx`, `.zip`) a datové soubory zůstaly beze změny.
 
 Postup spuštění a testování nativní iPad aplikace je v [`app/HotspotAR/README.md`](app/HotspotAR/README.md); příkazy pro analytickou pipeline doplníme po její implementaci.
 
 ## Syntetické testovací datasety
-
-Pro noční test iPadu byly z opraveného generátoru (`c9b68c5`, oprava propadu dávky těsně u Co-60) znovu vytvořeny všechny připravené scénáře: celkem **10 scénářů**, nikoli fyzické měření radiace. Jejich AR exporty jsou v zařízení v `Documents/scenarios-night-20261205-0010/`; aktivní je `moved`, přemístěný k poslední GPS poloze pouze pro demonstraci. Python generátor běží na Macu, nikoli uvnitř iPad aplikace. Podrobnosti, použitý exportní worktree a přesné ověření jsou v [nočním záznamu](docs/night-work-2026-12-05.md).
 
 Rezervní pás nyní používá směrem nahoru zaokrouhlený poloměr po 0,25 m a konzervativní čtvercové spoje rohů; může být širší než kruhový buffer, nikdy ale záměrně užší. Pro vrstvu vzniká jediná mesh výstražného pásu místo samostatné entity pro každou hranu. Výplně, pásy a obrysy mají oddělené výškové úrovně. Import odmítá samoprotínající se polygony, neplatné díry a překrývající se komponenty jedné `MultiPolygon`; limit 4000 vrcholů platí pro celou kolekci. Podporovanou podmnožinu topologie popisuje [dokumentace jádra](app/HotspotCore/README.md).
 

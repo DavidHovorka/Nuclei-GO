@@ -53,7 +53,7 @@ struct FieldView: View {
         .fileImporter(isPresented: $importing, allowedContentTypes: [.json, .data, .plainText]) { result in
             switch result {
             case let .success(url): model.importFile(url, kind: importKind)
-            case let .failure(error): model.error = "Cannot open file: \(error.localizedDescription)"
+            case .failure: model.error = "Cannot open the selected file. Check file access and try again."
             }
         }
         .alert("Cannot complete action", isPresented: Binding(get: { model.error != nil }, set: { if !$0 { model.error = nil } })) {
