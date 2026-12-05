@@ -42,6 +42,18 @@ final class OverlayRenderer {
     private var lastMarkerVisibility = ""
     private let outlineHeight: Float = 0.05
     var visibleLayers: Set<Int> = []
+    /// Boundary walls (issue #102): one entity per wall plan under `wallRoot`, keyed by `WallPlan.key`.
+    private var wallRoot = Entity()
+    private var wallEntities: [String: Entity] = [:]
+    private(set) var wallPlans: [WallPlan] = []
+    /// Level chosen per wall key; walls without an entry use their highest level.
+    private(set) var wallLevels: [String: Double] = [:]
+    var visibleWalls: Set<String> = []
+    private var lastVisibleWalls: Set<String>?
+    /// Wall materials shared per colour, so walls of one nuclide reuse one body and one edge material.
+    private var wallMaterials: [String: (body: UnlitMaterial, edge: UnlitMaterial)] = [:]
+    /// Vertices in the wall meshes built by the last `load` or level change, for diagnostics.
+    private(set) var wallVertexCount = 0
 
     struct DiagnosticsCounts {
         let entities: Int
@@ -133,6 +145,7 @@ final class OverlayRenderer {
             entities.append(entity)
         }
         addNuclideLabels(layers)
+        loadWalls(layers)
         warning = Entity()
         warningBands = layers.map { WarningBand(rings: $0.polygons.flatMap { $0 }) }
         warningEntities = warningBands.map { _ in
@@ -144,8 +157,113 @@ final class OverlayRenderer {
         lastRadius = -1
         lastOpacity = nil
         lastVisibleLayers = nil
+        lastVisibleWalls = nil
         root.isEnabled = false
         startTextures()
+    }
+
+    /// Rebuilds every wall. Walls known before keep their visibility and level; new walls start in their default
+    /// state (on for found nuclides, off for dose).
+    private func loadWalls(_ layers: [DoseLayer]) {
+        let previousKeys: Set<String> = Set(wallPlans.map(\.key))
+        let plans: [WallPlan] = BoundaryWalls.plans(layers, chosenLevels: wallLevels)
+        let keys: Set<String> = Set(plans.map(\.key))
+        let added: [String] = plans.filter { !previousKeys.contains($0.key) && $0.defaultVisible }.map(\.key)
+        visibleWalls = visibleWalls.intersection(previousKeys).intersection(keys).union(added)
+        wallLevels = wallLevels.filter { keys.contains($0.key) }
+        wallPlans = plans
+        wallMaterials.removeAll()
+        wallEntities.removeAll()
+        wallRoot = Entity()
+        for plan in plans {
+            let entity: Entity = wallEntity(plan)
+            wallRoot.addChild(entity)
+            wallEntities[plan.key] = entity
+        }
+        wallVertexCount = countWallVertices()
+        root.addChild(wallRoot)
+    }
+
+    /// Builds the wall of one key again from another contour level of the same group.
+    func setWallLevel(_ key: String, level: Double) {
+        guard let current = wallPlans.firstIndex(where: { $0.key == key }), wallPlans[current].level != level else { return }
+        wallLevels[key] = level
+        guard let plan = BoundaryWalls.plans(layers, chosenLevels: wallLevels).first(where: { $0.key == key }) else { return }
+        wallPlans[current] = plan
+        wallEntities[key]?.removeFromParent()
+        let entity: Entity = wallEntity(plan)
+        entity.isEnabled = visibleWalls.contains(key)
+        wallRoot.addChild(entity)
+        wallEntities[key] = entity
+        wallVertexCount = countWallVertices()
+    }
+
+    private func countWallVertices() -> Int {
+        wallPlans.reduce(0) { $0 + 8 * $1.segmentCount }
+    }
+
+    private func wallColor(_ plan: WallPlan) -> LayerColor {
+        if let nuclide = plan.nuclide { return NuclidePalette.base(nuclide) }
+        let color: UIColor = Self.color(plan.level)
+        var red: CGFloat = 0
+        var green: CGFloat = 0
+        var blue: CGFloat = 0
+        var alpha: CGFloat = 0
+        _ = color.getRed(&red, green: &green, blue: &blue, alpha: &alpha)
+        func channel(_ value: CGFloat) -> UInt8 { UInt8(max(0, min(255, (value * 255).rounded()))) }
+        return LayerColor(r: channel(red), g: channel(green), b: channel(blue), a: 255)
+    }
+
+    private func wallMaterial(_ color: LayerColor) -> (body: UnlitMaterial, edge: UnlitMaterial) {
+        let key = "\(color.r)-\(color.g)-\(color.b)"
+        if let cached = wallMaterials[key] { return cached }
+        var body = UnlitMaterial(color: Self.uiColor(color, alpha: 0.28))
+        body.faceCulling = .none
+        var edge = UnlitMaterial(color: Self.uiColor(color, alpha: 0.9))
+        edge.faceCulling = .none
+        let pair = (body: body, edge: edge)
+        wallMaterials[key] = pair
+        return pair
+    }
+
+    private func wallMeshResource(_ mesh: WallMesh, name: String) -> MeshResource? {
+        guard !mesh.indices.isEmpty else { return nil }
+        var descriptor = MeshDescriptor(name: name)
+        descriptor.positions = MeshBuffers.Positions(mesh.positions)
+        descriptor.normals = MeshBuffers.Normals(mesh.normals)
+        descriptor.primitives = .triangles(mesh.indices)
+        return try? MeshResource.generate(from: [descriptor])
+    }
+
+    /// A translucent, double-sided wall with a stronger band along its top edge and a short label above it.
+    private func wallEntity(_ plan: WallPlan) -> Entity {
+        let holder = Entity()
+        let color: LayerColor = wallColor(plan)
+        let materials = wallMaterial(color)
+        let top: Double = BoundaryWalls.height
+        let edgeBottom: Double = top - BoundaryWalls.edgeBand
+        let bodyMesh: WallMesh = BoundaryWalls.mesh(rings: plan.rings, pivot: pivot, bottom: 0, top: edgeBottom)
+        let edgeMesh: WallMesh = BoundaryWalls.mesh(rings: plan.rings, pivot: pivot, bottom: edgeBottom, top: top)
+        if let mesh = wallMeshResource(bodyMesh, name: "wall-body") {
+            holder.addChild(ModelEntity(mesh: mesh, materials: [materials.body]))
+        }
+        if let mesh = wallMeshResource(edgeMesh, name: "wall-edge") {
+            holder.addChild(ModelEntity(mesh: mesh, materials: [materials.edge]))
+        }
+        if let point = BoundaryWalls.labelPoint(plan) {
+            let text: MeshResource = MeshResource.generateText(plan.title, extrusionDepth: 0.004,
+                                                               font: .boldSystemFont(ofSize: 0.25))
+            let label = ModelEntity(mesh: text, materials: [UnlitMaterial(color: Self.uiColor(color, alpha: 1))])
+            let center: SIMD3<Float> = text.bounds.center
+            label.position = SIMD3(-center.x, 0, 0)
+            let labelHolder = Entity()
+            labelHolder.position = SIMD3(Float(point.e - pivot.e), Float(top + 0.3), -Float(point.n - pivot.n))
+            labelHolder.components.set(BillboardComponent())
+            labelHolder.addChild(label)
+            holder.addChild(labelHolder)
+        }
+        holder.isEnabled = visibleWalls.contains(plan.key)
+        return holder
     }
 
     /// One short label with the nuclide name above the largest polygon of its highest contour level. It is a child of
@@ -241,8 +359,13 @@ final class OverlayRenderer {
             for (index, entity) in warningEntities.enumerated() { entity.isEnabled = visibleLayers.contains(index) }
             lastVisibleLayers = visibleLayers
         }
+        if lastVisibleWalls != visibleWalls {
+            for (key, entity) in wallEntities { entity.isEnabled = visibleWalls.contains(key) }
+            lastVisibleWalls = visibleWalls
+        }
         if lastOpacity != opacity {
             for entity in entities { entity.components.set(OpacityComponent(opacity: Float(opacity))) }
+            wallRoot.components.set(OpacityComponent(opacity: Float(opacity)))
             warning.components.set(OpacityComponent(opacity: Float(opacity)))
             lastOpacity = opacity
         }
@@ -352,8 +475,13 @@ final class OverlayRenderer {
     func diagnosticsCounts() -> DiagnosticsCounts {
         let layerChildren = entities.reduce(0) { $0 + $1.children.count }
         let markerChildren = markerRoot.children.reduce(0) { $0 + 1 + $1.children.count }
-        // anchor + root + layer holders + layer children + warning root + warning entities + marker root + markers.
-        let totalEntities = 4 + entities.count + layerChildren + warningEntities.count + markerChildren
+        // Wall holder, body, edge and label holder with its text.
+        let wallChildren: Int = wallEntities.values.reduce(0) { total, wall in
+            total + 1 + wall.children.reduce(0) { $0 + 1 + $1.children.count }
+        }
+        // anchor + root + layer holders + layer children + warning root + warning entities + marker root + markers
+        // + wall root + walls.
+        let totalEntities = 5 + entities.count + layerChildren + warningEntities.count + markerChildren + wallChildren
         let warningMeshes = warningEntities.reduce(0) { $0 + ($1.model?.mesh == nil ? 0 : 1) }
         return DiagnosticsCounts(
             entities: totalEntities,
