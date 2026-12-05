@@ -106,6 +106,7 @@ Bez proměnné prostředí se pouze tento volitelný integrační test přeskoč
 - `origin` a všechny body v `controlPoints` i `relocation.pivot` jsou v souřadnicích **UTM 33N / EPSG:3045** (`easting`, `northing` v metrech).
 - `relocation` může být `null`; pokud je vyplněné, aplikace stejnou transformací posune a otočí (měřítko 1:1) `origin`, kontrolní body i importované izolinie.
 - `kind` je `"ground"` (zemní kontrolní bod) nebo `"distantTarget"` (vzdálený cíl).
+- Volitelné pole `markers` obsahuje značky, které se jen zobrazují, například `{"id": "TEST", "name": "TEST", "utm": {"easting": 456379.61, "northing": 5550317.57}, "note": "..."}` ze syntetického balíčku NTK. V AR je značka 3 m vysoký purpurový sloupek s nápisem `name`, na mapě purpurový špendlík. Značka nepatří do `controlPoints`: nejde zaměřit, nevstupuje do kalibrace ani do seznamu bodů a s lokalitou se posouvá stejně jako body (`relocation`). Starší `site.json` bez `markers` se načte beze změny. `id` a `name` nesmějí být prázdné, `id` musí být jedinečné a souřadnice konečné.
 
 ### Schéma GeoJSON vrstvy
 
@@ -364,7 +365,7 @@ xcodebuild -project app/HotspotAR/HotspotAR.xcodeproj -scheme HotspotAR -configu
 xcodebuild -project app/HotspotAR/HotspotAR.xcodeproj -scheme HotspotAR -configuration Debug -destination 'generic/platform=iOS' -derivedDataPath .cache/HotspotAR-ios CODE_SIGNING_ALLOWED=NO build
 ```
 
-Workflow `.github/workflows/ipad-checks.yml` spouští oba Swift balíčky a nepodepsaná sestavení pro iOS Simulator i zařízení na macOS. Kontroluje také shodu verze sestavené aplikace s `MARKETING_VERSION`. Aktuální verze je 0.1.26 (2); podepisovací tým si každý vývojář nastavuje lokálně v Xcode. CI neověřuje vzhled ani přesnost na fyzickém zařízení.
+Workflow `.github/workflows/ipad-checks.yml` spouští oba Swift balíčky a nepodepsaná sestavení pro iOS Simulator i zařízení na macOS. Kontroluje také shodu verze sestavené aplikace s `MARKETING_VERSION`. Aktuální verze je 0.1.27 (2); podepisovací tým si každý vývojář nastavuje lokálně v Xcode. CI neověřuje vzhled ani přesnost na fyzickém zařízení.
 
 **Omezení aktuální verze:**
 - Aplikace používá lokální aproximaci roviny země z ARKit raycastu; **neobsahuje** 3D model terénu (DMR) ani stolní (tabletop) náhled; ortofoto je jen v 2D mapě (**Map**), ne v AR. Dávkový a nuklidový rastr už načítá jako PNG, ne jako výškový terén. Volitelné výřezy ortofota jsou součástí karet kontrolních bodů.
@@ -396,7 +397,7 @@ Pokud v sekci **Data a nastavení** zapnete přepínač **Záznam snímků a kli
 - **Diagnostické události:** `media_snapshot` a `media_clip` obsahují `file` a `reason`. Selhání se zapisuje jako `media_clip_failed` a obsahuje `code`. Podle `file` se snímek spáruje s událostí ve stejném JSONL.
 - **Limity:** složka `Media` má nejvýše 600 MiB a nejstarší soubory se mažou jako první. Orientačně to jsou stovky MiB za hodinu, takže se vejde zhruba několik hodin testu. Soubory se nezálohují do iCloudu a mají ochranu `completeUntilFirstUserAuthentication`.
 - **Zapnutí a vypnutí:** přepínač **Záznam snímků a klipů** ukládá stav do `UserDefaults` pod klíčem `fieldMediaCapture` (výchozí `false`). Dokud je záznam zapnutý, ukazuje panel v kameře červený štítek **Ukládám snímky a klipy do iPadu**. Vypnutí za běhu hned zastaví bufferování klipů (`stopClipBuffering`) i pravidelné snímky. Každá změna se zapíše jako `media_capture_setting`.
-- **Přehrávání a nový běh:** načtení záznamu senzorů k přehrání záznam médií zastaví. **Nový běh** ho znovu spustí, pokud je přepínač zapnutý, i když se zapnul až během přehrávání. Každé spuštění a zastavení dostane nové číslo relace; klip čekající na export se po `stop()` zahodí a nikdy se neuloží do další relace.
+- **Přehrávání a nový běh:** načtení záznamu senzorů k přehrání záznam médií zastaví. **Nový běh** ho znovu spustí, pokud je přepínač zapnutý, i když se zapnul až během přehrávání. Každé spuštění a zastavení dostane nové číslo relace; klip čekající na export se po `stop()` zahodí a nikdy se neuloží do další relace. Další klip se nespustí, dokud ReplayKit nedokončí zápis předchozího, ani po rychlém vypnutí a zapnutí záznamu.
 - **Teplota:** když iPad hlásí `thermal_state` serious nebo critical, klipy se pozastaví (`media_clip_paused`) a po ochlazení se obnoví (`media_clip_resumed`). Snímky běží dál. Spotřebu paměti během dlouhého běhu ukazuje událost `memory_footprint` (viz níže).
 - **Stažení:** `scripts/ipad_pull_diagnostics.sh` kopíruje celou složku `Diagnostics` včetně `Media` a v souhrnu vypíše počty snímků a klipů (`media_snapshots`, `media_clips` v `summary.json`).
 - **Soukromí:** snímky a klipy ukazují okolí, polohu bodů a případně lidi v záběru. Nikam se neodesílají; sdílejte je jen vědomě s týmem a nedávejte je do Gitu, issues ani PR.
