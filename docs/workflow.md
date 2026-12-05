@@ -1,6 +1,6 @@
 # Společný postup: vstupní data → analýza → GIS → iPad AR
 
-Návod propojuje pipeline a skutečně implementovaný import v HotspotAR. Příkazy jsou pro POSIX shell na macOS/Linuxu a spouštějí se z kořene repozitáře. Instalaci popisuje [instalační návod](instalace.md), výsledky shrnuje [README](../README.md#co-předkládáme-porotě); sestavení iPadu podrobně popisuje [dokumentace aplikace](../app/HotspotAR/README.md). Žádný krok nevyžaduje editaci Pythonu ani Swiftu.
+Návod propojuje pipeline a skutečně implementovaný import v Nuclei GO. Příkazy jsou pro POSIX shell na macOS/Linuxu a spouštějí se z kořene repozitáře. Instalaci popisuje [instalační návod](instalace.md), výsledky shrnuje [README](../README.md#co-předkládáme-porotě); sestavení iPadu podrobně popisuje [dokumentace aplikace](../app/HotspotAR/README.md). Žádný krok nevyžaduje editaci Pythonu ani Swiftu.
 
 ## 1. Získání a kontrola dat
 
@@ -71,7 +71,7 @@ Předejte celou výstupní složku, použitou konfiguraci a identifikaci vstupn�
 
 ## 5. Import do iPadu
 
-HotspotAR načítá celou výstupní složku pipeline přes `manifest.json`: izolinie dávky (`level_uSv_h`, µSv/h), obrysy čistých četností radionuklidů (`level_cps`, counts/s) a georeferencované PNG rastry položené na rovinu země. KMZ, ZIP ani GeoTIFF aplikace nečte. Kód a limity importu popisuje [README](../README.md#import-analytických-výsledků-do-ipadu).
+Nuclei GO načítá celou výstupní složku pipeline přes `manifest.json`: izolinie dávky (`level_uSv_h`, µSv/h), obrysy čistých četností radionuklidů (`level_cps`, counts/s) a georeferencované PNG rastry položené na rovinu země. KMZ, ZIP ani GeoTIFF aplikace nečte. Kód a limity importu popisuje [README](../README.md#import-analytických-výsledků-do-ipadu).
 
 1. Nainstalujte aplikaci na fyzický iPad přes Xcode podle [její dokumentace](../app/HotspotAR/README.md). Povolte kameru a přesnou polohu. Vestavěné syntetické demo není vaše lokalita.
 2. Spusťte krok `export` s `outputs.png_overlays: true` (bez PNG se načtou jen polygony).

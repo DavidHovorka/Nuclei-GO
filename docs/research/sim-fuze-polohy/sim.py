@@ -927,7 +927,7 @@ def main(nruns=60, workers=1, output_dir=OUT, sensitivity=True):
     aggs = {}
     md = [
         "# Synthetic research model results\n",
-        "These outputs do not measure or validate HotspotAR or physical iPad accuracy.\n",
+        "These outputs do not measure or validate Nuclei GO or physical iPad accuracy.\n",
         f"Runs per scenario: {nruns}; seeds: 1000+i (scenarios), 5000+i (sensitivity).\n",
     ]
     with Pool(workers) as pool:

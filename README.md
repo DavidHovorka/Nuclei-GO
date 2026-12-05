@@ -1,5 +1,7 @@
 # Nuclei GO
 
+Nuclei GO (v kódu dříve HotspotAR: cesty, cíl Xcode a bundle ID zůstávají).
+
 **Od gama spekter k mapě hotspotů a jejich zobrazení v terénu na iPadu — pro přehlednou a bezpečnější orientaci v radiačně zatíženém prostředí.**
 
 Open-source řešení úlohy 4 (*„Ukažte mi hotspoty!“*) pro **HackFJFI 2026**.
@@ -7,11 +9,11 @@ Open-source řešení úlohy 4 (*„Ukažte mi hotspoty!“*) pro **HackFJFI 202
 Repozitář obsahuje:
 * **Analytickou pipeline v Pythonu** — konfigurovatelné zpracování dat z měření - výpočet izolinií a identifikace radionuklidů.
 * **Stolní 3D prohlížeč** — samostatná webová vizualizace dávkového pole a terénu (DMR5G + ortofoto ČÚZK).
-* **Nativní aplikaci HotspotAR** — rozšířená realita pro iPad Pro Cellular s LiDARem (iPadOS 18+) určená k prostorové vizualizaci hotspotů přímo v terénu.
+* **Nativní aplikaci Nuclei GO** — rozšířená realita pro iPad Pro Cellular s LiDARem (iPadOS 18+) určená k prostorové vizualizaci hotspotů přímo v terénu.
 
 <p align="center">
   <a href="https://davidhovorka.github.io/strazci-mesicniho-svitu/video/">
-    <img src="docs/img/video-poster.jpg" width="800" alt="Prezentační video HotspotAR (34 s): spustit v prohlížeči">
+    <img src="docs/img/video-poster.jpg" width="800" alt="Prezentační video Nuclei GO (34 s): spustit v prohlížeči">
   </a>
 </p>
 
@@ -26,7 +28,7 @@ Repozitář obsahuje:
 | **2.&nbsp;Radionuklidy** | Automatická identifikace kandidátů a výpočet skóre. | [Spektrum](results/summary_spectrum.png) · [Verdikty](results/nuclides.md) |
 | **3.&nbsp;Rozložení&nbsp;nuklidů** | Mapy čistých četností pro každý kandidátní nuklid. | [Přehled](results/maps/nuclide_maps.png) · [Vrstvy (TIF/JSON/PNG)](results/maps/) |
 | **4.&nbsp;Stolní&nbsp;3D** | Webový prohlížeč s terénem DMR5G, ortofotem ČÚZK a přepínáním vrstev. | [Návod](docs/prohlizec-3d.md) · [Prezentační video (34 s)](https://davidhovorka.github.io/strazci-mesicniho-svitu/video/) |
-| **5.&nbsp;AR&nbsp;v&nbsp;terénu** | **HotspotAR** s importem bez rekompilace, kalibrací (chyba **0,40 m**) a 3D stěnami. | [Prezentační video (34 s)](https://davidhovorka.github.io/strazci-mesicniho-svitu/video/) · [GitHub Release](https://github.com/DavidHovorka/strazci-mesicniho-svitu/releases/tag/hotspot-ar-video-pr137) |
+| **5.&nbsp;AR&nbsp;v&nbsp;terénu** | **Nuclei GO** s importem bez rekompilace, kalibrací (chyba **0,40 m**) a 3D stěnami. | [Prezentační video (34 s)](https://davidhovorka.github.io/strazci-mesicniho-svitu/video/) · [GitHub Release](https://github.com/DavidHovorka/strazci-mesicniho-svitu/releases/tag/hotspot-ar-video-pr137) |
 
 ![Aktuální hotspoty: dávkový příkon s izoliniemi a čisté četnosti detekovaných Cs-137 a Co-60](docs/img/hotspots.png)
 
@@ -90,8 +92,8 @@ Snímek vznikl z aktuálního `results/view3d/index.html`
 
 ## Import analytických výsledků do iPadu
 
-1. [Sestavte a nainstalujte HotspotAR](docs/instalace.md#ipad-aplikace-xcode) na iPad Pro Cellular s LiDARem.
-2. Přeneste **celou složku `results/`**, včetně `manifest.json`, `maps/`, `site.json` a výřezů bodů, do aplikace Soubory. V HotspotAR zvolte **Import → Analysis results folder / manifest** a vyberte složku. GeoTIFF se zobrazuje přes exportované PNG, proto ponechte `outputs.png_overlays: true`.
+1. [Sestavte a nainstalujte Nuclei GO](docs/instalace.md#ipad-aplikace-xcode) na iPad Pro Cellular s LiDARem.
+2. Přeneste **celou složku `results/`**, včetně `manifest.json`, `maps/`, `site.json` a výřezů bodů, do aplikace Soubory. V Nuclei GO zvolte **Import → Analysis results folder / manifest** a vyberte složku. GeoTIFF se zobrazuje přes exportované PNG, proto ponechte `outputs.png_overlays: true`.
 3. Balíček s vlastním `site.json` nastaví lokalitu a body. Pro jiný dataset bez vlastní lokality nejprve vymažte vrstvy. Dávka a jednotlivé nuklidy mají samostatné přepínače, legendy a jednotky; obrysy lze zobrazit jako svislé stěny.
 4. Najděte fyzické značky podle místopisu ČÚZK. Na alespoň dvou vzdálených bodech namiřte křížek na značku a použijte **Zaměřit**. LiDAR pomáhá zachytit její blízký povrch. GPS a kompas dávají hrubý výchozí odhad, zemní kalibrace určí posun a natočení.
 5. Třetí bod s předponou `CHECK-` použijte jen přes **Ověřit**. Nezapočítá se do fitu. Kontrolu opakujte po chůzi. Při driftu znovu zaměřte kalibrační body, při omezeném sledování se řiďte výzvami aplikace a nehodnoťte překryv jako přesný.
@@ -130,7 +132,7 @@ Pro opakovatelnou demonstraci použijte [balíček NTK](docs/ntk-test.md) vytvo�
 
 - [Instalace a provoz](docs/instalace.md), [data → analýza → iPad](docs/workflow.md), [průzkum dat](docs/dataset.md).
 - [Metody analýzy](docs/metody-analyzy.md), [energetická okna](docs/windows.md), [detekce a validace](docs/nuclides.md), [syntetické datasety](docs/synthetic-dataset.md).
-- [HotspotAR](app/HotspotAR/README.md), [HotspotCore](app/HotspotCore/README.md), [rešerše orientace](docs/research/README.md), [model fúze GPS a ARKitu](docs/research/fuze-polohy-gps-arkit.md).
+- [Nuclei GO](app/HotspotAR/README.md), [HotspotCore](app/HotspotCore/README.md), [rešerše orientace](docs/research/README.md), [model fúze GPS a ARKitu](docs/research/fuze-polohy-gps-arkit.md).
 - [Jak přispět](CONTRIBUTING.md), [pokyny akce a odevzdání](INFO.md), [prohlášení o použití AI](AI_USE.md).
 
 Kód má licenci [MIT](LICENSE). Zadání, poskytnutá data a odvozená dokumentace a výsledky mají [CC BY-SA 4.0](docs/LICENSE), viz také [licence výsledků](results/LICENSE). Geodetické body a ortofoto: **© ČÚZK, CC BY 4.0**; data OSM: **© přispěvatelé OpenStreetMap, ODbL 1.0**. Three.js 0.160.1 je přiložený pod [MIT](hotspots/vendor/three/LICENSE). Autoři dat úlohy 4: Václav Štěpán a Martin Kaschner, FJFI ČVUT.

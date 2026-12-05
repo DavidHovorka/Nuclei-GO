@@ -1,6 +1,6 @@
 # Terénní test před NTK se syntetickými daty
 
-Návod a podklady k [issue #17](https://github.com/HackFJFI-2026/strazci-mesicniho-svitu/issues/17): test aplikace HotspotAR před Národní technickou knihovnou (NTK, Technická 2710/6, Praha 6 – Dejvice) na generovaných datech.
+Návod a podklady k [issue #17](https://github.com/HackFJFI-2026/strazci-mesicniho-svitu/issues/17): test aplikace Nuclei GO před Národní technickou knihovnou (NTK, Technická 2710/6, Praha 6 – Dejvice) na generovaných datech.
 
 > **Radiace v tomto testu je vymyšlená.** Dávkový příkon, izolinie a mapy nuklidů vytvořil generátor `synthgen`, nikdo je u NTK nenaměřil. Na místě nejsou žádné radioaktivní zdroje a hodnoty nic neříkají o skutečném záření u NTK. Skutečné jsou jen kontrolní body pro kalibraci: body bodového pole ČÚZK na svých skutečných souřadnicích.
 
