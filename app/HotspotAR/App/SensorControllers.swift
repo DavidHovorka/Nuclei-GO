@@ -467,7 +467,8 @@ final class LocationController: NSObject, ObservableObject, @preconcurrency CLLo
 @MainActor
 enum FieldDiagnostics {
     static let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
-    static let log = DiagnosticsLog(directory: documents?.appendingPathComponent("Diagnostics", isDirectory: true))
+    static let log = DiagnosticsLog(directory: documents?.appendingPathComponent("Diagnostics", isDirectory: true),
+                                    rotateAtLimit: true, observer: FieldMediaCapture.observe)
 
     static func startRun(_ event: String, extra: [String: String] = [:]) {
         var fields: [String: String] = ["app_version": Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "unknown",
