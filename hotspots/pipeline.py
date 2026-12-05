@@ -5,9 +5,11 @@ run order and also the choice list of ``--steps``. Adding a step means one funct
 Steps share data only through :class:`Context`, whose properties load or compute everything lazily and cache it:
 
 ``ctx.grid``         survey grid (:class:`~hotspots.dataset.SurveyGrid`), missing nodes marked by ``grid.valid``
-``ctx.raster``       GeoTIFF aligned to the grid, or ``None`` (not configured, or unusable with ``dose.source: csv``)
+``ctx.raster``       GeoTIFF aligned to the grid, or ``None`` (not configured, or unusable unless the source is geotiff)
 ``ctx.dose``         dose rate field of ``dose.source`` in uSv/h, unsmoothed, NaN where missing
-``ctx.net_rate(n)``  net count rate of nuclide ``n`` (:class:`~hotspots.spectra.NetRate`)
+``ctx.dose_source``  the dose source actually used (``mean`` falls back to ``csv`` when the GeoTIFF is unusable)
+``ctx.net_rate(n)``  net count rate of nuclide ``n`` after stripping (:class:`~hotspots.spectra.NetRate`)
+``ctx.stripping``    stripped rates and fitted cross-talk coefficients (:mod:`hotspots.stripping`)
 ``ctx.verdicts``     presence verdicts by nuclide name (:mod:`hotspots.verdicts`)
 
 Steps, in run order:
@@ -15,6 +17,7 @@ Steps, in run order:
 ``overview``  L0: ``rough.png`` and optional independent GeoTIFF overview and aligned raster export
 ``isolines``  L1: ``isolines_total.geojson``, ``isolines_total.png`` and its summary
 ``spectra``   L2: ``summary_spectrum.png``, ``hot_vs_cold_spectra.png``, ``nuclide_fits.png``, ``nuclides.{md,json}``
+              (verdicts, dose anomaly and unexplained local peaks, :mod:`hotspots.anomalies`)
 ``maps``      L3: ``maps/<nuclide>_cps.{tif,geojson,png}`` for every configured nuclide, ``maps/nuclide_maps.png``
 ``view3d``    L4: embedded ``view3d/index.html`` tabletop scene and ``view3d/scene.json`` provenance
 ``export``    ``dose_uSv_h.{tif,png}``, ``results.kmz``, ``manifest.json`` for the AR viewer (runs ``isolines``,
@@ -23,15 +26,17 @@ Steps, in run order:
 
 from __future__ import annotations
 
+import math
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 import numpy as np
 
 from . import __version__
+from .anomalies import find_features
 from .colors import DOSE_SCALE, write_overlay_png
-from .config import Config
+from .config import Config, NuclideConfig
 from .dataset import DatasetError, DoseRaster, SurveyGrid, load_dose_raster, load_survey
 from .export import build_manifest, dose_layers, nuclide_layers, quad_lonlat, read_geojson, write_kmz
 from .geo import write_json
@@ -48,11 +53,12 @@ from .nuclide_report import (
     render_summary,
     summary_spectra,
 )
-from .overview import plot_overview
+from .overview import SOURCE_LABELS, plot_overview
 from .raster import write_geotiff
 from .smoothing import smooth
 from .spectra import NetRate, nuclide_net_rate
-from .verdicts import NuclideVerdict, compute_verdicts, spectral_reference
+from .stripping import StrippingResult, strip_rates
+from .verdicts import NuclideVerdict, compute_verdicts, spectral_reference, spectral_test
 from .view3d import build_viewer
 
 
@@ -66,6 +72,7 @@ class Context:
     _raster: DoseRaster | None = None
     _raster_loaded: bool = False
     _net_rates: dict[str, NetRate] = field(default_factory=dict)
+    _stripping: StrippingResult | None = None
     _verdicts: dict[str, NuclideVerdict] | None = None
     summary: dict[str, Any] = field(default_factory=dict)
     done: set[str] = field(default_factory=set)
@@ -83,8 +90,8 @@ class Context:
 
     @property
     def raster(self) -> DoseRaster | None:
-        """The GeoTIFF on the grid. With ``dose.source: csv`` it is only used for a comparison, so a GeoTIFF that
-        cannot be read or does not line up with the grid gives a warning and ``None`` instead of an error."""
+        """The GeoTIFF on the grid. With ``dose.source`` csv or mean a GeoTIFF that cannot be read or does not line
+        up with the grid gives a warning and ``None`` instead of an error (mean then uses the CSV alone)."""
         if not self._raster_loaded:
             if self.config.input.geotiff is not None:
                 try:
@@ -92,13 +99,33 @@ class Context:
                 except DatasetError as exc:
                     if self.config.dose.source == "geotiff":
                         raise  # not cached: the next access fails the same way instead of returning None
-                    self.log(f"warning: GeoTIFF not used, comparison with the CSV skipped: {exc}")
+                    fallback = ", dose source mean uses the CSV only" if self.config.dose.source == "mean" else ""
+                    self.log(f"warning: GeoTIFF not used, comparison with the CSV skipped{fallback}: {exc}")
             self._raster_loaded = True
         return self._raster
 
     @property
+    def dose_source(self) -> str:
+        """The configured dose source, or ``csv`` when ``mean`` has no usable GeoTIFF."""
+        if self.config.dose.source == "mean" and self.raster is None:
+            return "csv"
+        return self.config.dose.source
+
+    @property
     def dose(self) -> np.ndarray:
-        """Dose rate of the configured source in uSv/h (row 0 south), unsmoothed; NaN at missing nodes."""
+        """Dose rate of the configured source in uSv/h (row 0 south), unsmoothed; NaN at missing nodes.
+
+        ``mean`` is the average of the CSV and the GeoTIFF. Both hold the same field with independent noise
+        (about 3.9 % each on the provided data), so their average halves the noise variance without the peak
+        loss of spatial smoothing. Nodes the GeoTIFF marks as no-data keep the CSV value; nodes missing in the
+        CSV stay missing, as for the other sources.
+        """
+        if self.dose_source == "mean":
+            raster = self.raster
+            assert raster is not None  # dose_source is csv otherwise
+            csv = self.grid.dose_usv_h
+            tif = raster.values_usv_h
+            return np.where(np.isfinite(csv) & np.isfinite(tif), 0.5 * (csv + tif), csv)
         if self.config.dose.source == "geotiff":
             raster = self.raster
             if raster is None:
@@ -108,18 +135,44 @@ class Context:
             return raster.values_usv_h
         return self.grid.dose_usv_h
 
-    def net_rate(self, name: str) -> NetRate:
-        """Net count rate of the configured nuclide ``name`` (sum of its windows), cached."""
+    def raw_net_rate(self, name: str) -> NetRate:
+        """Window net count rate of the configured nuclide ``name`` (sum of its windows) before stripping, cached."""
         if name not in self._net_rates:
             self._net_rates[name] = nuclide_net_rate(self.grid, self.config.nuclide(name), self.config.spectrum)
         return self._net_rates[name]
+
+    @property
+    def stripping(self) -> StrippingResult:
+        if self._stripping is None:
+            cfg = self.config
+            raw = {n.name: self.raw_net_rate(n.name) for n in cfg.nuclides}
+            reference = spectral_reference(self.grid, cfg.spectra, cfg.spectrum, cfg.nuclides, dose_usv_h=self.dose)
+            sigma_m = cfg.spectra.detection_smoothing_sigma_m
+
+            def confirm(name: str, node: tuple[int, int]) -> float:
+                return spectral_test(self.grid, cfg.nuclide(name), reference, node, sigma_m)[0]
+
+            self._stripping = strip_rates(self.grid, cfg, raw, confirm)
+            for target, coefficients in self._stripping.coefficients.items():
+                for c in coefficients:
+                    self.log(f"stripping: {target} window minus {c.k:.4g} x {c.source} net rate (quadratic {c.q:.4g})")
+        return self._stripping
+
+    def net_rate(self, name: str) -> NetRate:
+        """Net count rate of the configured nuclide ``name`` after stripping (:mod:`hotspots.stripping`)."""
+        self.config.nuclide(name)  # KeyError for an unknown nuclide, as before
+        return self.stripping.rates[name]
 
     @property
     def verdicts(self) -> dict[str, NuclideVerdict]:
         """Presence verdict of every configured nuclide, in configuration order (see :mod:`hotspots.verdicts`)."""
         if self._verdicts is None:
             rates = {n.name: self.net_rate(n.name) for n in self.config.nuclides}
-            self._verdicts = compute_verdicts(self.grid, self.config, rates, dose_usv_h=self.dose)
+            verdicts = compute_verdicts(self.grid, self.config, rates, dose_usv_h=self.dose)
+            self._verdicts = {
+                name: replace(v, details={**v.details, "stripping": self.stripping.details(name)})
+                for name, v in verdicts.items()
+            }
         return self._verdicts
 
 
@@ -161,7 +214,7 @@ def step_isolines(ctx: Context) -> None:
     raster = ctx.raster
 
     results = compute_isolines(grid.easting, grid.northing, dose, cfg.isolines.levels_usv_h)
-    props = {"source": cfg.dose.source, "smoothing_sigma_m": cfg.dose.smoothing_sigma_m}
+    props = {"source": ctx.dose_source, "smoothing_sigma_m": cfg.dose.smoothing_sigma_m}
     out = cfg.output_dir / "isolines_total.geojson"
     write_json(out, isolines_geojson(results, cfg.input.crs, props))
     plot_isolines(cfg.output_dir / "isolines_total.png", grid, dose, results, cfg.input.crs, cfg.dose.smoothing_sigma_m)
@@ -192,7 +245,7 @@ def step_isolines(ctx: Context) -> None:
         state = f"{len(r.polygons)} polygon(s), {r.area_m2:.0f} m2" if r.reached else "not reached"
         ctx.log(f"isolines: {r.level_usv_h:g} uSv/h: {state}")
     top_text = "n/a" if top is None else f"{top:.3g} uSv/h"
-    ctx.log(f"isolines: written {out.name} and isolines_total.png (source {cfg.dose.source}, max {top_text})")
+    ctx.log(f"isolines: written {out.name} and isolines_total.png (source {ctx.dose_source}, max {top_text})")
     ctx.done.add("isolines")
 
 
@@ -200,7 +253,13 @@ def step_overview(ctx: Context) -> None:
     cfg = ctx.config
     out = cfg.output_dir / "rough.png"
     drawn = plot_overview(
-        out, ctx.grid, ctx.dose, cfg.input.crs, cfg.overview.basemap, ctx.log, source_label=cfg.dose.source.upper()
+        out,
+        ctx.grid,
+        ctx.dose,
+        cfg.input.crs,
+        cfg.overview.basemap,
+        ctx.log,
+        source_label=SOURCE_LABELS.get(ctx.dose_source, ctx.dose_source),
     )
     ctx.log(f"overview: written {out.name} ({'with' if drawn else 'without'} basemap)")
     if cfg.overview.geotiff and cfg.input.geotiff is not None and ctx.raster is not None:
@@ -234,19 +293,25 @@ def step_spectra(ctx: Context) -> None:
     summary = summary_spectra(grid, cfg, reference, dose_usv_h=dose)
     peaks = identify_peaks(summary, cfg, verdicts)
     anomaly = dose_anomaly(grid, cfg, rates, dose_usv_h=dose)
+    present = {name for name, v in verdicts.items() if v.present}
+    features = find_features(grid, cfg, ctx.stripping, present)
 
     render_summary(out / "summary_spectrum.png", summary, peaks, cfg, verdicts)
     render_hot_cold(out / "hot_vs_cold_spectra.png", summary, cfg)
     if cfg.nuclides:
         render_fits(out / "nuclide_fits.png", fit_plots(grid, cfg, reference, verdicts))
-    write_json(out / "nuclides.json", nuclides_document(cfg, verdicts, peaks, summary, anomaly, __version__))
-    (out / "nuclides.md").write_text(nuclides_markdown(cfg, verdicts, peaks, summary, anomaly, grid), encoding="utf-8")
+    write_json(out / "nuclides.json", nuclides_document(cfg, verdicts, peaks, summary, anomaly, __version__, features))
+    markdown = nuclides_markdown(cfg, verdicts, peaks, summary, anomaly, grid, features)
+    (out / "nuclides.md").write_text(markdown, encoding="utf-8")
 
     for v in verdicts.values():
         score = "n/a" if v.score is None else f"{v.score:.1f}"
         ctx.log(f"spectra: {v.name}: {'present' if v.present else 'absent'} ({v.method}, score {score})")
     if anomaly and anomaly["anomalous"]:
         ctx.log("spectra: point-like dose maximum without a matching count rate increase (see nuclides.md)")
+    for f in features:
+        shape = "linear" if f.linear else "compact"
+        ctx.log(f"spectra: unexplained local peak at {f.energy_kev:.0f} keV ({shape}, {f.peak_z:.1f} sigma)")
     ctx.log(f"spectra: written nuclides.md, nuclides.json and figures ({len(peaks)} identified peaks)")
     ctx.done.add("spectra")
 
@@ -255,8 +320,29 @@ def nuclide_maps(ctx: Context) -> list[NuclideMap]:
     """Maps of every configured nuclide (see :mod:`hotspots.maps`), computed once per run."""
     if "maps" not in ctx.summary:
         cfg = ctx.config
+        reference = spectral_reference(ctx.grid, cfg.spectra, cfg.spectrum, cfg.nuclides, dose_usv_h=ctx.dose)
+        sigma_m = cfg.spectra.detection_smoothing_sigma_m
+
+        rows, cols = ctx.grid.shape
+
+        def confirmer(nuclide: NuclideConfig) -> Callable[[tuple[int, int]], float]:
+            """Best spectral significance at a map maximum and its 8 neighbours: the maximum of a map smoothed
+            less than the spectral weights is a noisy point, and neighbouring tests overlap strongly."""
+
+            def best(node: tuple[int, int]) -> float:
+                zs = [
+                    spectral_test(ctx.grid, nuclide, reference, (r, c), sigma_m)[0]
+                    for r in range(max(node[0] - 1, 0), min(node[0] + 2, rows))
+                    for c in range(max(node[1] - 1, 0), min(node[1] + 2, cols))
+                    if ctx.grid.valid[r, c]
+                ]
+                finite = [z for z in zs if math.isfinite(z)]
+                return max(finite) if finite else math.nan
+
+            return best
+
         ctx.summary["maps"] = [
-            compute_nuclide_map(ctx.grid, cfg, n, ctx.net_rate(n.name), ctx.verdicts[n.name], i)
+            compute_nuclide_map(ctx.grid, cfg, n, ctx.net_rate(n.name), ctx.verdicts[n.name], i, confirmer(n))
             for i, n in enumerate(cfg.nuclides)
         ]
     return ctx.summary["maps"]
@@ -307,7 +393,7 @@ def step_export(ctx: Context) -> None:
 
     layers: list = list(
         dose_layers(
-            read_geojson(out / "isolines_total.geojson"), cfg.isolines.levels_usv_h, ctx.dose, png, cfg.dose.source
+            read_geojson(out / "isolines_total.geojson"), cfg.isolines.levels_usv_h, ctx.dose, png, ctx.dose_source
         )
     )
     for nmap in nuclide_maps(ctx):
