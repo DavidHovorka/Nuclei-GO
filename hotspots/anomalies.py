@@ -22,6 +22,8 @@ the survey for local excesses that the candidates do not explain:
 6. **Features.** Confirmed candidates closer than ``MERGE_DISTANCE_M`` and one FWHM in energy are merged. A feature
    reports the fitted energy, the place of its strongest node, the extent of the area at half its significance in
    its band and whether that area is elongated (a line, e.g. a pipe or a cable trench), and the nearest known line.
+   Features at a line of a candidate reported present are dropped: the verdict already explains them (a weak
+   present source is not strong enough to be a regressor of the band model).
 
 The thresholds were checked on synthetic surveys (``scripts/validate_detection.py``), which contain no such
 features: none were reported there.
@@ -261,7 +263,9 @@ def find_features(
                     known_line=_known_line(fit.energy_kev, config, present, spectrum.fwhm_662_rel),
                 )
             )
-    return _merge(confirmed, spectrum.fwhm_662_rel)
+    # A line of a present candidate is explained by its verdict (a weak source is not a stripping regressor).
+    explained = [f for f in confirmed if not (f.known_line and f.known_line.endswith("(present candidate)"))]
+    return _merge(explained, spectrum.fwhm_662_rel)
 
 
 def _merge(features: list[SpectralFeature], fwhm_662_rel: float) -> list[SpectralFeature]:
