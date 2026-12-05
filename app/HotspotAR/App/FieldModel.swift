@@ -285,7 +285,7 @@ final class FieldModel: ObservableObject {
             smoother = RenderSmoother()
             status = "Point excluded. Alignment refitted using the remaining sampled points."
             if let pose { refresh(time: pose.timestamp) }
-        } catch { error = "Cannot exclude this point. Keep at least two distinct sampled points and normal tracking." }
+        } catch { self.error = "Cannot exclude this point. Keep at least two distinct sampled points and normal tracking." }
     }
 
     private func refresh(time: Double) {
