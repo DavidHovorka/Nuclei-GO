@@ -103,7 +103,9 @@ private extension ISO8601DateFormatter {
 @Test func oversizedEventIsDroppedAndLaterEventsAreStillLogged() throws {
     let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: directory) }
-    let log = DiagnosticsLog(directory: directory, maximumBytes: 2048, maximumFiles: 2, rotateAtLimit: true)
+    // Room for every part this test writes (three), so the assertions see all events. File-count retention
+    // is covered by the rotation tests above.
+    let log = DiagnosticsLog(directory: directory, maximumBytes: 2048, maximumFiles: 5, rotateAtLimit: true)
     log.startRun(event: "launch")
     log.record("oversized", ["a": String(repeating: "x", count: 1024), "b": String(repeating: "x", count: 1024)])
     log.record("media_snapshot", ["file": "snap-after.jpg", "reason": "capture"])
@@ -115,7 +117,7 @@ private extension ISO8601DateFormatter {
     var events: [String] = []
     var media = Set<String>()
     let files = try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
-    #expect(files.count <= 2)
+    #expect(files.count >= 2 && files.count <= 5)
     for file in files.sorted(by: { $0.lastPathComponent < $1.lastPathComponent }) {
         let data = try Data(contentsOf: file)
         #expect(data.count <= 2048)
