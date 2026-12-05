@@ -39,7 +39,10 @@ public struct GeoAlignFilter: Sendable {
     /// movement is relative to the corrected position.
     private var unheadedDisplacement = EN(e: 0, n: 0)
     private var unheadedVariance = 0.0
-    private var controlPairs: [(ar: ARPlanar, map: EN, sigma: Double)] = []
+    /// Control samples with the odometer reading (`walkedDistance`) at which each was captured.
+    private var controlPairs: [(ar: ARPlanar, map: EN, sigma: Double, walkedAt: Double)] = []
+    /// AR distance walked while tracking, used to age control samples (`ControlSampleAging`).
+    private var walkedDistance = 0.0
     /// A successful, nondegenerate ground-point fit owns the live alignment until reset or explicit recalibration.
     public private(set) var isControlPointCalibrated = false
 
@@ -59,6 +62,9 @@ public struct GeoAlignFilter: Sendable {
     }
 
     public var isInitialized: Bool { hasPosition && hasYaw }
+    public var hasPositionEstimate: Bool { hasPosition }
+    public var hasHeadingEstimate: Bool { hasYaw }
+    public var positionEstimate: EN? { hasPosition ? EN(e: state[1], n: state[2]) : nil }
     public var sigmaPos: Double {
         let east = covariance[7]
         let north = covariance[14]
@@ -136,6 +142,7 @@ public struct GeoAlignFilter: Sendable {
             unheadedVariance = max(unheadedVariance, unheadedSquared)
         }
         distanceSinceControl += distance
+        walkedDistance += distance
         self.userAR = userAR; self.lastTimestamp = timestamp
     }
 
@@ -206,22 +213,34 @@ public struct GeoAlignFilter: Sendable {
         return accepted
     }
 
-    public mutating func updateControlPoint(pointAR: ARPlanar, userAR: ARPlanar, map: EN, sigma: Double) {
-        guard [pointAR.x, pointAR.y, userAR.x, userAR.y, map.e, map.n, sigma].allSatisfy(\.isFinite), sigma > 0,
-              (sigma * sigma).isFinite else { return }
+    /// Fits the alignment to the retained ground samples. A new sample of an already sampled point replaces the
+    /// previous one. Older samples count less the farther the user has walked since capturing them
+    /// (`ControlSampleAging`), so re-sighting nearby points after VIO drift corrects the alignment locally.
+    /// `walkedSinceCapture` is the tracked distance walked since this sample was captured, for rebuilding a filter
+    /// from retained samples; live taps leave it at zero.
+    public mutating func updateControlPoint(pointAR: ARPlanar, userAR: ARPlanar, map: EN, sigma: Double,
+                                            walkedSinceCapture: Double = 0) {
+        guard [pointAR.x, pointAR.y, userAR.x, userAR.y, map.e, map.n, sigma, walkedSinceCapture].allSatisfy(\.isFinite),
+              sigma > 0, (sigma * sigma).isFinite else { return }
+        let walkedAt = walkedDistance - max(0, walkedSinceCapture)
         let existingIndex = controlPairs.firstIndex { hypot($0.map.e - map.e, $0.map.n - map.n) < 1e-6 }
         var candidatePairs = controlPairs
         if let existingIndex {
-            candidatePairs[existingIndex] = (pointAR, map, sigma)
+            candidatePairs[existingIndex] = (pointAR, map, sigma, walkedAt)
         } else {
-            candidatePairs.append((pointAR, map, sigma))
+            candidatePairs.append((pointAR, map, sigma, walkedAt))
         }
-        if let fit = try? RigidFit.solve(pairs: candidatePairs) {
+        let odometer = walkedDistance
+        let agedPairs: [(ar: ARPlanar, map: EN, sigma: Double)] = candidatePairs.map { pair in
+            let aged: Double = ControlSampleAging.sigma(pair.sigma, walkedSinceCapture: odometer - pair.walkedAt)
+            return (ar: pair.ar, map: pair.map, sigma: aged)
+        }
+        if let fit = try? RigidFit.solve(pairs: agedPairs) {
             let position = fit.alignment.toMap(userAR)
             var center = EN(e: 0, n: 0)
-            let weights = candidatePairs.map { 1 / ($0.sigma * $0.sigma) }
+            let weights = agedPairs.map { 1 / ($0.sigma * $0.sigma) }
             let total = weights.reduce(0, +)
-            for (pair, weight) in zip(candidatePairs, weights) {
+            for (pair, weight) in zip(agedPairs, weights) {
                 center.e += pair.ar.x * weight / total; center.n += pair.ar.y * weight / total
             }
             let lever = rotated(EN(e: userAR.x - center.e, n: userAR.y - center.n), fit.alignment.theta)
@@ -258,9 +277,10 @@ public struct GeoAlignFilter: Sendable {
         self.userAR = userAR
         state[1] = oldPosition.e; state[2] = oldPosition.n
         let offset = rotated(EN(e: pointAR.x - userAR.x, n: pointAR.y - userAR.y), state[0])
+        let agedSigma = ControlSampleAging.sigma(sigma, walkedSinceCapture: walkedSinceCapture)
         let accepted = correct(innovation: [map.e - state[1] - offset.e, map.n - state[2] - offset.n],
                                rows: [[-offset.n, 1, 0, 0, 0, 0], [offset.e, 0, 1, 0, 0, 0]],
-                               variance: max(0.000001, sigma * sigma), gate: .infinity)
+                               variance: max(0.000001, agedSigma * agedSigma), gate: .infinity)
         guard accepted else {
             state = previousState
             self.userAR = previousUserAR
@@ -304,6 +324,57 @@ public struct GeoAlignFilter: Sendable {
         return correct(innovation: [wrapped(azimuthAR - expected)],
                        rows: [[-1, north / squaredRange, -east / squaredRange, 0, 0, 0]],
                        variance: max(1e-12, sigma * sigma), gate: config.compassGate)
+    }
+
+    /// Initializes position and heading from a multi-bearing resection/initialization solution.
+    /// Keeps `isControlPointCalibrated` unchanged so ground taps and further sightings work as usual.
+    @discardableResult
+    public mutating func applyBearingInitialization(_ solution: BearingInitializationSolution, userAR: ARPlanar) -> Bool {
+        guard !isControlPointCalibrated,
+              [solution.alignment.theta, solution.alignment.t.e, solution.alignment.t.n,
+               solution.userPosition.e, solution.userPosition.n,
+               solution.referenceAR.x, solution.referenceAR.y,
+               userAR.x, userAR.y].allSatisfy(\.isFinite),
+              solution.covariance.count == 9,
+              solution.covariance.allSatisfy(\.isFinite) else { return false }
+        let position = solution.alignment.toMap(userAR)
+        guard position.e.isFinite, position.n.isFinite else { return false }
+        let deltaAR = EN(e: userAR.x - solution.referenceAR.x, n: userAR.y - solution.referenceAR.y)
+        let lever = rotated(deltaAR, solution.alignment.theta)
+        let cov = solution.covariance
+        let c00 = cov[0]
+        let c01 = cov[1] - lever.n * cov[0]
+        let c02 = cov[2] + lever.e * cov[0]
+        let c11 = cov[4] - 2 * lever.n * cov[1] + lever.n * lever.n * cov[0]
+        let c12 = cov[5] + lever.e * cov[1] - lever.n * cov[2] - lever.e * lever.n * cov[0]
+        let c22 = cov[8] + 2 * lever.e * cov[2] + lever.e * lever.e * cov[0]
+        let minor01 = c00 * c11 - c01 * c01
+        let det = c00 * (c11 * c22 - c12 * c12) - c01 * (c01 * c22 - c12 * c02) + c02 * (c01 * c12 - c11 * c02)
+        guard [c00, c01, c02, c11, c12, c22, minor01, det].allSatisfy(\.isFinite),
+              c00 > 0, c11 > 0, c22 > 0, minor01 > 0, det > 0 else { return false }
+        self.userAR = userAR
+        state[0] = wrapped(solution.alignment.theta)
+        state[1] = position.e
+        state[2] = position.n
+        for index in 0..<3 {
+            for other in 0..<6 {
+                covariance[index * 6 + other] = 0
+                covariance[other * 6 + index] = 0
+            }
+        }
+        covariance[0] = c00
+        covariance[1] = c01; covariance[6] = c01
+        covariance[2] = c02; covariance[12] = c02
+        covariance[7] = c11
+        covariance[8] = c12; covariance[13] = c12
+        covariance[14] = c22
+        hasPosition = true
+        hasYaw = true
+        clearUnheadedMotion()
+        distanceSinceControl = 0
+        gpsRejections = 0
+        compassRejections = 0
+        return true
     }
 
     /// Starts a new AR session at `timestamp` (same clock as `predict`). Movement since the last tracked pose was
