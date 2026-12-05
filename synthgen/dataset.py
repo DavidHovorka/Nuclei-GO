@@ -19,6 +19,10 @@ from synthgen.geotiff import Raster, read_raster
 CSV_NAME = "Hackathon_data.csv"
 TIF_NAME = "Complete_dose_map.tif"
 GRID_TOLERANCE_M = 1e-3  # Absolute floor; the tolerance also scales with the step (1 %).
+# X and Y are written with 15 significant digits: 10 digits lose millimetres at large
+# coordinates (for example 10000001.333 m), which breaks the 1 mm grid check of
+# hotspots.dataset. 15 digits print short decimal values unchanged.
+COORD_FLOAT_FORMAT = "%.15g"
 
 
 @dataclass(frozen=True)
