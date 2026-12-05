@@ -81,8 +81,8 @@ Pipeline čte poskytnutý dataset přímo z archivu `assignments/4/Dataset.zip`,
 | `results/summary_spectrum.png` | 2 | sumární spektrum všech bodů (logaritmická osa) s identifikovanými píky a vyznačenými okny |
 | `results/hot_vs_cold_spectra.png` | 2 | průměrné spektrum horkých a chladných bodů |
 | `results/nuclide_fits.png` | 2 | rozdílová spektra a gaussovské fity píků v nejsilnějších kandidátních místech |
-| `results/nuclides.md`, `results/nuclides.json` | 2 | verdikty přítomnosti všech kandidátních radionuklidů, popis metody a pozorování anomálie |
-| `results/maps/<nuclide>_cps.tif` | 3 | surová čistá četnost [cps] v oknech radionuklidu (nevyhlazená, sever nahoře, `NaN` v chybějících bodech) |
+| `results/nuclides.md`, `results/nuclides.json` | 2 | verdikty přítomnosti všech kandidátních radionuklidů, popis metody, koeficienty strippingu, pozorování anomálie dávky a nevysvětlené místní píky |
+| `results/maps/<nuclide>_cps.tif` | 3 | čistá četnost [cps] v oknech radionuklidu po strippingu (nevyhlazená, sever nahoře, `NaN` v chybějících bodech) |
 | `results/maps/<nuclide>_cps.geojson` | 3 | vyplněné izolinie vyhlazené čisté četnosti nad pozadím mapy; vlastnost `level_cps`, WGS 84 |
 | `results/maps/<nuclide>_cps.png` | 3 | RGBA překryv pro prohlížeč (1 pixel na bod mřížky, pod nejnižší úrovní průhledný) |
 | `results/maps/nuclide_maps.png` | 3 | souhrnný obrázek map všech kandidátních radionuklidů s vyznačenými izoliniemi |
@@ -168,22 +168,29 @@ Při `overview.geotiff: true` (výchozí) a dostupném `input.geotiff` navíc vz
 
 ### Úroveň 2: identifikace radionuklidů
 
-Krok `spectra` vyhodnocuje všechny kandidátní radionuklidy automaticky (`present: auto`, ruční přepsání `true`/`false` v `config.yaml` zůstává možné). Radionuklid je označen jako **přítomen**, jen když současně uspěje v mapě vyhlazené čisté četnosti i v gaussovském fitu píků na polynomiálním kontinuu v rozdílovém spektru (okolí kandidáta minus chladné body) alespoň na úrovni `5 σ`, přičemž všechny skupiny linií nuklidu musí být významné a nejistoty respektují zjištěné kvantum počtů (`6 × N`). Volbu energetických oken dokumentuje [`docs/windows.md`](docs/windows.md), postup a ověření detektoru na 115 syntetických scénářích a poskytnutém datasetu i na vložených zdrojích [`docs/nuclides.md`](docs/nuclides.md) a vygenerovaný report [`results/nuclides.md`](results/nuclides.md).
+Krok `spectra` vyhodnocuje všechny kandidátní radionuklidy automaticky (`present: auto`, ruční přepsání `true`/`false` v `config.yaml` zůstává možné). Radionuklid je označen jako **přítomen**, jen když současně uspěje v mapě vyhlazené čisté četnosti i v gaussovském fitu píků na polynomiálním kontinuu v rozdílovém spektru (okolí kandidáta minus chladné body) alespoň na úrovni `5 σ`, přičemž všechny skupiny linií nuklidu musí být významné a nejistoty respektují zjištěné kvantum počtů (`6 × N`). Mapa používá čisté četnosti po strippingu (viz úroveň 3) a nejistota fitu píku obsahuje 1 % kontinua pod píkem, protože tvar Comptonova kontinua velmi silného zdroje polynom vystihne jen s touto přesností; bez tohoto členu by vedle hotspotů Cs-137 vznikal falešný pík Ir-192. Volbu energetických oken dokumentuje [`docs/windows.md`](docs/windows.md), postup a ověření na 119 syntetických scénářích se všemi čtyřmi kandidáty (žádný chybný verdikt, reprodukovatelné skriptem `scripts/validate_detection.py`) a detekční meze [`docs/nuclides.md`](docs/nuclides.md) a vygenerovaný report [`results/nuclides.md`](results/nuclides.md).
 
 | Radionuklid | Verdikt (poskytnutá data) | Skóre | Mapa (σ) | Spektrum (σ) |
 | --- | --- | ---: | ---: | ---: |
-| Cs-137 | **přítomen** | 264,0 | 1863 | 264,0 |
-| Co-60 | **přítomen** | 60,5 | 60,5 | 67,9 |
-| Co-57 | nepřítomen | 3,4 | 3,4 | 4,0 |
-| Ir-192 | nepřítomen | 3,0 | 4,1 | 3,0 |
+| Cs-137 | **přítomen** | 263,9 | 1863 | 263,9 |
+| Co-60 | **přítomen** | 60,5 | 60,5 | 67,6 |
+| Co-57 | nepřítomen | 3,1 | 3,1 | 4,1 |
+| Ir-192 | nepřítomen | 3,3 | 4,1 | 3,3 |
 
-**Pozorovaná anomálie v poskytnutých datech:** centrální maximum příkonu dávky (49,6 µSv/h v bodě E = 458178, N = 5549534) je téměř bodové (ve 3 m klesá na 8,6 µSv/h), zatímco celková četnost impulzů spektrometru se v okolí téměř nemění (712 vs. 703 cps) a signál Co-60 je prostorově široký (11,2 cps ve středu vs. 8,4 cps ve 3 m). Podrobnosti jsou v [`results/nuclides.md`](results/nuclides.md).
+**Pozorovaná anomálie v poskytnutých datech:** centrální maximum příkonu dávky (47,6 µSv/h v průměru CSV a GeoTIFFu, 49,6 µSv/h v samotném CSV, v bodě E = 458178, N = 5549534) je téměř bodové (ve 3 m klesá na 8,6 µSv/h), zatímco celková četnost impulzů spektrometru se v okolí téměř nemění (712 vs. 703 cps) a signál Co-60 je prostorově široký (11,2 cps ve středu vs. 8,4 cps ve 3 m). Podrobnosti jsou v [`results/nuclides.md`](results/nuclides.md).
+
+**Nevysvětlené místní píky („co tam je, co by tam být nemělo“):** krok `spectra` navíc prohledává úzká energetická pásma (60 až 1600 keV) a hledá místní přebytek, který nevysvětlí silné zdroje ani pozadí, a každý potvrzuje fitem fotopíku v rozdílovém spektru proti okolí (modul `hotspots/anomalies.py`, výsledek v `nuclides.json` pod klíčem `unexplained_features`). V poskytnutých datech našel dva útvary, které neodpovídají žádnému kandidátovi ani linii přírodního pozadí: kompaktní pík **272 keV** v bodě E = 458150, N = 5549521 (asi 15 m západně od jihozápadního hotspotu Cs-137, 12 σ) a lineární útvar **384 keV** dlouhý desítky metrů v severozápadní části plochy kolem bodu E = 458150, N = 5549558 (7 σ). V syntetických datech, která takové útvary neobsahují, nehlásí nic. Obě místa doporučujeme ověřit ručním spektrometrem.
 
 ![Sumární spektrum všech měřicích bodů](results/summary_spectrum.png)
 
 ### Úroveň 3: mapy čistých četností radionuklidů
 
-Krok `maps` vytváří pro každého kandidáta surový GeoTIFF (`maps/<nuclide>_cps.tif`), vyhlazený překryv PNG a GeoJSON s izoliniemi (`level_cps`). Pro obrysy se mapa vyhladí gaussovským jádrem s oddělenou směrodatnou odchylkou pro každou osu (výchozí σ = 1 m), odečte se pozadí mapy odhadnuté metodou *half-sample mode* (odstraňuje stálý posun oken i při širokých zdrojích; u širokého pole Cs-137 obsahuje vzdálený okraj tohoto pole 9,21 cps) a zvolí se řada úrovní 1–2–5 od `5 ×` šumu vyhlazené mapy. Šumové ostrůvky menší než `maps.min_polygon_area_m2` (přepočteno na buňky mřížky) nebo pod lokální významností `5 σ` se odfiltrují. Nepřítomné radionuklidy dostanou prázdnou sadu polygonů s uloženým verdiktem a prahem v metadatech.
+Krok `maps` vytváří pro každého kandidáta GeoTIFF čisté četnosti po strippingu (`maps/<nuclide>_cps.tif`, nevyhlazený), vyhlazený překryv PNG a GeoJSON s izoliniemi (`level_cps`).
+
+- **Odečet kontinua:** v každém okně se odečte kontinuum lineárně interpolované mezi postranními pásmy (`docs/windows.md`). Zbytek zakřiveného Comptonova kontinua silných zdrojů s vyšší energií odstraní **stripping** (`stripping` v `config.yaml`, modul `hotspots/stripping.py`): pro každé okno se na celé ploše robustně nafituje přeslech jako lineární a kvadratický člen čisté četnosti každého silného zdroje s vyšší energií (od nejvyšší energie dolů) a odečte se. Robustní fit místní zdroj daného nuklidu ignoruje, takže ho neodečte. V poskytnutých datech tím zmizí posun okna Ir-192 o −1,0 cps a okna Co-57 o −0,5 cps v okolí hotspotů Cs-137 (na −0,1 cps). Pole, které je samo silné, se nestripuje (u Cs-137 by fit nedokázal oddělit jeho vlastní pole od překrývajícího se pole Co-60).
+- **Obrysy:** mapa se vyhladí gaussovským jádrem s oddělenou směrodatnou odchylkou pro každou osu (výchozí σ = 1 m), odečte se pozadí mapy odhadnuté metodou *half-sample mode* (odstraňuje stálý posun oken i při širokých zdrojích; u širokého pole Cs-137 obsahuje vzdálený okraj tohoto pole 9,21 cps) a zvolí se řada úrovní 1–2–5 od `5 ×` šumu vyhlazené mapy. Šumové ostrůvky menší než `maps.min_polygon_area_m2` (přepočteno na buňky mřížky) nebo pod lokální významností `5 σ` se odfiltrují.
+- **Spektrální potvrzení ostrůvků** (`maps.confirm_islands`): každý zbývající ostrůvek musí v sečteném spektru svého okolí ukázat fotopíky nuklidu alespoň na `5 σ` (stejný test jako u verdiktu), jinak jde o přeslech jiného zdroje a do obrysů se nedostane. V zátěžových syntetických scénářích (až 30× silnější Cs-137, 10× silnější Co-60) tak nepřítomné radionuklidy nemají žádný falešný polygon, zatímco bez potvrzení jich měly až 10.
+- Nepřítomné radionuklidy dostanou prázdnou sadu polygonů s uloženým verdiktem a prahem v metadatech.
 
 ![Mapy čistých četností kandidátních radionuklidů](results/maps/nuclide_maps.png)
 
@@ -448,9 +455,12 @@ Po dohodě na kontraktu souborů může práce běžet nezávisle: analýza, viz
 ### Analýza
 
 - **Bez převodu na Bq a dílčí dávkový příkon:** čisté četnosti v oknech (`cps`) nelze bez kalibrace účinnosti a odezvy detektoru převést na aktivitu v Bq ani na příspěvek jednotlivých radionuklidů k dávkovému příkonu.
-- **Vyšší detekční meze u silných hotspotů:** v bezprostřední blízkosti silného hotspotu Cs-137 výrazně rostou detekční meze slabých radionuklidů (Co-57, Ir-192) kvůli silnému Comptonovu kontinuu a rozptýlenému záření.
+- **Vyšší detekční meze u silných hotspotů:** ve volném terénu je bodový zdroj nalezen od asi 1,6 cps (Ir-192) a 3,3 cps (Co-57) čisté četnosti nad zdrojem, 8 m od hotspotu Cs-137 až od asi 11 cps a 7 cps kvůli jeho silnému Comptonovu kontinuu a rozptýlenému záření (měřeno skriptem `scripts/validate_detection.py --limits 8`).
+- **Analytická jádra Co-57 a Ir-192:** syntetická data s těmito radionuklidy vycházejí z přibližné fyzikální odezvy detektoru, ne z měření; ověřují postup analýzy, ne přesný tvar spektra.
+- **Stripping na okraji rozsáhlého zdroje:** kde se tvar spektra mění s geometrií (okraj disku Cs-137), zůstávají v mapách Co-57 a Ir-192 tenké prstence; do obrysů se nedostanou díky spektrálnímu potvrzení ostrůvků.
 - **Citlivost úrovně 10 µSv/h na šum:** oba jižní hotspoty mají v průměru CSV a GeoTIFFu maxima 9,83 a 9,36 µSv/h, tedy těsně pod hranicí 10 µSv/h; jiná realizace šumu může jejich polohu vůči této izolinii změnit.
-- **Nevysvětlená bodová anomálie dávky (49,6 µSv/h):** centrální maximum příkonu dávky v bodě (458178, 5549534) není vysvětleno žádným radionuklidem ve spektru a vyžaduje nezávislé ověření (viz [`results/nuclides.md`](results/nuclides.md)).
+- **Nevysvětlená bodová anomálie dávky (47,6 µSv/h v průměru, 49,6 µSv/h v CSV):** centrální maximum příkonu dávky v bodě (458178, 5549534) není vysvětleno žádným radionuklidem ve spektru a vyžaduje nezávislé ověření (viz [`results/nuclides.md`](results/nuclides.md)).
+- **Nevysvětlené místní píky 272 a 384 keV:** neodpovídají žádnému kandidátovi ani přírodní linii; identifikaci by potvrdil jen ruční spektrometr nebo informace od organizátorů.
 - **Energetická okna laděná na NaI(Tl):** výchozí okna a model rozlišení počítají s detektorem NaI(Tl) o 7 % FWHM při 662 keV; pro jiný detektor nebo energetickou kalibraci je třeba upravit `config.yaml`.
 
 ### AR a iPad
