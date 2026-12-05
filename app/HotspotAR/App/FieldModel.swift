@@ -107,9 +107,14 @@ final class FieldModel: ObservableObject {
     @Published private(set) var pendingBearingPointIDs: Set<String> = []
     /// Human labels ("Survey mark A") shown instead of raw point ids such as registry codes.
     @Published private(set) var pointNames = ControlPointNames()
-    private static let captureDepthKey = "capture.useSceneDepth"
-    @Published var captureDepthEnabled = UserDefaults.standard.bool(forKey: FieldModel.captureDepthKey) {
-        didSet { UserDefaults.standard.set(captureDepthEnabled, forKey: Self.captureDepthKey) }
+    /// LiDAR scene depth during capture; on by default where supported, a stored user choice wins.
+    static let captureDepthSupported: Bool = ARWorldTrackingConfiguration.supportsFrameSemantics(.sceneDepth)
+    @Published var captureDepthEnabled = CaptureDepthPreference.load(from: .standard,
+                                                                     supported: FieldModel.captureDepthSupported) {
+        didSet { UserDefaults.standard.set(captureDepthEnabled, forKey: CaptureDepthPreference.key) }
+    }
+    private var captureDepthDiagnostics: [String: String] {
+        CaptureDepthPreference.diagnosticFields(enabled: captureDepthEnabled, supported: Self.captureDepthSupported)
     }
     @Published var opacity = 0.65
     @Published var selectedPoint = "" {
@@ -218,7 +223,7 @@ final class FieldModel: ObservableObject {
     }
 
     init() {
-        FieldDiagnostics.startRun("app_launch")
+        FieldDiagnostics.startRun("app_launch", extra: captureDepthDiagnostics)
         FieldDiagnostics.log.record("status", ["text": status])
         NotificationCenter.default.publisher(for: ProcessInfo.thermalStateDidChangeNotification)
             .receive(on: DispatchQueue.main)
@@ -799,7 +804,7 @@ final class FieldModel: ObservableObject {
 
     private func sessionReset(at time: Double, clearCalibration: Bool? = nil) {
         failedGroundPointIDs = []
-        FieldDiagnostics.startRun("ar_reset")
+        FieldDiagnostics.startRun("ar_reset", extra: captureDepthDiagnostics)
         lastDiagnosticsTime = -.infinity
         memorySchedule.reset()
         if isActive, memorySchedule.shouldRecord(at: ProcessInfo.processInfo.systemUptime) {
