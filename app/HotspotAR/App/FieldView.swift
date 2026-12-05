@@ -83,6 +83,11 @@ struct FieldView: View {
 
     private var status: some View {
         VStack(alignment: .leading, spacing: 4) {
+            if let warning = model.wallWarning {
+                Label(warning, systemImage: "exclamationmark.octagon.fill")
+                    .foregroundStyle(.red).font(.subheadline.weight(.bold))
+                    .accessibilityAddTraits(.updatesFrequently)
+            }
             if model.demo && !model.replayLoaded {
                 Label("Syntetická ukázka", systemImage: "exclamationmark.triangle.fill")
                     .foregroundStyle(.orange).font(.subheadline.weight(.semibold))
