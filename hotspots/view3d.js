@@ -229,8 +229,9 @@ async function main() {
   controls.maxPolarAngle = Math.PI * 0.47;
   controls.rotateSpeed = 0.6; controls.zoomSpeed = 0.8; controls.autoRotateSpeed = 0.45;
 
-  world.add(new THREE.HemisphereLight(0xe8eef6, 0x353c48, 1.05));
-  const key = new THREE.DirectionalLight(0xffffff, 1.85);
+  // Summer daylight: blue sky fill, warm low-afternoon sun from the south-west.
+  world.add(new THREE.HemisphereLight(0xd3e2f4, 0x4a4433, 0.95));
+  const key = new THREE.DirectionalLight(0xfff0dc, 2.25);
   key.position.set(-0.75 * span, 1.45 * span, 0.85 * span);
   key.castShadow = !LITE;
   key.shadow.mapSize.set(2048, 2048);
@@ -297,44 +298,86 @@ async function main() {
     surfaceOverlay = new THREE.Mesh(g, overlayMat);
     surfaceOverlay.renderOrder = 2; surfaceOverlay.visible = false; diorama.add(surfaceOverlay);
   }
-  // Realistic 3D branching trees placed at detected DSM positions with sampled orthophoto foliage colours.
+  // 3D trees at the DSM positions: three crown shapes, per-tree proportions and orthophoto foliage colours.
+  // Trees over raised dose or between the camera and a hotspot turn see-through (dithered), so data stays visible.
   const treeDefs = Array.isArray(scene.trees) ? scene.trees : [];
-  let treeGroup = null, updateTrees = () => {};
+  let treeGroup = null, updateTrees = () => {}, fadeTrees = () => {};
   if (treeDefs.length) {
+    const fadeShader = shader => {
+      shader.vertexShader = shader.vertexShader.replace("#include <common>", "#include <common>\nattribute float aFade; varying float vFade;")
+        .replace("#include <begin_vertex>", "#include <begin_vertex>\nvFade = aFade;");
+      shader.fragmentShader = shader.fragmentShader.replace("#include <common>", `#include <common>
+        varying float vFade;
+        float bayer4(vec2 p) { ivec2 q = ivec2(mod(p, 4.0)); int i = q.x + 4 * q.y;
+          int m[16] = int[16](0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5); return (float(m[i]) + 0.5) / 16.0; }`)
+        .replace("void main() {", "void main() {\n  if (vFade < bayer4(gl_FragCoord.xy)) discard;");
+    };
     const trunkGeo = buildTreeTrunkGeometry();
-    const crownGeo = buildTreeCrownGeometry();
+    const crownGeos = [1, 2, 3].map(seed => buildTreeCrownGeometry(seed));
     const foliageTex = makeFoliageTexture();
     const trunkMat = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.94, metalness: 0, envMapIntensity: 0.2 });
-    const crownMat = new THREE.MeshStandardMaterial({ color: 0xffffff, map: foliageTex, bumpMap: foliageTex, bumpScale: 0.35, vertexColors: true, roughness: 0.92, metalness: 0, envMapIntensity: 0.22 });
-    const trunks = new THREE.InstancedMesh(trunkGeo, trunkMat, treeDefs.length);
-    const crowns = new THREE.InstancedMesh(crownGeo, crownMat, treeDefs.length);
-    trunks.castShadow = !LITE; trunks.receiveShadow = true;
-    crowns.castShadow = !LITE; crowns.receiveShadow = true;
+    const crownMat = new THREE.MeshStandardMaterial({ color: 0xffffff, map: foliageTex, bumpMap: foliageTex, bumpScale: 0.45, vertexColors: true, roughness: 0.88, metalness: 0, envMapIntensity: 0.3 });
+    trunkMat.onBeforeCompile = fadeShader; crownMat.onBeforeCompile = fadeShader;
+    const rnd = i => { const v = Math.sin(i * 127.1 + 311.7) * 43758.5453; return v - Math.floor(v); };
+    const variantOf = i => Math.floor(rnd(i * 3 + 1) * 3) % 3;
+    const members = [[], [], []]; treeDefs.forEach((_, i) => members[variantOf(i)].push(i));
+    const withFade = (geo, n) => { const g = geo.clone(); g.setAttribute("aFade", new THREE.InstancedBufferAttribute(new Float32Array(n).fill(1), 1)); return g; };
+    const trunks = new THREE.InstancedMesh(withFade(trunkGeo, treeDefs.length), trunkMat, treeDefs.length);
+    const crowns = members.map((ids, v) => new THREE.InstancedMesh(withFade(crownGeos[v], Math.max(1, ids.length)), crownMat, Math.max(1, ids.length)));
+    crowns.forEach((m, v) => { m.count = members[v].length; });
+    // hidden trees must not leave shadows behind: the shadow pass discards with the same pattern
+    const depthMat = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
+    depthMat.onBeforeCompile = fadeShader;
+    for (const m of [trunks, ...crowns]) { m.castShadow = !LITE; m.receiveShadow = true; m.customDepthMaterial = depthMat; }
     const colTmp = new THREE.Color();
-    treeDefs.forEach((t, i) => {
-      const rgb = Array.isArray(t[4]) && t[4].length >= 3 ? t[4] : [92, 114, 78];
-      colTmp.setRGB(rgb[0] / 255, rgb[1] / 255, rgb[2] / 255, THREE.SRGBColorSpace);
-      crowns.setColorAt(i, colTmp);
-    });
-    if (crowns.instanceColor) crowns.instanceColor.needsUpdate = true;
+    members.forEach((ids, v) => ids.forEach((i, slot) => {
+      const rgb = Array.isArray(treeDefs[i][4]) && treeDefs[i][4].length >= 3 ? treeDefs[i][4] : [92, 114, 78];
+      const k = 0.9 + 0.2 * rnd(i * 7 + 2);
+      colTmp.setRGB(rgb[0] / 255 * k, rgb[1] / 255 * k, rgb[2] / 255 * k * 0.96, THREE.SRGBColorSpace);
+      crowns[v].setColorAt(slot, colTmp);
+    }));
+    for (const m of crowns) if (m.instanceColor) m.instanceColor.needsUpdate = true;
     treeGroup = new THREE.Group(); treeGroup.name = "trees";
-    treeGroup.add(trunks, crowns);
+    treeGroup.add(trunks, ...crowns);
     diorama.add(treeGroup);
     const dummy = new THREE.Object3D();
     updateTrees = () => {
-      treeDefs.forEach(([x, z, h, r], i) => {
-        const cr = Math.max(r, h * 0.34);
+      members.forEach((ids, v) => ids.forEach((i, slot) => {
+        const [x, z, h, r] = treeDefs[i];
+        const cr = Math.max(r, h * 0.34), sx = 0.88 + 0.26 * rnd(i * 5 + 3), sz = 0.88 + 0.26 * rnd(i * 11 + 4);
         dummy.position.set(x, terrainY(x, z), z);
-        dummy.rotation.set(Math.sin(i * 4.7) * 0.035, (i * 2.399963) % (Math.PI * 2), Math.cos(i * 6.3) * 0.035);
-        dummy.scale.set(cr, h, cr);
+        dummy.rotation.set((rnd(i * 13 + 5) - 0.5) * 0.08, rnd(i * 17 + 6) * Math.PI * 2, (rnd(i * 19 + 7) - 0.5) * 0.08);
+        dummy.scale.set(cr * sx, h * (0.95 + 0.1 * rnd(i * 23 + 8)), cr * sz);
         dummy.updateMatrix();
         trunks.setMatrixAt(i, dummy.matrix);
-        crowns.setMatrixAt(i, dummy.matrix);
-      });
+        crowns[v].setMatrixAt(slot, dummy.matrix);
+      }));
       trunks.instanceMatrix.needsUpdate = true;
-      crowns.instanceMatrix.needsUpdate = true;
+      for (const m of crowns) m.instanceMatrix.needsUpdate = true;
     };
     updateTrees();
+    // see-through: target visibility per tree, eased towards it every frame
+    const vis = new Float32Array(treeDefs.length).fill(1), GHOST = 0; // faded trees leave only their orthophoto imprint
+    const seg = new THREE.Line3(), pt = new THREE.Vector3(), near = new THREE.Vector3();
+    fadeTrees = (cam, targets, inFocus, dt) => {
+      const k = dt > 0 ? 1 - Math.exp(-dt * 6) : 1;
+      let changed = false;
+      treeDefs.forEach(([x, z, h, r], i) => {
+        const cr = Math.max(r, h * 0.34), y0 = terrainY(x, z);
+        let goal = inFocus(x, z, cr) ? GHOST : 1;
+        if (goal === 1) for (const t of targets) {
+          seg.set(cam, t); pt.set(x, y0 + h * 0.62, z);
+          seg.closestPointToPoint(pt, true, near);
+          if (near.distanceTo(pt) < cr * 1.05 + 0.5 && near.distanceTo(t) > 1.5) { goal = GHOST; break; }
+        }
+        let nv = vis[i] + (goal - vis[i]) * k;
+        if (Math.abs(goal - nv) < 2e-3) nv = goal;
+        if (nv !== vis[i]) { vis[i] = nv; changed = true; }
+      });
+      if (!changed) return;
+      trunks.geometry.getAttribute("aFade").array.set(vis); trunks.geometry.getAttribute("aFade").needsUpdate = true;
+      members.forEach((ids, v) => { const a = crowns[v].geometry.getAttribute("aFade"); ids.forEach((i, slot) => { a.array[slot] = vis[i]; }); a.needsUpdate = true; });
+    };
   }
   await Promise.all(quantities.map(async q => { q.tex = q.layer.image ? await loadTex(q.layer.image) : null; }));
   // Dose bins below the lowest isoline are context, not findings: they stay on the ground map, but faint.
@@ -1103,6 +1146,14 @@ async function main() {
   }
   if (STILL || REDUCED) grow = 1;
 
+  // A tree is in focus when its crown covers raised values of the shown layer (dose: from the lowest isoline).
+  function treeInFocus(x, z, cr) {
+    const q = ui.mode === "story" ? doseQ : ui.q;
+    if (!q.show3d) return false;
+    const floor = q === doseQ && Number.isFinite(isoFloor) ? isoFloor : Math.min(...q.bins.filter(b => b.rgba[3] > 0 && b.low != null).map(b => b.low));
+    for (const [dx, dz] of [[0, 0], [cr, 0], [-cr, 0], [0, cr], [0, -cr]]) if (sampleQ(q, q.smooth, x + dx, z + dz) >= floor) return true;
+    return false;
+  }
   const clock = new THREE.Clock();
   let frames = 0;
   function renderStory(t) {
@@ -1141,6 +1192,7 @@ async function main() {
       controls.update();
       updateHover();
     }
+    if (treeGroup?.visible) fadeTrees(camera.position, peakGroup.visible ? peakLabels.map(L => L.o.position) : [], treeInFocus, dt);
     declutter();
     renderer.render(world, camera);
     labelRenderer.render(world, camera);
@@ -1225,50 +1277,40 @@ function buildTreeTrunkGeometry() {
   return mergeNonIndexed(parts);
 }
 
-function buildTreeCrownGeometry() {
-  // 15 overlapping smooth-shaded organic foliage clusters forming a natural broad deciduous canopy.
-  const lobes = [
-    [ 0.56, 0.53,  0.14, 0.46, 0.22, 0.44],
-    [-0.54, 0.55,  0.22, 0.46, 0.21, 0.42],
-    [ 0.10, 0.52, -0.54, 0.44, 0.22, 0.44],
-    [-0.24, 0.56, -0.48, 0.42, 0.21, 0.42],
-    [ 0.36, 0.57, -0.36, 0.41, 0.20, 0.40],
-    [-0.14, 0.51,  0.52, 0.44, 0.21, 0.42],
-    [ 0.36, 0.71,  0.30, 0.43, 0.22, 0.41],
-    [-0.38, 0.73,  0.04, 0.44, 0.23, 0.42],
-    [ 0.28, 0.74, -0.28, 0.40, 0.21, 0.39],
-    [-0.18, 0.70, -0.34, 0.40, 0.21, 0.39],
-    [ 0.02, 0.67,  0.02, 0.48, 0.24, 0.48],
-    [ 0.16, 0.85,  0.12, 0.36, 0.18, 0.35],
-    [-0.20, 0.83,  0.16, 0.35, 0.17, 0.34],
-    [ 0.04, 0.87, -0.18, 0.34, 0.17, 0.33],
-    [-0.04, 0.92,  0.02, 0.28, 0.14, 0.28],
-  ];
+function buildTreeCrownGeometry(seed = 1) {
+  // Irregular broadleaf canopy: a dense core and 18 seeded foliage clusters on an ellipsoidal shell, so the three
+  // variants have different silhouettes. Unit size: crown radius 1, tree height 1 (scaled per instance).
+  let st = seed * 9301 + 49297; const rnd = () => ((st = (st * 16807) % 2147483647) / 2147483647);
+  const lobes = [[0, 0.66, 0, 0.55, 0.27, 0.55]];
+  const n = 18;
+  for (let k = 0; k < n; k++) {
+    const a = (k / n) * Math.PI * 2 + rnd() * 0.6, up = rnd();
+    const ring = 0.5 - 0.22 * up + 0.08 * (rnd() - 0.5);
+    const rr = 0.26 + 0.2 * rnd();
+    lobes.push([Math.cos(a) * ring, 0.5 + 0.4 * up + 0.05 * rnd(), Math.sin(a) * ring, rr, rr * (0.55 + 0.2 * rnd()), rr * (0.9 + 0.2 * rnd())]);
+  }
   const parts = [];
   lobes.forEach(([cx, cy, cz, rx, ry, rz], li) => {
     const raw = new THREE.SphereGeometry(1, 12, 9);
     const p0 = raw.getAttribute("position");
+    const ph = rnd() * 6.28;
     for (let i = 0; i < p0.count; i++) {
       const ux = p0.getX(i), uy = p0.getY(i), uz = p0.getZ(i);
-      const n1 = Math.sin(ux * 3.7 + li * 1.7) * Math.cos(uy * 4.1 + li) * Math.sin(uz * 3.5 - li * 0.9);
-      const n2 = Math.cos((ux + uz) * 6.5 + li * 2.3) * Math.sin((uy - ux) * 6.1);
-      const bump = 1.0 + 0.12 * n1 + 0.06 * n2;
+      const n1 = Math.sin(ux * 3.7 + ph) * Math.cos(uy * 4.1 + li) * Math.sin(uz * 3.5 - ph);
+      const n2 = Math.cos((ux + uz) * 7.5 + ph) * Math.sin((uy - ux) * 6.9 + li);
+      const bump = 1.0 + 0.16 * n1 + 0.09 * n2;
       p0.setXYZ(i, cx + ux * rx * bump, cy + uy * ry * bump, cz + uz * rz * bump);
     }
-    // Compute smooth normals on the indexed sphere BEFORE converting to non-indexed.
     raw.computeVertexNormals();
     const g = raw.toNonIndexed(); raw.dispose();
-    const p = g.getAttribute("position"), n = g.getAttribute("normal");
+    const p = g.getAttribute("position"), nn = g.getAttribute("normal");
     const cols = new Float32Array(p.count * 3);
     for (let i = 0; i < p.count; i++) {
-      const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
-      const ny = n.getY(i);
+      const x = p.getX(i), y = p.getY(i), z = p.getZ(i), ny = nn.getY(i);
       const radial = Math.hypot(x, (y - 0.67) * 1.5, z);
-      const ao = clamp(0.46 + 0.46 * clamp01(radial / 0.92) + 0.26 * Math.max(ny, -0.45), 0.40, 1.18);
-      const sun = Math.max(0, ny) * 0.04;
-      cols[3 * i] = ao + sun;
-      cols[3 * i + 1] = ao + sun * 0.6;
-      cols[3 * i + 2] = ao - sun * 0.5;
+      const ao = clamp(0.42 + 0.5 * clamp01(radial / 0.9) + 0.24 * Math.max(ny, -0.45), 0.36, 1.16);
+      const sun = Math.max(0, ny) * 0.06; // sunlit tops warm slightly
+      cols[3 * i] = ao + sun; cols[3 * i + 1] = ao + sun * 0.7; cols[3 * i + 2] = ao - sun * 0.6;
     }
     g.setAttribute("color", new THREE.BufferAttribute(cols, 3));
     parts.push(g);

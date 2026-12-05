@@ -51,7 +51,7 @@ view3d:
   attribution: "Terrain, surface model and orthophoto: ČÚZK; survey: CC BY-SA 4.0"
   margin_m: 80
   resolution: 128
-  texture_size: 1536        # orthophoto pixels on the longer side
+  texture_size: 2048        # orthophoto pixels on the longer side
   timeout_s: 10
   library: inline           # inline = vendored Three.js inside the HTML (works offline); cdn = jsDelivr
   texture_format: jpeg      # orthophoto inside the HTML: jpeg (small) or png (lossless)
