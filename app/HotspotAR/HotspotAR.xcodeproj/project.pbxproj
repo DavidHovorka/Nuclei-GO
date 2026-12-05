@@ -19,6 +19,9 @@
 		100000000000000000000056 /* isolines.geojson in Resources */ = {isa = PBXBuildFile; fileRef = 100000000000000000000047 /* isolines.geojson */; };
 		100000000000000000000057 /* HotspotCore in Frameworks */ = {isa = PBXBuildFile; productRef = 100000000000000000000032 /* HotspotCore */; };
 		100000000000000000000058 /* HotspotSupport in Frameworks */ = {isa = PBXBuildFile; productRef = 100000000000000000000033 /* HotspotSupport */; };
+		3A0000000000000000000101 /* MapView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3A0000000000000000000201 /* MapView.swift */; };
+		3A0000000000000000000102 /* OrthophotoMapView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3A0000000000000000000202 /* OrthophotoMapView.swift */; };
+		3A0000000000000000000103 /* MapContent.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3A0000000000000000000203 /* MapContent.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -34,6 +37,9 @@
 		100000000000000000000046 /* site.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = site.json; sourceTree = "<group>"; };
 		100000000000000000000047 /* isolines.geojson */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = isolines.geojson; sourceTree = "<group>"; };
 		100000000000000000000048 /* HotspotAR.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = HotspotAR.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		3A0000000000000000000201 /* MapView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MapView.swift; sourceTree = "<group>"; };
+		3A0000000000000000000202 /* OrthophotoMapView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OrthophotoMapView.swift; sourceTree = "<group>"; };
+		3A0000000000000000000203 /* MapContent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MapContent.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -69,6 +75,9 @@
 				200000000000000000000011,
 				200000000000000000000012,
 				200000000000000000000013,
+				3A0000000000000000000201 /* MapView.swift */,
+				3A0000000000000000000202 /* OrthophotoMapView.swift */,
+				3A0000000000000000000203 /* MapContent.swift */,
 				100000000000000000000045 /* Info.plist */,
 			);
 			path = App;
@@ -171,6 +180,9 @@
 				200000000000000000000001,
 				200000000000000000000002,
 				200000000000000000000003,
+				3A0000000000000000000101 /* MapView.swift in Sources */,
+				3A0000000000000000000102 /* OrthophotoMapView.swift in Sources */,
+				3A0000000000000000000103 /* MapContent.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -209,7 +221,7 @@
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = App/Info.plist;
-				MARKETING_VERSION = 0.1.1;
+				MARKETING_VERSION = 0.1.2;
 				PRODUCT_BUNDLE_IDENTIFIER = cz.hackfjfi.hotspotar;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
@@ -226,7 +238,7 @@
 				DEVELOPMENT_TEAM = "";
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = App/Info.plist;
-				MARKETING_VERSION = 0.1.1;
+				MARKETING_VERSION = 0.1.2;
 				PRODUCT_BUNDLE_IDENTIFIER = cz.hackfjfi.hotspotar;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";

@@ -378,6 +378,20 @@ final class FieldModel: ObservableObject {
         } catch { self.error = "Cannot place the site here. Check that the site has two distinct ground points." }
     }
 
+    /// Single entry point for swapping in an edited copy of the current site (control points added or removed),
+    /// keeping all imported layers. The alignment session is built for one site, so calibration restarts.
+    func replaceSite(_ edited: SitePackage) throws {
+        guard !recording, !busy, !replayLoaded, let site, edited.hasSamePlacement(as: site) else {
+            throw RecordingError.invalidContext
+        }
+        let selected = selectedPoint
+        try configure(site: edited, geoJSON: rawGeoJSON, imported: sourceLayers)
+        if edited.controlPoints.contains(where: { $0.id == selected }) { selectedPoint = selected }
+        preserveSiteOnImport = true
+        camera.start(reset: true)
+        status = "Control points edited. Calibration restarted: sample the ground points again."
+    }
+
     func layerVisible(_ index: Int) -> Bool { renderer?.visibleLayers.contains(index) ?? false }
     func toggleLayer(_ index: Int) { renderer?.toggle(index); objectWillChange.send() }
 
