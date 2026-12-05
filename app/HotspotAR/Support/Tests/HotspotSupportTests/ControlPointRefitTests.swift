@@ -81,6 +81,7 @@ final class ControlPointUndoAndRangeTests: XCTestCase {
         session.apply(.sensor(.controlTap(t: 1, pointId: "B", x: 10, y: 0, z: 0)))
         session.apply(.sensor(.controlTap(t: 1, pointId: "C", x: 0, y: 0, z: -14)))
         try session.removeControlPoint("C")
+        XCTAssertTrue(session.filter.isControlPointCalibrated)
         XCTAssertNil(session.controlPointResiduals["C"])
         XCTAssertEqual(session.sampledPointCount, 2)
         XCTAssertEqual(session.filter.alignment.theta, 0, accuracy: 1e-10)
@@ -92,6 +93,7 @@ final class ControlPointUndoAndRangeTests: XCTestCase {
         XCTAssertTrue(session.excludedPointIDs.isEmpty)
         XCTAssertThrowsError(try session.removeControlPoint("C"))
         try session.removeControlPoint("B")
+        XCTAssertFalse(session.filter.isControlPointCalibrated)
         try session.removeControlPoint("A")
         XCTAssertTrue(session.controlPointResiduals.isEmpty)
     }
