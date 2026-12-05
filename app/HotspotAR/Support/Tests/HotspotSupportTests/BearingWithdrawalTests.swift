@@ -49,6 +49,28 @@ private func expectSameFilter(_ left: FieldAlignmentSession, _ right: FieldAlign
     expectSameFilter(session, reference)
 }
 
+@Test func withdrawalReplaysKeptBearingsWhereTheyWereTakenAfterWalking() {
+    // Lamp (due east) sighted at the start, the mark after walking 5 m north, then the user walks on to 10 m north.
+    // Replaying the lamp from the final position would change its expected angle and so the heading.
+    var session = initializedSession()
+    #expect(session.apply(.bearing(t: 1, pointId: "lamp", azimuthAR: 0.02)) == .bearing)
+    session.apply(.sensor(.arPose(t: 2, x: 0, y: 1.5, z: -5, yaw: 0, tracking: "normal")))
+    let markAzimuth: Double = .pi / 2
+    #expect(session.apply(.bearing(t: 2, pointId: "mark", azimuthAR: markAzimuth)) == .bearing)
+    session.apply(.sensor(.arPose(t: 3, x: 0, y: 1.5, z: -10, yaw: 0, tracking: "normal")))
+    #expect(session.apply(.removeBearing(t: 3, pointId: "mark")) == .bearingRemoved(id: "mark"))
+    #expect(session.bearingPointIDs == ["lamp"])
+    #expect(session.lastWithdrawalDroppedIDs.isEmpty)
+    // Reference: the lamp alone, sighted at the start, then the same walk.
+    var reference = initializedSession()
+    reference.apply(.bearing(t: 1, pointId: "lamp", azimuthAR: 0.02))
+    reference.apply(.sensor(.arPose(t: 2, x: 0, y: 1.5, z: -5, yaw: 0, tracking: "normal")))
+    reference.apply(.sensor(.arPose(t: 3, x: 0, y: 1.5, z: -10, yaw: 0, tracking: "normal")))
+    #expect(abs(session.filter.alignment.theta - reference.filter.alignment.theta) < 1e-9)
+    #expect(abs(session.filter.alignment.t.e - reference.filter.alignment.t.e) < 1e-9)
+    #expect(abs(session.filter.alignment.t.n - reference.filter.alignment.t.n) < 1e-9)
+}
+
 @Test func withdrawingTheOnlyBearingRestoresThePreviousAlignmentAndAllowsANewSight() {
     var session = initializedSession()
     let before = initializedSession()
