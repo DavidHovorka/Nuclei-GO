@@ -510,6 +510,16 @@ Po kalibraci se v existujícím řádku nápovědy objeví „Zaměř znovu blí
 
 Směrová zaměření s kombinovanou úhlovou směrodatnou odchylkou nad 2° jsou v kartě označena „Uložen hrubý směr“. Váhy filtru zůstávají stejné. Místní diagnostika ukládá třídu směru, samostatné důvody odmítnutí, u zachycení počet vzorků a největší 3D odchylku od souřadnicového mediánu. Událost `control_checkpoint` zaznamená před přepočtem chybu vůči známému bodu, pokud už existuje kalibrace, a pozorovanou celkovou vzdálenost i vzdálenost od poslední kontroly. Tyto nové metriky neobsahují souřadnice. Výpadky sledování znamenají nepozorovanou vzdálenost, která se do součtu nezapočítá.
 
+### Zachování kalibrace po přerušení kamery
+
+Dočasné přerušení kamery a návrat do aplikace nyní zachovají AR svět, vzorky, zámek kalibrace i výšku země. ARKit se pokusí o relokalizaci. Dokud není sledování normální, překryv je skrytý a zemní zaměření nejsou povolená. Vraťte kameru ke známému osvětlenému okolí a po obnovení ověřte nezávislý kontrolní bod. Pokud se sledování neobnoví, použijte ruční reset AR a znovu kalibrujte. Ruční reset, nový běh a restart po skutečném selhání kamery mohou dál založit nový svět.
+
+Před opravou se po každém přerušení nebo návratu do aplikace vynucoval reset sledování, který zrušil kalibrační vzorky a zámek. To je konkrétní zdroj skoků, nikoli důkaz hlavní příčiny pozvolného driftu v kole gamma. Bez jeho agregované diagnostiky nelze určit podíl VIO a přerušení. Zachování světa samo neodstraní chybu VIO za chůze. GPS, kompas, průběžné hledání země ani vyhlazování po ustáleném fitu neposkytují nezávislou opravu skutečného driftu.
+
+Nová místní událost `ar_session_lifecycle` obsahuje jen akci (`run`, `pause`, `interrupted`, `relocalization`, `failed`) a dostupné příznaky `reset_tracking`, `preserved_world`, `attempt`, bez souřadnic a textu systémové chyby. `calibration_check` přidává `short_baseline` a použitý `heading_sigma_limit_deg` (5° pod 4 m, jinak 20°).
+
+Ověření na iPadu: zkalibrujte dva body, ověřte nezávislý bod, přepněte krátce do jiné aplikace a zpět a obnovte stejný pohled. Po normálním sledování musí zůstat zaměření i `world_id`, nesmí přibýt `ar_reset` ani GPS nebo kompasová korekce. Zopakujte ověření po okruhu 30 až 50 m a zaznamenejte chybu i délku chůze. Poté ověřte ruční reset, který musí vzorky vymazat. Doma vyzkoušejte přesné body vzdálené 2 až 2,2 m. Tato změna dosud nebyla ověřena na fyzickém iPadu.
+
 
 ## Nezávislé ověření kontrolního bodu
 

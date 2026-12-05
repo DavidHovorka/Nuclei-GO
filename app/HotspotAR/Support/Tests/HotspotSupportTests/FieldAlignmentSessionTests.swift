@@ -12,6 +12,50 @@ private func normalPose(_ time: Double, east: Double = 0) -> FieldRecord {
     .sensor(.arPose(t: time, x: east, y: 1.5, z: 0, yaw: 0, tracking: "normal"))
 }
 
+@Test func relocalizationKeepsPreciseShortCalibrationAndRejectsPassiveCorrections() throws {
+    let origin = UTM33(easting: 500000, northing: 5540000)
+    let site = SitePackage(origin: origin, controlPoints: [
+        ControlPoint(id: "a", utm: origin, sigma: 0.03, kind: .ground),
+        ControlPoint(id: "b", utm: UTM33(easting: origin.easting + 2, northing: origin.northing), sigma: 0.03, kind: .ground)
+    ])
+    var session = FieldAlignmentSession(site: site)
+    session.apply(normalPose(1))
+    session.apply(.sensor(.controlTap(t: 1, pointId: "a", x: 0, y: 0, z: 0)))
+    session.apply(.sensor(.controlTap(t: 1, pointId: "b", x: 2, y: 0, z: 0)))
+    #expect(session.filter.isControlPointCalibrated)
+    #expect(session.calibrationCheck?.decision == .accepted)
+    let world = session.worldID
+    let alignment = session.filter.alignment
+    session.apply(normalPose(2, east: 2))
+    let walkedBefore = session.driftGuidance.cumulativeDistance
+    session.invalidatePose()
+    #expect(session.pose == nil)
+    #expect(session.apply(.sensor(.gps(t: 3, lat: 49, lon: 15, hAcc: 3))) == .ignored)
+    session.apply(.sensor(.arPose(t: 4, x: 25, y: 1.5, z: 0, yaw: 0, tracking: "limited")))
+    #expect(session.apply(.sensor(.controlTap(t: 4, pointId: "a", x: 25, y: 0, z: 0))) == .ignored)
+    // ARKit restores its world near the original marks, with 10 cm of residual VIO error.
+    session.apply(normalPose(5, east: 2.1))
+    #expect(session.worldID == world)
+    #expect(session.acceptedPointIDs == ["a", "b"])
+    #expect(session.filter.isControlPointCalibrated)
+    #expect(session.driftGuidance.cumulativeDistance == walkedBefore)
+    #expect(session.driftGuidance.recoveredTracking)
+    #expect(session.apply(.sensor(.gps(t: 5, lat: 49, lon: 15, hAcc: 3))) == .ignored)
+    #expect(session.apply(.sensor(.heading(t: 5, trueDeg: 90, accDeg: 1))) == .ignored)
+    #expect(abs(session.filter.alignment.theta - alignment.theta) < 1e-10)
+    #expect(abs(session.filter.alignment.t.e - alignment.t.e) < 1e-10)
+    #expect(abs(session.filter.alignment.t.n - alignment.t.n) < 1e-10)
+    // Preserving calibration cannot remove VIO error. Recovery still requires an independent check.
+    let pose = try #require(session.pose)
+    let mapped = session.filter.alignment.toMap(pose.planar)
+    #expect(abs(mapped.e - 2.1) < 1e-10)
+    #expect(session.driftGuidance.shouldRecommendCapture(positionSigma: session.filter.sigmaPos, calibrated: true))
+    session.apply(.reset(t: 6, clearCalibration: true))
+    #expect(session.worldID != world)
+    #expect(session.acceptedPointIDs.isEmpty)
+    #expect(!session.filter.isControlPointCalibrated)
+}
+
 @Test func driftDistanceBelongsToOneWorldAndDoesNotBridgeTrackingLoss() {
     var session = FieldAlignmentSession(site: testSite)
     let oldWorld = session.worldID
