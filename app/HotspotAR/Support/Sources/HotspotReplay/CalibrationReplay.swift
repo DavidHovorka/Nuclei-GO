@@ -34,6 +34,10 @@ public struct ReplaySample: Codable, Equatable, Sendable {
     public var shownNorth: Double?
     /// Distance between the user's position under the filter and under the smoothed overlay.
     public var smootherLag: Double?
+    /// Set when the overlay snapped to the filter on this row instead of easing (`RenderSmoother.Snap`).
+    public var snap: String?
+    /// Position change in metres the snap skipped; a jump snap is reported here instead of as lag.
+    public var snapDistance: Double?
 }
 
 /// Accuracy metrics for one control tap. All distances are in metres.
@@ -77,6 +81,10 @@ public struct ReplaySummary: Codable, Equatable, Sendable {
     public var sigmaPos: Double?
     public var sigmaThetaDeg: Double?
     public var maxSmootherLag: Double?
+    /// Number of overlay snaps, by `RenderSmoother.Snap` reason ("initial", "jump").
+    public var smootherSnaps: [String: Int]
+    /// Largest position change skipped by a jump snap, for example a site origin far from the GPS position.
+    public var maxSnapDistance: Double?
     /// Root mean square of the independent errors: check points before the tap and leave-one-out errors.
     public var independentRMS: Double?
     public var independentCount: Int
@@ -117,6 +125,9 @@ private struct Replayer {
     var segment = 0
     var ignored = 0
     var maxLag: Double?
+    var snaps: [String: Int] = [:]
+    var maxSnap: Double?
+    var pendingSnap: (reason: String, distance: Double)?
     var firstTime: Double?
     var lastTime: Double?
     var samples: [ReplaySample] = []
@@ -174,10 +185,20 @@ private struct Replayer {
             ignored += 1
         case .pose:
             guard let pose = session.pose else { return }
-            let step = smoother.step(target: session.filter.alignment, userAR: pose.planar, dt: time - lastPoseTime)
-            lastShown = step.shown
+            let dt = time - lastPoseTime
             lastPoseTime = time
-            if time - lastPoseSample >= options.sampleInterval {
+            // As in the app, the overlay is only smoothed once the filter has a real alignment; before that
+            // the target is a placeholder and easing from it would show the site origin offset as lag.
+            lastShown = smoother.stepIfInitialized(target: session.filter.alignment, userAR: pose.planar, dt: dt,
+                                                   isInitialized: session.filter.isInitialized)?.shown
+            var snapped = false
+            if let snap = smoother.lastSnap {
+                snapped = true
+                snaps[snap.rawValue, default: 0] += 1
+                if snap == .jump { maxSnap = max(maxSnap ?? 0, smoother.lastSnapDistance) }
+                pendingSnap = (snap.rawValue, smoother.lastSnapDistance)
+            }
+            if snapped || time - lastPoseSample >= options.sampleInterval {
                 lastPoseSample = time
                 sample(time: time, event: "pose")
             }
@@ -236,6 +257,11 @@ private struct Replayer {
                 }
             }
         }
+        if let pendingSnap {
+            row.snap = pendingSnap.reason
+            row.snapDistance = finite(pendingSnap.distance)
+            self.pendingSnap = nil
+        }
         samples.append(row)
     }
 
@@ -269,7 +295,7 @@ private struct Replayer {
             initialized: filter.isInitialized,
             thetaDeg: filter.isInitialized ? finite(filter.alignment.theta * 180 / .pi) : nil,
             sigmaPos: finite(filter.sigmaPos), sigmaThetaDeg: finite(filter.sigmaTheta * 180 / .pi),
-            maxSmootherLag: maxLag,
+            maxSmootherLag: maxLag, smootherSnaps: snaps, maxSnapDistance: maxSnap,
             independentRMS: independent.isEmpty ? nil
                 : finite(sqrt(independent.reduce(0) { $0 + $1 * $1 } / Double(independent.count))),
             independentCount: independent.count)
