@@ -238,8 +238,6 @@ Dataset/
 
 # Embedded 3D scenes contain downloaded imagery; regenerate from config.yaml.
 /results/view3d/index.html
-# Orthophoto crops of the control points are downloaded imagery; regenerate with --steps controlpoints.
-/results/control_points/
 
 # Swift and Xcode local build artifacts
 .build/
