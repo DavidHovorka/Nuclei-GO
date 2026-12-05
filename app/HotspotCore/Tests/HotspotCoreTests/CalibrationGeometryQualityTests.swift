@@ -104,3 +104,22 @@ private func pairGeometry(baseline: Double, sigma: Double = 0.2) -> CalibrationC
         #expect(!quality.predictedHorizontalErrorM.isFinite)
     }
 }
+
+@Test func largestSampleSigmaIsUsedWhereverItIs() {
+    let points: [(EN, Double)] = [(EN(e: 0, n: 0), 0.1), (EN(e: 60, n: 0), 0.2), (EN(e: 0, n: 60), 0.9)]
+    let samples: [CalibrationSample] = points.enumerated().map { index, entry in
+        CalibrationSample(id: String(index), ar: ARPlanar(x: entry.0.e, y: entry.0.n), map: entry.0, sigma: entry.1)
+    }
+    let check = CalibrationCheck.evaluate(samples)
+    let quality = CalibrationGeometryQuality.evaluate(check)
+    let headingError: Double = 50 * check.geometryHeadingSigmaDeg * Double.pi / 180
+    let expectedError: Double = headingError + 0.9
+    #expect(check.decision == .accepted)
+    #expect(check.maximumPointSigmaM == 0.9)
+    #expect(check.geometryHeadingSigmaDeg < CalibrationGeometryQuality.goodHeadingSigmaDeg)
+    #expect(!quality.nearCollinear)
+    #expect(abs(quality.predictedHorizontalErrorM - expectedError) < 1e-10)
+    // With the first sample's 0.1 m sigma the same geometry would be good; the 0.9 m sample makes it weak.
+    #expect(quality.predictedHorizontalErrorM > CalibrationGeometryQuality.goodHorizontalErrorM)
+    #expect(quality.grade == .weak)
+}
