@@ -479,3 +479,12 @@ def test_describe_nuclides_accepts_single_pass_iterators():
 
     assert describe_nuclides(iter(["Cs-137", "Xx-1"])) == "Cs-137, 1 other nuclide(s)"
     assert describe_nuclides(n for n in ["Cs-137"]) == "Cs-137"
+
+
+def test_finite_number_check_is_shared_by_scene_model_and_reference():
+    from synthgen.errors import is_finite_number
+
+    assert all(is_finite_number(v) for v in (0, 2.5, np.int64(3), np.float32(1.5), 10**300))
+    assert not any(
+        is_finite_number(v) for v in (True, np.bool_(True), 1j, "1", None, float("nan"), float("inf"), 10**400)
+    )
