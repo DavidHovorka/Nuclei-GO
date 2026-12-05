@@ -22,6 +22,7 @@ private struct Tap {
     let id: String
     let pose: Int
     var offset = EN(e: 0, n: 0)
+    var range: Double? = nil
 }
 
 /// One AR session: the true alignment maps AR plane coordinates to site map coordinates.
@@ -63,7 +64,7 @@ private func records(_ segments: [Segment]) -> [FieldRecord] {
             for tap in segment.taps where tap.pose == index {
                 let ar = segment.truth.toAR(groundPoints[tap.id]!)
                 result.append(.sensor(.controlTap(t: time, pointId: tap.id, x: ar.x + tap.offset.e, y: 0,
-                                                  z: -(ar.y + tap.offset.n))))
+                                                  z: -(ar.y + tap.offset.n), range: tap.range)))
             }
         }
     }
@@ -157,6 +158,20 @@ private let calibration = [
     let nextPose = try #require(report.samples[(index + 1)...].first { $0.event == "pose" })
     #expect(try #require(nextPose.smootherLag) > 0.01)
     #expect(try #require(report.samples.last?.smootherLag) < 0.001)
+}
+
+@Test func leaveOneOutDownweightsFarSamplesLikeLiveCalibration() throws {
+    func errorAtA(range: Double?) throws -> Double {
+        let taps = [Tap(id: "A", pose: 50), Tap(id: "B", pose: 100),
+                    Tap(id: "C", pose: 150, offset: EN(e: 2, n: 0), range: range), Tap(id: "D", pose: 200)]
+        let report = try replay([Segment(truth: firstTruth, taps: taps)])
+        return try #require(report.controlPoints.first { $0.pointId == "A" }?.leaveOneOut)
+    }
+    let legacy = try errorAtA(range: nil)
+    let close = try errorAtA(range: 5)
+    let far = try errorAtA(range: 15)
+    #expect(abs(legacy - close) < 1e-12)
+    #expect(far < close)
 }
 
 @Test func segmentsAreEvaluatedInTheirOwnARFrame() throws {

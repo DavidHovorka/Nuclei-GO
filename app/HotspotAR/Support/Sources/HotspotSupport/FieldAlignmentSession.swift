@@ -66,9 +66,10 @@ public struct FieldAlignmentSession: Sendable {
             let map = frame.local(site.relocation?.apply(point.utm) ?? point.utm)
             let residual = hypot(fitted.e - map.e, fitted.n - map.n)
             let excluded = excludedPointIDs.contains(point.id)
+            let sigma = observationSigmas[point.id] ?? max(0.1, point.sigma)
             let needsRedo = !excluded && rejectedPointIDs.contains(point.id)
             results[point.id] = ControlPointResidual(metres: residual, excluded: excluded,
-                suspicious: needsRedo || (!excluded && sampledPointCount >= 3 && residual > 3 * point.sigma),
+                suspicious: needsRedo || (!excluded && sampledPointCount >= 3 && residual > 3 * sigma),
                 needsRedo: needsRedo)
         }
         return results
@@ -169,14 +170,18 @@ public struct FieldAlignmentSession: Sendable {
         guard let time = record.timestamp, time.isFinite, time >= minimumTimestamp else { return .ignored }
         switch record {
         case .context: return .ignored
-        case .reset:
+        case let .reset(_, clearCalibration):
             guard time >= lastPoseTimestamp else { return .ignored }
             worldID = UUID()
             minimumTimestamp = time
             lastPoseTimestamp = -.infinity
             lastGPSTimestamp = -.infinity
             lastHeadingTimestamp = -.infinity
-            filter.onSessionReset(userAR: ARPlanar(x: 0, y: 0), timestamp: time)
+            if clearCalibration == true {
+                filter = FieldAlignmentSession(site: site).filter
+            } else {
+                filter.onSessionReset(userAR: ARPlanar(x: 0, y: 0), timestamp: time)
+            }
             pose = nil
             compassAccuracyDegrees = nil
             observations = [:]
