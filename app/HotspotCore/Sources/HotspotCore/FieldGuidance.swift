@@ -99,7 +99,8 @@ public enum MapInitialFocus: Equatable, Sendable {
 
     /// Cached, future-dated or inaccurate fixes must not claim the initial user focus.
     public static func acceptsLocation(age: Double, accuracy: Double) -> Bool {
-        age.isFinite && (0..<15).contains(age) && accuracy.isFinite && accuracy > 0
+        age.isFinite && (0..<15).contains(age) && accuracy.isFinite
+            && accuracy > 0 && accuracy <= NearbyCache.maximumAccuracy
     }
 
     private static func isValid(_ point: GeoPoint) -> Bool {

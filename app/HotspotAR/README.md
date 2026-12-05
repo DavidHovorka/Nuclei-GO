@@ -116,6 +116,8 @@ Bez proměnné prostředí se pouze tento volitelný integrační test přeskoč
 
 Při spuštění je ovládání skryté. Kamera ukazuje názvy bodů a jejich značky, krátký pokyn, upozornění na prototyp a případně syntetická data. **Ovládání** otevře karty bodů a sbalené sekce **Vrstvy**, **Vzdálené cíle** a **Data a nastavení**. Podrobné stavy, tracking, GPS, přesnosti a rezerva 2σ se zapisují do souboru, v AR nejsou ani v rozbalovacím detailu. Červená ikona záznamu zůstává viditelná i při skrytém ovládání.
 
+Tlačítko **Reset** v sekci **Body** vymaže všechny zaměřené i vyřazené body včetně polohy a nejistoty předchozího fitu a restartuje AR sezení; lokalita i vrstvy zůstanou. Platí to i během záznamu: do JSONL se uloží `reset.clearCalibration: true`, takže přehrání také čeká na nové GPS a kompas nebo kontrolní body. Starší záznamy bez tohoto příznaku zachovávají původní obnovu po přerušení AR.
+
 ### Výběr kalibračních bodů
 
 `CalibrationSelection` dál řadí nezaměřené body do 50 m od použitelné GPS, ponechá všechny zaměřené a vyřazené body a ostatní nabídne ve sbalené sekci **Další body**. Bez použitelné GPS nabídne **Všechny body** pro ruční výběr; GPS kalibraci neblokuje. Vzdálenosti po kalibraci využívají přesnější polohu filtru, je-li dostupná. Karta při vzdálenosti nad 5 m ukazuje pouze **Přibliž se**. Seznam se aktualizuje nejvýše jednou za sekundu a stav rozbalení zůstává zachovaný. Stránkování dalších bodů brání stavbě stovek karet najednou.
