@@ -143,6 +143,24 @@ public struct SitePackage: Codable, Sendable {
         return package
     }
     private static func finite(_ point: UTM33) -> Bool { point.easting.isFinite && point.northing.isFinite }
+
+    /// Moves the whole site for a field test away from the surveyed location: ground point `anchor` lands on
+    /// `position` and the direction from `anchor` to `toward` gets the grid bearing `bearingDeg` (clockwise from
+    /// grid north). Replaces any previous relocation; the original coordinates are never modified.
+    public func placed(anchor: String, toward: String, at position: UTM33, bearingDeg: Double) throws -> SitePackage {
+        guard let a = controlPoints.first(where: { $0.id == anchor }), let b = controlPoints.first(where: { $0.id == toward }),
+              Self.finite(position), bearingDeg.isFinite else { throw CoreError.invalidValue }
+        let dE = b.utm.easting - a.utm.easting, dN = b.utm.northing - a.utm.northing
+        guard hypot(dE, dN) > 0.1 else { throw CoreError.degenerateGeometry }
+        let sourceBearing = atan2(dE, dN) * 180 / .pi
+        // A counter-clockwise rotation by r lowers every bearing by r.
+        var rotation = (sourceBearing - bearingDeg).truncatingRemainder(dividingBy: 360)
+        if rotation > 180 { rotation -= 360 } else if rotation <= -180 { rotation += 360 }
+        let relocation = Relocation(dE: position.easting - a.utm.easting, dN: position.northing - a.utm.northing,
+                                    rotationDeg: rotation, pivot: a.utm)
+        return SitePackage(schemaVersion: schemaVersion, origin: origin, controlPoints: controlPoints,
+                           relocation: relocation, synthetic: synthetic)
+    }
 }
 
 public enum SensorEvent: Codable, Sendable {
