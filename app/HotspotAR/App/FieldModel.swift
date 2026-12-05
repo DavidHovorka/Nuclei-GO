@@ -780,12 +780,13 @@ final class FieldModel: ObservableObject {
                     "sigma_m": captureSigma.map { String($0) } ?? "unknown", "world_id": worldID.uuidString])
             }
             guard !Task.isCancelled, self.alignmentSession.worldID == worldID else { return }
-            depthCaptureID = self.camera.beginGroundCapture(useDepth: self.captureDepthEnabled)
+            if self.captureDepthEnabled { depthCaptureID = self.camera.beginGroundCapture() }
             var samples: [SIMD3<Float>] = []
             var ranges: [Float] = []
             for _ in 0..<7 {
                 guard !Task.isCancelled, self.tracking == "normal", self.alignmentSession.worldID == worldID else { return }
-                if let hit = self.camera.captureGroundHit(), let pose = self.pose {
+                let hit = depthCaptureID == nil ? self.camera.groundHit() : self.camera.captureGroundHit()
+                if let hit, let pose = self.pose {
                     let range = simd_distance(hit, pose.position)
                     sources.insert(self.camera.lastRaycastSource)
                     captureRange = Double(range)
