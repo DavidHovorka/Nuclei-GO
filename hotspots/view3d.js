@@ -480,63 +480,11 @@ async function main() {
     });
   }
 
-  // ---------------------------------------------------------------- value axis (honest scale for the glass height)
+  // ---------------------------------------------------------------- value axis (omitted; scale is shown in the legend)
   const axisGroup = new THREE.Group(); diorama.add(axisGroup);
   let axisTitle = null;
-  const ax = cellXZ(G, G.nr - 1, 0);
-  const axX = ax[0] - G.dx * 0.5, axZ = ax[1] + G.dy * 0.5;
-  function buildAxis(q) {
+  function buildAxis() {
     clearGroup(axisGroup); axisTitle = null;
-    if (!q.show3d) return;
-    const y0 = terrainY(axX, axZ) + LIFT, top = q.K * q.decades;
-    const rodR = span * 0.0026;
-    const neutralMat = new THREE.MeshBasicMaterial({ color: 0x9aa1ad, toneMapped: false });
-    const collarMat = new THREE.MeshBasicMaterial({ color: 0xf3f5f8, toneMapped: false });
-    const capMat = new THREE.MeshBasicMaterial({ color: 0xffd166, toneMapped: false });
-    let painted = false;
-    for (const b of q.bins) {
-      const lo = Math.max(q.v0, b.low ?? q.v0), hi = Math.min(q.max, b.high ?? q.max);
-      if (hi <= lo) continue;
-      const yLo = y0 + heightOf(q, lo), yHi = y0 + heightOf(q, hi), segH = yHi - yLo;
-      if (segH <= 0.01) continue;
-      const mat = b.rgba[3] > 0 ? new THREE.MeshBasicMaterial({ color: srgb(b.rgba), toneMapped: false }) : neutralMat;
-      const seg = new THREE.Mesh(new THREE.CylinderGeometry(rodR, rodR, segH, 12), mat);
-      seg.position.set(axX, (yLo + yHi) / 2, axZ); axisGroup.add(seg);
-      painted = true;
-    }
-    if (!painted) {
-      const rod = new THREE.Mesh(new THREE.CylinderGeometry(rodR, rodR, top, 12), neutralMat);
-      rod.position.set(axX, y0 + top / 2, axZ); axisGroup.add(rod);
-    }
-    const ticks = new Set([q.v0, q.max]);
-    for (const b of q.bins) if (b.low != null && b.low > q.v0 * 1.05 && b.low < q.max * 0.97) ticks.add(b.low);
-    const sorted = [...ticks].sort((a, b) => a - b);
-    const minGap = span * 0.019;
-    let lastL = -Infinity, lastR = -Infinity, preferRight = false;
-    for (const v of sorted) {
-      const isMax = v === q.max;
-      const y = isMax ? y0 + top : y0 + heightOf(q, v);
-      const collar = new THREE.Mesh(new THREE.CylinderGeometry(rodR * (isMax ? 2.2 : 1.75), rodR * (isMax ? 2.2 : 1.75), span * (isMax ? 0.0024 : 0.0016), 12), isMax ? capMat : collarMat);
-      collar.position.set(axX, y, axZ); axisGroup.add(collar);
-      const canL = y - lastL >= minGap, canR = y - lastR >= minGap;
-      let side = null;
-      if (preferRight) side = canR ? "r" : canL ? "l" : null;
-      else side = canL ? "l" : canR ? "r" : null;
-      if (!side && isMax) side = y - lastR >= y - lastL ? "r" : "l";
-      if (!side) continue;
-      if (side === "l") lastL = y; else lastR = y;
-      preferRight = side === "l";
-      const bin = binOf(q, v);
-      const swatch = bin.rgba[3] > 0 ? cssRGBA(bin.rgba, 1) : "#9aa1ad";
-      const el = document.createElement("div");
-      el.className = `lbl-axis ${side}${isMax ? " max" : ""}`;
-      el.innerHTML = `<i style="background:${swatch}"></i><span>${fmt(v)}</span>`;
-      const o = new CSS2DObject(el); o.position.set(axX, y, axZ); o.center.set(side === "l" ? 1 : 0, 0.5); axisGroup.add(o);
-    }
-    const yMax = y0 + top;
-    const el = document.createElement("div"); el.className = "lbl-axis title"; axisTitle = el;
-    el.textContent = `${q.unit} · log scale`;
-    const o = new CSS2DObject(el); o.position.set(axX, yMax + span * 0.026, axZ); o.center.set(0.5, 1); axisGroup.add(o);
   }
 
   // ---------------------------------------------------------------- peak markers with de-collided labels
@@ -683,6 +631,11 @@ async function main() {
   const step = survey.step_m || [doseQ.dx, doseQ.dy];
   const measured = survey.measured_nodes ?? doseQ.raw.filter(Number.isFinite).length;
   const relief = scene.terrain?.height_range_m;
+  const locEl = $("loc");
+  if (typeof survey.location_name === "string" && survey.location_name.trim()) {
+    locEl.textContent = survey.location_name.trim();
+    locEl.classList.remove("hidden");
+  }
   const coordsEl = $("coords");
   const centreLonLat = survey.centre_lonlat;
   if (Array.isArray(centreLonLat) && centreLonLat.length === 2 && centreLonLat.every(Number.isFinite)) {

@@ -214,6 +214,7 @@ def test_html_is_embedded_and_escapes_config_text(config):
         {"margin_m": -1},
         {"dem_url": "http://example.test"},
         {"orthophoto_url": 7},
+        {"geocode_url": "http://example.test"},
         {"unknown": True},
         {"orthophoto_layer": ""},
         {"library": "unpkg"},
@@ -465,6 +466,31 @@ def test_inline_library_is_offline_and_cdn_mode_is_pinned(config, monkeypatch):
     assert imports["three"] == "https://cdn.jsdelivr.net/npm/three@0.160.1/build/three.module.min.js"
     assert imports["three/addons/"] == "https://cdn.jsdelivr.net/npm/three@0.160.1/examples/jsm/"
     assert json.loads((config.output_dir / "view3d/scene.json").read_text())["library"]["mode"] == "cdn"
+
+
+def test_reverse_geocode_embeds_location_and_handles_failure(config, monkeypatch):
+    options = replace(config.view3d, geocode_url="https://example.test/reverse")
+    config = replace(config, view3d=options)
+
+    def ok(url, params, timeout):
+        assert url == "https://example.test/reverse"
+        assert params["format"] == "jsonv2"
+        return json.dumps({"name": "Letenske sady", "address": {"suburb": "Bubenec", "city": "Prague"}}).encode()
+
+    monkeypatch.setattr("hotspots.view3d.download", ok)
+    grid = load_survey(config.input)
+    result = build_viewer(config, grid, grid.dose_usv_h, [], lambda _: None)
+    assert result["survey"]["location_name"] == "Letenske sady, Prague"
+    assert scene_data(config)["survey"]["location_name"] == "Letenske sady, Prague"
+
+    def fail(*args, **kwargs):
+        raise OSError("network down")
+
+    messages = []
+    monkeypatch.setattr("hotspots.view3d.download", fail)
+    result = build_viewer(config, grid, grid.dose_usv_h, [], messages.append)
+    assert result["survey"]["location_name"] is None
+    assert any("reverse geocoding" in message for message in messages)
 
 
 def test_orthophoto_is_jpeg_by_default(config, monkeypatch):
