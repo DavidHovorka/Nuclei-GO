@@ -796,6 +796,20 @@ def table(agg, scen_name):
     return "\n".join(lines)
 
 
+def trailing_median(values, k):
+    """Median over each sample and the ``k`` before it, NaN wherever the sample itself is unavailable.
+
+    Keeping unavailable samples NaN leaves tracking outages visible as gaps instead of bridging them with the
+    median of the samples just before.
+    """
+    out = np.full(len(values), np.nan)
+    for j in range(len(values)):
+        window = values[max(0, j - k) : j + 1]
+        if not np.isnan(values[j]):
+            out[j] = np.nanmedian(window)
+    return out
+
+
 def plot(aggs, fname):
     import matplotlib
 
@@ -825,16 +839,7 @@ def plot(aggs, fname):
                 available = np.isfinite(values).any(axis=0)
                 med = np.full(N1, np.nan)
                 med[available] = np.nanmedian(values[:, available], axis=0)
-                # 15 s moving median for readability
-                k = 15
-                medp = np.array(
-                    [
-                        np.nanmedian(med[max(0, j - k) : j + 1])
-                        if np.any(~np.isnan(med[max(0, j - k) : j + 1]))
-                        else np.nan
-                        for j in range(N1)
-                    ]
-                )
+                medp = trailing_median(med, 15)  # 15 s moving median for readability
                 ax.plot(t, medp, color=pal[i], lw=2, label=n)
             ax.set_yscale("log")
             ax.set_ylim(0.2, 30)
