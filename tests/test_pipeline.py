@@ -393,3 +393,26 @@ def test_isolines_summary_is_strict_json_without_finite_dose(tmp_path):
     comparison = dose_comparison(grid, Raster())
     assert comparison["max_csv_uSv_h"] is None and comparison["max_geotiff_uSv_h"] is None
     json.dumps(comparison, allow_nan=False)
+
+
+def test_dose_comparison_maxima_cover_each_whole_source(tmp_path):
+    # Regression: the GeoTIFF maximum was taken only over nodes that also have a CSV value, so a GeoTIFF peak at a
+    # grid node missing from the CSV was dropped while the CSV maximum covered all CSV nodes.
+    from hotspots.pipeline import Context, dose_comparison
+
+    cfg = _small_setup(tmp_path)
+    grid = Context(config=cfg, log=lambda _: None).grid
+    csv = grid.dose_usv_h.copy()
+    csv[2, 3] = np.nan  # node without a CSV measurement
+    grid = dataclasses.replace(grid, dose_usv_h=csv)
+    tif = np.where(np.isfinite(csv), csv, 0.0)
+    tif[2, 3] = 1000.0  # the GeoTIFF peak sits exactly there
+
+    class Raster:
+        values_usv_h = tif
+        missing_pixels = 0
+
+    comparison = dose_comparison(grid, Raster())
+    assert comparison["compared_pixels"] == grid.valid.size - 1
+    assert comparison["max_geotiff_uSv_h"] == 1000.0
+    assert comparison["max_csv_uSv_h"] == round(float(np.nanmax(csv)), 3)

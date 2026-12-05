@@ -130,7 +130,7 @@ def _round(value: float | None, digits: int = 3) -> float | None:
     return None if value is None else round(value, digits)
 
 
-def dose_comparison(grid: SurveyGrid, raster: DoseRaster) -> dict[str, float]:
+def dose_comparison(grid: SurveyGrid, raster: DoseRaster) -> dict[str, float | int | None]:
     """How well the GeoTIFF and the CSV agree; a low correlation hints at a misread orientation."""
     valid = np.isfinite(raster.values_usv_h) & np.isfinite(grid.dose_usv_h)
     tif, csv = raster.values_usv_h[valid], grid.dose_usv_h[valid]
@@ -145,8 +145,9 @@ def dose_comparison(grid: SurveyGrid, raster: DoseRaster) -> dict[str, float]:
         "missing_pixels": raster.missing_pixels,
         "correlation": correlation,
         "relative_difference_sd": relative_sd,
+        # Each maximum is over its whole source: the GeoTIFF also has values at grid nodes missing in the CSV.
         "max_csv_uSv_h": _round(_finite_max(grid.dose_usv_h)),
-        "max_geotiff_uSv_h": round(float(tif.max()), 3) if tif.size else None,
+        "max_geotiff_uSv_h": _round(_finite_max(raster.values_usv_h)),
     }
 
 

@@ -329,3 +329,34 @@ def test_markdown_and_document_survive_missing_verdicts_and_non_finite_numbers()
         and cs["details"]["lines"] == [{"lines_keV": [661.7], "z": None}]
     )
     assert doc["dose_anomaly"]["dose_ratio"] is None
+
+
+def _anomaly_markdown(cfg, grid, rates):
+    verdicts = compute_verdicts(grid, cfg, rates)
+    ref = spectral_reference(grid, cfg.spectra, cfg.spectrum, cfg.nuclides)
+    summary = summary_spectra(grid, cfg, ref)
+    anomaly = dose_anomaly(grid, cfg, rates)
+    assert anomaly["anomalous"]
+    md = nuclides_markdown(cfg, verdicts, identify_peaks(summary, cfg, verdicts), summary, anomaly, grid)
+    return md.split("## Pozorování", 1)[1]
+
+
+def test_anomaly_text_without_configured_nuclides_names_no_nuclide():
+    # Regression: with no candidate nuclides the report said the strongest signal was "–" with 0,0 cps and called
+    # it spatially broad.
+    cfg = dataclasses.replace(BASE_CFG, nuclides=())
+    text = _anomaly_markdown(cfg, _toy_grid(anomalous_dose=True), {})
+    assert "nejsilnější –" not in text and "široký" not in text
+    assert "neobsahuje žádný kandidátní radionuklid" in text
+    assert "{" not in text and "}" not in text
+
+
+def test_anomaly_text_calls_a_weak_signal_weak_not_broad():
+    # Regression: a strongest nuclide with almost no net rate at the maximum was described as spatially broad.
+    cfg = dataclasses.replace(BASE_CFG, nuclides=(CS,))
+    grid = _toy_grid(anomalous_dose=True)
+    flat = NetRate(cps=np.zeros(grid.shape), sigma_cps=np.ones(grid.shape))
+    text = _anomaly_markdown(cfg, grid, {"Cs-137": flat})
+    assert "široký" not in text
+    assert "nejsilnější Cs-137, ale má čistou četnost jen 0,0 cps" in text
+    assert "{" not in text and "}" not in text
