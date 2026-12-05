@@ -49,3 +49,36 @@ import Testing
     #expect(session.apply(.bearing(t: 3, pointId: "close", azimuthAR: 0)) == .ignored)
     #expect(session.sightedPointIDs.isEmpty)
 }
+
+@Test func bearingsCannotReuseGroundSamplesOrBypassRejectedCalibration() throws {
+    let origin = UTM33(easting: 500000, northing: 5500000)
+    let points = [("a", 20.0, 0.0), ("b", 40.0, 0.0), ("c", 20.0, 20.0), ("target", 0.0, 60.0)].map { id, east, north in
+        ControlPoint(id: id, utm: UTM33(easting: origin.easting + east, northing: origin.northing + north),
+                     sigma: 0.2, kind: .ground)
+    }
+    var session = FieldAlignmentSession(site: SitePackage(origin: origin, controlPoints: points))
+    session.apply(.sensor(.arPose(t: 1, x: 0, y: 1.5, z: 0, yaw: 0, tracking: "normal")))
+    session.apply(.sensor(.controlTap(t: 1, pointId: "a", x: 20, y: 0, z: 0)))
+    session.apply(.sensor(.controlTap(t: 1, pointId: "b", x: 40, y: 0, z: 0)))
+    #expect(session.filter.isControlPointCalibrated)
+    let before = session.filter.alignment
+    let sigma = session.filter.sigmaTheta
+    // The same coordinate uncertainty cannot count as independent ground and bearing evidence.
+    #expect(session.apply(.bearing(t: 1, pointId: "a", azimuthAR: 0.01)) == .ignored)
+    session.apply(.sensor(.controlTap(t: 1, pointId: "c", x: 28, y: 0, z: -12)))
+    #expect(session.calibrationRejected)
+    #expect(session.apply(.bearing(t: 1, pointId: "c", azimuthAR: .pi / 4)) == .ignored)
+    #expect(session.apply(.bearing(t: 1, pointId: "target", azimuthAR: .pi / 2 + 0.01)) == .ignored)
+    #expect(session.filter.alignment.theta == before.theta)
+    #expect(session.filter.alignment.t == before.t)
+    #expect(session.filter.sigmaTheta == sigma)
+    #expect(session.sightedPointIDs.isEmpty)
+    try session.excludeControlPoint("c")
+    #expect(!session.calibrationRejected)
+    #expect(session.apply(.bearing(t: 1, pointId: "c", azimuthAR: .pi / 4)) == .ignored)
+    // Explicit sightings of new points still refine a valid locked fit.
+    #expect(session.apply(.bearing(t: 1, pointId: "target", azimuthAR: .pi / 2 + 0.01)) == .bearing)
+    #expect(session.filter.isControlPointCalibrated)
+    #expect(session.apply(.sensor(.gps(t: 1, lat: 49, lon: 15, hAcc: 1))) == .ignored)
+    #expect(session.apply(.sensor(.heading(t: 1, trueDeg: 180, accDeg: 1))) == .ignored)
+}
