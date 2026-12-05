@@ -52,7 +52,7 @@ public enum MapNavigation {
 
     /// Short distance text such as "8.5 m", "22 m" or "1.25 km".
     public static func distanceText(_ metres: Double) -> String {
-        guard metres.isFinite, metres >= 0 else { return "—" }
+        guard metres.isFinite, metres >= 0 else { return "n/a" }
         if metres < 10 { return String(format: "%.1f m", metres) }
         if metres < 1000 { return String(format: "%.0f m", metres) }
         return String(format: "%.2f km", metres / 1000)
