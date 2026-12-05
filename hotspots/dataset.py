@@ -182,8 +182,12 @@ def _axis(values: np.ndarray, label: str) -> tuple[np.ndarray, np.ndarray]:
     if present.size < 2:
         raise DatasetError(f"grid needs at least two distinct {label} coordinates")
     gaps = np.diff(present)
+    # The smallest gap only seeds the slot count: rounding can shrink it by up to twice the tolerance, so the
+    # common step comes from the whole span before the gaps are checked against it.
     multiples = np.rint(gaps / gaps.min())
-    if np.any(np.abs(gaps - multiples * gaps.min()) > COORD_TOLERANCE_M * multiples):
+    step_estimate = (present[-1] - present[0]) / multiples.sum()
+    multiples = np.rint(gaps / step_estimate)
+    if np.any(multiples < 1) or np.any(np.abs(gaps - multiples * step_estimate) > 2 * COORD_TOLERANCE_M * multiples):
         raise DatasetError(f"{label} coordinates are not evenly spaced")
     slot = np.concatenate([[0], np.cumsum(multiples)]).astype(np.int64)
     if slot[-1] + 1 > MAX_GRID_FILL * present.size:
