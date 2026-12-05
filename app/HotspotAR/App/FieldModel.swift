@@ -103,6 +103,10 @@ final class FieldModel: ObservableObject {
     @Published private(set) var sampledPoints: [String: Double] = [:]
     /// Human labels ("Survey mark A") shown instead of raw point ids such as registry codes.
     @Published private(set) var pointNames = ControlPointNames()
+    private static let captureDepthKey = "capture.useSceneDepth"
+    @Published var captureDepthEnabled = UserDefaults.standard.bool(forKey: FieldModel.captureDepthKey) {
+        didSet { UserDefaults.standard.set(captureDepthEnabled, forKey: Self.captureDepthKey) }
+    }
     @Published var opacity = 0.65
     @Published var selectedPoint = "" {
         didSet {
@@ -800,8 +804,10 @@ final class FieldModel: ObservableObject {
             var captureRange: Double?
             var captureSigma: Double?
             var sources = Set<String>()
+            var depthCaptureID: UUID?
             var samples: [SIMD3<Float>] = []
             defer {
+                if let depthCaptureID { self.camera.endGroundCapture(depthCaptureID) }
                 let diagnosticSamples = samples.map { SIMD3<Double>(Double($0.x), Double($0.y), Double($0.z)) }
                 let summary = GroundCaptureSummary(samples: diagnosticSamples)
                 if self.alignmentSession.worldID == worldID { self.busy = false }
@@ -813,10 +819,13 @@ final class FieldModel: ObservableObject {
                 fields["sample_spread_max_from_median_m"] = summary.maximumDeviation.map { String($0) } ?? "unavailable"
                 FieldDiagnostics.log.record("capture_result", fields)
             }
+            guard !Task.isCancelled, self.alignmentSession.worldID == worldID else { return }
+            if self.captureDepthEnabled { depthCaptureID = self.camera.beginGroundCapture() }
             var ranges: [Float] = []
             for _ in 0..<7 {
                 guard !Task.isCancelled, self.tracking == "normal", self.alignmentSession.worldID == worldID else { return }
-                if let hit = self.camera.groundHit(), let pose = self.pose {
+                let hit = depthCaptureID == nil ? self.camera.groundHit() : self.camera.captureGroundHit()
+                if let hit, let pose = self.pose {
                     let range = simd_distance(hit, pose.position)
                     sources.insert(self.camera.lastRaycastSource)
                     captureRange = Double(range)
