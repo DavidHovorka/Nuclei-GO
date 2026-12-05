@@ -578,3 +578,7 @@ Postup ověření na iPadu (na fyzickém zařízení zatím neověřeno):
 3. Přidejte další výsledky a ověřte, že nové rastry začínají vypnuté a dosavadní ruční volby zůstaly zachované. Na mapě zkontrolujte obrys a izolinie.
 4. U blízké lampy OSM a vzdálenějšího bodu ČÚZK ověřte pořadí, hvězdu u ČÚZK a popisek **hrubý bod** u lampy. Po zaměření všech bodů ČÚZK nesmí hvězdu získat OSM. Bez použitelné GPS nesmí být doporučen žádný bod.
 5. Při chůzi a změně raycastu ověřte, že čáry a stěny drží kalibrovanou výšku. V místní diagnostice zkontrolujte viditelnost vrstev a důvod případného skrytí celého obsahu.
+
+### Ortofoto: přiblížení a posun bodu
+
+Služba ORTOFOTO_WM má dlaždice jen do úrovně 20 (21 a výš vrací 404). Mapa proto povoluje přiblížení až na úroveň 23 a `OverzoomTileOverlay` z dlaždice úrovně 20 vyřízne a zvětší příslušný výřez, takže nevzniká prázdná mapa (obraz je od úrovně 21 jen zvětšený, ne ostřejší). Bod vybraný na ortofotu (`ORTHO-n`) jde přetáhnout prstem; nová poloha se uloží funkcí `SitePackage.moving(id:toLat:lon:)` přes `FieldModel.replaceSite` do `site-edited.json` se stejným id. Posouvat jde jen body z ortofota, ne body ČÚZK, a jen dokud nejsou zaměřené vzorky (po zaměření by posun kalibraci rozbil). Šipky po 0,1 m a testy posunu zatím nejsou. Na iPadu neověřeno.
