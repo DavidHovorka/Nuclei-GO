@@ -1,0 +1,40 @@
+# Automatická instalace do iPadu přes GitHub
+
+Když se do `main` dostanou změny aplikace, GitHub o tom založí issue a Mac s iPadem je sám nainstaluje.
+
+## Jak to funguje
+
+1. Po každém pushi do `main` proběhne workflow **iPad checks** (Swift testy, build pro simulátor i zařízení).
+2. Pokud prošel a od posledního požadavku se změnilo něco v `app/`, workflow **iPad build queue** založí issue `iPad build: <commit>` se štítkem `ipad-build`. Starší otevřené požadavky zavře jako nahrazené, instaluje se vždy jen nejnovější commit.
+3. Na Macu s iPadem běží `scripts/ipad_build_watch.sh`. Najde nejnovější otevřený požadavek, nainstaluje commit přes `scripts/ipad_install.sh`, do issue napíše výsledek a issue zavře.
+4. Když instalace selže, issue dostane štítek `ipad-build-failed` a komentář s kódem chyby. Log zůstává jen na Macu v `.cache/ipad-build-logs/`, na GitHub se nenahrává (může obsahovat cesty a název zařízení). Po opravě odeberte štítek a build se zopakuje.
+
+Ruční požadavek: GitHub > Actions > **iPad build queue** > *Run workflow* (zařadí aktuální `main` i bez změn v `app/`).
+
+## Upozornění
+
+V repozitáři nastavte proměnnou `IPAD_BUILD_ASSIGNEE` (Settings > Secrets and variables > Actions > Variables) na GitHub účet kolegy s iPadem. Každý požadavek mu pak bude přiřazen a GitHub mu pošle notifikaci (e-mail, aplikace GitHub Mobile). Bez proměnné stačí sledovat repozitář nebo štítek `ipad-build`.
+
+## Mac s iPadem
+
+Jednorázově:
+
+- `gh auth login` s účtem, který smí komentovat a zavírat issues v repozitáři.
+- Funkční `scripts/ipad_install.sh` (Xcode, spárovaný iPad, vlastní `HOTSPOT_TEAM` v ignorovaném `.ipad-install.env`, viz [CONTRIBUTING.md](../CONTRIBUTING.md)).
+- Klon repozitáře na aktuálním `main` (`git switch main && git pull --ff-only`).
+
+Spuštění:
+
+```bash
+scripts/ipad_build_watch.sh            # kontroluje GitHub každé 2 minuty
+scripts/ipad_build_watch.sh --once     # jedna kontrola, vhodné pro agenta
+scripts/ipad_build_watch.sh --interval 60
+```
+
+Během instalace musí být iPad dostupný (kabel nebo síť) a odemčený. Současně smí běžet jen jedna instance; zámek je `.cache/ipad-build-watch.lock`.
+
+## Pokyny pro agenta na Macu s iPadem
+
+Zkopírujte agentovi:
+
+> Jsi správce iPadu pro tento repozitář. Udržuj klon na aktuálním `main` (`git switch main && git pull --ff-only`, lokální změny nepřepisuj). Spusť na pozadí `scripts/ipad_build_watch.sh` a nech ho běžet; pokud to neumíš, spouštěj každých pár minut `scripts/ipad_build_watch.sh --once`. Před každým spuštěním udělej `git pull --ff-only`, aby se použila aktuální verze skriptů. Po úspěšné instalaci mi napiš commit, který je v iPadu. Při selhání si přečti lokální log v `.cache/ipad-build-logs/issue-<číslo>.log`, opravu navrhni v novém draft PR, na GitHub ale nekopíruj obsah logu, UDID, název zařízení ani cesty. Když iPad není dostupný, napiš mi, ať ho připojím kabelem nebo odemknu, a po připojení odeber štítek `ipad-build-failed`. Nic nemerguj bez mého souhlasu.
