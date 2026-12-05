@@ -927,6 +927,7 @@ final class FieldModel: ObservableObject {
         logAlignmentChange(from: previous, previousRMS: previousRMS, trigger: "remove_bearing")
         FieldDiagnostics.log.record("bearing_removed", ["point_id": identifier, "point_name": name(identifier),
             "remaining_bearings": String(alignmentSession.bearingPointIDs.count),
+            "dropped_bearings": alignmentSession.lastWithdrawalDroppedIDs.sorted().joined(separator: ","),
             "filter_initialized": String(filter.isInitialized),
             "control_point_locked": String(filter.isControlPointCalibrated)])
         status = "Směr \(name(identifier)) vrácen."
