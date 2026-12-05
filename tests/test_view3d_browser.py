@@ -102,6 +102,8 @@ def test_terrain_changes_geometry_without_changing_radiation_values(viewer):
     assert page.locator("#terrain-note").text_content() == ""
     assert page.locator("#legend .enc").count() == 0
     assert page.locator("#peaks .pk-note").text_content() == "Click a hotspot to focus"
+    assert "1 mSv" in page.locator("#ctx").text_content()
+    assert page.locator("#peaks .pk .t").count() == page.locator("#peaks .pk").count() > 0
     assert "°" in page.locator("#coords").text_content()
     toggle_ys = {round(b.bounding_box()["y"]) for b in page.locator("#toggles button").all()}
     assert len(toggle_ys) == 1

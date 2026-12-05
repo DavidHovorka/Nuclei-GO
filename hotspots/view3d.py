@@ -39,6 +39,10 @@ from .maps import NuclideMap
 from .overview import grid_extent
 from .smoothing import smooth
 
+# Annual effective dose limit for members of the public (ICRP 103; Czech decree 422/2016 Coll.), in uSv. The viewer
+# turns a dose rate into the time needed to reach it, which reads better than a bare uSv/h value.
+PUBLIC_ANNUAL_LIMIT_USV = 1000.0
+
 
 def download(url: str, params: dict, timeout: float) -> bytes:
     separator = "&" if "?" in url else "?"
@@ -542,6 +546,14 @@ def dose_thresholds(config: Config) -> list[dict]:
         {"value": float(level), "unit": "uSv/h", "kind": "isoline", "meaning": "configured isoline level"}
         for level in config.isolines.levels_usv_h
     ]
+    references.append(
+        {
+            "value": PUBLIC_ANNUAL_LIMIT_USV,
+            "unit": "uSv",
+            "kind": "public_annual_limit",
+            "meaning": "annual effective dose limit for members of the public (ICRP 103)",
+        }
+    )
     return references
 
 
