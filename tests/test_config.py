@@ -28,6 +28,9 @@ def test_levels_are_sorted_and_deduplicated(tmp_path):
         ({"input": {"csv": "a.csv", "crs": "EPSG:2227"}}, "metres"),
         ({"input": {"csv": "a.csv", "crs": "EPSG:2992"}}, "metres"),
         ({"input": {"csv": "a.csv", "crs": "+proj=utm +zone=33 +units=km"}}, "metres"),
+        # S-JTSK with south/west axes: pyproj keeps that order even with always_xy, so maps would be mirrored.
+        ({"input": {"csv": "a.csv", "crs": "EPSG:5513"}}, "east and north"),
+        ({"input": {"csv": "a.csv", "crs": "EPSG:2065"}}, "east and north"),
         ({"input": {"csv": ""}}, "input.csv"),
         ({"input": {"csv": "a.csv"}, "output_dir": ""}, r"^'output_dir' must be a non-empty string$"),
         ({"input": {"csv": "a.csv"}, "output_dir": None}, r"^'output_dir' must be a non-empty string$"),
@@ -47,6 +50,11 @@ def test_levels_are_sorted_and_deduplicated(tmp_path):
 def test_invalid_configs_are_rejected(tmp_path, raw, message):
     with pytest.raises(ConfigError, match=message):
         parse_config(raw, tmp_path)
+
+
+@pytest.mark.parametrize("crs", ["EPSG:3045", "EPSG:5514", "EPSG:32633", "EPSG:2193"])
+def test_east_north_systems_in_either_axis_order_are_accepted(tmp_path, crs):
+    assert parse_config({"input": {"csv": "a.csv", "crs": crs}}, tmp_path).input.crs == crs
 
 
 def test_missing_file_message_has_no_path(tmp_path):

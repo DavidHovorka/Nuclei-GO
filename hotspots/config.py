@@ -268,6 +268,10 @@ def _crs(value: Any) -> str:
         raise ConfigError("'input.crs' must be a projected system with coordinates in metres")
     if not crs.axis_info or not all(a.unit_conversion_factor == 1.0 for a in crs.axis_info):
         raise ConfigError("'input.crs' must use coordinates in metres")
+    # The grid, the north-up rasters and the overlays assume X grows east and Y grows north. always_xy swaps a
+    # north/east system into that order, but keeps a south/west one (EPSG:5513, S-JTSK), which would be mirrored.
+    if sorted(a.direction.lower() for a in crs.axis_info[:2]) != ["east", "north"]:
+        raise ConfigError("'input.crs' must have east and north axes (for S-JTSK use EPSG:5514, not EPSG:5513)")
     return name
 
 
