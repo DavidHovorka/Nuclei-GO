@@ -80,6 +80,10 @@ Vygenerované `results/view3d/index.html` otevřete přímo v prohlížeči. Obs
 4. Najděte fyzické značky podle místopisu ČÚZK. Na alespoň dvou vzdálených bodech namiřte křížek na značku a použijte **Zaměřit**. LiDAR pomáhá zachytit její blízký povrch. GPS a kompas dávají hrubý výchozí odhad, zemní kalibrace určí posun a natočení.
 5. Třetí bod s předponou `CHECK-` použijte jen přes **Ověřit**. Nezapočítá se do fitu. Kontrolu opakujte po chůzi. Při driftu znovu zaměřte kalibrační body, při omezeném sledování se řiďte výzvami aplikace a nehodnoťte překryv jako přesný.
 
+![Nuklidové stěny v AR před NTK za tmy](docs/img/field/ar-nuclide-walls.jpg)
+
+*Terénní ukázka se syntetickými daty: průsvitné stěny Co-57, Cs-137, Ir-192 a Co-60 nad rovinou dávky; vpředu značka „Lamp post 2“. [Další snímky a postup](docs/ntk-test.md#snímky-z-terénního-testu).*
+
 Po novém běhu či restartu vrstvy znovu importujte a kalibrujte. [Podrobný návod aplikace](app/HotspotAR/README.md) popisuje import, mapu, stěny, práci s driftem a lokální záznamy. [Instalace](docs/instalace.md) zahrnuje také build frontu a stažení diagnostiky.
 
 ## Kontrolní body pro kalibraci AR (úroveň 5)
@@ -91,6 +95,10 @@ Python krok `controlpoints` vybírá body ČÚZK a vzdálené orientační cíle
 Při terénním testu tým naměřil na nezávislém bodu **CHECK-1054** (`CHECK-PPBP-729272-1054`) vodorovnou chybu **0,40 m** po kalibraci na značkách ČÚZK **1055 a 539**, vzdálených přibližně **80 m**. Záchyt použil LiDAR. Kontrolní značka je **šroub ve zdi přibližně 0,5 m nad zemí**, ne bod na dlažbě. Vyhodnocuje se vodorovná poloha, výška do této chyby nevstupuje.
 
 Jde o výsledek konkrétního ověření na fyzickém zařízení, nikoli o zaručenou přesnost celé plochy nebo dlouhé procházky. Kontrolní bod nebyl součástí fitu, takže údaj není reziduem kalibrace. Syntetický balíček používá skutečné souřadnice ČÚZK a vymyšlené radiační vrstvy. [Balíček a postup nezávislé kontroly](docs/ntk-test.md).
+
+![AR značka nezávislého kontrolního bodu vedle fyzické značky ve zdi](docs/img/field/check-point-marker.jpg)
+
+*Oranžová značka „Check point 1“ je vykreslena podle kalibrace vedle skutečné značky ve zdi. Nejlepší ověření mělo chybu 0,40 m; snímek ukazuje umístění bodu, číselná chyba na něm zobrazena není.*
 
 ### Test v terénu mimo skutečnou lokalitu
 
