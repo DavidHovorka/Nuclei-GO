@@ -1,3 +1,4 @@
+import Foundation
 import HotspotCore
 import HotspotSupport
 import ImageIO
@@ -10,6 +11,9 @@ struct ControlPointCard: View {
     let name: String
     let detail: ControlPointDetail?
     let residual: ControlPointResidual?
+    let checkPoint: Bool
+    let verificationAllowed: Bool
+    let verifications: [CheckPointVerification]
     let distance: Double?
     let recommended: Bool
     let selected: Bool
@@ -29,6 +33,20 @@ struct ControlPointCard: View {
     let sightBearing: () -> Void
     let undoBearing: () -> Void
     @State private var image: UIImage?
+
+    private var actionTitle: String { checkPoint ? "Ověřit" : "Zaměřit" }
+
+    private func verificationLine(_ value: CheckPointVerification) -> String {
+        let locale = Locale(identifier: "cs_CZ")
+        let error: String = String(format: "%.2f", locale: locale, value.errorMetres)
+        let walked: String = String(format: "%.0f", locale: locale, value.walkedSinceCalibrationMetres)
+        var line: String = "Kontrolní bod: \(error) m, chůze \(walked) m"
+        if let baseline = value.baselineMetres {
+            let span: String = String(format: "%.0f", locale: locale, baseline)
+            line += ", základna \(span) m"
+        }
+        return line
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -60,7 +78,7 @@ struct ControlPointCard: View {
                     } else if origin == .openStreetMap {
                         Text("Ověř bod v terénu").font(.caption).foregroundStyle(.orange)
                     }
-                    if residual == nil, !sighted, suggestBearing {
+                    if residual == nil, !sighted, !checkPoint, suggestBearing {
                         Text(PointCaptureMode.bearingHint)
                             .font(.caption.weight(.semibold)).foregroundStyle(.orange)
                     } else if residual == nil, let distance, distance > GroundSampling.recommendedRange {
@@ -82,12 +100,21 @@ struct ControlPointCard: View {
                     .font(.caption).foregroundStyle(coarseBearing ? Color.orange : Color.green)
                 Text("Zaměřit uloží polohu místo směru.").font(.caption).foregroundStyle(.secondary)
             }
+            if checkPoint {
+                if !verificationAllowed {
+                    Text("Nejdřív zkalibruj dvěma body.").font(.caption)
+                }
+                ForEach(verifications.indices, id: \.self) { index in
+                    Text(verificationLine(verifications[index])).font(.caption).monospacedDigit()
+                }
+            }
             HStack {
-                Button(sampling ? "Měřím…" : "Zaměřit") { sample() }
+                Button(sampling ? "Měřím…" : actionTitle) { sample() }
                     .buttonStyle(.borderedProminent)
                     .disabled(sampleDisabled)
-                    .accessibilityLabel("Zaměřit polohu \(name)")
-                if residual == nil {
+                    .accessibilityLabel(checkPoint ? "Ověřit \(name)" : "Zaměřit polohu \(name)")
+                // A check point stays independent of the fit, so it never takes a bearing.
+                if residual == nil, !checkPoint {
                     if sighted {
                         Button("Vrátit směr") { undoBearing() }
                             .buttonStyle(.bordered)
