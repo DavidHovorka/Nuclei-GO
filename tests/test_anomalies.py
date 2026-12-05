@@ -77,3 +77,20 @@ def test_peak_at_a_candidate_line_is_labelled():
 def test_peak_of_a_present_candidate_is_not_reported():
     grid = _grid(line_kev=316.5)
     assert find_features(grid, _config(), StrippingResult(rates={}), {"Ir-192"}) == []
+
+
+def test_local_difference_variance_includes_the_overlap_of_inner_area_and_ring():
+    from hotspots.anomalies import _local_difference
+
+    grid = _grid()
+    grid = dataclasses.replace(grid, counts=np.full_like(grid.counts, 100))
+    regressors = np.zeros((*grid.shape, 0))
+    diff, variance = _local_difference(grid, (25, 25), 2.0, 1, regressors)
+    assert np.allclose(diff, 0.0, atol=1e-9)  # a flat survey has no local peak
+    rows, cols = np.indices(grid.shape)
+    d2 = (rows - 25.0) ** 2 + (cols - 25.0) ** 2
+    weights = np.exp(-0.5 * d2 / 4.0) * (d2 <= 36.0)
+    ring = (d2 >= 25.0) & (d2 <= 144.0)
+    coefficient = weights.copy()
+    coefficient[ring] -= weights.sum() / ring.sum()
+    np.testing.assert_allclose(variance, 100.0 * (coefficient**2).sum())
