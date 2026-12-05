@@ -12,6 +12,50 @@ private func normalPose(_ time: Double, east: Double = 0) -> FieldRecord {
     .sensor(.arPose(t: time, x: east, y: 1.5, z: 0, yaw: 0, tracking: "normal"))
 }
 
+@Test func relocalizationKeepsPreciseShortCalibrationAndRejectsPassiveCorrections() throws {
+    let origin = UTM33(easting: 500000, northing: 5540000)
+    let site = SitePackage(origin: origin, controlPoints: [
+        ControlPoint(id: "a", utm: origin, sigma: 0.03, kind: .ground),
+        ControlPoint(id: "b", utm: UTM33(easting: origin.easting + 2, northing: origin.northing), sigma: 0.03, kind: .ground)
+    ])
+    var session = FieldAlignmentSession(site: site)
+    session.apply(normalPose(1))
+    session.apply(.sensor(.controlTap(t: 1, pointId: "a", x: 0, y: 0, z: 0)))
+    session.apply(.sensor(.controlTap(t: 1, pointId: "b", x: 2, y: 0, z: 0)))
+    #expect(session.filter.isControlPointCalibrated)
+    #expect(session.calibrationCheck?.decision == .accepted)
+    let world = session.worldID
+    let alignment = session.filter.alignment
+    session.apply(normalPose(2, east: 2))
+    let walkedBefore = session.driftGuidance.cumulativeDistance
+    session.invalidatePose()
+    #expect(session.pose == nil)
+    #expect(session.apply(.sensor(.gps(t: 3, lat: 49, lon: 15, hAcc: 3))) == .ignored)
+    session.apply(.sensor(.arPose(t: 4, x: 25, y: 1.5, z: 0, yaw: 0, tracking: "limited")))
+    #expect(session.apply(.sensor(.controlTap(t: 4, pointId: "a", x: 25, y: 0, z: 0))) == .ignored)
+    // ARKit restores its world near the original marks, with 10 cm of residual VIO error.
+    session.apply(normalPose(5, east: 2.1))
+    #expect(session.worldID == world)
+    #expect(session.acceptedPointIDs == ["a", "b"])
+    #expect(session.filter.isControlPointCalibrated)
+    #expect(session.driftGuidance.cumulativeDistance == walkedBefore)
+    #expect(session.driftGuidance.recoveredTracking)
+    #expect(session.apply(.sensor(.gps(t: 5, lat: 49, lon: 15, hAcc: 3))) == .ignored)
+    #expect(session.apply(.sensor(.heading(t: 5, trueDeg: 90, accDeg: 1))) == .ignored)
+    #expect(abs(session.filter.alignment.theta - alignment.theta) < 1e-10)
+    #expect(abs(session.filter.alignment.t.e - alignment.t.e) < 1e-10)
+    #expect(abs(session.filter.alignment.t.n - alignment.t.n) < 1e-10)
+    // Preserving calibration cannot remove VIO error. Recovery still requires an independent check.
+    let pose = try #require(session.pose)
+    let mapped = session.filter.alignment.toMap(pose.planar)
+    #expect(abs(mapped.e - 2.1) < 1e-10)
+    #expect(session.driftGuidance.shouldRecommendCapture(positionSigma: session.filter.sigmaPos, calibrated: true))
+    session.apply(.reset(t: 6, clearCalibration: true))
+    #expect(session.worldID != world)
+    #expect(session.acceptedPointIDs.isEmpty)
+    #expect(!session.filter.isControlPointCalibrated)
+}
+
 @Test func driftDistanceBelongsToOneWorldAndDoesNotBridgeTrackingLoss() {
     var session = FieldAlignmentSession(site: testSite)
     let oldWorld = session.worldID
@@ -369,4 +413,55 @@ private func normalPose(_ time: Double, east: Double = 0) -> FieldRecord {
     session.apply(normalPose(2.1))
     session.apply(.sensor(.heading(t: 2.1, trueDeg: 0, accDeg: 5)))
     #expect(session.filter.isInitialized)
+}
+
+/// Gamma: 8.4 m of range mismatch after 80 m should be modeled as initial VIO uncertainty after tracking loss.
+@Test func initialLongWalkWithTrackingGapsAgesFirstPointWithoutInventingWalkedDistance() throws {
+    let origin = UTM33(easting: 500000, northing: 5540000)
+    let site = SitePackage(origin: origin, controlPoints: [
+        ControlPoint(id: "a", utm: origin, sigma: 0.14, kind: .ground),
+        ControlPoint(id: "b", utm: UTM33(easting: origin.easting + 80, northing: origin.northing), sigma: 0.14, kind: .ground)
+    ])
+    for gap in [true, false] {
+        var session = FieldAlignmentSession(site: site)
+        session.apply(normalPose(1))
+        session.apply(.sensor(.controlTap(t: 1, pointId: "a", x: 0, y: 0, z: 0)))
+        if gap {
+            session.apply(.sensor(.arPose(t: 2, x: 0, y: 1.5, z: 0, yaw: 0, tracking: "limited")))
+            session.apply(normalPose(81, east: 88.4))
+            #expect(session.walkedDistance == 0)
+        } else {
+            for step in 1...80 { session.apply(normalPose(1 + Double(step), east: Double(step) * 1.105)) }
+        }
+        let second = session.apply(.sensor(.controlTap(t: 81, pointId: "b", x: 88.4, y: 0, z: 0)))
+        if !gap {
+            #expect(session.captureResult(for: second).outcome == "rejected")
+            continue
+        }
+        #expect(session.captureResult(for: second).outcome == "accepted")
+        #expect(session.filter.isControlPointCalibrated)
+        #expect(session.degradedSampleCount == 1)
+        #expect(session.nearestCapturedPointID == "b")
+        let local = session.filter.alignment.toMap(ARPlanar(x: 88.4, y: 0))
+        #expect(abs(local.e - 80) < 0.1)
+        let check = try #require(session.calibrationCheck)
+        let checkedResidual = try #require(check.residuals["b"])
+        #expect(abs(abs(local.e - 80) - checkedResidual) < 1e-9)
+        // A much larger mistaken capture remains inconsistent, and cannot move the accepted fit.
+        let before = session.filter.alignment
+        let bad = session.apply(.sensor(.controlTap(t: 81, pointId: "b", x: 130, y: 0, z: 0)))
+        #expect(session.captureResult(for: bad).outcome == "rejected")
+        #expect(session.filter.alignment.t == before.t)
+        session.apply(.sensor(.controlTap(t: 81, pointId: "b", x: 88.4, y: 0, z: 0)))
+        // Return and recapture the first point in the drifted frame, making both observations current.
+        session.apply(normalPose(161, east: 8.4))
+        #expect(session.nearestCapturedPointID == "a")
+        let replacement = session.apply(.sensor(.controlTap(t: 161, pointId: "a", x: 8.4, y: 0, z: 0)))
+        #expect(session.captureResult(for: replacement).outcome == "accepted")
+        #expect(session.sampledPointCount == 2)
+        #expect(session.degradedSampleCount == 0)
+        let info = try #require(session.lastReplacement)
+        #expect(abs(info.shiftMetres - 8.4) < 1e-9)
+        #expect(abs(session.filter.alignment.t.e + 8.4) < 1e-9)
+    }
 }

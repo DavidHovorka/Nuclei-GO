@@ -853,7 +853,7 @@ async function main() {
       const on = Number(b.dataset.scale) === levelNow();
       b.classList.toggle("on", on); b.setAttribute("aria-pressed", String(on));
     }
-    const terrainMsg = scene.terrain?.flat ? T.no_dem : "";
+    const terrainMsg = [scene.terrain?.flat ? T.no_dem : "", scene.texture?.fallback ? T.no_orthophoto : ""].filter(Boolean).join(" ");
     $("terrain-note").textContent = terrainMsg;
     $("terrain-note").classList.toggle("hidden", !terrainMsg);
     terrainMat.map = ui.ortho ? orthoTex : null; terrainMat.color.set(ui.ortho && orthoTex ? 0xffffff : 0x6c7564); terrainMat.needsUpdate = true;
@@ -1356,6 +1356,6 @@ function hatchTexture() {
 
 main().catch(err => {
   console.error(err);
-  status.textContent = tr(TEXT.html.start_failed, { message: err.message });
+  $("status-message").textContent = tr(TEXT.html.start_failed, { message: err.message });
   status.className = "err";
 });

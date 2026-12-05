@@ -165,7 +165,7 @@ def terrain(config: Config, bounds: tuple, log: Callable) -> tuple[np.ndarray, d
             heights = _terrain_grid(source, sample_bounds, config)
         return heights, {"source": provenance, "flat": False}
     except Exception as exc:
-        log(f"warning: view3d: DEM unavailable ({type(exc).__name__}); using a flat plane at 0 m")
+        log(f"WARNING: view3d: DEM unavailable ({type(exc).__name__}); using a flat plane at 0 m")
         return np.zeros((size, size)), {"source": "flat fallback", "flat": True}
 
 
@@ -343,13 +343,20 @@ def texture(config: Config, bounds: tuple, fallback: str, log: Callable) -> tupl
                 "width": size,
                 "height": size,
                 "format": "image/png",
+                "transparent": "TRUE",
             },
             options.timeout_s,
         )
         with Image.open(io.BytesIO(data)) as image:
             if image.size != (size, size):
                 raise ValueError("unexpected WMS image dimensions")
-            pixels = np.asarray(image.convert("RGB"))
+            pixels = np.asarray(image.convert("RGBA"))
+        if np.mean(pixels[:, :, 3] < 255) > 0.2:
+            raise ValueError("orthophoto has insufficient opaque coverage")
+        pixels = pixels[:, :, :3]
+        # Opaque black or white tiles are also common WMS no-data responses.
+        if np.all(pixels == 0) or np.all(pixels == 255):
+            raise ValueError("orthophoto contains uniform no-data")
         projected = [
             resample(
                 pixels[:, :, channel].astype(float),
@@ -367,7 +374,7 @@ def texture(config: Config, bounds: tuple, fallback: str, log: Callable) -> tupl
         uri = jpeg_uri(image) if options.texture_format == "jpeg" else png_uri(image)
         return uri, {"source": "WMS orthophoto", "fallback": False, "format": options.texture_format}
     except Exception as exc:
-        log(f"warning: view3d: orthophoto unavailable ({type(exc).__name__}); using dose raster colours")
+        log(f"WARNING: view3d: orthophoto unavailable ({type(exc).__name__}); using dose raster colours")
         return fallback, {"source": "dose raster fallback", "fallback": True}
 
 
@@ -710,6 +717,14 @@ def render_html(payload: dict, mode: str) -> str:
     serialized = json.dumps(payload, ensure_ascii=True, allow_nan=False, separators=(",", ":")).replace("<", "\\u003c")
     import_map = json.dumps({"imports": library_imports(mode)}, separators=(",", ":"))
     text = viewer_text()
+    fallback_note = " ".join(
+        text["ui"][key]
+        for key, active in (
+            ("no_dem", payload["terrain"]["flat"]),
+            ("no_orthophoto", payload["texture"]["fallback"]),
+        )
+        if active
+    )
     serialized_text = json.dumps(text, ensure_ascii=True, separators=(",", ":")).replace("<", "\\u003c")
     values = {
         "__LIBRARY_NOTICE__": library_notice(mode),
@@ -718,6 +733,7 @@ def render_html(payload: dict, mode: str) -> str:
         "__SCENE_DATA__": serialized,
         "__VIEWER_TEXT__": serialized_text,
         "__APP_VERSION__": __version__,
+        "__FALLBACK_NOTE__": html.escape(fallback_note),
         "__TEXT_lang__": html.escape(text["lang"]),
     }
     values |= {f"__TEXT_{key}__": html.escape(value) for key, value in text["html"].items()}

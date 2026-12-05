@@ -115,12 +115,12 @@ Bez proměnné prostředí se pouze tento volitelný integrační test přeskoč
 
 ### Vrstvy radionuklidů
 
-Z `manifest.json` se nuklidové vrstvy (`nuclide`, jednotka `counts/s`) importují spolu s dávkou. Rastr i obrysy jednoho nuklidu mají v sekci **Vrstvy** společný přepínač pod nadpisem **Radionuklidy**. Po importu je dávka zapnutá a nuklidy vypnuté.
+Z `manifest.json` se nuklidové vrstvy (`nuclide`, jednotka `counts/s`) importují spolu s dávkou. Obrysy jednoho nuklidu mají v sekci **Vrstvy** společný přepínač pod nadpisem **Radionuklidy**, rastr má samostatný volitelný přepínač. Po importu jsou dávkové izolinie zapnuté, rastry a nuklidové obrysy vypnuté; stěny nalezených nuklidů zůstávají zapnuté.
 
 - **Barvy:** každý nuklid má vlastní odstín z palety Okabe-Ito, bezpečné pro běžné poruchy barvocitu. Cs-137 je modrý, Co-60 růžovofialový, Co-57 modrozelený, Ir-192 světle modrý a ostatní nuklidy šedé. Žádný z nich není žlutý, oranžový ani červený, takže se neplete s dávkovými izoliniemi. Úrovně obrysu jsou odstíny téže barvy, od světlého (nejnižší úroveň) po plnou barvu (nejvyšší).
 - **Rastry:** PNG z pipeline je obarvené podle `overlay.color_scale` v manifestu. Aplikace podle těchto binů přebarví každý pixel na odstín nuklidu (průhledné biny zůstanou průhledné, ostatní dostanou odstíny vzestupně jako úrovně obrysu), takže rastr a obrysy mají stejné barvy. Bez `color_scale` se PNG zobrazí v původních barvách.
 - **Legenda:** řádek nuklidu ukazuje barvu, pruh odstínů úrovní a rozsah úrovní v counts/s (například „200–500 counts/s“).
-- **Nenalezeno:** nuklid s `present: false` nebo s prázdnými obrysy je v seznamu označený „nenalezeno“, ne jako chyba. Přepínač má, když má co kreslit: obrys, nebo rastr nuklidu, který analýza neoznačila jako nepřítomný. Rastr a obrysy jednoho nuklidu se spojí i ve starších záznamech, které měly skupinu po vrstvách manifestu.
+- **Nenalezeno:** nuklid s `present: false` nebo s prázdnými obrysy je v seznamu označený „nenalezeno“, ne jako chyba. Přepínač má, když má co kreslit: obrys, nebo rastr nuklidu, který analýza neoznačila jako nepřítomný. Rastr a obrysy jednoho nuklidu se zobrazí pod stejnou legendou i ve starších záznamech, které měly skupinu po vrstvách manifestu.
 - **Popisek v AR:** nad největším polygonem nejvyšší úrovně každého nuklidu (v jeho těžišti, nebo na jeho obrysu, když těžiště leží mimo polygon či v díře) je ve výšce 1,2 m krátký popisek s názvem nuklidu v jeho barvě. Zapíná a vypíná se s nuklidem.
 - **Diagnostika:** po importu se pro každý nuklid zapíše `nuclide_layer` (nalezen, počet polygonů obrysu, úrovní, rastrů a přebarvených rastrů, viditelnost) a souhrn `nuclide_layers` (počet nuklidů a popisků), bez souřadnic. Přepnutí zapisuje `nuclide_layer_visibility`.
 
@@ -154,7 +154,7 @@ Tlačítko **Reset** v sekci **Body** vymaže všechny zaměřené i vyřazené 
 
 ### Výběr kalibračních bodů
 
-`CalibrationSelection.visible` nabízí všechny zemní body v jediném otevřeném seznamu, včetně vzdálených, zaměřených a vyřazených bodů. Použitelná poloha pouze řadí body a doporučí nejbližší nezaměřený bod hvězdou na kartě a v mapě; ostatní body zůstávají dostupné. Bez použitelné GPS zůstává celý seznam otevřený, bez doporučení. Vzdálenosti po kalibraci využívají přesnější polohu filtru, je-li dostupná. Každá karta má **Zaměřit** (zemní vzorek raycastem) i **Zamiř směr**. U vzdálenějšího bodu, pokud to dovolí jeho přesnost, karta směr jen doporučí krátkým textem. Vzdálenost pro toto doporučení se bere jen z použitelné polohy (čerstvý fix s přesností do 30 m nebo poloha filtru po kalibraci) a zmenšuje se o hlášenou nejistotu polohy (`PointCaptureMode.recommended` v `HotspotCore`). Bez GPS, se zastaralým nebo slabým fixem karta nic nedoporučuje a neukazuje vzdálenost ani pokyn k chůzi. Limit 15 m omezuje pouze raycast, nikoli viditelnost bodů ani směrové zaměření. Seznam se aktualizuje nejvýše jednou za sekundu a karty se vytvářejí postupně při posouvání.
+`CalibrationSelection.visible` nabízí všechny zemní body v jediném otevřeném seznamu, včetně vzdálených, zaměřených a vyřazených bodů. Seznam řadí nejdřív body ČÚZK, potom ostatní body a nakonec OSM; uvnitř skupiny mají přednost blízké nezaměřené body. Při použitelné poloze doporučí nezaměřený bod ČÚZK hvězdou na kartě a v mapě, i když je dál než blízká lampa. OSM má popisek **OSM: hrubý bod** a nedostane doporučení, dokud jsou v lokalitě body ČÚZK, ani když jsou už zaměřené či vyřazené. Všechny body zůstávají dostupné ručně. Bez bodů ČÚZK může být doporučen i bod OSM. Bez použitelné GPS zůstává celý seznam otevřený, bez doporučení. Vzdálenosti po kalibraci využívají přesnější polohu filtru, je-li dostupná. Každá karta má **Zaměřit** (zemní vzorek raycastem) i **Zamiř směr**. U vzdálenějšího bodu, pokud to dovolí jeho přesnost, karta směr jen doporučí krátkým textem. Vzdálenost pro toto doporučení se bere jen z použitelné polohy (čerstvý fix s přesností do 30 m nebo poloha filtru po kalibraci) a zmenšuje se o hlášenou nejistotu polohy (`PointCaptureMode.recommended` v `HotspotCore`). Bez GPS, se zastaralým nebo slabým fixem karta nic nedoporučuje a neukazuje vzdálenost ani pokyn k chůzi. Limit 15 m omezuje pouze raycast, nikoli viditelnost bodů ani směrové zaměření. Seznam se aktualizuje nejvýše jednou za sekundu a karty se vytvářejí postupně při posouvání.
 
 σ polohy, σ natočení a rezerva zůstávají ve `FieldTelemetry` a v rendereru, ale nesleduje je žádná textová telemetrie v UI. Výpočet rezervy z obálky hranic (`BoundaryEnvelope`) se nemění. Podrobnosti se zapisují nejvýše jednou za sekundu do `Diagnostics`.
 
@@ -365,7 +365,7 @@ xcodebuild -project app/HotspotAR/HotspotAR.xcodeproj -scheme HotspotAR -configu
 xcodebuild -project app/HotspotAR/HotspotAR.xcodeproj -scheme HotspotAR -configuration Debug -destination 'generic/platform=iOS' -derivedDataPath .cache/HotspotAR-ios CODE_SIGNING_ALLOWED=NO build
 ```
 
-Workflow `.github/workflows/ipad-checks.yml` spouští oba Swift balíčky a nepodepsaná sestavení pro iOS Simulator i zařízení na macOS. Kontroluje také shodu verze sestavené aplikace s `MARKETING_VERSION`. Aktuální verze je 0.1.28 (2); podepisovací tým si každý vývojář nastavuje lokálně v Xcode. CI neověřuje vzhled ani přesnost na fyzickém zařízení.
+Workflow `.github/workflows/ipad-checks.yml` spouští oba Swift balíčky a nepodepsaná sestavení pro iOS Simulator i zařízení na macOS. Kontroluje také shodu verze sestavené aplikace s `MARKETING_VERSION`. Aktuální verze je 0.1.30 (2); podepisovací tým si každý vývojář nastavuje lokálně v Xcode. CI neověřuje vzhled ani přesnost na fyzickém zařízení.
 
 **Omezení aktuální verze:**
 - Aplikace používá lokální aproximaci roviny země z ARKit raycastu; **neobsahuje** 3D model terénu (DMR) ani stolní (tabletop) náhled; ortofoto je jen v 2D mapě (**Map**), ne v AR. Dávkový a nuklidový rastr už načítá jako PNG, ne jako výškový terén. Volitelné výřezy ortofota jsou součástí karet kontrolních bodů.
@@ -451,7 +451,7 @@ Diagnostika `capture_result` nově obsahuje `source` (zvolený zdroj), `sources_
 
 ### Opakované zaměření bodu po chůzi (oprava driftu)
 
-Vizuálně-inerciální odometrie ARKit se při chůzi posouvá, typicky o 1 až 2 % ušlé vzdálenosti. Zaměření pořízená před delší chůzí proto už nesedí na AR souřadnice kolem uživatele. Aplikace to řeší takto:
+Vizuálně-inerciální odometrie ARKit se při chůzi posouvá. Dosavadní model počítal s 1 až 2 % ušlé vzdálenosti; terénní kolo gamma za tmy ukázalo i podstatně větší nesoulad po dlouhé chůzi. Zaměření pořízená před delší chůzí proto už nesedí na AR souřadnice kolem uživatele. Aplikace to řeší takto:
 
 - Nové zaměření již zaměřeného bodu **nahradí** jeho předchozí vzorek, nepřidá další. Počet bodů ve fitu se nemění.
 - Každý zemní vzorek si pamatuje, kolik metrů sledované chůze (součet vodorovných AR posunů mezi polohami se stavem `normal` v jednom AR světě) uplynulo od jeho pořízení. K jeho nejistotě se kvadraticky přičte **2 cm za každý ušlý metr** (`ControlSampleAging`, 50 m → +1 m). Starší vzorky tak ve fitu váží méně a čerstvě zaměřené blízké body určují zarovnání kolem uživatele.
@@ -489,7 +489,7 @@ Terénní diagnostika verze 0.1.11 ukázala tři problémy: GPS posouvalo zarovn
 Nyní platí:
 
 - **Zemní body se použijí jen jako přijatá sada.** Dokud kontrola konzistence (`CalibrationCheck`) nepřijme aspoň dva body, zaměření se jen uloží (karta je ukáže jako zaměřené) a zarovnání zůstává na GPS a kompasu se ztlumenými, orientačními značkami. Jakmile kontrola sadu přijme, filtr se sestaví ze všech uložených bodů a zarovnání se zamkne vůči GPS i kompasu. Zámek tedy platí přesně tehdy, když je fit zobrazený.
-- **Slabá geometrie se přijme a zamkne zarovnání.** Hodnota σ natočení nad 5° už sama kalibraci neodmítá; `geometryWeak` ji označí jako slabou pro ukazatel geometrie. `CalibrationCheck.maximumHeadingSigmaDeg` je nyní pouze mez přípustnosti 20° pro geometrickou nejistotu. Geometrie se odmítne při základně pod 4 m, σ natočení nad 20° nebo chybějící informaci o rotaci, například při splývajících AR zásazích. Body v řadě mohou rovinnou rotaci určit a samotná kolinearita odmítnutí nezpůsobí. Dvě lampy OSM se σ 3 m a základnou 14,7 m (asi 16,5°) i tři body se základnami 14,7 / 15,0 / 29,7 m (asi 8,2°) při souhlasných zaměřeních projdou. Malé reziduum nepotvrzuje přesnost; výsledek ověřte nezávislým bodem.
+- **Slabá geometrie se přijme a zamkne zarovnání.** Hodnota σ natočení nad 5° u základen alespoň 4 m sama kalibraci neodmítá; `geometryWeak` ji označí jako slabou pro ukazatel geometrie. `CalibrationCheck.maximumHeadingSigmaDeg` je mez přípustnosti 20° pro geometrickou nejistotu. Kratší základna se přijme pouze při geometrické σ natočení nejvýše 5°. Přesně změřené body vzdálené 2 m se σ 0,03 m tak projdou (asi 1,2°), a to i s minimální σ zemního záchytu 0,1 m (asi 4,1°). Lampy OSM se σ 3 m na 2 m neprojdou. Chybějící informace o rotaci, například při splývajících AR zásazích, se dál odmítá. Body v řadě mohou rovinnou rotaci určit a samotná kolinearita odmítnutí nezpůsobí. Dvě lampy OSM se σ 3 m a základnou 14,7 m (asi 16,5°) i tři body se základnami 14,7 / 15,0 / 29,7 m (asi 8,2°) při souhlasných zaměřeních projdou. Malé reziduum nepotvrzuje přesnost; výsledek ověřte nezávislým bodem.
 - **Neshodná zaměření se dál odmítají**, pokud χ² překročí limit a největší reziduum fitu nebo kontroly vynechaného bodu překročí 1 m. Nejistota fitu sama nerozhoduje o přijetí a v diagnostice je omezená na 180°. Pokud tři body neurčí jediný podezřelý bod, ale jedna dvojice vykazuje nejsilnější významný rozpor vzdáleností, nápověda ji pojmenuje: například *Body A a C nesedí, zaměř je znovu.*
 - **Vrácení nebo vyřazení bodu:** když zbývají aspoň dva body, které kontrola přijme, zarovnání se přepočítá jen z nich. Jinak zůstane poslední platné zarovnání **zmrazené** (zámek trvá, GPS ani kompas jím nepohnou) a řádek nápovědy ukáže *Zarovnání je zmrazené, překalibruj body.* Pokud zbylé body kontrole odporují, platí jako dosud pokyn k vrácení bodu a překryv se skryje, ale zarovnání se ani tehdy nevrací na GPS. Bez předchozího fitu vrácení bodu zarovnání z GPS a kompasu nezmění. Zmrazení skončí novou přijatou sadou, resetem kalibrace, resetem AR nebo novým během.
 - **Bez kalibrace se překryv neposouvá skokově.** Opravy z GPS a kompasu se vykreslují pomaleji (`RenderSmoother.Response.approximate`: časová konstanta 4 s, nejvýše 0,5 m/s a 3°/s), takže pravidelné kroky GPS o několik metrů se projeví jako pozvolný posun. Značky zůstávají do kalibrace ztlumené. Po kalibraci platí původní rychlé vyhlazení (`calibrated`: 0,35 s, 2,5 m/s, 30°/s). Přehrávání `hotspot-replay` používá stejné nastavení.
@@ -510,6 +510,16 @@ Po kalibraci se v existujícím řádku nápovědy objeví „Zaměř znovu blí
 
 Směrová zaměření s kombinovanou úhlovou směrodatnou odchylkou nad 2° jsou v kartě označena „Uložen hrubý směr“. Váhy filtru zůstávají stejné. Místní diagnostika ukládá třídu směru, samostatné důvody odmítnutí, u zachycení počet vzorků a největší 3D odchylku od souřadnicového mediánu. Událost `control_checkpoint` zaznamená před přepočtem chybu vůči známému bodu, pokud už existuje kalibrace, a pozorovanou celkovou vzdálenost i vzdálenost od poslední kontroly. Tyto nové metriky neobsahují souřadnice. Výpadky sledování znamenají nepozorovanou vzdálenost, která se do součtu nezapočítá.
 
+### Zachování kalibrace po přerušení kamery
+
+Dočasné přerušení kamery a návrat do aplikace nyní zachovají AR svět, vzorky, zámek kalibrace i výšku země. ARKit se pokusí o relokalizaci. Dokud není sledování normální, překryv je skrytý a zemní zaměření nejsou povolená. Vraťte kameru ke známému osvětlenému okolí a po obnovení ověřte nezávislý kontrolní bod. Pokud se sledování neobnoví, použijte ruční reset AR a znovu kalibrujte. Ruční reset, nový běh a restart po skutečném selhání kamery mohou dál založit nový svět.
+
+Před opravou se po každém přerušení nebo návratu do aplikace vynucoval reset sledování, který zrušil kalibrační vzorky a zámek. To je konkrétní zdroj skoků. Agregáty kola gamma v [#35](https://github.com/DavidHovorka/strazci-mesicniho-svitu/issues/35) nejvíce podporují drift VIO při chůzi mezi kalibračními body: nesoulad až 8,4 m se objevoval na druhém bodu po přibližně 80 m chůze, sledování bylo 63krát omezené a opakované zaměření snížilo reziduum na 0,13 m. Nezávislý kontrolní bod potom vyšel 0,40 m. Agregáty neurčují přesný podíl jednotlivých výpadků. Zachování světa samo neodstraní chybu VIO za chůze. GPS, kompas, průběžné hledání země ani vyhlazování po ustáleném fitu neposkytují nezávislou opravu skutečného driftu.
+
+Nová místní událost `ar_session_lifecycle` obsahuje jen akci (`run`, `pause`, `interrupted`, `relocalization`, `failed`) a dostupné příznaky `reset_tracking`, `preserved_world`, `attempt`, bez souřadnic a textu systémové chyby. `calibration_check` přidává `short_baseline` a použitý `heading_sigma_limit_deg` (5° pod 4 m, jinak 20°).
+
+Ověření na iPadu: zkalibrujte dva body, ověřte nezávislý bod, přepněte krátce do jiné aplikace a zpět a obnovte stejný pohled. Po normálním sledování musí zůstat zaměření i `world_id`, nesmí přibýt `ar_reset` ani GPS nebo kompasová korekce. Zopakujte ověření po okruhu 30 až 50 m a zaznamenejte chybu i délku chůze. Poté ověřte ruční reset, který musí vzorky vymazat. Doma vyzkoušejte přesné body vzdálené 2 až 2,2 m. Tato změna dosud nebyla ověřena na fyzickém iPadu.
+
 
 ## Nezávislé ověření kontrolního bodu
 
@@ -523,6 +533,16 @@ Každé přijaté ověření zapíše `check_point_verification` do lokálního 
 
 Podrobný postup pro NTK je v [návodu k terénnímu testu](../../docs/ntk-test.md#9-nezávislá-chyba-pro-porotu). Měření na fyzickém iPadu je nutné; tato změna zatím na zařízení ověřena nebyla.
 
+### Druhý bod po dlouhé chůzi a viditelné opakované zaměření
+
+Před prvním přijatým fitem se starý vzorek, přes který přešel výpadek sledování, mezera mezi polohami nebo nereálný skok, posuzuje konzervativněji: model σ driftu je 5 cm/m místo běžných 2 cm/m. Pro samotné stárnutí se použije nejméně největší dosažená vzdálenost uživatele od starého zásahu po odečtení 5 m pro odstup při zaměření. Tato hodnota se při návratu nezmenšuje a nepřičítá se k vykazované ušlé vzdálenosti. Čerstvý vzorek má původní σ. Stejné váhy použije kontrola konzistence i výsledný fit. Bez výpadku zůstává původní model; po přijetí fitu se další staré vzorky tímto širším počátečním modelem nově neoznačují. Hrubě chybná zaměření se dál odmítají.
+
+Po přijetí takové sady nápověda doporučí návrat a nové zaměření dřívějšího bodu. Nejde o potvrzení přesnosti; po přezaměření ověřte nezávislý bod. Na každé kartě se zachovaným zemním vzorkem je hlavní tlačítko **Zaměřit znovu**, včetně vynechaných nebo odmítnutých vzorků. Spouští stejný zemní záchyt jako první zaměření a vzorek nahradí. Po úspěšné náhradě karta na 4 s ukáže například **Posun 0,6 m**. Posun je rozdíl starého a nového zásahu v AR, nikoli nezávisle změřená přesnost. Běžná výzva k driftu jmenuje nejbližší zachovaný, nevynechaný bod.
+
+Místní `capture_result` zemního záchytu obsahuje `replaced`, `shift_m` a `walked_since_replaced_m`; při odmítnutí nebo zrušení je `replaced=false`. `alignment_update` přidává `tracking_degraded_sample_count` a `degraded_aging_distance_m`, bez souřadnic. Druhá hodnota je vzdálenost použitá pro nejistotu po počátečním výpadku, nikoli změřená chůze.
+
+Ověření na iPadu: zaměřte první bod, pomalu přejděte k druhému a zaměřte jej. Po výpadku za chůze musí správný druhý bod projít bez opakovaného klepání a nápověda nabídnout návrat k prvnímu. Vraťte se, použijte **Zaměřit znovu** a zkontrolujte krátký údaj o posunu i nezměněný počet vzorků. Ověřte nezávislý bod, potom ověřte odmítnutí záměrně hrubě chybného zásahu. Tato změna dosud nebyla ověřena na fyzickém iPadu.
+
 ## Přesné zamíření
 
 1. Zůstaň na jednom místě a vyber dobře rozpoznatelný vzdálený bod. Ověř jeho totožnost podle místopisu. Přesně známý bod je vhodnější než nepřesná souřadnice blízké lampy.
@@ -535,3 +555,17 @@ Podrobný postup pro NTK je v [návodu k terénnímu testu](../../docs/ntk-test.
 Nejistota klepnutí odpovídá třem bodům displeje přepočteným podle zvětšení na pixely snímku a následně na úhel, nejméně 0,1°. Přičítá se také nejistota souřadnice cíle. Zvětšení nevytvoří detail v rozmazaném snímku. Opakování stejného cíle se neprůměruje a nesnižuje nejistotu počtem pokusů. Starší záznamy se živým křížkem nadále používají 1°. Diagnostika obsahuje režim zamíření, zvětšení, pixelovou a úhlovou nejistotu a informaci o nahrazení, nikoli souřadnici klepnutí. Zastavený snímek zůstává pouze v paměti po dobu výběru, samostatně se neukládá.
 
 Geometrii a nahrazování ověřují automatické testy. Ostrost v šeru, orientaci obrazu, gesta a opravu driftu je nutné ověřit na fyzickém iPadu; simulátor nemá kameru ani pohybové senzory.
+
+### Čistší AR po kole delta (#125)
+
+V AR se izolinie a nuklidové obrysy kreslí pouze čarami. Výplně polygonů a plošné pásy nejistoty se nekreslí. Celoplošný rastr dávky i obrysy ploch bez číselné úrovně jsou po importu vypnuté. Rastr lze ručně zapnout v sekci **Vrstvy**; zapnutí obrysů nuklidu jeho rastr nezapne. Značky, stěny a jejich výstrahy zůstávají. Čáry a stěny používají stejnou kalibrovanou výšku země jako dosud, nezavádějí další odhad výšky. Mapa dál ukazuje obrys lokality a izolinie nezávisle na přepínačích AR; PNG rastr zatím mapa samostatně nevykresluje.
+
+Diagnostika `ar_layer_visibility` zaznamenává indexy viditelných vrstev a jejich druh (`contour`, `raster`, `area`), počty a vypnuté výplně i pásy. `ar_overlay_visibility` rozlišuje zapnutý obsah od skrytí kvůli sledování, zemi nebo nejistotě. Nová pole neobsahují názvy souborů, souřadnice ani identifikátory bodů. `point_selection` přidává pravidlo řazení a informaci o přítomnosti bodů ČÚZK.
+
+Postup ověření na iPadu (na fyzickém zařízení zatím neověřeno):
+
+1. Importujte výsledky s dávkovým rastrem, izoliniemi a nalezeným nuklidem. Zkalibrujte dvěma body ČÚZK. V AR mají být čáry, značky a nuklidové stěny, bez barevné plovoucí plochy.
+2. V sekci **Vrstvy** zapněte rastr, ověřte zobrazení a znovu ho vypněte. Zapněte obrysy nuklidu: mají se objevit čáry a popisek, rastr má zůstat vypnutý. Stěny přepínejte samostatně.
+3. Přidejte další výsledky a ověřte, že nové rastry začínají vypnuté a dosavadní ruční volby zůstaly zachované. Na mapě zkontrolujte obrys a izolinie.
+4. U blízké lampy OSM a vzdálenějšího bodu ČÚZK ověřte pořadí, hvězdu u ČÚZK a popisek **hrubý bod** u lampy. Po zaměření všech bodů ČÚZK nesmí hvězdu získat OSM. Bez použitelné GPS nesmí být doporučen žádný bod.
+5. Při chůzi a změně raycastu ověřte, že čáry a stěny drží kalibrovanou výšku. V místní diagnostice zkontrolujte viditelnost vrstev a důvod případného skrytí celého obsahu.

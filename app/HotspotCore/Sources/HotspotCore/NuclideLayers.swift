@@ -220,9 +220,9 @@ public enum NuclideLayers {
         return value
     }
 
-    /// Default visibility: dose layers on, nuclide layers off.
+    /// Default AR visibility: dose contour lines on, rasters, areas and nuclide layers off.
     public static func defaultVisible(_ layers: [DoseLayer]) -> Set<Int> {
-        Set(layers.indices.filter { nuclide(layers[$0]) == nil })
+        ARLayerVisibility.defaultVisible(layers)
     }
 
     /// Colour of a nuclide contour feature: the shade of its level among the layer's levels.

@@ -9,6 +9,7 @@ from test_view3d import dem_bytes
 
 from hotspots.dataset import load_survey
 from hotspots.pipeline import run
+from hotspots.view3d import viewer_text
 
 playwright = pytest.importorskip("playwright.sync_api")
 
@@ -100,7 +101,7 @@ def test_terrain_changes_geometry_without_changing_radiation_values(viewer):
     assert page.locator("#notes").count() == 0
     assert page.locator("#right").count() == 0
     assert page.locator("#hint").count() == 0
-    assert page.locator("#terrain-note").text_content() == ""
+    assert page.locator("#terrain-note").text_content() == viewer_text()["ui"]["no_orthophoto"]
     assert page.locator("#legend .enc").count() == 0
     assert page.locator("#quantities .layer.open .pk-note").text_content() == "Kliknutím hotspot přiblížíte"
     assert "1\u00a0mSv" in page.locator("#ctx").text_content()
@@ -196,4 +197,7 @@ def test_missing_dem_disables_relief(config, browser):
     assert page.locator("#terrain-controls button:disabled").count() == 1
     assert snapshot(page)["scale"] == 0
     assert "Chybí výškový model" in page.locator("#terrain-note").text_content()
+    assert viewer_text()["ui"]["no_orthophoto"] in page.locator("#terrain-note").text_content()
+    page.locator('[data-mode="story"]').click()
+    assert page.locator("#terrain-note").is_visible()
     page.close()
