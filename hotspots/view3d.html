@@ -182,6 +182,7 @@ __LIBRARY_NOTICE__
   #status { position: fixed; inset: 0; display: grid; place-items: center; color: var(--muted); z-index: 20; background: var(--bg); transition: opacity .6s; padding: 24px; text-align: center; }
   #status.gone { opacity: 0; pointer-events: none; }
   #status.err { color: #fca5a5; }
+  #status-note:empty { display: none; }
 
   /* 3D-anchored labels */
   .lbl-peak { position: relative; width: 0; height: 0; pointer-events: none; }
@@ -306,7 +307,7 @@ __LIBRARY_NOTICE__
   </div>
 </div>
 <div id="tip"></div>
-<div id="status" role="alert">__TEXT_loading__</div>
+<div id="status" role="alert"><div><span id="status-message">__TEXT_loading__</span><p id="status-note">__FALLBACK_NOTE__</p></div></div>
 <script id="scene-data" type="application/json">__SCENE_DATA__</script>
 <script id="viewer-text" type="application/json">__VIEWER_TEXT__</script>
 <script>
@@ -314,7 +315,7 @@ __LIBRARY_NOTICE__
   (function () {
     var status = document.getElementById("status");
     var text = JSON.parse(document.getElementById("viewer-text").textContent).html;
-    function fail(message) { if (!status.classList.contains("gone")) { status.textContent = message; status.className = "err"; } }
+    function fail(message) { if (!status.classList.contains("gone")) { document.getElementById("status-message").textContent = message; status.className = "err"; } }
     window.addEventListener("error", function (e) { fail(text.start_failed.replace("{message}", e.message || text.script_error)); });
     setTimeout(function () {
       if (!window.__viewerStarted) fail(text.library_missing);

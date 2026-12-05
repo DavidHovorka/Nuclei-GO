@@ -1356,6 +1356,6 @@ function hatchTexture() {
 
 main().catch(err => {
   console.error(err);
-  status.textContent = tr(TEXT.html.start_failed, { message: err.message });
+  $("status-message").textContent = tr(TEXT.html.start_failed, { message: err.message });
   status.className = "err";
 });

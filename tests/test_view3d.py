@@ -120,6 +120,8 @@ def test_failed_network_is_nonfatal_and_logs_no_private_values(config, monkeypat
     assert (viewer_text()["ui"]["no_dem"] in note) is ("DEM" in failed_sources)
     assert (viewer_text()["ui"]["no_orthophoto"] in note) is ("orthophoto" in failed_sources)
     assert 'id="terrain-note" class="hidden"' not in html
+    status = re.search(r'<div id="status"[^>]*>(.*?)</div>', html, re.DOTALL).group(1)
+    assert note in status
     for private_value in ("private-person-name", "secret-path", "example.test"):
         assert private_value not in " ".join(messages) + html
 
@@ -203,6 +205,7 @@ def test_mocked_dem_and_wms_are_downloaded_and_reprojected(config, monkeypatch):
     assert len(requests) == 2
     assert not result["terrain"]["flat"] and not result["texture"]["fallback"]
     assert re.search(r'<p id="terrain-note"[^>]*>(.*?)</p>', html_of(config)).group(1) == ""
+    assert '<p id="status-note"></p>' in html_of(config)
     assert np.mean(data["heights"][0]) > np.mean(data["heights"][-1])
     assert all(request[2] == options.timeout_s for request in requests)
     for contour in data["contours"]:
