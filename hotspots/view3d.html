@@ -1,147 +1,254 @@
 <!doctype html>
 <html lang="en">
+<head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Hotspots · 3D tabletop</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Gamma survey · 3D tabletop</title>
+<!--
+__LIBRARY_NOTICE__
+-->
 <style>
-* { box-sizing:border-box } body { margin:0;background:#0b1522;color:#ecf4ff;font:14px system-ui,sans-serif }
-canvas { display:block;touch-action:none } aside { position:absolute;top:20px;left:20px;width:300px;max-height:calc(100% - 40px);overflow:auto;background:#122239ed;border:1px solid #38506b;border-radius:16px;padding:20px }
-h1 { margin:0 0 6px;font-size:23px } h2 { font-size:14px;margin:18px 0 9px;color:#99b9d8 } p { line-height:1.5;margin:8px 0 }
-label { display:block;margin:8px 0 } input[type=range] { width:100% } button { background:#294969;color:white;border:1px solid #6287ad;border-radius:6px;padding:7px 12px;cursor:pointer }
-.muted { color:#aac0d7;font-size:12px } .warning { color:#ffd080 } .swatch { display:inline-block;width:12px;height:12px;margin-right:8px;border:1px solid #7d8b99;vertical-align:middle }
-#legend p { font-size:12px;margin:5px 0 } #error { position:absolute;bottom:20px;left:340px;right:20px;color:#ffd080;background:#122239;padding:12px;border-radius:8px }
-#error:empty { display:none } #compass { position:absolute;bottom:22px;right:24px;color:#bbd9ef;text-align:right }
-@media(max-width:600px) { aside { width:230px;left:10px;top:10px;padding:12px;max-height:55% } #error { left:10px } }
+  :root {
+    --bg: #0c0d10;
+    --panel: rgba(17, 19, 24, 0.76);
+    --line: rgba(255, 255, 255, 0.09);
+    --text: #eceef2;
+    --muted: #9aa1ad;
+    --faint: #737b88;
+    --ok: #4ade80;
+    --accent: #ffd166;
+    --warn: #fbbf24;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); overflow: hidden;
+    font: 13px/1.4 "Inter", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+    -webkit-font-smoothing: antialiased; }
+  button { font: inherit; }
+  button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  #stage { position: fixed; inset: 0; }
+  #stage canvas { display: block; touch-action: none; }
+  #labels { position: fixed; inset: 0; pointer-events: none; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 14px;
+    backdrop-filter: blur(14px) saturate(1.2); -webkit-backdrop-filter: blur(14px) saturate(1.2);
+    box-shadow: 0 10px 40px rgba(0,0,0,0.35); }
+  .hidden { display: none !important; }
+
+  /* mode switch */
+  #modes { position: fixed; top: 20px; left: 50%; transform: translateX(-50%); z-index: 6; display: flex; padding: 4px; gap: 2px; border-radius: 99px; }
+  #modes button { border: 0; background: transparent; color: var(--muted); padding: 7px 16px; border-radius: 99px; cursor: pointer; font-weight: 600; }
+  #modes button:hover { color: var(--text); }
+  #modes button.on { background: rgba(255,255,255,0.12); color: var(--text); }
+
+  /* left column */
+  #ui { position: fixed; left: 20px; top: 20px; width: 290px; display: flex; flex-direction: column; gap: 10px; z-index: 5; }
+  .title { padding: 14px 18px 12px; }
+  .kicker { font-size: 11.5px; color: var(--accent); font-weight: 650; letter-spacing: 0.02em; }
+  h1 { margin: 4px 0 4px; font-size: 21px; font-weight: 650; letter-spacing: -0.01em; }
+  .meta { color: var(--muted); font-size: 12px; }
+  .stat { display: flex; align-items: center; gap: 10px; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
+  .stat b { font-size: 26px; font-weight: 700; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+  .stat span { color: var(--muted); font-size: 11.5px; line-height: 1.3; }
+  .section { padding: 12px 12px 10px; }
+  .section h2, #peaks h2, #attrib h2 { margin: 0 6px 8px; font-size: 12px; color: var(--faint); font-weight: 600; }
+  .q { width: 100%; display: grid; grid-template-columns: 12px 1fr auto; align-items: center; gap: 10px; text-align: left;
+    padding: 6px 8px; border-radius: 9px; border: 1px solid transparent; background: transparent; color: var(--text); cursor: pointer; }
+  .q:hover { background: rgba(255,255,255,0.05); }
+  .q.on { background: rgba(255,255,255,0.08); border-color: rgba(255,255,255,0.14); }
+  .q .dot { width: 12px; height: 12px; border-radius: 4px; }
+  .q .nm { font-weight: 600; }
+  .q .sub { display: block; font-weight: 400; color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+  .q.nd .nm { color: #b9bfc9; }
+  .chip { font-size: 9.5px; letter-spacing: 0.08em; font-weight: 700; padding: 3px 7px; border-radius: 99px; white-space: nowrap; }
+  .chip.yes { color: #052e16; background: var(--ok); }
+  .chip.no { color: #cbd0d8; background: transparent; border: 1px dashed #5b6270; }
+  .chip.meas { color: #1f1500; background: var(--accent); }
+  #togglebar { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); z-index: 5; padding: 8px 10px 7px; max-width: calc(100vw - 640px); }
+  #toggles { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
+  #toggles.hidden + .hint { margin-top: 0; }
+  .hint { color: var(--faint); font-size: 11px; margin: 6px 4px 0; line-height: 1.45; text-align: center; }
+  .tg { font-size: 12px; color: var(--muted); background: transparent; border: 1px solid var(--line);
+    border-radius: 99px; padding: 5px 11px; cursor: pointer; }
+  .tg.on { color: var(--text); background: rgba(255,255,255,0.09); border-color: rgba(255,255,255,0.2); }
+
+  /* legend */
+  #legend { position: fixed; left: 20px; bottom: 20px; width: 290px; padding: 14px 16px; z-index: 5; }
+  #legend h3 { margin: 0 0 2px; font-size: 13px; font-weight: 650; }
+  #legend .u { color: var(--muted); font-size: 11.5px; margin-bottom: 10px; }
+  .bins { display: flex; flex-direction: column; gap: 2px; }
+  .bins.two { display: grid; grid-template-columns: 1fr 1fr; grid-auto-flow: column; grid-template-rows: repeat(6, auto); column-gap: 10px; row-gap: 2px; }
+  .bin { display: grid; grid-template-columns: 26px 1fr; gap: 9px; align-items: center; font-size: 11.5px; font-variant-numeric: tabular-nums; }
+  .bin i { height: 11px; border-radius: 3px; display: block; }
+  .bin.off { color: var(--faint); }
+  .bin.off i { opacity: 0.35; }
+  .enc { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); color: var(--muted); font-size: 11.5px; }
+  .enc b { color: var(--text); font-weight: 600; }
+  .verdict { margin: 2px 0 10px; padding: 8px 10px; border-radius: 8px; font-size: 11.5px; }
+  .verdict.yes { background: rgba(74, 222, 128, 0.12); color: #bbf7d0; border: 1px solid rgba(74,222,128,0.3); }
+  .verdict.no { background: rgba(148, 163, 184, 0.10); color: #d1d5db; border: 1px dashed rgba(148,163,184,0.45); }
+
+  /* right column */
+  #right { position: fixed; right: 20px; top: 20px; bottom: 20px; width: 250px; display: flex; flex-direction: column; justify-content: space-between; gap: 10px; z-index: 5; pointer-events: none; }
+  #right > * { pointer-events: auto; }
+  #peaks, #attrib { padding: 12px; }
+  .pk-note { color: var(--faint); font-size: 11px; margin: 6px 6px 0; line-height: 1.4; }
+  #notes { padding: 12px 14px; color: var(--muted); font-size: 11.5px; line-height: 1.45; }
+  #notes p { margin: 0 0 6px; } #notes p:last-child { margin: 0; }
+  #notes b { color: var(--text); font-weight: 600; }
+  #notes .attr { color: var(--faint); }
+  #notes .warn { color: var(--warn); }
+  .pk { display: grid; grid-template-columns: 22px 1fr; gap: 8px; width: 100%; padding: 7px 6px; border-radius: 8px; cursor: pointer;
+    background: transparent; border: 0; color: var(--text); text-align: left; }
+  .pk:hover { background: rgba(255,255,255,0.06); }
+  .ix { width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; font-size: 11px; font-weight: 750; color: #111; }
+  .pk .v { font-weight: 650; font-variant-numeric: tabular-nums; }
+  .pk .s { color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+  .absent { color: var(--muted); font-size: 11.5px; margin: 8px 6px 0; padding-top: 8px; border-top: 1px solid var(--line); }
+
+  /* nuclides mode: explode control */
+  #stackbar { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); z-index: 5; display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 6px 12px; padding: 8px 14px 7px; width: max-content; max-width: calc(100vw - 640px); }
+  #stackbar .hint { flex-basis: 100%; margin: 0; }
+  #stackbar input { width: 160px; accent-color: var(--accent); }
+  #stackbar label { color: var(--muted); font-size: 12px; display: flex; align-items: center; gap: 8px; }
+
+  /* story mode */
+  #story { position: fixed; inset: 0; z-index: 5; pointer-events: none; }
+  #story > * { pointer-events: auto; }
+  #caption { position: absolute; left: 32px; bottom: 32px; width: min(660px, calc(100vw - 64px)); padding: 20px 24px 20px 26px; border-left: 4px solid var(--accent); }
+  #caption .kicker { font-size: 13px; }
+  #caption h2 { margin: 6px 0 8px; font-size: 27px; line-height: 1.18; font-weight: 700; letter-spacing: -0.015em; }
+  #caption p { margin: 0; color: #c9ced6; font-size: 15.5px; line-height: 1.5; max-width: 62ch; }
+  #badge { position: absolute; top: 76px; left: 50%; transform: translateX(-50%); padding: 8px 16px; border-radius: 99px; font-size: 13px; color: #e5e7eb; white-space: nowrap; max-width: calc(100vw - 40px); overflow: hidden; text-overflow: ellipsis; }
+  #badge b { color: var(--accent); font-weight: 650; }
+  #rail { position: absolute; right: 32px; bottom: 32px; display: flex; gap: 6px; padding: 8px; }
+  #rail button { width: 104px; text-align: left; border: 0; background: transparent; color: var(--muted); padding: 6px 8px 8px; border-radius: 9px; cursor: pointer; font-size: 12.5px; }
+  #rail button.on { background: rgba(255,255,255,0.08); color: var(--text); }
+  #rail button span { display: block; font-size: 11px; color: var(--faint); font-variant-numeric: tabular-nums; }
+  #rail button i { display: block; height: 3px; margin-top: 6px; border-radius: 2px; background: rgba(255,255,255,0.12); overflow: hidden; }
+  #rail button i b { display: block; height: 100%; width: 0; background: var(--accent); }
+  #storyside { position: absolute; right: 32px; top: 76px; width: 250px; padding: 14px 16px; }
+  #storyside h3 { margin: 0 0 8px; font-size: 13px; font-weight: 650; }
+  #storykeys { position: absolute; right: 36px; bottom: 112px; color: var(--faint); font-size: 11.5px; text-align: right; }
+  body.story #ui, body.story #right, body.story #legend, body.story #stackbar, body.story #togglebar, body.nuclides #togglebar { display: none; }
+  body:not(.story) #story { display: none; }
+  body.hud-off #story > *, body.hud-off #modes { opacity: 0; pointer-events: none; }
+  body.hud-off #story #caption { opacity: 1; }
+  body.hud-off.no-caption #story #caption { opacity: 0; }
+
+  #tip { position: fixed; pointer-events: none; z-index: 8; padding: 8px 10px; border-radius: 9px; background: rgba(10,11,14,0.9);
+    border: 1px solid var(--line); font-size: 11.5px; font-variant-numeric: tabular-nums; display: none; min-width: 170px; }
+  #tip .r { display: flex; justify-content: space-between; gap: 14px; }
+  #tip .r span:first-child { color: var(--muted); }
+  #tip .h { color: var(--faint); font-size: 11px; margin-bottom: 4px; }
+  #status { position: fixed; inset: 0; display: grid; place-items: center; color: var(--muted); z-index: 20; background: var(--bg); transition: opacity .6s; padding: 24px; text-align: center; }
+  #status.gone { opacity: 0; pointer-events: none; }
+  #status.err { color: #fca5a5; }
+
+  /* 3D-anchored labels */
+  .lbl-peak { position: relative; width: 0; height: 0; pointer-events: none; }
+  .lbl-peak .dot { position: absolute; left: -4px; top: -4px; width: 8px; height: 8px; border-radius: 50%; background: #fff; box-shadow: 0 0 0 2px rgba(0,0,0,0.55); }
+  .lbl-peak .lead { position: absolute; left: 0; top: 0; height: 1.5px; transform-origin: 0 50%; background: rgba(255,255,255,0.8); }
+  .lbl-peak .box { position: absolute; left: 0; top: 0; padding: 6px 10px; border-radius: 10px; background: rgba(12,13,16,0.86);
+    border: 1px solid rgba(255,255,255,0.16); box-shadow: 0 6px 24px rgba(0,0,0,0.45); white-space: nowrap; }
+  .lbl-peak .v { font-size: 17px; font-weight: 750; letter-spacing: -0.01em; font-variant-numeric: tabular-nums; }
+  .lbl-peak .v small { font-size: 11px; font-weight: 500; color: var(--muted); margin-left: 3px; }
+  .lbl-peak .n { font-size: 11px; color: var(--muted); margin-top: 1px; }
+  .lbl-peak .ix { display: inline-grid; width: 17px; height: 17px; font-size: 10px; margin-right: 6px; vertical-align: 2px; }
+  .lbl-iso i { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 5px; }
+  .lbl-iso { font-size: 11px; font-weight: 700; padding: 2px 7px 2px 5px; border-radius: 6px; background: rgba(10,11,14,0.8); color: #f1f3f6; border: 1px solid;
+    white-space: nowrap; font-variant-numeric: tabular-nums; pointer-events: none; }
+  .lbl-axis { font-size: 11px; color: #d6dae1; white-space: nowrap; text-align: right; font-variant-numeric: tabular-nums; pointer-events: none; text-shadow: 0 1px 3px #000; }
+  .lbl-axis.title { color: var(--accent); font-weight: 700; font-size: 11px; }
+  .lbl-nd { text-align: center; pointer-events: none; }
+  .lbl-nd .big { font-size: 22px; font-weight: 800; letter-spacing: 0.1em; color: #e5e7eb; padding: 8px 16px; border: 2px dashed rgba(229,231,235,0.6);
+    border-radius: 12px; background: rgba(15,16,20,0.8); white-space: nowrap; }
+  .lbl-nd .sm { margin-top: 6px; font-size: 12px; color: #c4c9d2; white-space: nowrap; text-shadow: 0 1px 4px #000; }
+  .lbl-layer { pointer-events: auto; cursor: pointer; padding: 7px 11px; border-radius: 10px; background: rgba(12,13,16,0.84); border: 1px solid rgba(255,255,255,0.16);
+    border-left: 4px solid var(--c, #888); white-space: nowrap; font-size: 11.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .lbl-layer b { color: var(--text); font-size: 14px; margin-right: 8px; }
+  .lbl-layer.nd { border-left-style: dashed; opacity: 0.85; }
+  .lbl-layer .chip { margin-left: 6px; vertical-align: 1px; }
+  .lbl-layer.dim { opacity: 0.3; }
+  .lbl-ground { font-size: 11.5px; font-weight: 700; padding: 3px 8px; border-radius: 7px; background: rgba(10,11,14,0.84); border: 1px solid rgba(255,255,255,0.2); white-space: nowrap; font-variant-numeric: tabular-nums; pointer-events: none; }
+
+  @media (max-width: 900px) {
+    #ui { width: 240px; left: 10px; top: 64px; }
+    #legend { left: 10px; bottom: 10px; width: 240px; }
+    #peaks, #attrib, .hint { display: none; }
+    #togglebar { bottom: auto; top: 58px; left: auto; right: 10px; transform: none; max-width: calc(100vw - 270px); }
+    #stackbar { max-width: calc(100vw - 20px); }
+    #right { right: 10px; top: auto; bottom: 10px; width: 46vw; }
+    #modes { top: 10px; }
+    #caption { left: 12px; bottom: 96px; width: calc(100vw - 24px); }
+    #caption h2 { font-size: 21px; } #caption p { font-size: 14px; }
+    #rail { left: 12px; right: 12px; bottom: 12px; overflow-x: auto; }
+    #rail button { width: auto; flex: 1; }
+    #storyside, #storykeys { display: none; }
+    #stackbar { bottom: auto; top: 58px; }
+  }
+  @media (max-height: 880px) {
+    .title .meta { display: none; }
+    .q .sub { display: none; }
+    .q { padding: 5px 8px; }
+    .stat { margin-top: 6px; padding-top: 6px; }
+  }
+  @media (max-height: 760px) {
+    #legend .bins { gap: 1px; }
+    #legend .u, .section h2 { display: none; }
+  }
+  @media (prefers-reduced-motion: reduce) { #status { transition: none; } }
 </style>
-<aside>
-<h1>Hotspots <span class="muted">/ 3D tabletop</span></h1>
-<p class="muted">Drag to orbit · scroll to zoom · right-drag to pan</p>
-<p id="status"></p><p id="extent" class="muted"></p>
-<h2>Terrain & imagery</h2>
-<label><input id="ortho" type="checkbox" checked> Base texture</label>
-<label>Vertical exaggeration <output id="exvalue">1×</output><input id="exaggeration" type="range" min="0.1" max="10" value="1" step="0.1"></label>
-<label>Overlay opacity <output id="opvalue">55%</output><input id="opacity" type="range" min="0" max="1" value="0.55" step="0.05"></label>
-<h2>Survey layers</h2><div id="layers"></div>
-<label><input id="points" type="checkbox"> Measurement points</label>
-<label><input id="isolines" type="checkbox" checked> Dose isolines (µSv/h)</label>
-<div id="levels"></div><button id="reset">Reset camera</button>
-<h2>Legend</h2><div id="legend"></div>
-<p id="attribution" class="muted"></p>
-<p class="muted">Terrain height is not radiation intensity. A non-detection map is not evidence of a source. Not a safety instrument.</p>
-</aside>
-<div id="compass">N ↑ (at reset) · E →<br><span id="scale"></span></div><div id="error" role="alert"></div>
+<script type="importmap">__IMPORT_MAP__</script>
+</head>
+<body>
+<div id="stage"></div>
+<div id="labels"></div>
+<nav id="modes" class="card" aria-label="View mode">
+  <button data-mode="explore">Explore</button><button data-mode="nuclides">Nuclides</button><button data-mode="story">Story</button>
+</nav>
+<div id="ui">
+  <header class="card title">
+    <div class="kicker" id="kicker">Gamma survey on a 3D tabletop</div>
+    <h1 id="h1">Radiation landscape</h1>
+    <div class="meta" id="meta"></div>
+    <div class="stat"><b id="statv">–</b><span id="statl"></span></div>
+  </header>
+  <section class="card section">
+    <h2 id="qhead">Show</h2>
+    <div id="quantities"></div>
+  </section>
+</div>
+<section id="togglebar" class="card"><div id="toggles"></div><div class="hint" id="hint"></div></section>
+<aside class="card" id="legend"></aside>
+<div id="right"><aside class="card" id="peaks"></aside><aside class="card" id="notes"></aside></div>
+<div id="stackbar" class="card hidden">
+  <button class="tg on" id="explode">Collapse onto terrain</button>
+  <label>Layer spacing <input id="spread" type="range" min="0" max="1" step="0.01" value="1"></label>
+  <button class="tg" id="overview">Overview</button>
+  <div class="hint" id="stackhint">Drag to orbit · scroll to zoom · click a plane or its label to focus · C collapse/explode · O overview</div>
+</div>
+<div id="story">
+  <div id="badge" class="card"></div>
+  <aside id="storyside" class="card"></aside>
+  <section id="caption" class="card"><div class="kicker" id="ckicker"></div><h2 id="ctitle"></h2><p id="cbody"></p></section>
+  <div id="storykeys">Space play/pause · ← → or 1–5 chapters · E explore · H hide panels</div>
+  <nav id="rail" class="card" aria-label="Chapters"></nav>
+</div>
+<div id="tip"></div>
+<div id="status" role="alert">Loading survey…</div>
 <script id="scene-data" type="application/json">__SCENE_DATA__</script>
-<script src="https://cdn.jsdelivr.net/npm/three@0.160.1/build/three.min.js" crossorigin="anonymous"></script>
 <script>
-"use strict";
-const data = JSON.parse(document.getElementById("scene-data").textContent);
-const element = id => document.getElementById(id);
-element("status").textContent = `Terrain: ${data.terrain.source}. Texture: ${data.texture.source}.`;
-if (data.terrain.flat || data.texture.fallback) element("status").className = "warning";
-element("extent").textContent = `${data.width.toFixed(0)} × ${data.depth.toFixed(0)} m · ${data.crs} · elevation ${data.terrain.height_range_m.map(value=>value.toFixed(1)).join("–")} m`;
-element("attribution").textContent = data.attribution;
-element("scale").textContent = "Scene coordinates in metres";
-const cssColor = rgba => `rgba(${rgba[0]},${rgba[1]},${rgba[2]},${rgba[3]/255})`;
-function main() {
-  if (!window.THREE) throw new Error("Three.js could not load. Connect to the pinned CDN, then reopen this file.");
-  const scene = new THREE.Scene();
-  scene.background = new THREE.Color(0x0b1522);
-  const renderer = new THREE.WebGLRenderer({antialias:true, preserveDrawingBuffer:true});
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio,2));
-  renderer.outputColorSpace = THREE.SRGBColorSpace;
-  document.body.prepend(renderer.domElement);
-  const camera = new THREE.PerspectiveCamera(42,1,0.01,100000);
-  const span = Math.max(data.width,data.depth);
-  camera.near = span/10000; camera.far = span*100;
-  const target = new THREE.Vector3();
-  let radius, theta, phi;
-  function reset() { radius=span*1.7;theta=0.28;phi=0.78;target.set(-span*0.12,0,0);updateCamera(); }
-  function updateCamera() {
-    camera.position.set(target.x+radius*Math.sin(phi)*Math.sin(theta),target.y+radius*Math.cos(phi),target.z+radius*Math.sin(phi)*Math.cos(theta));
-    camera.lookAt(target);
-  }
-  element("reset").onclick=reset;
-  reset();
-  scene.add(new THREE.HemisphereLight(0xffffff,0x59748b,2.4));
-  const sunlight=new THREE.DirectionalLight(0xffffff,2);sunlight.position.set(-span,span,span/2);scene.add(sunlight);
-  const rows=data.heights.length, cols=data.heights[0].length;
-  const vertices=[], uv=[], indices=[];
-  for(let row=0;row<rows;row++) for(let col=0;col<cols;col++) {
-    vertices.push((col/(cols-1)-0.5)*data.width,data.heights[row][col],(0.5-row/(rows-1))*data.depth);
-    uv.push(col/(cols-1),row/(rows-1));
-    if(row<rows-1 && col<cols-1) {
-      const current=row*cols+col;
-      indices.push(current,current+1,current+cols,current+1,current+cols+1,current+cols);
-    }
-  }
-  const geometry=new THREE.BufferGeometry();
-  geometry.setAttribute("position",new THREE.Float32BufferAttribute(vertices,3));
-  geometry.setAttribute("uv",new THREE.Float32BufferAttribute(uv,2));geometry.setIndex(indices);geometry.computeVertexNormals();
-  const loader=new THREE.TextureLoader();
-  function loadTexture(uri) { const image=loader.load(uri,undefined,undefined,()=>{element("error").textContent="An embedded texture could not be decoded.";});image.colorSpace=THREE.SRGBColorSpace;return image; }
-  const baseTexture=loadTexture(data.orthophoto);
-  const baseMaterial=new THREE.MeshStandardMaterial({map:baseTexture,roughness:1,side:THREE.DoubleSide});
-  const terrain=new THREE.Mesh(geometry,baseMaterial);scene.add(terrain);
-  const surfaceGroup=new THREE.Group();scene.add(surfaceGroup);surfaceGroup.add(terrain);
-  element("ortho").onchange=event=>{baseMaterial.map=event.target.checked?baseTexture:null;baseMaterial.needsUpdate=true;};
-  const overlays=[];
-  function updateLegend() {
-    element("legend").replaceChildren();
-    data.layers.forEach((layer,index)=>{
-      if(!overlays[index].visible) return;
-      const heading=document.createElement("p");heading.textContent=`${layer.name} · ${layer.unit}`;element("legend").append(heading);
-      for(const bin of layer.scale.bins) {
-        const paragraph=document.createElement("p"), swatch=document.createElement("span");swatch.className="swatch";swatch.style.background=cssColor(bin.rgba);
-        paragraph.append(swatch,document.createTextNode(bin.label));element("legend").append(paragraph);
-      }
-    });
-  }
-  data.layers.forEach((layer,index)=>{
-    const material=new THREE.MeshBasicMaterial({map:loadTexture(layer.image),transparent:true,opacity:0.55,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-1-index,side:THREE.DoubleSide});
-    const mesh=new THREE.Mesh(geometry,material);mesh.visible=false;mesh.renderOrder=index+1;surfaceGroup.add(mesh);overlays.push(mesh);
-    const label=document.createElement("label"),input=document.createElement("input");input.type="checkbox";
-    const description=layer.present===undefined?"":` · ${layer.present?"detected":"not detected"}`;
-    label.append(input,document.createTextNode(` ${layer.name} (${layer.unit})${description}`));element("layers").append(label);
-    input.onchange=()=>{mesh.visible=input.checked;updateLegend();};
-  });
-  const lines=new THREE.Group();surfaceGroup.add(lines);
-  const levelGroups=[];
-  data.contours.forEach(contour=>{
-    const group=new THREE.Group();lines.add(group);levelGroups.push(group);
-    for(const ring of contour.rings) {
-      const lineGeometry=new THREE.BufferGeometry();lineGeometry.setAttribute("position",new THREE.Float32BufferAttribute(ring.flat(),3));
-      const color=new THREE.Color(...contour.color.slice(0,3).map(value=>value/255));color.convertSRGBToLinear();
-      const line=new THREE.Line(lineGeometry,new THREE.LineBasicMaterial({color,depthTest:true}));line.renderOrder=20;group.add(line);
-    }
-    const label=document.createElement("label"),input=document.createElement("input"),swatch=document.createElement("span");
-    input.type="checkbox";input.checked=true;input.disabled=!contour.rings.length;
-    swatch.className="swatch";swatch.style.background=cssColor(contour.color);
-    label.append(input,swatch,document.createTextNode(`${contour.level} µSv/h${contour.rings.length?"":" — no contour"}`));element("levels").append(label);
-    input.onchange=()=>{group.visible=input.checked;};
-  });
-  element("isolines").onchange=event=>{lines.visible=event.target.checked;};
-  const pointGeometry=new THREE.BufferGeometry();pointGeometry.setAttribute("position",new THREE.Float32BufferAttribute(data.points.flat(),3));
-  const points=new THREE.Points(pointGeometry,new THREE.PointsMaterial({color:0xffffff,size:2,sizeAttenuation:false}));points.visible=false;surfaceGroup.add(points);
-  element("points").onchange=event=>{points.visible=event.target.checked;};
-  element("exaggeration").oninput=event=>{surfaceGroup.scale.y=Number(event.target.value);element("exvalue").textContent=`${event.target.value}×`;};
-  element("opacity").oninput=event=>{overlays.forEach(mesh=>{mesh.material.opacity=Number(event.target.value);});element("opvalue").textContent=`${Math.round(Number(event.target.value)*100)}%`;};
-  const table=new THREE.Mesh(new THREE.BoxGeometry(data.width*1.07,span*0.025,data.depth*1.07),new THREE.MeshStandardMaterial({color:0x253d53,roughness:0.85}));table.position.y=-span*0.016;scene.add(table);
-  let pointer=null;
-  renderer.domElement.addEventListener("pointerdown",event=>{pointer={id:event.pointerId,x:event.clientX,y:event.clientY,pan:event.button===2||event.shiftKey};renderer.domElement.setPointerCapture(event.pointerId);});
-  renderer.domElement.addEventListener("pointermove",event=>{
-    if(!pointer||event.pointerId!==pointer.id)return;
-    const deltaX=event.clientX-pointer.x,deltaY=event.clientY-pointer.y;pointer.x=event.clientX;pointer.y=event.clientY;
-    if(pointer.pan){target.x-=deltaX*radius/900*Math.cos(theta);target.z+=deltaX*radius/900*Math.sin(theta);target.y+=deltaY*radius/900;}
-    else {theta-=deltaX*0.006;phi=Math.max(0.08,Math.min(1.48,phi-deltaY*0.006));}updateCamera();
-  });
-  renderer.domElement.addEventListener("pointerup",()=>{pointer=null;});renderer.domElement.addEventListener("pointercancel",()=>{pointer=null;});
-  renderer.domElement.addEventListener("contextmenu",event=>event.preventDefault());
-  renderer.domElement.addEventListener("wheel",event=>{event.preventDefault();radius=Math.max(span*0.12,Math.min(span*8,radius*Math.exp(event.deltaY*0.001)));updateCamera();},{passive:false});
-  function resize(){renderer.setSize(window.innerWidth,window.innerHeight);camera.aspect=window.innerWidth/window.innerHeight;camera.updateProjectionMatrix();}
-  window.addEventListener("resize",resize);resize();updateLegend();
-  renderer.setAnimationLoop(()=>renderer.render(scene,camera));
-  window.hotspotsViewer={scene,camera,renderer,overlays,lines,surfaceGroup};
-}
-try { main(); } catch(error) { element("error").textContent=`3D viewer unavailable: ${error.message}`; }
+  // Visible error when the module (or its library) does not start.
+  (function () {
+    var status = document.getElementById("status");
+    function fail(message) { if (!status.classList.contains("gone")) { status.textContent = message; status.className = "err"; } }
+    window.addEventListener("error", function (e) { fail("3D viewer could not start: " + (e.message || "script error")); });
+    setTimeout(function () {
+      if (!window.__viewerStarted) fail("The 3D library (Three.js) did not load. In 'cdn' mode this file needs internet access; regenerate it with view3d.library: inline for offline use.");
+    }, 20000);
+  })();
 </script>
+<script type="module">
+__VIEWER_JS__
+</script>
+</body>
 </html>
