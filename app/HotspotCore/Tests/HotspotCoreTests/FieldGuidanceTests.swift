@@ -261,6 +261,31 @@ final class SiteGPSProximityTests: XCTestCase {
         XCTAssertNil(SiteGPSProximity.farDistance(site: site, fix: UTM33(easting: .nan, northing: 0), accuracy: 10, age: 0))
     }
 
+    func testDistantGroundPointsWarnEvenWithANearOrigin() {
+        // The origin is 1.5 km away, but the only ground point (the one a user would aim at) is 2.1 km away.
+        let point = ControlPoint(id: "A", utm: UTM33(easting: origin.easting + 600, northing: origin.northing),
+                                 sigma: 0.05, kind: .ground)
+        let target = ControlPoint(id: "T", utm: UTM33(easting: origin.easting - 5000, northing: origin.northing),
+                                  sigma: 1, kind: .distantTarget)
+        let site = SitePackage(origin: origin, controlPoints: [point, target])
+        let fix = UTM33(easting: origin.easting - 1500, northing: origin.northing)
+        XCTAssertEqual(SiteGPSProximity.farDistance(site: site, fix: fix, accuracy: 5, age: 0), 2100)
+        XCTAssertEqual(SiteGPSProximity.isFar(site: site, fix: fix, accuracy: 5, age: 0), true)
+        // Standing next to the point is fine, and distant targets never count as the nearest ground point.
+        let near = UTM33(easting: origin.easting + 500, northing: origin.northing)
+        XCTAssertEqual(SiteGPSProximity.isFar(site: site, fix: near, accuracy: 5, age: 0), false)
+        XCTAssertNil(SiteGPSProximity.farDistance(site: site, fix: near, accuracy: 5, age: 0))
+    }
+
+    func testUndecidableFixKeepsTheLastVerdict() {
+        let site = SitePackage(origin: origin)
+        let far = UTM33(easting: origin.easting + 3000, northing: origin.northing)
+        XCTAssertNil(SiteGPSProximity.isFar(site: site, fix: far, accuracy: 5, age: 10))
+        XCTAssertNil(SiteGPSProximity.isFar(site: site, fix: far, accuracy: 80, age: 0))
+        XCTAssertNil(SiteGPSProximity.isFar(site: site, fix: nil, accuracy: 5, age: 0))
+        XCTAssertEqual(SiteGPSProximity.isFar(site: site, fix: far, accuracy: 5, age: 0), true)
+    }
+
     func testDistanceUsesBothAxesAndRelocatedOrigin() {
         let fix = UTM33(easting: origin.easting + 3000, northing: origin.northing + 4000)
         XCTAssertEqual(SiteGPSProximity.farDistance(site: SitePackage(origin: origin), fix: fix, accuracy: 10, age: 0), 5000)
