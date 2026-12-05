@@ -38,9 +38,10 @@ Tělo issue začíná skrytou značkou `<!-- agent-task v1 -->` a obsahuje oddí
 2. Převezmi úkol: přidej štítek `agent-task-claimed` a napiš komentář `Beru.` s názvem větve. Jiný agent pak úkol nebere.
 3. Pracuj podle `AGENTS.md`: větev z aktuálního `origin/main`, hned draft PR do `main` s `Closes #<číslo>` v popisu, malé commity, průběžný push. Dodrž oddíl **Kolize**.
 4. Ověř změnu kontrolami z `AGENTS.md` (`ruff check .`, `ruff format --check .`, `python -m pytest`, u `app/` Swift testy a sestavení, pokud je máš k dispozici). Co nešlo spustit, napiš do PR.
-5. Po dokončení napiš do issue komentář s odkazem na PR, poslední SHA a stavem CI. Štítek `agent-task-claimed` nech. PR nech jako draft, nemerguj a neoznačuj ho jako připravený. Merge a nasazení do iPadu řeší koordinátor.
-6. Když potřebuješ rozhodnutí, napiš do issue komentář začínající `Otázka:`, přidej `agent-task-blocked` a mezitím vezmi jiný úkol. Po odpovědi koordinátor štítek odebere.
-7. Nezvládnutý úkol vrať: odeber `agent-task-claimed`, do komentáře napiš proč a co je hotové.
+5. Před nahlášením si vyžádej review od Greptile: do PR napiš komentář `@greptileai review` a počkej na jeho souhrn. Nálezy P0 a P1 oprav, u P2 oprav nebo v PR stručně zdůvodni, proč ne. Po větších opravách review vyžádej znovu.
+6. Po dokončení napiš do issue komentář s odkazem na PR, poslední SHA, stavem CI a výsledkem Greptile review. Štítek `agent-task-claimed` nech. PR nech jako draft, nemerguj a neoznačuj ho jako připravený. Merge a nasazení do iPadu řeší koordinátor.
+7. Když potřebuješ rozhodnutí, napiš do issue komentář začínající `Otázka:`, přidej `agent-task-blocked` a mezitím vezmi jiný úkol. Po odpovědi koordinátor štítek odebere.
+8. Nezvládnutý úkol vrať: odeber `agent-task-claimed`, do komentáře napiš proč a co je hotové.
 
 Souběžně můžeš řešit víc nezávislých úkolů, vždy jedna větev a jeden draft PR na úkol.
 
