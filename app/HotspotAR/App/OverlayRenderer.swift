@@ -38,6 +38,8 @@ final class OverlayRenderer {
 
     struct Marker {
         let id: String
+        /// Human label drawn above the marker ("Survey mark A"); `id` stays the key.
+        let label: String
         let map: EN
     }
 
@@ -235,7 +237,7 @@ final class OverlayRenderer {
             base.position = SIMD3(0, 0.005, 0)
             holder.addChild(pole)
             holder.addChild(base)
-            let label = ModelEntity(mesh: .generateText(marker.id, extrusionDepth: 0.002, font: .boldSystemFont(ofSize: 0.12)),
+            let label = ModelEntity(mesh: .generateText(marker.label, extrusionDepth: 0.002, font: .boldSystemFont(ofSize: 0.12)),
                                     materials: [UnlitMaterial(color: .white)])
             label.position = SIMD3(0.06, 0.95, 0)
             label.components.set(BillboardComponent())
