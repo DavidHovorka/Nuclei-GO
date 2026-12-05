@@ -10,12 +10,17 @@ public struct DriftGuidance: Sendable {
     private var lastTimestamp = -Double.infinity
     private var hadNormalTracking = false
     private var trackingWasLost = false
+    // Live poses arrive at about 10 Hz. Allow brief stalls and handheld motion, but do not bridge
+    // missing callbacks or count an implausibly fast relocalization as walked distance.
+    private static let maximumPoseInterval = 1.0
+    private static let maximumObservedSpeed = 5.0
 
     public init() {}
 
     public mutating func observe(position: ARPlanar, timestamp: Double, trackingNormal: Bool) {
         guard timestamp.isFinite, timestamp > lastTimestamp,
               position.x.isFinite, position.y.isFinite else { return }
+        let elapsed = timestamp - lastTimestamp
         lastTimestamp = timestamp
         guard trackingNormal else {
             trackingUnavailable()
@@ -24,9 +29,12 @@ public struct DriftGuidance: Sendable {
         if trackingWasLost { recoveredTracking = true }
         if let previousPosition {
             let distance = hypot(position.x - previousPosition.x, position.y - previousPosition.y)
-            if distance.isFinite {
+            if elapsed <= Self.maximumPoseInterval, distance.isFinite,
+               distance <= Self.maximumObservedSpeed * elapsed {
                 cumulativeDistance += distance
                 distanceSinceControl += distance
+            } else {
+                recoveredTracking = true
             }
         }
         previousPosition = position
