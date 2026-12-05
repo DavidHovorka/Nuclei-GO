@@ -106,6 +106,10 @@ struct FieldView: View {
                         .lineLimit(2).minimumScaleFactor(0.75)
                 }
             }
+            if model.mediaCaptureEnabled && !model.replayLoaded {
+                Label("Ukládám snímky a klipy do iPadu", systemImage: "record.circle")
+                    .font(.caption.weight(.semibold)).foregroundStyle(.red)
+            }
             Text("Prototyp. Bezpečnost ověř dozimetrem.")
                 .font(.caption)
         }
@@ -225,6 +229,10 @@ struct FieldView: View {
     private var setup: some View {
         DisclosureGroup(isExpanded: $showingSettings) {
             imports
+            Toggle("Záznam snímků a klipů", isOn: $model.mediaCaptureEnabled)
+            Text("Pro terénní test. Ukládá obraz kamery a krátké klipy obrazovky jen do iPadu; může zachytit kolemjdoucí.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
             if model.groundPoints.count >= 2 {
                 // Field test away from the surveyed site: move the whole site so the first ground point is here.
                 Button("Přesunout lokalitu sem") {

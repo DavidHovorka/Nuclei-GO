@@ -119,6 +119,20 @@ final class FieldModel: ObservableObject {
     private var captureDepthDiagnostics: [String: String] {
         CaptureDepthPreference.diagnosticFields(enabled: captureDepthEnabled, supported: Self.captureDepthSupported)
     }
+    /// Field media capture (screenshots and short screen clips). Off by default: the camera may show passers-by.
+    @Published var mediaCaptureEnabled = FieldMediaCapture.isEnabled {
+        didSet {
+            guard mediaCaptureEnabled != oldValue else { return }
+            UserDefaults.standard.set(mediaCaptureEnabled, forKey: FieldMediaCapture.enabledKey)
+            FieldDiagnostics.log.record("media_capture_setting", ["enabled": String(mediaCaptureEnabled)])
+            // The camera view shows a recording indicator while this is on (see `FieldView.status`).
+            if mediaCaptureEnabled {
+                if isActive && !replayLoaded { FieldMediaCapture.shared.start() }
+            } else {
+                FieldMediaCapture.shared.stop()
+            }
+        }
+    }
     @Published var opacity = 0.65
     @Published var selectedPoint = "" {
         didSet {
@@ -251,6 +265,7 @@ final class FieldModel: ObservableObject {
 
     init() {
         FieldDiagnostics.startRun("app_launch", extra: captureDepthDiagnostics)
+        FieldMediaCapture.shared.attach(camera.view)
         FieldDiagnostics.log.record("status", ["text": status])
         NotificationCenter.default.publisher(for: ProcessInfo.thermalStateDidChangeNotification)
             .receive(on: DispatchQueue.main)
@@ -372,6 +387,7 @@ final class FieldModel: ObservableObject {
         camera.start(reset: needsReset)
         needsReset = false
         location.start()
+        FieldMediaCapture.shared.start()
     }
 
     func deactivate() {
@@ -385,6 +401,7 @@ final class FieldModel: ObservableObject {
         calibrationTask?.cancel()
         camera.pause()
         location.stop()
+        FieldMediaCapture.shared.stop()
         stopRecording()
         FieldDiagnostics.log.record("app_inactive")
         FieldDiagnostics.log.flush()
@@ -886,6 +903,8 @@ final class FieldModel: ObservableObject {
         needsReset = false
         location.stop()
         location.start()
+        // Leaving a replay resumes live media capture if it was enabled meanwhile; `start()` ignores repeats.
+        if isActive { FieldMediaCapture.shared.start() }
         status = "New run started. Import this run's layers and calibrate again. Previous recordings are saved."
     }
 
@@ -1341,6 +1360,7 @@ final class FieldModel: ObservableObject {
 
     /// Which nuclide layers were loaded and drawn, without coordinates.
     private func logNuclideLayers(_ layers: [DoseLayer]) {
+        logWalls()
         let legend: [NuclideLayers.LegendEntry] = NuclideLayers.legend(layers)
         guard !legend.isEmpty else { return }
         for entry in legend {
@@ -1355,7 +1375,6 @@ final class FieldModel: ObservableObject {
         }
         let labels: Int = NuclideLayers.labels(layers).count
         FieldDiagnostics.log.record("nuclide_layers", ["nuclides": String(legend.count), "labels": String(labels)])
-        logWalls()
     }
 
     /// Wall count, segments and vertices after a load or level change, without coordinates.
@@ -1402,11 +1421,12 @@ final class FieldModel: ObservableObject {
         let inside: Set<String> = active
             ? BoundaryWalls.containing(user, plans: plans, visible: visible, previous: insideWalls)
             : []
+        let nextWarning = BoundaryWalls.insideText(inside, plans: plans)
+        if wallWarning != nextWarning { wallWarning = nextWarning }
         guard inside != insideWalls else { return }
         let entered: [String] = plans.filter { inside.contains($0.key) && !insideWalls.contains($0.key) }.map(\.title)
         let left: [String] = plans.filter { !inside.contains($0.key) && insideWalls.contains($0.key) }.map(\.title)
         insideWalls = inside
-        wallWarning = BoundaryWalls.insideText(inside, plans: plans)
         FieldDiagnostics.log.record("nuclide_wall_inside", [
             "entered": entered.joined(separator: ","), "left": left.joined(separator: ","),
             "inside_count": String(inside.count), "reason": active ? "position" : "overlay_hidden"])
@@ -1505,6 +1525,7 @@ final class FieldModel: ObservableObject {
         replayTask?.cancel()
         camera.pause()
         location.stop()
+        FieldMediaCapture.shared.stop()
         replayLoaded = true
         replaying = true
         hideOverlay()
