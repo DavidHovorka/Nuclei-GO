@@ -39,7 +39,8 @@ For each nuclide (whatever its verdict, so a missed detection never means a miss
    of the verdict (:func:`hotspots.verdicts.spectral_test` at its strongest node): the summed spectrum around it
    minus the cold background must show the nuclide's photopeaks at ``spectra.detection_z``. An island without
    them is cross-talk of another nuclide (window maps cannot tell a peak from a curved continuum, e.g. the Co-57
-   window around a Co-60 source ten times stronger than the provided one) and is lowered like a noise island.
+   window around a Co-60 source ten times stronger than the provided one) and is lowered like a noise island. Up
+   to five local maxima per island are tested, so a real source sharing an island with such a residual survives.
 8. Filled contour polygons (``z >= level``) come from :func:`hotspots.isolines.filled_polygons` and are written
    as RFC 7946 GeoJSON in WGS 84 with property ``level_cps``.
 """
@@ -53,7 +54,7 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
-from scipy.ndimage import label
+from scipy.ndimage import label, maximum_filter
 
 from .colors import ColorScale, level_scale
 from .config import Config, NuclideConfig
@@ -220,26 +221,42 @@ def remove_islands(
 
 
 MAX_CONFIRMED_ISLANDS = 50  # islands checked spectrally, strongest first; weaker ones are dropped
+MAX_PEAKS_PER_ISLAND = 5  # local maxima tested per island; one confirmed maximum keeps the island
 
 
 def confirm_islands(
-    values: np.ndarray, level: float, confirm: Callable[[tuple[int, int]], float], min_z: float
+    values: np.ndarray,
+    level: float,
+    confirm: Callable[[tuple[int, int]], float],
+    min_z: float,
+    radius_px: tuple[int, int] = (2, 2),
 ) -> tuple[np.ndarray, int]:
-    """Lower every island of ``values >= level`` whose strongest node fails the spectral test ``confirm``."""
+    """Lower every island of ``values >= level`` none of whose local maxima passes the spectral test ``confirm``.
+
+    Up to ``MAX_PEAKS_PER_ISLAND`` local maxima (strongest first, at least ``radius_px`` apart) are tested per
+    island, because a real source can share an island with a stripping residual next to a strong source, whose
+    higher maximum fails the test.
+    """
     above = np.nan_to_num(values, nan=-np.inf) >= level
     labels, count = label(above, structure=np.ones((3, 3), dtype=int))
     if not count:
         return values, 0
     filled = np.where(above, values, -np.inf)
-    peaks = []
-    for island in range(1, count + 1):
-        flat = int(np.argmax(np.where(labels == island, filled, -np.inf)))
-        peaks.append((float(filled.flat[flat]), island, np.unravel_index(flat, values.shape)))
-    peaks.sort(key=lambda item: -item[0])
-    drop = [island for rank, (_, island, node) in enumerate(peaks) if rank >= MAX_CONFIRMED_ISLANDS]
-    for _, island, node in peaks[:MAX_CONFIRMED_ISLANDS]:
-        z = confirm((int(node[0]), int(node[1])))
-        if not (math.isfinite(z) and z >= min_z):
+    size = (2 * radius_px[0] + 1, 2 * radius_px[1] + 1)
+    local = above & (filled == maximum_filter(filled, size=size, mode="constant", cval=-np.inf))
+    rows, cols = np.nonzero(local)
+    order = np.argsort(-filled[rows, cols], kind="stable")
+    peaks: dict[int, list[tuple[int, int]]] = {}
+    for i in order:
+        island = int(labels[rows[i], cols[i]])
+        if len(peaks.setdefault(island, [])) < MAX_PEAKS_PER_ISLAND:
+            peaks[island].append((int(rows[i]), int(cols[i])))
+    strongest = sorted(peaks, key=lambda island: -filled[peaks[island][0]])
+    drop = [island for island in range(1, count + 1) if island not in peaks]
+    drop += strongest[MAX_CONFIRMED_ISLANDS:]
+    for island in strongest[:MAX_CONFIRMED_ISLANDS]:
+        zs = [confirm(node) for node in peaks[island]]
+        if not any(math.isfinite(z) and z >= min_z for z in zs):
             drop.append(island)
     if not drop:
         return values, 0
@@ -283,7 +300,9 @@ def compute_nuclide_map(
             excess, sd, levels[0], config.maps.min_polygon_area_m2, min_sigma, grid.step_m
         )
     if levels and confirm is not None and config.maps.confirm_islands:
-        contoured, unconfirmed = confirm_islands(contoured, levels[0], confirm, config.spectra.detection_z)
+        east, north = grid.step_m
+        radius = (max(1, math.ceil(2 * sigma_m / north)), max(1, math.ceil(2 * sigma_m / east)))
+        contoured, unconfirmed = confirm_islands(contoured, levels[0], confirm, config.spectra.detection_z, radius)
         islands += unconfirmed
     results = compute_isolines(grid.easting, grid.northing, contoured, tuple(levels))
     return NuclideMap(
