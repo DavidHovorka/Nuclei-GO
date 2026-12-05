@@ -4,7 +4,7 @@ Verdikt o přítomnosti každého kandidátního radionuklidu z konfigurace. Sou
 
 Data: 10201 měřicích bodů × 180 s, celkem 510 h měření; mřížka 101 × 101 bodů s krokem 1 m. Počty v kanálech jsou násobky 6, nejistoty proto počítáme s rozptylem 6 × N.
 
-| Radionuklid | Verdikt | Rozhodnutí | Skóre | Mapa (σ) | Spektrum (σ) | Místo nejsilnějšího signálu (E, N) | Čistá četnost |
+| Radionuklid | Verdikt | Rozhodnutí | Skóre | Mapa (σ) | Spektrum (σ) | Místo nejvýznamnějšího signálu (E, N) | Čistá četnost |
 | --- | --- | --- | ---: | ---: | ---: | --- | ---: |
 | Cs-137 | **přítomen** | automaticky | 264 | 1863 | 264 | 458164, 5549515 | 3601 cps |
 | Co-60 | **přítomen** | automaticky | 60,5 | 60,5 | 67,9 | 458178, 5549534 | 9,24 cps |

@@ -48,6 +48,7 @@ ANOMALY_RING_M = 3.0  # the dose maximum is compared with the nodes at about thi
 ANOMALY_DOSE_RATIO = 3.0  # dose falling by this factor within the ring while ...
 ANOMALY_CPS_CHANGE = 0.2  # ... the total count rate changes by less than this fraction ...
 ANOMALY_MAX_NET_RATIO = 1.8  # ... and the strongest nuclide's net rate does not peak by at least this factor
+ANOMALY_MIN_NET_CPS = 1.0  # (a net rate at or below this many cps at the maximum is too weak to explain it)
 
 # Categorical colours in fixed order (validated palette of the dataviz guidelines), one per configured nuclide.
 PALETTE = ("#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2", "#ec4647")
@@ -477,7 +478,7 @@ def dose_anomaly(
     dose_ratio = dose_max / dose_ring if (dose_max > 0 and dose_ring > 0) else math.nan
     cps_change = abs(cps_max / cps_ring - 1) if cps_ring > 0 else math.nan
     net_ratio = net_max / net_ring if (net_max > 0 and net_ring > 0) else math.nan
-    spectral_peak = net_max > 1.0 and (net_ring <= 0 or net_ratio >= ANOMALY_MAX_NET_RATIO)
+    spectral_peak = net_max > ANOMALY_MIN_NET_CPS and (net_ring <= 0 or net_ratio >= ANOMALY_MAX_NET_RATIO)
     anomalous = bool(
         math.isfinite(dose_ratio)
         and math.isfinite(cps_change)
@@ -728,5 +729,13 @@ def nuclides_markdown(
             "net_max": _fmt(anomaly["net_cps_max"], 1),
             "net_ring": _fmt(anomaly["net_cps_ring"], 1),
         }
+        # Why the spectra do not explain the maximum: no nuclide to compare, a weak signal, or a broad one.
+        if anomaly["strongest_nuclide"] is None:
+            signal = t["anomaly_signal_none"]
+        elif anomaly["net_cps_max"] <= ANOMALY_MIN_NET_CPS:
+            signal = t["anomaly_signal_weak"]
+        else:
+            signal = t["anomaly_signal_broad"]
+        values["signal"] = signal.format(**values)
         out.append((t["anomaly"] if anomaly["anomalous"] else t["no_anomaly"]).format(**values))
     return "\n".join(out) + "\n"
