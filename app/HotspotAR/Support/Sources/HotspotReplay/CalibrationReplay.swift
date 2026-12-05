@@ -158,6 +158,10 @@ private struct Replayer {
             ignored += 1
             return
         }
+        if case let .removeBearing(_, id) = record, options.checkPointIDs.contains(id) {
+            ignored += 1
+            return
+        }
         if case let .sensor(.controlTap(_, id, x, _, z, range, captureSigma)) = record {
             let tap = ARPlanar(arX: x, arZ: z)
             if options.checkPointIDs.contains(id) {
@@ -222,6 +226,7 @@ private struct Replayer {
         case .gps: sample(time: time, event: "gps")
         case .heading: sample(time: time, event: "heading")
         case .bearing: sample(time: time, event: "bearing")
+        case .bearingRemoved: sample(time: time, event: "bearingRemoved")
         case .yaw: sample(time: time, event: "yaw")
         case .controlPoint: sample(time: time, event: "controlPoint")
         case .checkPoint: sample(time: time, event: "checkPoint")

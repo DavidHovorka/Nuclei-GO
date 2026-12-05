@@ -18,19 +18,23 @@ struct ControlPointCard: View {
     let recommended: Bool
     let selected: Bool
     let origin: ControlPointOrigin
-    let bearing: Bool
+    /// From here a bearing suits this point better than a ground sample (a hint only, both actions stay).
+    let suggestBearing: Bool
     let sighted: Bool
     let coarseBearing: Bool
     let sampling: Bool
     let sampleDisabled: Bool
     let excludeDisabled: Bool
     let undoDisabled: Bool
+    let bearingDisabled: Bool
     let sample: () -> Void
     let exclude: () -> Void
     let undo: () -> Void
+    let sightBearing: () -> Void
+    let undoBearing: () -> Void
     @State private var image: UIImage?
 
-    private var actionTitle: String { checkPoint ? "Ověřit" : bearing ? "Zamiř" : "Zaměřit" }
+    private var actionTitle: String { checkPoint ? "Ověřit" : "Zaměřit" }
 
     private func verificationLine(_ value: CheckPointVerification) -> String {
         let locale = Locale(identifier: "cs_CZ")
@@ -74,7 +78,10 @@ struct ControlPointCard: View {
                     } else if origin == .openStreetMap {
                         Text("Ověř bod v terénu").font(.caption).foregroundStyle(.orange)
                     }
-                    if residual == nil, let distance, distance > GroundSampling.recommendedRange, !bearing {
+                    if residual == nil, !sighted, !checkPoint, suggestBearing {
+                        Text(PointCaptureMode.bearingHint)
+                            .font(.caption.weight(.semibold)).foregroundStyle(.orange)
+                    } else if residual == nil, let distance, distance > GroundSampling.recommendedRange {
                         Label("Blízké měření země", systemImage: "figure.walk")
                             .font(.caption.weight(.semibold)).foregroundStyle(.orange)
                     }
@@ -83,13 +90,15 @@ struct ControlPointCard: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             if let residual {
-                Label(residual.excluded ? "Vynechán" : residual.needsRedo ? "Zaměř znovu" : residual.suspicious ? "Ověř zaměření" : "Zaměřeno", systemImage: residual.excluded ? "minus.circle" : residual.suspicious ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
+                Label(residual.excluded ? "Vynechán" : residual.needsRedo ? "Zaměř znovu" : residual.suspicious ? "Ověř zaměření" : "Zaměřeno (poloha)", systemImage: residual.excluded ? "minus.circle" : residual.suspicious ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
                     .font(.caption)
                     .foregroundStyle(residual.excluded ? Color.secondary : residual.suspicious ? Color.orange : Color.green)
             }
-            if sighted {
+            // A ground sample replaces a bearing of the same point, so a card never shows both states.
+            if sighted && residual == nil {
                 Label(coarseBearing ? "Uložen hrubý směr" : "Směr uložen", systemImage: "scope")
                     .font(.caption).foregroundStyle(coarseBearing ? Color.orange : Color.green)
+                Text("Zaměřit uloží polohu místo směru.").font(.caption).foregroundStyle(.secondary)
             }
             if checkPoint {
                 if !verificationAllowed {
@@ -103,7 +112,21 @@ struct ControlPointCard: View {
                 Button(sampling ? "Měřím…" : actionTitle) { sample() }
                     .buttonStyle(.borderedProminent)
                     .disabled(sampleDisabled)
-                    .accessibilityLabel("\(actionTitle) \(name)")
+                    .accessibilityLabel(checkPoint ? "Ověřit \(name)" : "Zaměřit polohu \(name)")
+                // A check point stays independent of the fit, so it never takes a bearing.
+                if residual == nil, !checkPoint {
+                    if sighted {
+                        Button("Vrátit směr") { undoBearing() }
+                            .buttonStyle(.bordered)
+                            .disabled(bearingDisabled)
+                            .accessibilityLabel("Vrátit uložený směr \(name)")
+                    } else {
+                        Button("Zamiř směr") { sightBearing() }
+                            .buttonStyle(.bordered)
+                            .disabled(bearingDisabled)
+                            .accessibilityLabel("Zamiř směr na \(name)")
+                    }
+                }
                 if let residual, !residual.excluded {
                     Button(role: .destructive) { exclude() } label: { Image(systemName: "minus.circle") }
                         .buttonStyle(.bordered)
