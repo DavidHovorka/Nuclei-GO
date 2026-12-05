@@ -653,9 +653,11 @@ final class FieldModel: ObservableObject {
         guard let site else { return }
         let now = ProcessInfo.processInfo.systemUptime
         var fix = replayLoaded ? nil : lastFix
-        // Once calibrated, the filter knows the user position better than raw GPS, so distances to the points
-        // (and the "walk to the point" guidance) use it instead.
-        if !replayLoaded, filter.isInitialized, let pose, tracking == "normal", filter.sigmaPos.isFinite,
+        // Once calibrated by ground points, the filter knows the user position better than raw GPS, so distances
+        // to the points (and the "walk to the point" guidance) use it instead. An uncalibrated filter only echoes
+        // GPS: repeated weak fixes shrink its sigma without making it right, so it must not upgrade the quality
+        // that decides between ground capture and bearings.
+        if !replayLoaded, filter.isControlPointCalibrated, let pose, tracking == "normal", filter.sigmaPos.isFinite,
            filter.sigmaPos < (fix?.accuracy ?? .infinity) {
             let user = filter.alignment.toMap(ARPlanar(arX: Double(pose.position.x), arZ: Double(pose.position.z)))
             fix = (frame.utm(user), max(1, filter.sigmaPos), now)
