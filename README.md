@@ -93,6 +93,22 @@ Pipeline čte poskytnutý dataset přímo z archivu `assignments/4/Dataset.zip`,
 
 Parametrem `--steps` lze spustit jen vybrané kroky (`overview`, `isolines`, `spectra`, `maps`, `view3d`, `export`), například `python -m hotspots --steps spectra maps`. Vybrané kroky se spustí vždy v uvedeném pořadí pipeline a každý jen jednou. Výchozí běh zahrnuje i `view3d`; samotný `export` jej nespouští, aby implicitně nestahoval mapy. Manifest odkazuje na 3D výstupy pouze tehdy, když `view3d` proběhl ve stejném běhu.
 
+### Notebook
+
+Praktický průchod úrovněmi 0 až 3 nabízí [analytický notebook](notebooks/analysis_walkthrough.ipynb).
+V aktivovaném prostředí s Pythonem 3.12 nebo novějším spusťte z kořene repozitáře:
+
+```bash
+pip install -r requirements-notebook.txt
+python -m jupyterlab notebooks/analysis_walkthrough.ipynb
+```
+
+Zvolte **Run → Run All Cells**. Notebook používá balíček `hotspots`, čte `config.yaml`
+a poskytnutý archiv, po instalaci běží offline bez mapových podkladů. Parametry
+`CONFIG_PATH` a `OUTPUT_DIR` jsou nahoře; výchozí výstup je nová dočasná složka,
+nikoli `results/` ani `assignments/`. Před uložením pro commit vymažte výstupy buněk
+a počítadla spuštění přes **Kernel → Restart Kernel and Clear Outputs of All Cells**.
+
 ### 3D stolní prohlížeč (úroveň 4)
 
 ```bash
