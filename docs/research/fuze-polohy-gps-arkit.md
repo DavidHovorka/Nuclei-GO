@@ -1,6 +1,6 @@
 # Průběžné zpřesňování polohy: GPS, ARKit, kompas a kontrolní body
 
-Tento dokument přebírá návrh a experimenty z větve `docs/gps-fusion-strategy` a porovnává je s implementací [`HotspotCore`](../../app/HotspotCore/README.md) a [`HotspotAR`](../../app/HotspotAR/README.md). Doplňuje [rešerši kalibrace z okraje](README.md). Přesná API, znaménka a výchozí konstanty popisuje dokumentace jádra.
+Tento dokument přebírá návrh a experimenty z větve `docs/gps-fusion-strategy` a porovnává je s implementací [`HotspotCore`](../../app/HotspotCore/README.md) a [Nuclei GO](../../app/HotspotAR/README.md). Doplňuje [rešerši kalibrace z okraje](README.md). Přesná API, znaménka a výchozí konstanty popisuje dokumentace jádra.
 
 **Simulace není měření iPadu.** Její parametry GPS, kompasu, driftu a dostupnosti zdí jsou předpoklady. Skripty mají vlastní Python filtr, který se liší od Swift implementace. Jejich výsledky neověřují přesnost aplikace, pořadí metod na skutečném zařízení ani spolehlivost zobrazené rezervy. Původní tabulky s odhady přesnosti sem nejsou přeneseny jako výsledky aktuální aplikace.
 

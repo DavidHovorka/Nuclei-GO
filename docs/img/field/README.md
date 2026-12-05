@@ -1,6 +1,6 @@
 # Snímky z terénního testu u NTK (5. 12. 2026)
 
-Snímky pořídila aplikace HotspotAR na iPadu Pro při terénním testu na předprostoru Národní technické knihovny v Praze-Dejvicích (funkce záznamu snímků a klipů, viz #75). Radiační data jsou **syntetická** (vymyšlená, viz [docs/ntk-test.md](../../ntk-test.md)), kontrolní body jsou skutečné body ČÚZK. Na místě žádné zdroje záření nejsou.
+Snímky pořídila aplikace Nuclei GO na iPadu Pro při terénním testu na předprostoru Národní technické knihovny v Praze-Dejvicích (funkce záznamu snímků a klipů, viz #75). Radiační data jsou **syntetická** (vymyšlená, viz [docs/ntk-test.md](../../ntk-test.md)), kontrolní body jsou skutečné body ČÚZK. Na místě žádné zdroje záření nejsou.
 
 Obrázky jsou zmenšené na 1600 px, bez metadat. Stín testera na snímku kontrolního bodu je rozmazaný.
 

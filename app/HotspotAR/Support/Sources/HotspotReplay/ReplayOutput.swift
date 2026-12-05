@@ -138,7 +138,7 @@ public struct ReplayCommand: Equatable, Sendable {
         Usage: hotspot-replay <sensors.jsonl> [--check <pointId>]... [--interval <seconds>]
                               [--csv <directory>] [--json <file|->]
 
-        Replays a HotspotAR sensor recording through the app's alignment filter and prints the
+        Replays a Nuclei GO sensor recording through the app's alignment filter and prints the
         control point accuracy table. --check withholds a ground point from the filter and measures
         its error as an independent check point. --csv writes timeseries.csv and control-points.csv,
         --json writes the full report (use - for standard output). --interval thins pose rows of

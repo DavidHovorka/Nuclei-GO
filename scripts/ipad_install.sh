@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build HotspotAR from a git ref (default origin/main) in a clean worktree and install it on a connected iPad.
+# Build Nuclei GO from a git ref (default origin/main) in a clean worktree and install it on a connected iPad.
 # Usage: scripts/ipad_install.sh [git-ref] [--with-results]
 # Needs Xcode, a paired iPad and HOTSPOT_TEAM (Apple development team ID), e.g. in the ignored file .ipad-install.env:
 #   HOTSPOT_TEAM=ABCDE12345
@@ -46,4 +46,4 @@ if [ "$with_results" = 1 ]; then
   echo "Copied results to Documents/results-$commit"
 fi
 xcrun devicectl device process launch --terminate-existing --device "$HOTSPOT_DEVICE" "$bundle" >/dev/null
-echo "Installed and launched HotspotAR $commit"
+echo "Installed and launched Nuclei GO $commit"
