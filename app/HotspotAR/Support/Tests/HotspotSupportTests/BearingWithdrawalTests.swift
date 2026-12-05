@@ -176,3 +176,29 @@ private func expectSameFilter(_ left: FieldAlignmentSession, _ right: FieldAlign
     #expect(session.lastReplacedBearingID == nil)
     #expect(session.acceptedPointIDs.isEmpty)
 }
+
+@Test func withdrawalAfterWalkingAwayAndBackKeepsTheWalkUncertainty() {
+    // Ground fit, then a bearing, a 20 m walk out and back, and the bearing is withdrawn at the start again.
+    func calibrated() -> FieldAlignmentSession {
+        var session = initializedSession()
+        session.apply(.sensor(.controlTap(t: 1, pointId: "mark", x: 0, y: 0, z: -20)))
+        session.apply(.sensor(.controlTap(t: 1, pointId: "corner", x: -25, y: 0, z: -5)))
+        return session
+    }
+    var session = calibrated()
+    #expect(session.filter.isControlPointCalibrated)
+    let fitted: Double = session.filter.sigmaPos
+    #expect(session.apply(.bearing(t: 1, pointId: "lamp", azimuthAR: 0)) == .bearing)
+    session.apply(.sensor(.arPose(t: 2, x: 20, y: 1.5, z: 0, yaw: 0, tracking: "normal")))
+    session.apply(.sensor(.arPose(t: 3, x: 0, y: 1.5, z: 0, yaw: 0, tracking: "normal")))
+    #expect(session.apply(.removeBearing(t: 3, pointId: "lamp")) == .bearingRemoved(id: "lamp"))
+    var reference = calibrated()
+    reference.apply(.sensor(.arPose(t: 2, x: 20, y: 1.5, z: 0, yaw: 0, tracking: "normal")))
+    reference.apply(.sensor(.arPose(t: 3, x: 0, y: 1.5, z: 0, yaw: 0, tracking: "normal")))
+    // The walk clearly grows the uncertainty, and the withdrawal keeps that growth. One replayed step instead of
+    // two leaves out only the heading noise of the outward leg turned into position (a few per cent).
+    #expect(reference.filter.sigmaPos > 2 * fitted)
+    #expect(session.filter.sigmaPos > 2 * fitted)
+    #expect(abs(session.filter.sigmaPos - reference.filter.sigmaPos) < 0.05 * reference.filter.sigmaPos)
+    #expect(abs(session.filter.predictedDistance - reference.filter.predictedDistance) < 1e-9)
+}
