@@ -154,10 +154,14 @@ struct OrthophotoMapView: UIViewRepresentable {
                 guard requested || (!centeredOnUser && !userMovedMap) else { return }
                 centeredOnUser = true
                 hasFramed = true
+                FieldDiagnostics.log.record("map_center", ["decision": requested ? "requested_user" : "initial_user",
+                    "latitude": String(position.latitude), "longitude": String(position.longitude)])
                 center(map, on: position, animated: requested || map.window != nil)
             case let .point(position):
                 guard !hasFramed else { return }
                 hasFramed = true
+                FieldDiagnostics.log.record("map_center", ["decision": "selected_point",
+                    "latitude": String(position.latitude), "longitude": String(position.longitude)])
                 center(map, on: position, animated: false)
             case .site:
                 break
@@ -173,7 +177,10 @@ struct OrthophotoMapView: UIViewRepresentable {
         func mapView(_ mapView: MKMapView, regionWillChangeAnimated animated: Bool) {
             // Only a gesture in progress means the user moved the map; programmatic changes leave it alone.
             let gestures = mapView.subviews.first?.gestureRecognizers ?? []
-            if gestures.contains(where: { $0.state == .began || $0.state == .changed }) { userMovedMap = true }
+            if gestures.contains(where: { $0.state == .began || $0.state == .changed }) {
+                if !userMovedMap { FieldDiagnostics.log.record("map_center", ["decision": "user_gesture_disables_auto_center"]) }
+                userMovedMap = true
+            }
         }
 
         private func key(of annotation: any MKAnnotation) -> String? {
@@ -270,6 +277,7 @@ struct OrthophotoMapView: UIViewRepresentable {
             let margin = MKMapPointsPerMeterAtLatitude(first.latitude) * 40
             rect = rect.insetBy(dx: -margin, dy: -margin)
             hasFramed = true
+            FieldDiagnostics.log.record("map_center", ["decision": "site_bounds"])
             map.setVisibleMapRect(rect, edgePadding: UIEdgeInsets(top: 90, left: 40, bottom: 220, right: 40), animated: false)
         }
 
