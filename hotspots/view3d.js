@@ -34,6 +34,7 @@ const unitPretty = u => (u || "").replace(/^uSv/, "µSv").replace(/^u/, "µ");
 const srgb = rgba => new THREE.Color().setRGB(rgba[0] / 255, rgba[1] / 255, rgba[2] / 255, THREE.SRGBColorSpace);
 const cssRGBA = (rgba, a) => `rgba(${rgba[0]},${rgba[1]},${rgba[2]},${a ?? rgba[3] / 255})`;
 const cssRGB = rgba => `rgb(${rgba[0]},${rgba[1]},${rgba[2]})`;
+const inkOn = rgba => ((0.2126 * rgba[0] + 0.7152 * rgba[1] + 0.0722 * rgba[2]) / 255 > 0.55 ? "#101317" : "#ffffff");
 const log10 = Math.log10;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const clamp01 = v => clamp(v, 0, 1);
@@ -248,6 +249,10 @@ async function main() {
   const overlay = new THREE.Mesh(terrainGeo, overlayMat);
   overlay.renderOrder = 2; diorama.add(overlay);
   await Promise.all(quantities.map(async q => { q.tex = q.layer.image ? await loadTex(q.layer.image) : null; }));
+  // Dose bins below the lowest isoline are context, not findings: they stay on the ground map, but faint.
+  const isoFloor = Math.min(...(scene.contours || []).filter(c => (c.grid || "dose") === "dose").map(c => c.level));
+  for (const b of doseQ.bins) b.faint = Number.isFinite(isoFloor) && b.high != null && b.high <= isoFloor;
+  if (doseQ.tex?.image && doseQ.bins.some(b => b.faint)) doseQ.tex = fadeBins(doseQ.tex, doseQ.bins.filter(b => b.faint).map(b => b.rgba));
 
   const strataTex = makeStrataTexture(); strataTex.wrapS = THREE.RepeatWrapping;
   const wallMat = new THREE.MeshStandardMaterial({ map: strataTex, roughness: 0.92, metalness: 0.02, envMapIntensity: 0.25, side: THREE.DoubleSide });
@@ -367,7 +372,7 @@ async function main() {
     uniforms: {
       uLow: { value: new Array(MAXB).fill(0) }, uCol: { value: Array.from({ length: MAXB }, () => new THREE.Color()) }, uN: { value: 1 },
       uLev: { value: new Array(MAXL).fill(1) }, uNL: { value: 0 }, uLogV0: { value: 0 }, uOpacity: { value: 0.8 },
-      uLight: { value: key.position.clone().normalize() }, uGrow: { value: 1 },
+      uLight: { value: key.position.clone().normalize() }, uGrow: { value: 1 }, uFaintBelow: { value: -1e30 }, uFaint: { value: FAINT },
     },
     vertexShader: /* glsl */`
       attribute float aValue; attribute float aEdge;
@@ -380,6 +385,7 @@ async function main() {
     fragmentShader: /* glsl */`
       uniform float uLow[${MAXB}]; uniform vec3 uCol[${MAXB}]; uniform int uN;
       uniform float uLev[${MAXL}]; uniform int uNL; uniform float uLogV0; uniform float uOpacity; uniform vec3 uLight; uniform float uGrow;
+      uniform float uFaintBelow; uniform float uFaint;
       varying float vValue; varying float vEdge; varying vec3 vN; varying vec3 vW;
       vec3 binColor(float v) {
         vec3 c = uCol[0];
@@ -404,6 +410,7 @@ async function main() {
         col = mix(col, vec3(1.0), line * 0.42);
         float a = uOpacity * mix(0.76, 0.94, fres);
         a = max(a, line * 0.85);
+        if (vValue < uFaintBelow) a *= uFaint;
         gl_FragColor = vec4(col, clamp(a, 0.0, 1.0) * fade);
       }`,
   });
@@ -425,6 +432,8 @@ async function main() {
     const u = domeMat.uniforms;
     q.bins.slice(0, MAXB).forEach((b, i) => { u.uLow.value[i] = b.low == null ? -1e30 : b.low; u.uCol.value[i].copy(srgb(b.rgba)); });
     u.uN.value = Math.min(MAXB, q.bins.length);
+    const faintTop = Math.max(...q.bins.filter(b => b.faint).map(b => b.high));
+    u.uFaintBelow.value = Number.isFinite(faintTop) ? faintTop : -1e30;
     let lev = [];
     if (q === doseQ) lev = isoLevels;
     else for (let e = Math.ceil(log10(q.v0 * 1.01)); e <= log10(q.max); e++) lev.push(Math.pow(10, e));
@@ -507,7 +516,7 @@ async function main() {
       const el = document.createElement("div"); el.className = "lbl-peak";
       const nucl = !q.isNuclide && p.nuclides?.length ? `<div class="n">${p.nuclides.map(x => esc(x.name)).join(" + ")}</div>` : "";
       el.style.zIndex = String(50 - n);
-      el.innerHTML = `<div class="lead"></div><div class="dot"></div><div class="box"><div class="v"><span class="ix" style="background:${cssRGB(rgba)}">${p.rank ?? n + 1}</span>${fmt(p.value)}<small>${esc(q.unit)}</small></div>${nucl}</div>`;
+      el.innerHTML = `<div class="lead"></div><div class="dot"></div><div class="box"><div class="v"><span class="ix" style="background:${cssRGB(rgba)};color:${inkOn(rgba)}">${p.rank ?? n + 1}</span>${fmt(p.value)}<small>${esc(q.unit)}</small></div>${nucl}</div>`;
       const o = new CSS2DObject(el); o.position.set(p.x, top, p.z); peakGroup.add(o);
       peakLabels.push({ o, el, lead: el.children[0], box: el.children[2], p, q });
       p.top = top; p.rgba = rgba;
@@ -629,13 +638,15 @@ async function main() {
     $("toggles").appendChild(b);
   }
   const step = survey.step_m || [doseQ.dx, doseQ.dy];
+  const doseMedian = median(doseQ.raw);
+  const limitRef = (scene.thresholds || []).find(t => t.kind === "public_annual_limit" && t.unit === "uSv" && t.value > 0);
+  const limitLabel = limitRef ? `${fmt(limitRef.value / 1000)} mSv` : "";
+  const toLimitH = v => (limitRef && doseQ.unit === "µSv/h" && v > 0 ? limitRef.value / v : null);
+  const duration = h => h == null ? "–" : h < 1 ? `${Math.max(1, Math.round(h * 60))} min` : h < 48 ? `${fmt(h, 2)} h` : `${fmt(h / 24, 2)} days`;
+  const siteName = typeof survey.location_name === "string" && survey.location_name.trim() ? survey.location_name.trim() : "";
   const measured = survey.measured_nodes ?? doseQ.raw.filter(Number.isFinite).length;
   const relief = scene.terrain?.height_range_m;
-  const locEl = $("loc");
-  if (typeof survey.location_name === "string" && survey.location_name.trim()) {
-    locEl.textContent = survey.location_name.trim();
-    locEl.classList.remove("hidden");
-  }
+  $("h1").textContent = siteName || "Radiation landscape";
   const coordsEl = $("coords");
   const centreLonLat = survey.centre_lonlat;
   if (Array.isArray(centreLonLat) && centreLonLat.length === 2 && centreLonLat.every(Number.isFinite)) {
@@ -646,6 +657,14 @@ async function main() {
   $("meta").textContent = `${fmt(sW, 4)} × ${fmt(sD, 4)} m · ${measured.toLocaleString("en-US")} points · ${fmt(step[0])} m grid`;
   $("statv").textContent = fmt(doseQ.max);
   $("statl").innerHTML = `${esc(doseQ.unit)}<br>highest measured ${esc(doseQ.name.toLowerCase())}`;
+  {
+    const rows = [];
+    if (doseMedian > 0 && doseQ.max > doseMedian) rows.push([`${fmt(doseQ.max / doseMedian, 2)}×`, `the survey median of ${fmt(doseMedian)} ${doseQ.unit}`]);
+    const h = toLimitH(doseQ.max);
+    if (h != null) rows.push([duration(h), `at the peak reaches ${limitLabel}, the annual limit for the public`]);
+    $("ctx").innerHTML = rows.map(([v, t]) => `<div><b>${esc(v)}</b><span>${esc(t)}</span></div>`).join("");
+    $("ctx").classList.toggle("hidden", !rows.length);
+  }
   function setTerrainScale(value) {
     const next = scene.terrain?.flat ? 0 : Number(value);
     if (![0, 1].includes(next)) return;
@@ -682,7 +701,7 @@ async function main() {
     const binLabel = b => b.low == null ? `< ${fmt(b.high)}` : b.high == null ? `≥ ${fmt(b.low)}` : `${fmt(b.low)} – ${fmt(b.high)}`;
     const bins = q.bins.slice().reverse().map(b => {
       const reached = b.low == null || q.max >= b.low, hidden = b.rgba[3] === 0;
-      return `<div class="bin${reached && !hidden ? "" : " off"}"><i style="background:${hidden ? "repeating-linear-gradient(45deg,#3a3f48 0 3px,transparent 3px 6px)" : cssRGBA(b.rgba, 1)}"></i><span>${binLabel(b)}</span></div>`;
+      return `<div class="bin${reached && !hidden ? "" : " off"}${b.faint ? " faint" : ""}"><i style="background:${hidden ? "repeating-linear-gradient(45deg,#3a3f48 0 3px,transparent 3px 6px)" : cssRGBA(b.rgba, 1)}"></i><span>${binLabel(b)}</span></div>`;
     }).join("");
     const unitLabel = q.isNuclide ? `net ${q.unit}` : q.unit;
     const note = extraNote ? `<div class="enc">${extraNote}</div>` : "";
@@ -702,7 +721,6 @@ async function main() {
     const terrainMsg = scene.terrain?.flat ? "No elevation model available. Regenerate with a DEM to enable terrain." : "";
     $("terrain-note").textContent = terrainMsg;
     $("terrain-note").classList.toggle("hidden", !terrainMsg);
-    $("h1").textContent = "Radiation landscape";
     terrainMat.map = ui.ortho ? orthoTex : null; terrainMat.color.set(ui.ortho && orthoTex ? 0xffffff : 0x6c7564); terrainMat.needsUpdate = true;
     const enc = q.show3d
       ? ""
@@ -712,9 +730,11 @@ async function main() {
     const pc = $("peaks");
     if (q.peaks.length) {
       pc.style.display = "";
-      pc.innerHTML = `<h2>Hotspots: ${esc(q.isNuclide ? q.name : q.name.toLowerCase())}</h2>` + q.peaks.map((p, n) => {
-        const sub = !q.isNuclide && p.nuclides?.length ? p.nuclides.map(x => `${esc(x.name)} ${fmt(x.excess_cps, 2)} counts/s`).join(" · ") : `E ${p.easting.toFixed(0)} · N ${p.northing.toFixed(0)}`;
-        return `<button class="pk" data-n="${n}"><span class="ix" style="background:${cssRGB(binOf(q, p.value).rgba)}">${p.rank ?? n + 1}</span><span><span class="v">${fmt(p.value)} ${esc(q.unit)}</span><br><span class="s">${sub}</span></span></button>`;
+      const timed = !q.isNuclide && limitRef && doseQ.unit === "µSv/h";
+      pc.innerHTML = `<div class="pk-head"><h2>Hotspots${q.isNuclide ? ` · ${esc(q.name)}` : ""}</h2>${timed ? `<span>to ${esc(limitLabel)}</span>` : ""}</div>` + q.peaks.map((p, n) => {
+        const sub = !q.isNuclide && p.nuclides?.length ? `${p.nuclides.map(x => `${esc(x.name)} ${fmt(x.excess_cps, 2)}`).join(" · ")} cps` : `E ${p.easting.toFixed(0)} · N ${p.northing.toFixed(0)}`;
+        const rgba = binOf(q, p.value).rgba;
+        return `<button class="pk" data-n="${n}"><span class="ix" style="background:${cssRGB(rgba)};color:${inkOn(rgba)}">${p.rank ?? n + 1}</span><span><span class="v">${fmt(p.value)} <small>${esc(q.unit)}</small></span><span class="s">${sub}</span></span>${timed ? `<span class="t">${esc(duration(toLimitH(p.value)))}</span>` : ""}</button>`;
       }).join("") + `<div class="pk-note">Click a hotspot to focus</div>`;
       for (const b of pc.querySelectorAll(".pk")) b.onclick = () => { userActed(); flyToPeak(q.peaks[+b.dataset.n], q); };
     } else pc.style.display = "none";
@@ -722,9 +742,9 @@ async function main() {
 
   // ---------------------------------------------------------------- camera
   const peakC = doseQ.peaks.length ? doseQ.peaks.reduce((a, p) => a.add(new THREE.Vector3(p.x, 0, p.z)), new THREE.Vector3()).divideScalar(doseQ.peaks.length) : new THREE.Vector3(sCx, 0, sCz);
-  const centre = new THREE.Vector3(peakC.x * 0.4, -T * 0.45, peakC.z * 0.4);
+  const centre = new THREE.Vector3(lerp(sCx, peakC.x, 0.5), 0, lerp(sCz, peakC.z, 0.5));
   const presets = {
-    hero: { az: 0.5, el: 0.5, r: 1.9, t: centre },
+    hero: { az: 0.42, el: 0.62, r: 1.5, t: centre },
     top: { az: 0.0, el: 1.3, r: 2.0, t: new THREE.Vector3(0, 0, 0) },
     low: { az: -0.7, el: 0.26, r: 1.45, t: new THREE.Vector3(0, TARGET_H * 0.25, 0) },
     close: { az: -0.7, el: 0.33, r: 0.85, t: new THREE.Vector3(peakC.x, TARGET_H * 0.3, peakC.z) },
@@ -769,7 +789,6 @@ async function main() {
   // ---------------------------------------------------------------- story
   const detected = nuclideQs.filter(q => q.present), absent = nuclideQs.filter(q => !q.present);
   const reachedC = isoContours.filter(c => c.reached && c.rings?.length), unreachedC = isoContours.filter(c => !c.reached || !c.rings?.length);
-  const doseMedian = median(doseQ.raw);
   const background = (scene.thresholds || []).find(t => t.kind === "background");
   const peaks = doseQ.peaks;
   const attributionText = () => {
@@ -779,6 +798,12 @@ async function main() {
     return [...groups].map(([k, ranks]) => `hotspot${ranks.length > 1 ? "s" : ""} ${list(ranks.map(String))}: ${k}`).join("; ");
   };
   const unitD = doseQ.unit;
+  function overviewBody() {
+    const h = peaks.length ? toLimitH(peaks[0].value) : null;
+    if (h == null) return "All layers aligned on true-scale terrain. Switch to Explore to inspect individual maps.";
+    const rest = peaks.slice(1).map(p => duration(toLimitH(p.value)));
+    return `Standing at hotspot 1 for ${duration(h)} gives ${limitLabel}, the annual dose limit for the public${rest.length ? `; at ${rest.length > 1 ? "hotspots" : "hotspot"} ${list(peaks.slice(1).map(p => String(p.rank)))} it takes ${list(rest)}` : ""}.`;
+  }
   const chapters = [
     { short: "Site", dur: 9, kicker: "01 / 05 · Site",
       title: `${survey.shape ? `${survey.shape[1]} × ${survey.shape[0]}` : ""} grid · ${fmt(step[0])} m step`,
@@ -787,7 +812,7 @@ async function main() {
       cam: [{ az: -0.75, el: 0.72, r: 2.15 }, { az: -0.15, el: 0.6, r: 1.85 }], ty: 0 },
     { short: "Dose", dur: 10, kicker: "02 / 05 · Dose rate",
       title: `Peak ${fmt(doseQ.max)} ${unitD} across ${peaks.length || "no"} hotspot${peaks.length === 1 ? "" : "s"}`,
-      body: `Median ${fmt(doseMedian)} ${unitD}${background ? ` (background < ${fmt(background.value)} ${unitD})` : ""}.${peaks.length ? ` Hotspots: ${peaks.map(p => fmt(p.value)).join(", ")} ${unitD}.` : ""}`,
+      body: `${doseMedian > 0 && doseQ.max > doseMedian ? `${fmt(doseQ.max / doseMedian, 2)}× the survey median of ${fmt(doseMedian)} ${unitD}` : `Median ${fmt(doseMedian)} ${unitD}`}${background ? ` (natural background < ${fmt(background.value)} ${unitD})` : ""}.${peaks.length > 1 ? ` Other hotspots: ${peaks.slice(1).map(p => fmt(p.value)).join(", ")} ${unitD}.` : ""}`,
       badge: `<b>Dose rate</b> · surface height on a log scale`,
       cam: [{ az: 0.05, el: 0.52, r: 1.55 }, { az: 0.55, el: 0.42, r: 1.3 }], ty: TARGET_H * 0.25 },
     { short: "Isolines", dur: 10, kicker: "03 / 05 · Isolines",
@@ -802,7 +827,7 @@ async function main() {
       cam: [{ az: -0.55, el: 0.7, r: 1.65 }, { az: 0.5, el: 0.7, r: 1.65 }], ty: TARGET_H * 0.25 },
     { short: "Overview", dur: 11, kicker: "05 / 05 · Overview",
       title: peaks.length ? `Top hotspot ${fmt(peaks[0].value)} ${unitD}${peaks[0].nuclides?.length ? ` · ${peaks[0].nuclides.map(n => n.name).join(" + ")}` : ""}` : `Peak dose rate ${fmt(doseQ.max)} ${unitD}`,
-      body: `All layers aligned on true-scale terrain. Switch to Explore to inspect individual maps.`,
+      body: overviewBody(),
       badge: `<b>Overview</b> · all survey layers combined`,
       cam: [{ az: 0.3, el: 0.5, r: 1.95 }, { az: 0.8, el: 0.46, r: 1.85 }], ty: 0 },
   ];
@@ -854,7 +879,7 @@ async function main() {
     } else if (s.i === 0) {
       side.innerHTML = `<div class="lg-head"><h3>Survey</h3><span class="lg-unit">${fmt(sW, 3)} × ${fmt(sD, 3)} m</span></div>` + [["Grid", `${fmt(step[0])} m`], ["Points", measured.toLocaleString("en-US")], ["Detector", survey.detector_height_m != null ? `${fmt(survey.detector_height_m)} m` : "–"]].map(([a, b]) => `<div class="kv"><span>${a}</span><span>${esc(b)}</span></div>`).join("");
     } else {
-      const bins = doseQ.bins.slice().reverse().map(b => `<div class="bin${b.low == null || doseQ.max >= b.low ? "" : " off"}"><i style="background:${cssRGBA(b.rgba, 1)}"></i><span>${b.low == null ? `< ${fmt(b.high)}` : b.high == null ? `≥ ${fmt(b.low)}` : `${fmt(b.low)} – ${fmt(b.high)}`}</span></div>`).join("");
+      const bins = doseQ.bins.slice().reverse().map(b => `<div class="bin${b.low == null || doseQ.max >= b.low ? "" : " off"}${b.faint ? " faint" : ""}"><i style="background:${cssRGBA(b.rgba, 1)}"></i><span>${b.low == null ? `< ${fmt(b.high)}` : b.high == null ? `≥ ${fmt(b.low)}` : `${fmt(b.low)} – ${fmt(b.high)}`}</span></div>`).join("");
       side.innerHTML = `<div class="lg-head"><h3>${esc(doseQ.name)}</h3><span class="lg-unit">${esc(unitD)}</span></div><div class="bins">${bins}</div>`;
     }
   }
@@ -1084,6 +1109,20 @@ function contactShadowTexture() {
   const m = 512 * (0.175 / 1.35) + 8;
   g.fillRect(m, m, 512 - 2 * m, 512 - 2 * m); g.filter = "none";
   return new THREE.CanvasTexture(c);
+}
+
+const FAINT = 0.35;
+function fadeBins(tex, colors) { // nearest-resampled overlay: every pixel carries one bin colour exactly
+  const img = tex.image, [c, g] = canvas(img.width, img.height);
+  g.drawImage(img, 0, 0);
+  const d = g.getImageData(0, 0, c.width, c.height), a = d.data;
+  for (let i = 0; i < a.length; i += 4) {
+    if (!a[i + 3]) continue;
+    for (const f of colors) if (Math.abs(a[i] - f[0]) < 8 && Math.abs(a[i + 1] - f[1]) < 8 && Math.abs(a[i + 2] - f[2]) < 8) { a[i + 3] = Math.round(a[i + 3] * FAINT); break; }
+  }
+  g.putImageData(d, 0, 0);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = tex.anisotropy; t.flipY = tex.flipY;
+  return t;
 }
 
 function hatchTexture() {

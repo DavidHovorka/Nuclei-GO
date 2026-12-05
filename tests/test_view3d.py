@@ -279,6 +279,8 @@ def test_scene_contract_v2_keys_and_survey(config):
     assert all(contour["grid"] == "dose" for contour in data["contours"])
     assert data["thresholds"][0]["kind"] == "background"
     assert [t["value"] for t in data["thresholds"] if t["kind"] == "isoline"] == [1, 10, 100]
+    limit = next(t for t in data["thresholds"] if t["kind"] == "public_annual_limit")
+    assert (limit["value"], limit["unit"]) == (1000.0, "uSv")
     metadata = json.loads((config.output_dir / "view3d/scene.json").read_text())
     assert metadata["schema_version"] == 2 and metadata["library"]["mode"] == "inline"
     assert metadata["sizes"]["html_bytes"] == len(html_of(config).encode("utf-8"))
