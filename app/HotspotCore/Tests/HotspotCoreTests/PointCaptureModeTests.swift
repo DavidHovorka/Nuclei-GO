@@ -28,10 +28,10 @@ private func groundPoint(_ id: String, east: Double, sigma: Double = 0.1) -> Con
 }
 
 @Test func reportedAccuracyKeepsPossiblyNearPointsOnTheGround() {
-    // 20 m away with 10 m uncertainty may be 10 m away: within raycast range, so ground capture is tried first.
-    let uncertain = PointCaptureMode.decide(distance: 20, quality: .usable, accuracy: 10, pointSigma: 0.1, groundFailed: false)
+    // 16 m away with 10 m uncertainty may be 6 m away: within comfortable raycast range, so ground capture first.
+    let uncertain = PointCaptureMode.decide(distance: 16, quality: .usable, accuracy: 10, pointSigma: 0.1, groundFailed: false)
     #expect(uncertain == .ground)
-    let confident = PointCaptureMode.decide(distance: 20, quality: .usable, accuracy: 2, pointSigma: 0.1, groundFailed: false)
+    let confident = PointCaptureMode.decide(distance: 16, quality: .usable, accuracy: 2, pointSigma: 0.1, groundFailed: false)
     #expect(confident == .bearing)
 }
 
