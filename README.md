@@ -31,7 +31,7 @@ Repozitář obsahuje:
 * **Výsledné hodnoty:** Maximum **47,63 µSv/h**; plocha nad 1 µSv/h je **1 313,9 m²** a nad 10 µSv/h **23,6 m²** (dva jižní hotspoty leží těsně pod hranicí 10 µSv/h).
 
 | Kandidát | Verdikt | Detekční skóre, práh 5 σ |
-| --- | --- | ---: |
+| --- | --- | :---: |
 | Cs-137 | **přítomen** | 264 |
 | Co-60 | **přítomen** | 60,5 |
 | Co-57 | **nepřítomen** | 3,1 |
@@ -111,13 +111,7 @@ Jde o výsledek konkrétního ověření na fyzickém zařízení, nikoli o zaru
 Pro opakovatelnou demonstraci použijte [balíček NTK](docs/ntk-test.md) vytvořený skriptem `scripts/make_ntk_package.py`. Pro vlastní páskový trojúhelník je dostupný `scripts/make_field_test_site.py`; postup a omezení přesunu jsou v [pracovním postupu](docs/workflow.md#5-import-do-ipadu). Výsledky původního datasetu zůstávají v původních souřadnicích, případný rigidní přesun pro AR je v konfiguraci.
 
 ## Známá omezení a zbývající ověření
-
-- **VIO driftuje při delší chůzi.** Přesné zaměření dvou bodů neopraví pozdější deformaci trajektorie ARKitu. Jedna kontrola 0,40 m není měřením dlouhodobého driftu; po chůzi je nutná další nezávislá kontrola a případná nová kalibrace.
-- **Tma zhoršuje sledování i záchyt povrchu.** Za soumraku byl kompas při terénním testu nepoužitelný. GPS má chybu několika metrů a nemůže sama zajistit přesný překryv. Lampy OSM se σ **3 m** poskytují pouze hrubou orientaci.
-- Přesnost podkladu omezuje přesnost celé AR mapy. LiDAR měří lokální povrch, neposkytuje globální polohu ani geodetický model celé lokality. AR vrstvy leží na rovině země; stolní 3D má samostatný model terénu.
-- Nové směrové postupy, všechny kombinace vrstev, obnovení po restartu a dlouhodobý výkon nemají úplné ověření na fyzickém iPadu. CI a simulátor prokazují sestavení a logiku, nikoli chování kamer, GNSS nebo LiDARu. [Podrobnosti aplikace](app/HotspotAR/README.md).
-- Čisté četnosti nejsou aktivita v Bq ani dílčí dávkový příkon. Centrální dávkové maximum a místní píky **272 a 384 keV** zůstávají nevysvětlené; neoznačujeme je za další identifikované nuklidy. [Analytická omezení a anomálie](results/nuclides.md).
-- Senzorové záznamy a diagnostické snímky obsahují citlivé údaje a zůstávají lokálně. Import výsledků je offline; stahování map a veřejných bodů využívá síťové služby. [Soukromí při diagnostice](docs/instalace.md#stažení-diagnostiky).
+< AGI DOPLŇ TOTO PLS >
 
 ## Podrobná dokumentace a licence
 
@@ -127,5 +121,3 @@ Pro opakovatelnou demonstraci použijte [balíček NTK](docs/ntk-test.md) vytvo�
 - [Jak přispět](CONTRIBUTING.md), [pokyny akce a odevzdání](INFO.md), [prohlášení o použití AI](AI_USE.md).
 
 Kód má licenci [MIT](LICENSE). Zadání, poskytnutá data a odvozená dokumentace a výsledky mají [CC BY-SA 4.0](docs/LICENSE), viz také [licence výsledků](results/LICENSE). Geodetické body a ortofoto: **© ČÚZK, CC BY 4.0**; data OSM: **© přispěvatelé OpenStreetMap, ODbL 1.0**. Three.js 0.160.1 je přiložený pod [MIT](hotspots/vendor/three/LICENSE). Autoři dat úlohy 4: Václav Štěpán a Martin Kaschner, FJFI ČVUT.
-
-Při přípravě dat byly použity nástroje projektu POSTŘEH, podpořeného Ministerstvem vnitra v programu Otevřené výzvy v bezpečnostním výzkumu 2023–2029 (OPSEC).
