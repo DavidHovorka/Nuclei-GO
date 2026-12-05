@@ -31,6 +31,10 @@ public struct FieldAlignmentSession: Sendable {
     /// Measurement sigma of each observation: the point sigma inflated by the raycast range (`GroundSampling`).
     private var observationSigmas: [String: Double] = [:]
     public private(set) var excludedPointIDs: Set<String> = []
+    /// Latest consistency check of the retained taps. When it is not usable the filter keeps the last
+    /// consistent calibration (or none) until the user undoes a sample or resets.
+    public private(set) var calibrationCheck: CalibrationCheck?
+    public var calibrationRejected: Bool { !(calibrationCheck?.isUsable ?? true) }
     public var sampledPointCount: Int { observations.count - excludedPointIDs.count }
     public var controlPointResiduals: [String: ControlPointResidual] {
         var results: [String: ControlPointResidual] = [:]
@@ -67,10 +71,12 @@ public struct FieldAlignmentSession: Sendable {
         let excluded = excludedPointIDs.union([id])
         let pairs = retainedPairs(excluding: excluded)
         _ = try RigidFit.solve(pairs: pairs)
-        let replacement = rebuiltFilter(pairs: pairs, pose: pose)
-        guard replacement.isInitialized else { throw CoreError.degenerateGeometry }
+        let check = consistency(excluding: excluded)
+        let replacement = rebuiltFilter(pairs: check.isUsable ? pairs : [], pose: pose)
+        guard replacement.isInitialized || !check.isUsable else { throw CoreError.degenerateGeometry }
         filter = replacement
         excludedPointIDs = excluded
+        calibrationCheck = check
     }
 
     /// Forgets one sampled (or excluded) point as if it had never been sampled, for an accidental or bad sample.
@@ -81,7 +87,9 @@ public struct FieldAlignmentSession: Sendable {
         var remaining = excludedPointIDs
         remaining.insert(id)
         let pairs = retainedPairs(excluding: remaining)
-        filter = rebuiltFilter(pairs: pairs, pose: pose)
+        let check = consistency(excluding: remaining)
+        filter = rebuiltFilter(pairs: check.isUsable ? pairs : [], pose: pose)
+        calibrationCheck = check
         observations[id] = nil
         observationSigmas[id] = nil
         excludedPointIDs.remove(id)
@@ -93,6 +101,14 @@ public struct FieldAlignmentSession: Sendable {
             return (tap, frame.local(site.relocation?.apply(point.utm) ?? point.utm),
                     observationSigmas[point.id] ?? max(0.1, point.sigma))
         }
+    }
+
+    private func consistency(excluding excluded: Set<String>) -> CalibrationCheck {
+        CalibrationCheck.evaluate(site.controlPoints.compactMap { point -> CalibrationSample? in
+            guard !excluded.contains(point.id), let tap = observations[point.id] else { return nil }
+            return CalibrationSample(id: point.id, ar: tap, map: frame.local(site.relocation?.apply(point.utm) ?? point.utm),
+                                     sigma: observationSigmas[point.id] ?? max(0.1, point.sigma))
+        })
     }
 
     /// A fresh filter prevents any influence from a dropped observation through EKF state or covariance.
@@ -138,6 +154,7 @@ public struct FieldAlignmentSession: Sendable {
             observations = [:]
             observationSigmas = [:]
             excludedPointIDs = []
+            calibrationCheck = nil
             return .reset
         case let .yaw(_, theta, sigma):
             guard let pose, pose.tracking == "normal", abs(time - pose.timestamp) < 1,
@@ -180,10 +197,20 @@ public struct FieldAlignmentSession: Sendable {
                 // A far raycast hit is less precise, so the sample counts less. The range is recorded with the tap;
                 // older recordings without it keep the original point sigma.
                 let sigma = GroundSampling.sigma(pointSigma: point.sigma, range: range ?? 0)
-                filter.updateControlPoint(pointAR: tap, userAR: pose.planar, map: map, sigma: sigma)
+                let wasRejected = calibrationRejected
                 observations[identifier] = tap
                 observationSigmas[identifier] = sigma
                 excludedPointIDs.remove(identifier)
+                let check = consistency(excluding: excludedPointIDs)
+                calibrationCheck = check
+                if !check.isUsable {
+                    // The tap is kept so it can be undone, but the alignment stays at the last consistent fit.
+                } else if wasRejected {
+                    // Earlier rejected taps never reached the filter, so rebuild from every retained tap.
+                    filter = rebuiltFilter(pairs: retainedPairs(excluding: excludedPointIDs), pose: pose)
+                } else {
+                    filter.updateControlPoint(pointAR: tap, userAR: pose.planar, map: map, sigma: sigma)
+                }
                 let fitted = filter.alignment.toMap(tap)
                 return .controlPoint(id: identifier, residual: hypot(fitted.e - map.e, fitted.n - map.n))
             }
