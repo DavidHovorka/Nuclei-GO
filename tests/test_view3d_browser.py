@@ -87,9 +87,13 @@ def test_terrain_changes_geometry_without_changing_radiation_values(viewer):
     assert page.locator("#terrain-controls button").all_text_contents() == ["Flat", "Terrain"]
     assert page.locator('#terrain-controls [aria-pressed="true"]').count() == 1
     assert page.locator("#notes").count() == 0
+    assert page.locator("#hint").count() == 0
     assert page.locator("#terrain-note").text_content() == ""
     assert page.locator("#legend .enc").count() == 0
     assert page.locator("#peaks .pk-note").text_content() == "Click a hotspot to focus"
+    assert "°" in page.locator("#coords").text_content()
+    toggle_ys = {round(b.bounding_box()["y"]) for b in page.locator("#toggles button").all()}
+    assert len(toggle_ys) == 1
 
 
 def test_terrain_changes_keep_disabled_peak_labels_hidden(viewer):
