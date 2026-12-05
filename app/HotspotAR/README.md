@@ -285,13 +285,13 @@ Zaměření používá vodorovné roviny ARKit: nejprve pozorovanou geometrii, p
 
 ## Stabilita kalibrace při testu NTK
 
-Od verze 0.1.10 úspěšný fit alespoň dvou nedegenerovaných pozemních bodů zamkne zarovnání vůči GPS i kompasu. Další GPS fixy zůstávají dostupné pro mapu a diagnostiku, ale neposunou ani neotočí kalibrovaný obsah. Nejistota VIO dál roste s chůzí. Nové zaměření, vyřazení bodu nebo ruční zaměření vzdáleného cíle zarovnání stále může změnit. První fit se použije okamžitě; následné ruční změny plynule sdílejí značky i vrstvy. Replay používá stejné nastavení vyhlazování.
+Od verze 0.1.11 úspěšný fit alespoň dvou nedegenerovaných pozemních bodů zamkne zarovnání vůči GPS i kompasu. Další GPS fixy zůstávají dostupné pro mapu a diagnostiku, ale neposunou ani neotočí kalibrovaný obsah. Nejistota VIO dál roste s chůzí. Nové zaměření, vyřazení bodu nebo ruční zaměření vzdáleného cíle zarovnání stále může změnit. První fit se použije okamžitě; následné ruční změny plynule sdílejí značky i vrstvy. Replay používá stejné nastavení vyhlazování.
 
 Výška rovného terénu se při prvním úspěšném fitu převezme ze zaměřeného bodu a drží do zrušení kalibrace nebo resetu AR. Nově nalezená rovina pod kamerou už nemění výšku celého obsahu. To odpovídá dosavadnímu modelu jediné vodorovné plochy, nikoli modelu svažitého terénu. Reset nebo odebrání bodu pod hranici platného fitu opět povolí hrubé senzory a průběžné hledání země.
 
 Ověření na fyzickém iPadu před použitím v terénu:
 
-1. Ověřte verzi 0.1.10 v sestavení a v úvodní události diagnostiky, spusťte nový běh a načtěte balíček NTK. Zapněte záznam senzorů, pokud chcete také replay. Diagnostika běží automaticky.
+1. Ověřte verzi 0.1.11 v sestavení a v úvodní události diagnostiky, spusťte nový běh a načtěte balíček NTK. Zapněte záznam senzorů, pokud chcete také replay. Diagnostika běží automaticky.
 2. Zaměřte skutečné značky 1055 a 539 zblízka, ideálně do 5 m od značky. Nezaměřujte kontrolní bod 1054. Po druhém bodu ověřte zelené značky a stabilní výšku nad dlažbou.
 3. Zůstaňte 60 sekund stát, otáčejte pomalu iPadem a sledujte značku vůči skutečné značce. Poté projděte trasu mezi body, vraťte se stejnou cestou a zkontrolujte také nezávislý bod 1054. Porovnávejte odchylku po zastavení, nikoli pohyb perspektivy při chůzi. Natočení 1° způsobí ve vzdálenosti 50 m odchylku asi 0,87 m.
 4. Při chůzi namiřte spodní část záběru postupně na dlažbu, obrubník a vzdálenější plochu. Celý obsah nesmí při novém raycastu poskočit svisle. Nevydávejte to za ověření svahů, aplikace stále používá jedinou vodorovnou plochu.
