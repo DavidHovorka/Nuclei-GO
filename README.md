@@ -17,8 +17,8 @@ Repozitář obsahuje:
 | 1: izolinie | [GeoJSON](results/isolines_total.geojson), [obrázek](results/isolines_total.png) a [číselný souhrn](results/isolines_total_summary.json). Úrovně 1 a 10 µSv/h jsou dosažené, 100 µSv/h není. |
 | 2: radionuklidy | [Sumární spektrum](results/summary_spectrum.png), automatické verdikty a zdůvodnění v [nuclides.md](results/nuclides.md). |
 | 3: rozložení nuklidů | [Mapy čistých četností](results/maps/nuclide_maps.png), GeoTIFF, GeoJSON a PNG pro každého kandidáta v [results/maps/](results/maps/). |
-| 4: stolní 3D | Vlastní prohlížeč s terénem DMR5G, ortofotem ČÚZK a přepínáním dávky a nuklidů. [Postup vytvoření a ovládání](docs/prohlizec-3d.md). Požadované video `results/tabletop.mp4` zatím v repozitáři chybí. |
-| 5: AR v terénu | HotspotAR načítá nové výsledky bez sestavení, kalibruje polohu na známých bodech a zobrazuje rastry, izolinie a nuklidové stěny. Nezávislá kontrola před NTK dosáhla chyby **0,40 m**, podmínky a omezení níže. Video z procházky zatím není v repozitáři odkazováno. |
+| 4: stolní 3D | Vlastní prohlížeč s terénem DMR5G, ortofotem ČÚZK a přepínáním dávky a nuklidů. [Postup vytvoření a ovládání](docs/prohlizec-3d.md). Stolní 3D model ukazuje úvod [prezentačního videa](https://github.com/DavidHovorka/strazci-mesicniho-svitu/releases/download/hotspot-ar-video-pr137/hotspot-ar-presentation-1080p.mp4) (34 s). |
+| 5: AR v terénu | HotspotAR načítá nové výsledky bez sestavení, kalibruje polohu na známých bodech a zobrazuje rastry, izolinie a nuklidové stěny. Nezávislá kontrola před NTK dosáhla chyby **0,40 m**, podmínky a omezení níže. Kalibrace, kontrolní bod a svislé stěny radionuklidů v AR jsou v [prezentačním videu](https://github.com/DavidHovorka/strazci-mesicniho-svitu/releases/download/hotspot-ar-video-pr137/hotspot-ar-presentation-1080p.mp4) (34 s, MP4 ve [vydání](https://github.com/DavidHovorka/strazci-mesicniho-svitu/releases/tag/hotspot-ar-video-pr137)). |
 
 ![Aktuální hotspoty: dávkový příkon s izoliniemi a čisté četnosti detekovaných Cs-137 a Co-60](docs/img/hotspots.png)
 
