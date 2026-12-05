@@ -122,4 +122,15 @@ final class ControlPointUndoAndRangeTests: XCTestCase {
         }
         XCTAssertNil(missing)
     }
+
+    func testFarSampleResidualUsesItsMeasurementUncertainty() throws {
+        var session = session()
+        session.apply(.sensor(.controlTap(t: 1, pointId: "A", x: 0, y: 0, z: 0)))
+        session.apply(.sensor(.controlTap(t: 1, pointId: "B", x: 10, y: 0, z: 0)))
+        session.apply(.sensor(.controlTap(t: 1, pointId: "C", x: 0, y: 0, z: -10.5, range: 15)))
+        let residual = try XCTUnwrap(session.controlPointResiduals["C"])
+        XCTAssertGreaterThan(residual.metres, 0.3)
+        XCTAssertLessThan(residual.metres, 3 * GroundSampling.sigma(pointSigma: 0.1, range: 15))
+        XCTAssertFalse(residual.suspicious)
+    }
 }
