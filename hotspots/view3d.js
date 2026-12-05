@@ -594,7 +594,7 @@ async function main() {
   }
 
   // ---------------------------------------------------------------- UI
-  const ui = { mode: null, q: doseQ, ortho: true, glass: true, iso: true, drape: true, peaks: true, points: false, spin: false };
+  const ui = { mode: null, q: doseQ, ortho: true, glass: false, iso: true, drape: true, peaks: true, points: false, spin: false };
   let userHold = false, idleTimer = 0;
   function userActed() {
     userHold = true; controls.autoRotate = false; clearTimeout(idleTimer);
