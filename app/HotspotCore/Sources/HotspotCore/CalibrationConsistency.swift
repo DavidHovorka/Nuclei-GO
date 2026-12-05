@@ -53,8 +53,12 @@ public struct CalibrationCheck: Equatable, Sendable {
 
     /// Shortest baseline that can fix the rotation.
     public static let minimumBaselineM = 4.0
-    /// Largest acceptable heading sigma, from geometry or from the residual-inflated fit.
-    public static let maximumHeadingSigmaDeg = 10.0
+    /// Largest acceptable heading sigma, from geometry or from the residual-inflated fit. An accepted set locks
+    /// the alignment against GPS and the compass, so it must fix the rotation well. 5 degrees is a compromise
+    /// (issue #72): 10 degrees let a nearly collinear set with 8 degrees through (about 7 m at 50 m), while
+    /// 2 degrees would rule out starting with mapped street lamps (sigma 3 m) at all. Two points with sigma 3 m
+    /// need a baseline of about 50 m; the geometry quality indicator reports the resulting accuracy.
+    public static let maximumHeadingSigmaDeg = 5.0
     /// Residual floor: real taps carry aim and tracking errors that the nominal sigmas understate.
     public static let minimumInconsistencyM = 1.0
     /// Minor to major axis ratio of the point spread below which three or more points count as nearly collinear.
