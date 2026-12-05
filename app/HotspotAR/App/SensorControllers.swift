@@ -40,8 +40,8 @@ final class ARSessionController: NSObject, @preconcurrency ARSessionDelegate {
         let configuration = ARWorldTrackingConfiguration()
         configuration.worldAlignment = .gravity
         configuration.planeDetection = [.horizontal]
-        if ARWorldTrackingConfiguration.supportsSceneReconstruction(.mesh) { configuration.sceneReconstruction = .mesh }
-        if ARWorldTrackingConfiguration.supportsFrameSemantics(.sceneDepth) { configuration.frameSemantics.insert(.sceneDepth) }
+        // No sceneReconstruction (.mesh) or sceneDepth: nothing reads the mesh anchors or depth maps, and both keep
+        // extra per-frame buffers alive. Ground hits use plane raycasts (`groundHit`).
         running = true
         interrupted = false
         if reset {
