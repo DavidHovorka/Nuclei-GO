@@ -76,7 +76,9 @@ python -m hotspots --config config.yaml --steps view3d export
 
 Vygenerované `results/view3d/index.html` otevřete přímo v prohlížeči. Obsahuje data, ortofoto i Three.js, po vytvoření tedy funguje offline a bez serveru. HTML není verzované, v klonu jsou [metadata scény](results/view3d/scene.json) a tento náhled. Prohlížeč ukazuje skutečný reliéf, izolinie, logaritmickou plochu hodnot a komentovanou prohlídku. Výška radiační plochy vyjadřuje hodnotu, nikoli skutečnou výšku radiace. [Ovládání, zdroje a omezení](docs/prohlizec-3d.md).
 
-![Stolní 3D model průzkumu s ortofotem a dávkovým polem](docs/img/tabletop-3d.png)
+![Stolní 3D model průzkumu: reliéf s ortofotem, dávkové pole na terénu, izolinie a hotspoty se svislými popisky; vodorovná 3D plocha je vypnutá](docs/img/tabletop-3d.png)
+
+Snímek vznikl z aktuálního `results/view3d/index.html` (`?shot=hero`, 1600×1000 px, bez volitelné 3D plochy hodnot).
 
 ## Import analytických výsledků do iPadu
 
