@@ -121,11 +121,49 @@ private func brightness(_ color: LayerColor) -> Int { Int(color.r) + Int(color.g
     let cobalt = try #require(legend.first { $0.nuclide == "Co-60" })
     #expect(!cobalt.found)
     #expect(!cobalt.hasContours)
+    #expect(!cobalt.canToggle)
     #expect(NuclideLayers.levelSummary(cobalt) == "≥ 5 counts/s")
     // Declared absent by the analysis but with a contour: listed as not found, still switchable.
     let iridium = try #require(legend.first { $0.nuclide == "Ir-192" })
     #expect(!iridium.found)
     #expect(iridium.hasContours)
+    #expect(iridium.canToggle)
+}
+
+@Test func olderRecordingsWithPerLayerGroupsStillShareOneEntry() throws {
+    // Recordings made before nuclide groups stored "<batch>/<manifest layer id>" for every layer.
+    let layers: [DoseLayer] = try tinySurvey().layers.map { layer in
+        guard NuclideLayers.nuclide(layer) != nil else { return layer }
+        var properties: [String: String] = layer.properties
+        let suffix: String = layer.raster == nil ? "contours" : "raster"
+        properties["import_group"] = "batch/\(properties["nuclide"] ?? "")_\(suffix)"
+        return DoseLayer(id: layer.id, levelMicroSvPerHour: layer.levelMicroSvPerHour, polygons: layer.polygons,
+                         properties: properties, raster: layer.raster)
+    }
+    let legend: [NuclideLayers.LegendEntry] = NuclideLayers.legend(layers)
+    #expect(legend.map(\.nuclide) == ["Cs-137", "Co-60", "Co-57", "Ir-192"])
+    let caesium = try #require(legend.first)
+    #expect(caesium.layerIndices.count == 3)
+    #expect(caesium.canToggle)
+    // A second import of the same results gets its own entries.
+    let twice: [DoseLayer] = layers + layers.map { layer in
+        var properties: [String: String] = layer.properties
+        properties["import_group"] = properties["import_group"].map { "other/" + ($0.split(separator: "/").last.map(String.init) ?? "") }
+        return DoseLayer(id: layer.id, levelMicroSvPerHour: layer.levelMicroSvPerHour, polygons: layer.polygons,
+                         properties: properties, raster: layer.raster)
+    }
+    #expect(NuclideLayers.legend(twice).count == 8)
+}
+
+@Test func rasterOnlyNuclideIsFoundAndSwitchable() {
+    let corners: [EN] = [EN(e: 0, n: 0), EN(e: 10, n: 0), EN(e: 10, n: 10), EN(e: 0, n: 10)]
+    let raster = DoseLayer(id: "Cs-137_cps", levelMicroSvPerHour: nil, polygons: [[corners + [corners[0]]]],
+                           properties: ["nuclide": "Cs-137", "import_group": "batch/nuclide/Cs-137", "unit": "counts/s"],
+                           raster: GroundRaster(png: Data([137, 80, 78, 71]), corners: corners))
+    let entry: NuclideLayers.LegendEntry? = NuclideLayers.legend([raster]).first
+    #expect(entry?.found == true)
+    #expect(entry?.canToggle == true)
+    #expect(entry?.hasContours == false)
 }
 
 @Test func doseLayersStartVisibleAndNuclidesHidden() throws {
@@ -174,4 +212,8 @@ private func brightness(_ color: LayerColor) -> Int { Int(color.r) + Int(color.g
                        EN(e: 1, n: 1), EN(e: 1, n: 10), EN(e: 0, n: 10), EN(e: 0, n: 0)]
     let anchor: EN = NuclideLayers.anchor(shape)
     #expect(shape.contains(anchor))
+    // A ring-shaped contour: the centre is in the hole, so the label moves onto the outer ring.
+    let hole: [EN] = [EN(e: 1, n: 1), EN(e: 3, n: 1), EN(e: 3, n: 3), EN(e: 1, n: 3), EN(e: 1, n: 1)]
+    let ringAnchor: EN = NuclideLayers.anchor(polygon: [square, hole])
+    #expect(square.contains(ringAnchor))
 }
