@@ -7,14 +7,20 @@ public struct CalibrationSample: Sendable {
     public let map: EN
     /// Measurement sigma at capture time.
     public let sigma: Double
-    /// Tracked distance walked since the sample was captured; VIO drift makes older samples less certain.
+    /// Aging distance since capture; may include a conservative separation floor after initial tracking loss.
     public let walkedSinceCapture: Double
-    public init(id: String, ar: ARPlanar, map: EN, sigma: Double, walkedSinceCapture: Double = 0) {
+    /// Drift sigma per metre, with a larger model for an initial walk that crossed tracking loss.
+    public let vioDriftPerMetre: Double
+    public init(id: String, ar: ARPlanar, map: EN, sigma: Double, walkedSinceCapture: Double = 0,
+                vioDriftPerMetre: Double = ControlSampleAging.driftPerMetre) {
         self.id = id; self.ar = ar; self.map = map; self.sigma = sigma
         self.walkedSinceCapture = walkedSinceCapture
+        self.vioDriftPerMetre = vioDriftPerMetre
     }
     /// Sigma including the drift since capture (`ControlSampleAging`), used for fits and residual tests.
-    public var agedSigma: Double { ControlSampleAging.sigma(sigma, walkedSinceCapture: walkedSinceCapture) }
+    public var agedSigma: Double {
+        ControlSampleAging.sigma(sigma, walkedSinceCapture: walkedSinceCapture, driftPerMetre: vioDriftPerMetre)
+    }
 }
 
 /// Decides whether a set of control point samples agrees with one rigid transform well enough to be applied.
