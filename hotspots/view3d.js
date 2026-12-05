@@ -516,7 +516,7 @@ async function main() {
   const overlaps = (a, b) => a[0] < b[2] && a[2] > b[0] && a[1] < b[3] && a[3] > b[1];
   function panelRects() {
     const out = [];
-    for (const el of document.querySelectorAll("#ui .card, #right .card, #legend, #togglebar, #modes, #caption, #rail, #storyside, #badge")) {
+    for (const el of document.querySelectorAll("#ui .card, #legend, #togglebar, #modes, #caption, #rail, #storyside, #badge")) {
       if (!el.offsetParent && getComputedStyle(el).position !== "fixed") continue;
       const r = el.getBoundingClientRect(); if (r.width && r.height && getComputedStyle(el).display !== "none") out.push([r.left - 6, r.top - 6, r.right + 6, r.bottom + 6]);
     }
@@ -595,25 +595,56 @@ async function main() {
     idleTimer = setTimeout(() => { userHold = false; }, 12000);
   }
   const verdictChip = q => !q.isNuclide ? `<span class="chip meas">MEASURED</span>` : q.present ? `<span class="chip yes">DETECTED</span>` : `<span class="chip no">NOT DETECTED</span>`;
+  let expandedId = doseQ.peaks.length ? doseQ.id : null;
   function renderList() {
     const box = $("quantities"); box.replaceChildren();
     $("qhead").textContent = "Map layers";
     const items = quantities;
     for (const q of items) {
+      const wrap = document.createElement("div"); wrap.className = "layer"; wrap.dataset.layer = q.id;
       const b = document.createElement("button"); b.className = "q" + (q.present ? "" : " nd");
       const sw = accentOf(q);
       const sub = q.isNuclide && !q.present ? "Below detection limit" : `Peak ${fmt(q.max)} ${q.unit}`;
       b.innerHTML = `<span class="dot" style="background:${q.present ? cssRGB(sw) : "transparent"};${q.present ? "" : "border:1px dashed #6b7280"}"></span>
-        <span class="nm">${esc(q.name)}<span class="sub">${esc(sub)}</span></span>${verdictChip(q)}`;
-      b.onclick = () => { userActed(); select(q); };
-      b.dataset.id = q.id; box.appendChild(b);
+        <span class="nm">${esc(q.name)}<span class="sub">${esc(sub)}</span></span>${verdictChip(q)}<span class="chev${q.peaks.length ? "" : " none"}" aria-hidden="true">›</span>`;
+      b.onclick = () => {
+        userActed();
+        if ((pendingQ || ui.q) === q) {
+          if (q.peaks.length) { expandedId = expandedId === q.id ? null : q.id; markList(); }
+          return;
+        }
+        expandedId = q.peaks.length ? q.id : null;
+        select(q);
+      };
+      b.dataset.id = q.id; wrap.appendChild(b);
+      if (q.peaks.length) {
+        const listEl = document.createElement("div"); listEl.className = "pk-list";
+        const timed = !q.isNuclide && limitRef && doseQ.unit === "µSv/h";
+        listEl.innerHTML = `<div class="pk-head"><span>Hotspots</span>${timed ? `<span>to ${esc(limitLabel)}</span>` : ""}</div>` + q.peaks.map((p, n) => {
+          const subPk = !q.isNuclide && p.nuclides?.length ? `${p.nuclides.map(x => `${esc(x.name)} ${fmt(x.excess_cps, 2)}`).join(" · ")} cps` : `E ${p.easting.toFixed(0)} · N ${p.northing.toFixed(0)}`;
+          const rgba = binOf(q, p.value).rgba;
+          return `<button class="pk" data-n="${n}"><span class="ix" style="background:${cssRGB(rgba)};color:${inkOn(rgba)}">${p.rank ?? n + 1}</span><span><span class="v">${fmt(p.value)} <small>${esc(q.unit)}</small></span><span class="s">${subPk}</span></span>${timed ? `<span class="t">${esc(duration(toLimitH(p.value)))}</span>` : ""}</button>`;
+        }).join("") + `<div class="pk-note">Click a hotspot to focus</div>`;
+        for (const pkBtn of listEl.querySelectorAll(".pk")) pkBtn.onclick = () => { userActed(); flyToPeak(q.peaks[+pkBtn.dataset.n], q); };
+        wrap.appendChild(listEl);
+      }
+      box.appendChild(wrap);
     }
     markList();
   }
   function markList() {
-    for (const b of $("quantities").children) {
-      const on = (pendingQ || ui.q).id === b.dataset.id;
-      b.classList.toggle("on", on); b.setAttribute("aria-pressed", String(on));
+    const activeId = (pendingQ || ui.q).id;
+    for (const wrap of $("quantities").children) {
+      const id = wrap.dataset.layer;
+      const b = wrap.querySelector(".q");
+      const hasPeaks = !!wrap.querySelector(".pk-list");
+      const on = activeId === id;
+      const open = on && hasPeaks && expandedId === id;
+      wrap.classList.toggle("on", on);
+      wrap.classList.toggle("open", open);
+      b.classList.toggle("on", on);
+      b.setAttribute("aria-pressed", String(on));
+      if (hasPeaks) b.setAttribute("aria-expanded", String(open));
     }
   }
   const toggleDefs = [["glass", "Radiation height"], ["iso", "Isolines"], ["drape", "Ground map"], ["peaks", "Peaks"], ["points", "Points"], ["ortho", "Orthophoto"], ["spin", "Turntable"]];
@@ -713,18 +744,6 @@ async function main() {
       ? ""
       : `No 3D surface: ${q.present ? "values stay below the lowest map level." : "the nuclide was not detected."}`;
     $("legend").innerHTML = legendHTML(q, enc);
-    // right column
-    const pc = $("peaks");
-    if (q.peaks.length) {
-      pc.style.display = "";
-      const timed = !q.isNuclide && limitRef && doseQ.unit === "µSv/h";
-      pc.innerHTML = `<div class="pk-head"><h2>Hotspots${q.isNuclide ? ` · ${esc(q.name)}` : ""}</h2>${timed ? `<span>to ${esc(limitLabel)}</span>` : ""}</div>` + q.peaks.map((p, n) => {
-        const sub = !q.isNuclide && p.nuclides?.length ? `${p.nuclides.map(x => `${esc(x.name)} ${fmt(x.excess_cps, 2)}`).join(" · ")} cps` : `E ${p.easting.toFixed(0)} · N ${p.northing.toFixed(0)}`;
-        const rgba = binOf(q, p.value).rgba;
-        return `<button class="pk" data-n="${n}"><span class="ix" style="background:${cssRGB(rgba)};color:${inkOn(rgba)}">${p.rank ?? n + 1}</span><span><span class="v">${fmt(p.value)} <small>${esc(q.unit)}</small></span><span class="s">${sub}</span></span>${timed ? `<span class="t">${esc(duration(toLimitH(p.value)))}</span>` : ""}</button>`;
-      }).join("") + `<div class="pk-note">Click a hotspot to focus</div>`;
-      for (const b of pc.querySelectorAll(".pk")) b.onclick = () => { userActed(); flyToPeak(q.peaks[+b.dataset.n], q); };
-    } else pc.style.display = "none";
   }
 
   // ---------------------------------------------------------------- camera
@@ -762,6 +781,7 @@ async function main() {
   let grow = 0, growTarget = 1, pendingQ = null;
   function select(q) {
     if (ui.q === q && !pendingQ) return;
+    expandedId = q.peaks.length ? q.id : null;
     if (STILL || REDUCED) { commit(q); return; }
     pendingQ = q; growTarget = 0; markList();
   }
