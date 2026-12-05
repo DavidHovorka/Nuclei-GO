@@ -62,10 +62,14 @@ struct OrthophotoMapView: UIViewRepresentable {
     }
 
     static func dismantleUIView(_ map: MKMapView, coordinator: Coordinator) {
+        // Detach callbacks before removing selected annotations or changing tracking mode.
+        map.delegate = nil
+        coordinator.onSelect = { _ in }
+        coordinator.onFollowChange = { _ in }
+        coordinator.onLongPress = { _ in }
         map.showsUserLocation = false
         map.removeOverlays(map.overlays)
         map.removeAnnotations(map.annotations)
-        map.delegate = nil
     }
 
     @MainActor
