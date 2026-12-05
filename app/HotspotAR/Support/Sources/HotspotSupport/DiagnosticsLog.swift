@@ -48,7 +48,7 @@ public final class DiagnosticsLog: @unchecked Sendable {
                 let files = try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
                     .filter { $0.lastPathComponent.hasPrefix("diag-") && $0.pathExtension == "jsonl" }
                     .sorted { $0.lastPathComponent > $1.lastPathComponent }
-                for old in files.filter({ $0 != url }).dropFirst(self.maximumFiles - 1) { try? FileManager.default.removeItem(at: old) }
+                for old in files.filter({ $0.lastPathComponent != url.lastPathComponent }).dropFirst(self.maximumFiles - 1) { try? FileManager.default.removeItem(at: old) }
                 self.write(event: event, fields: fields)
             } catch {
                 try? self.handle?.close()
