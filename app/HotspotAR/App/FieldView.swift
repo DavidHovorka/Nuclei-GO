@@ -63,7 +63,7 @@ struct FieldView: View {
         .alert("Cannot complete action", isPresented: Binding(get: { model.error != nil }, set: { if !$0 { model.error = nil } })) {
             Button("OK", role: .cancel) { model.error = nil }
         } message: { Text(model.error ?? "") }
-        .fullScreenCover(isPresented: $showingMap) { MapView(model: model) }
+        .fullScreenCover(isPresented: $showingMap) { MapView(model: model, nearby: model.nearby) }
     }
 
     private var status: some View {

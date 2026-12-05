@@ -11,7 +11,7 @@
 <key>CFBundleVersion</key><string>$(CURRENT_PROJECT_VERSION)</string>
 <key>LSRequiresIPhoneOS</key><true/>
 <key>NSCameraUsageDescription</key><string>Display radiation layers over the camera and calibrate known points.</string>
-<key>NSLocationWhenInUseUsageDescription</key><string>Align imported radiation maps using GPS and true heading.</string>
+<key>NSLocationWhenInUseUsageDescription</key><string>Align imported radiation maps using GPS and true heading, and find public control points near you. When nearby lookup is on, a position rounded to about 20 m is sent to ČÚZK and OpenStreetMap Overpass.</string>
 <key>UILaunchScreen</key><dict/>
 <key>UISupportedInterfaceOrientations~ipad</key><array><string>UIInterfaceOrientationPortrait</string><string>UIInterfaceOrientationPortraitUpsideDown</string><string>UIInterfaceOrientationLandscapeLeft</string><string>UIInterfaceOrientationLandscapeRight</string></array>
 <key>UIRequiredDeviceCapabilities</key><array><string>arm64</string></array>

@@ -26,7 +26,7 @@ final class NearbyControlPointsTests: XCTestCase {
     """.utf8)
 
     func testBodovaPoleQueryAsksForThePinnedTransformationAroundThePoint() throws {
-        let url = NearbyRegistries.bodovaPoleQuery(layer: 42, center: GeoPoint(latitude: 50.0755, longitude: 14.4195), radius: 100)
+        let url = NearbyRegistries.bodovaPoleQuery(source: .cuzkPPBP, layer: 42, center: GeoPoint(latitude: 50.0755, longitude: 14.4195), radius: 100)
         let items = Dictionary(uniqueKeysWithValues: try XCTUnwrap(URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems)
             .map { ($0.name, $0.value ?? "") })
         XCTAssertTrue(url.path.hasSuffix("/BodovaPole/MapServer/42/query"))
@@ -36,6 +36,8 @@ final class NearbyControlPointsTests: XCTestCase {
         XCTAssertEqual(items["datumTransformation"], "1623")
         XCTAssertEqual(items["distance"], "100")
         XCTAssertEqual(items["units"], "esriSRUnit_Meter")
+        XCTAssertEqual(items["outFields"], "CISLO,CISLO_KU,PRESNOST,GEODETICKE_UDAJE,NAZEV_KU")
+        XCTAssertFalse(NearbyRegistries.outFields(.cuzkZhB).contains("PRESNOST"), "ZPBP and ZhB have no PRESNOST field")
     }
 
     func testBodovaPoleParserKeepsPythonIdentifiersAndAddsTransformationSigma() throws {
