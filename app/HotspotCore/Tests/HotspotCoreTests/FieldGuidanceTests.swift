@@ -149,11 +149,7 @@ final class GroundSamplingTests: XCTestCase {
         XCTAssertTrue(walk.contains("34 m away"), walk)
         XCTAssertTrue(walk.contains("within ~5 m"), walk)
         XCTAssertTrue(GroundSampling.approachText(distance: 34, reliable: false)?.contains("GPS uncertain") == true)
-        let far = GroundSampling.noGroundText(distance: 34, farHit: 22)
-        XCTAssertTrue(far.contains("22 m away"), far)
-        XCTAssertTrue(far.contains("34 m away"), far)
-        XCTAssertTrue(far.contains("Aim the crosshair lower"), far)
-        XCTAssertFalse(GroundSampling.noGroundText(distance: 3, farHit: nil).contains("walk to within"))
+        XCTAssertEqual(GroundSampling.noGroundText(distance: 34, farHit: 22), "Přijděte blíž k bodu a namiřte na zem.")
     }
 
     func testMapOpensOnUserThenSelectedPointThenSite() {
@@ -162,5 +158,27 @@ final class GroundSamplingTests: XCTestCase {
         XCTAssertEqual(MapInitialFocus.choose(user: user, selectedPoint: point), .user(user))
         XCTAssertEqual(MapInitialFocus.choose(user: nil, selectedPoint: point), .point(point))
         XCTAssertEqual(MapInitialFocus.choose(user: nil, selectedPoint: nil), .site)
+    }
+}
+
+final class GroundHitValidationTests: XCTestCase {
+    func testFarHorizontalPlanesRemainUsableWithinFifteenMetres() {
+        for range in [3.0, 8, 12, 15] {
+            XCTAssertTrue(GroundSampling.acceptsHit(range: range, verticalOffset: -1.5))
+        }
+        XCTAssertGreaterThan(GroundSampling.sigma(pointSigma: 0.1, range: 12),
+                             GroundSampling.sigma(pointSigma: 0.1, range: 3))
+    }
+
+    func testRejectedResultsLeaveFallbackAvailable() {
+        let hits: [(range: Double, offset: Double)] = [(18, -1.5), (4, 0.2), (.nan, -1.5), (12, -1.5)]
+        let accepted = hits.first { GroundSampling.acceptsHit(range: $0.range, verticalOffset: $0.offset) }
+        XCTAssertEqual(accepted?.range, 12)
+        for range in [-1.0, 15.01, .infinity, .nan] {
+            XCTAssertFalse(GroundSampling.acceptsHit(range: range, verticalOffset: -1.5))
+        }
+        for height in [-0.3, 0, .infinity, .nan] {
+            XCTAssertFalse(GroundSampling.acceptsHit(range: 5, verticalOffset: height))
+        }
     }
 }
