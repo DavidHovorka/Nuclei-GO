@@ -26,9 +26,9 @@ Repozitář obsahuje:
 
 ## Výsledky a metoda analýzy
 
-Dataset obsahuje **10 201 bodů**, mřížku 101 × 101 s krokem 1 m a 180 s na spektrum (celkem přibližně 510 hodin měření). Souřadnice jsou EPSG:3045, vstupní dávkový příkon je v Sv/h. Pipeline převádí dávku na µSv/h a spektra na čistou četnost v cps.
-
-Pro izolinie používáme průměr CSV a GeoTIFFu, které mají nezávislý šum. **Dávku prostorově nevyhlazujeme**, aby nezmizela ostrá maxima. Maximum je **47,63 µSv/h**; plocha nad 1 µSv/h je 1 313,9 m² a nad 10 µSv/h 23,6 m². Oba jižní hotspoty jsou těsně pod 10 µSv/h, jejich zařazení proto závisí na šumu.
+* **Vstupní data:** Mřížka **101 × 101 bodů** (10 201 měření, krok 1 m, 180 s na spektrum, ~510 hodin měření) v souřadnicích `EPSG:3045`.
+* **Výpočet dávky:** Průměr CSV a GeoTIFFu pro snížení šumu **bez prostorového vyhlazování**, aby zůstala zachována ostrá maxima.
+* **Výsledné hodnoty:** Maximum **47,63 µSv/h**; plocha nad 1 µSv/h je **1 313,9 m²** a nad 10 µSv/h **23,6 m²** (dva jižní hotspoty leží těsně pod hranicí 10 µSv/h).
 
 | Kandidát | Verdikt | Detekční skóre, práh 5 σ |
 | --- | --- | ---: |
@@ -37,9 +37,8 @@ Pro izolinie používáme průměr CSV a GeoTIFFu, které mají nezávislý šum
 | Co-57 | **nepřítomen** | 3,1 |
 | Ir-192 | **nepřítomen** | 3,3 |
 
-Verdikt vyžaduje zároveň významný místní přebytek v mapě a fotopíky potvrzené gaussovským fitem na polynomiálním kontinuu. Čisté četnosti vznikají odečtením kontinua z postranních pásem a robustním strippingem přeslechů silných zdrojů. Spektrální potvrzení ostrůvků brání falešným nuklidovým obrysům. Okna a vyhlazení nuklidových map jsou v [config.yaml](config.yaml), vysvětlení v [metodách analýzy](docs/metody-analyzy.md), [energetických oknech](docs/windows.md) a [detekci nuklidů](docs/nuclides.md).
-
-Zdokumentovaná validace zahrnuje **19 pojmenovaných scénářů a 100 náhodných syntetických mřížek**, bez chybného verdiktu v této sadě. Generátor zná pravdu a zahrnuje také nepřítomné a slabé zdroje, silné přeslechy, jinou mřížku a pořadí řádků. [Výsledky, detekční meze a reprodukce](docs/nuclides.md#ověření-na-datech-a-syntetických-scénářích) nezaručují stejnou citlivost pro jiný detektor.
+* **Princip detekce:** Přítomnost nuklidu se potvrzuje kombinací prostorového přebytku v mapě a analýzy píku ve spektru (po odečtení pozadí a vlivu ostatních zdrojů), což brání falešným obrysům. Parametry jsou v [config.yaml](config.yaml), postup v [metodách analýzy](docs/metody-analyzy.md), [energetických oknech](docs/windows.md) a [detekci nuklidů](docs/nuclides.md).
+* **Validace:** Ověřeno bez chybného verdiktu na **19 testovacích scénářích a 100 syntetických mřížkách** (včetně slabých zdrojů a překryvů). Podrobnosti a detekční meze jsou v [dokumentaci ověření](docs/nuclides.md#ověření-na-datech-a-syntetických-scénářích).
 
 ![Sumární spektrum poskytnutých dat](results/summary_spectrum.png)
 
