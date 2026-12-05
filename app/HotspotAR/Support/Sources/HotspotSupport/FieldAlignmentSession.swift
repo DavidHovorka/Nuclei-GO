@@ -18,7 +18,7 @@ public struct ControlPointResidual: Equatable, Sendable {
 
 public struct FieldAlignmentSession: Sendable {
     public enum Outcome: Equatable, Sendable {
-        case ignored, pose, gps, heading, reset, yaw
+        case ignored, pose, gps, heading, reset, yaw, bearing
         case controlPoint(id: String, residual: Double)
     }
 
@@ -44,6 +44,8 @@ public struct FieldAlignmentSession: Sendable {
     public private(set) var filter: GeoAlignFilter
     public private(set) var pose: FieldPose?
     public private(set) var compassAccuracyDegrees: Double?
+    /// One sight per point per AR world prevents repeated taps from inventing independent map accuracy.
+    public private(set) var sightedPointIDs: Set<String> = []
     private var observations: [String: ARPlanar] = [:]
     /// Measurement sigma of each observation: the point sigma inflated by the raycast range (`GroundSampling`).
     private var observationSigmas: [String: Double] = [:]
@@ -184,12 +186,24 @@ public struct FieldAlignmentSession: Sendable {
             }
             pose = nil
             compassAccuracyDegrees = nil
+            sightedPointIDs = []
             observations = [:]
             observationSigmas = [:]
             excludedPointIDs = []
             rejectedPointIDs = []
             calibrationCheck = nil
             return .reset
+        case let .bearing(_, identifier, azimuth):
+            guard let pose, pose.tracking == "normal", abs(time - pose.timestamp) < 1,
+                  filter.isInitialized, !sightedPointIDs.contains(identifier),
+                  let point = site.controlPoints.first(where: { $0.id == identifier }) else { return .ignored }
+            let target = frame.local(site.relocation?.apply(point.utm) ?? point.utm)
+            let user = filter.alignment.toMap(pose.planar)
+            let distance = hypot(target.e - user.e, target.n - user.n)
+            guard let sigma = BearingSighting.angularSigma(pointSigma: point.sigma, distance: distance),
+                  filter.updateBearing(target: target, azimuthAR: azimuth, sigma: sigma) else { return .ignored }
+            sightedPointIDs.insert(identifier)
+            return .bearing
         case let .yaw(_, theta, sigma):
             guard let pose, pose.tracking == "normal", abs(time - pose.timestamp) < 1,
                   filter.isInitialized, theta.isFinite, sigma.isFinite, sigma > 0,

@@ -137,13 +137,13 @@ struct FieldView: View {
                 // One button per point: a menu Picker closes on every 10 Hz model update, so points could not be switched.
                 let blocked = model.busy || model.replayLoaded || model.tracking != "normal"
                 let selection = model.pointSelection
-                Text("Vyber libovolný bod. Zaměřuj do 15 m.").font(.caption)
+                Text("Zamiř křížkem na skutečný bod. Blízké body měř na zemi, vzdálené směrem.").font(.caption)
                 pointCards(selection.visible, selection: selection, blocked: blocked)
                 if !model.targets.isEmpty {
                     DisclosureGroup(isExpanded: $showingTargets) {
-                        Text("Zamiř na cíl vzdálený přes 30 m").font(.caption)
+                        Text("Zamiř křížkem na skutečný cíl. Přesnější a vzdálenější body dávají lepší směr.").font(.caption)
                         ForEach(model.targets, id: \.id) { point in
-                            Button("Zaměř \(model.name(point.id))") {
+                            Button(model.hasSighted(point.id) ? "Směr uložen: \(model.name(point.id))" : "Zamiř: \(model.name(point.id))") {
                                 model.selectedPoint = point.id
                                 model.sightTarget()
                             }
@@ -195,6 +195,7 @@ struct FieldView: View {
                         residual: model.pointResiduals[point.id], distance: entry.distance,
                         recommended: selection.recommendedID == point.id, selected: model.selectedPoint == point.id,
                         origin: model.pointOrigin(point),
+                        bearing: model.usesBearing(point), sighted: model.hasSighted(point.id),
                         sampling: model.busy && model.selectedPoint == point.id,
                         sampleDisabled: blocked,
                         excludeDisabled: blocked || model.recording || model.pointResiduals.values.filter { !$0.excluded }.count < 3,
