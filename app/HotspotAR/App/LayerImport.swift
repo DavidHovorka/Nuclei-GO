@@ -6,18 +6,19 @@ import UIKit
 enum LayerImport {
     static let empty = Data("{\"type\":\"FeatureCollection\",\"features\":[]}".utf8)
 
+    /// Validates image sizes from the PNG headers only; textures are decoded later, downsampled to the shared budget.
     static func results(_ url: URL, site: SitePackage?) throws -> AnalysisPackage {
         let package = try AnalysisResultsFolder.load(url, site: site)
         for layer in package.layers {
             if let raster = layer.raster {
-                guard let image = UIImage(data: raster.png)?.cgImage, image.width <= 4096, image.height <= 4096 else {
+                guard let size = RasterImageDecoder.pixelSize(raster.png), size.width <= 4096, size.height <= 4096 else {
                     throw CoreError.invalidSitePackage
                 }
             }
         }
         for detail in package.controlPointDetails.values {
             if let png = detail.png {
-                guard let image = UIImage(data: png)?.cgImage, image.width <= 4096, image.height <= 4096 else {
+                guard let size = RasterImageDecoder.pixelSize(png), size.width <= 4096, size.height <= 4096 else {
                     throw CoreError.invalidSitePackage
                 }
             }
