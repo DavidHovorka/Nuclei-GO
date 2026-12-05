@@ -29,12 +29,16 @@ import pandas as pd
 import tifffile
 
 from .config import InputConfig
+from .geo import scale_error
 
 SV_TO_USV = 1e6
 COORD_TOLERANCE_M = 1e-3  # coordinates closer than this are the same grid line
 REQUIRED_COLUMNS = ("X", "Y", "Z", "H10")
 CHANNEL_PATTERN = re.compile(r"^ch_(\d+)$")
 MAX_GRID_FILL = 2  # at most this many grid nodes per measured point (the rest are missing nodes)
+# Largest scale distortion of input.crs at the survey site: coordinate differences are used as ground metres
+# (grid step, smoothing in metres, areas in square metres). Local systems stay far below (UTM 0.04 %).
+MAX_SCALE_ERROR = 0.02
 
 # GeoTIFF tags and GeoKeys used below (GeoTIFF 1.1, OGC 19-008r4).
 TAG_PIXEL_SCALE = 33550
@@ -259,7 +263,14 @@ def load_survey(cfg: InputConfig) -> SurveyGrid:
             frame = pd.read_csv(handle)
         except (pd.errors.ParserError, pd.errors.EmptyDataError, UnicodeDecodeError) as exc:
             raise DatasetError("CSV could not be parsed") from exc
-    return grid_from_frame(frame)
+    grid = grid_from_frame(frame)
+    centre = 0.5 * (grid.easting[0] + grid.easting[-1]), 0.5 * (grid.northing[0] + grid.northing[-1])
+    if scale_error(cfg.crs, *centre) > MAX_SCALE_ERROR:  # NaN (outside the projection's domain) is not checked here
+        raise DatasetError(
+            f"'input.crs' distorts distances at the survey site by more than {MAX_SCALE_ERROR:.0%}; use a local "
+            "projected system such as UTM"
+        )
+    return grid
 
 
 def _geokeys(page: tifffile.TiffPage) -> dict[int, int]:

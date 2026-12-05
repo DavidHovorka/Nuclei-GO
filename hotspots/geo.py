@@ -8,13 +8,15 @@ the source CRS (EPSG:3045 lists northing first).
 from __future__ import annotations
 
 import json
+import math
 import os
 import secrets
 from pathlib import Path
 from typing import Any
 
 import numpy as np
-from pyproj import CRS, Transformer
+from pyproj import CRS, Proj, Transformer
+from pyproj.exceptions import CRSError, ProjError
 
 WGS84 = "EPSG:4326"
 LONLAT_DECIMALS = 8  # about 1 mm
@@ -22,6 +24,29 @@ LONLAT_DECIMALS = 8  # about 1 mm
 
 def to_lonlat_transformer(source_crs: str) -> Transformer:
     return Transformer.from_crs(CRS.from_user_input(source_crs), WGS84, always_xy=True)
+
+
+def scale_error(source_crs: str, easting: float, northing: float) -> float:
+    """Largest relative deviation of the projection's point scale (along the meridian and the parallel) from 1.
+
+    The analysis treats coordinate differences as metres on the ground. That holds for local systems (UTM: 0.04 %,
+    S-JTSK: 0.01 %) but not for global ones such as Web Mercator (EPSG:3857), whose scale is ``1 / cos(latitude)``:
+    55 % at 50 degrees, so areas would come out 2.4 times too large. NaN when the point lies outside the domain of
+    the projection.
+    """
+    try:
+        crs = CRS.from_user_input(source_crs)
+        geodetic = crs.geodetic_crs
+        if geodetic is None:
+            return math.nan
+        lon, lat = Transformer.from_crs(crs, geodetic, always_xy=True).transform(easting, northing)
+        factors = Proj(crs).get_factors(lon, lat)
+    except (CRSError, ProjError):
+        return math.nan
+    scales = (factors.meridional_scale, factors.parallel_scale)
+    if not all(math.isfinite(s) and s > 0 for s in scales):
+        return math.nan
+    return max(abs(s - 1.0) for s in scales)
 
 
 def signed_area(ring: np.ndarray) -> float:

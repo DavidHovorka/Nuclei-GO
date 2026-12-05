@@ -364,3 +364,16 @@ def test_raster_values_overflowing_in_usv_h_are_missing(tmp_path):
     raster = load_dose_raster(cfg, grid)
     assert raster.missing_pixels == 1 and np.isnan(raster.values_usv_h[2, 3])
     assert np.isinf(raster.values_usv_h).sum() == 0
+
+
+def test_crs_with_distorted_metres_at_the_site_is_rejected(tmp_path):
+    # Web Mercator coordinates of a site at 50 degrees north: 1 m on the grid is 0.64 m on the ground, so every
+    # area would be 2.4 times too large.
+    frame, _ = survey_frame(origin=(1605000.0, 6460000.0))
+    frame.to_csv(tmp_path / "data.csv", index=False)
+    with pytest.raises(DatasetError, match="distorts distances") as info:
+        load_survey(_config(tmp_path, crs="EPSG:3857").input)
+    assert "3857" not in str(info.value)
+    frame, _ = survey_frame()
+    frame.to_csv(tmp_path / "data.csv", index=False)
+    assert load_survey(_config(tmp_path, crs="EPSG:3045").input).shape == (4, 6)
