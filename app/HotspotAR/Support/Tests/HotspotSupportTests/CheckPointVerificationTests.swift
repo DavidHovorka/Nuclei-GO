@@ -25,8 +25,8 @@ final class CheckPointVerificationTests: XCTestCase {
         session.apply(.sensor(.controlTap(t: 1, pointId: "B", x: 20, y: 0, z: 0)))
     }
 
-    private func check(_ time: Double = 1) -> FieldRecord {
-        .sensor(.controlTap(t: time, pointId: "CHECK-D", x: 10.3, y: 7, z: -10.4, range: 5))
+    private func check(_ time: Double = 1, captureSigma: Double? = nil) -> FieldRecord {
+        .sensor(.controlTap(t: time, pointId: "CHECK-D", x: 10.3, y: 7, z: -10.4, range: 5, captureSigma: captureSigma))
     }
 
     func testUncalibratedTapsAndBearingsNeverEnterAnyCalibrationPath() {
@@ -61,7 +61,7 @@ final class CheckPointVerificationTests: XCTestCase {
         XCTAssertEqual(result.calibrationPointCount, 2)
         XCTAssertEqual(result.baselineMetres, 20)
         XCTAssertNotNil(result.geometryHeadingSigmaDegrees)
-        XCTAssertEqual(result.captureSigma, GroundSampling.sigma(pointSigma: 0.1, range: 5))
+        XCTAssertEqual(result.measurementSigma, GroundSampling.sigma(pointSigma: 0.1, range: 5))
         XCTAssertEqual(session.filter.alignment.theta, before.theta)
         XCTAssertEqual(session.filter.alignment.t, before.t)
         XCTAssertEqual(session.filter.sigmaPos, sigmaBefore)
@@ -81,6 +81,46 @@ final class CheckPointVerificationTests: XCTestCase {
         session.apply(.sensor(.controlTap(t: 3, pointId: "B", x: 20, y: 0, z: 0)))
         session.apply(check(3))
         XCTAssertEqual(session.checkPointVerifications.last?.walkedSinceCalibrationMetres, 0)
+    }
+
+    func testVerificationStartsAfterRemovingOrExcludingAnInitiallyBadSample() throws {
+        for exclude in [false, true] {
+            var session = FieldAlignmentSession(site: site)
+            pose(&session)
+            session.apply(.sensor(.controlTap(t: 1, pointId: "A", x: 0, y: 0, z: 0)))
+            session.apply(.sensor(.controlTap(t: 1, pointId: "B", x: 0, y: 0, z: 0)))
+            session.apply(.sensor(.controlTap(t: 1, pointId: "C", x: 0, y: 0, z: -20)))
+            XCTAssertTrue(session.calibrationRejected)
+            XCTAssertFalse(session.filter.isControlPointCalibrated)
+            pose(&session, time: 2, x: 2)
+            if exclude { try session.excludeControlPoint("B") }
+            else { try session.removeControlPoint("B") }
+            XCTAssertTrue(session.canVerifyCheckPoint)
+            pose(&session, time: 3, x: 3)
+            guard case let .checkPoint(result) = session.apply(check(3)) else {
+                return XCTFail("Expected verification after correcting the first fit")
+            }
+            XCTAssertEqual(result.walkedSinceCalibrationMetres, 1, accuracy: 1e-8)
+        }
+    }
+
+    func testVerificationSeparatesCaptureAndCombinedUncertainty() throws {
+        var session = FieldAlignmentSession(site: site)
+        calibrate(&session)
+        guard case let .checkPoint(result) = session.apply(check(captureSigma: 0.03)) else {
+            return XCTFail("Expected independent verification")
+        }
+        XCTAssertEqual(result.captureSigma, 0.03)
+        let combined = GroundSampling.sigma(pointSigma: 0.1, range: 5, captureSigma: 0.03)
+        XCTAssertEqual(result.measurementSigma, combined)
+        let fields = result.diagnosticFields(source: "depth", appVersion: "0.1.99")
+        XCTAssertEqual(fields["capture_sigma_m"], "0.03")
+        XCTAssertEqual(fields["sigma_m"], String(combined))
+        guard case let .checkPoint(legacy) = session.apply(check()) else {
+            return XCTFail("Expected verification from a legacy record")
+        }
+        XCTAssertNil(legacy.captureSigma)
+        XCTAssertNil(legacy.diagnosticFields(source: "recording", appVersion: "0.1.99")["capture_sigma_m"])
     }
 
     func testRecordedChecksStayIndependentThroughRefitsUndoAndReset() throws {
@@ -129,15 +169,17 @@ final class CheckPointVerificationTests: XCTestCase {
         func measure(_ calibrated: Bool) -> CheckPointVerification? {
             CheckPointVerification.measure(pointID: "CHECK-D", timestamp: 1, tap: tap, catalogue: catalogue,
                                            alignment: alignment, calibrated: calibrated, walkedSinceCalibration: 42,
-                                           captureSigma: 0.2, calibrationPointCount: 2, geometry: nil)
+                                           measurementSigma: 0.2, captureSigma: 0.03, calibrationPointCount: 2, geometry: nil)
         }
         XCTAssertNil(measure(false))
         let result = try XCTUnwrap(measure(true))
         XCTAssertEqual(result.errorMetres, 0.5, accuracy: 1e-10)
         let fields = result.diagnosticFields(source: "depth", appVersion: "0.1.99")
         XCTAssertEqual(Set(fields.keys), ["point_id", "error_m", "walked_since_calibration_m", "capture_source",
-                                          "capture_sigma_m", "calibration_point_count", "app_version"])
+                                          "sigma_m", "capture_sigma_m", "calibration_point_count", "app_version"])
         XCTAssertEqual(fields["app_version"], "0.1.99")
         XCTAssertEqual(fields["capture_source"], "depth")
+        XCTAssertEqual(fields["sigma_m"], "0.2")
+        XCTAssertEqual(fields["capture_sigma_m"], "0.03")
     }
 }
