@@ -34,6 +34,7 @@ const unitPretty = u => (u || "").replace(/^uSv/, "µSv").replace(/^u/, "µ");
 const srgb = rgba => new THREE.Color().setRGB(rgba[0] / 255, rgba[1] / 255, rgba[2] / 255, THREE.SRGBColorSpace);
 const cssRGBA = (rgba, a) => `rgba(${rgba[0]},${rgba[1]},${rgba[2]},${a ?? rgba[3] / 255})`;
 const cssRGB = rgba => `rgb(${rgba[0]},${rgba[1]},${rgba[2]})`;
+const inkOn = rgba => ((0.2126 * rgba[0] + 0.7152 * rgba[1] + 0.0722 * rgba[2]) / 255 > 0.55 ? "#101317" : "#ffffff");
 const log10 = Math.log10;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const clamp01 = v => clamp(v, 0, 1);
@@ -198,7 +199,7 @@ async function main() {
   const labelRenderer = new CSS2DRenderer({ element: $("labels") });
 
   const world = new THREE.Scene();
-  world.background = new THREE.Color("#0c0d10");
+  world.background = new THREE.Color("#151921");
   const pmrem = new THREE.PMREMGenerator(renderer);
   world.environment = pmrem.fromScene(new RoomEnvironment(renderer), 0.04).texture;
   const camera = new THREE.PerspectiveCamera(34, 1, span / 500, span * 60);
@@ -208,20 +209,20 @@ async function main() {
   controls.maxPolarAngle = Math.PI * 0.47;
   controls.rotateSpeed = 0.6; controls.zoomSpeed = 0.8; controls.autoRotateSpeed = 0.45;
 
-  world.add(new THREE.HemisphereLight(0xdfe8ff, 0x2a2219, 0.9));
-  const key = new THREE.DirectionalLight(0xfff1de, 2.6);
-  key.position.set(-0.75 * span, 1.35 * span, 0.85 * span);
+  world.add(new THREE.HemisphereLight(0xe8eef6, 0x353c48, 1.05));
+  const key = new THREE.DirectionalLight(0xffffff, 1.85);
+  key.position.set(-0.75 * span, 1.45 * span, 0.85 * span);
   key.castShadow = !LITE;
   key.shadow.mapSize.set(2048, 2048);
   Object.assign(key.shadow.camera, { left: -span, right: span, top: span, bottom: -span, near: span * 0.3, far: span * 4 });
-  key.shadow.bias = -0.0004; key.shadow.normalBias = 0.02; key.shadow.radius = 6;
+  key.shadow.bias = -0.0004; key.shadow.normalBias = 0.02; key.shadow.radius = 5;
   world.add(key);
-  const rim = new THREE.DirectionalLight(0x9db8ff, 1.1);
+  const rim = new THREE.DirectionalLight(0xdce4f0, 0.55);
   rim.position.set(0.6 * span, 0.5 * span, -1.2 * span);
   world.add(rim);
 
-  // ---------------------------------------------------------------- diorama block
-  const T = 0.085 * span, M = 0.065 * span, P = 0.04 * span;
+  // ---------------------------------------------------------------- topographic base block
+  const T = 0.068 * span, M = 0.058 * span, P = 0.026 * span;
   const plinthTop = -T, floorY = -T - P;
   const diorama = new THREE.Group(); world.add(diorama);
   const terrainGeo = new THREE.BufferGeometry();
@@ -248,9 +249,13 @@ async function main() {
   const overlay = new THREE.Mesh(terrainGeo, overlayMat);
   overlay.renderOrder = 2; diorama.add(overlay);
   await Promise.all(quantities.map(async q => { q.tex = q.layer.image ? await loadTex(q.layer.image) : null; }));
+  // Dose bins below the lowest isoline are context, not findings: they stay on the ground map, but faint.
+  const isoFloor = Math.min(...(scene.contours || []).filter(c => (c.grid || "dose") === "dose").map(c => c.level));
+  for (const b of doseQ.bins) b.faint = Number.isFinite(isoFloor) && b.high != null && b.high <= isoFloor;
+  if (doseQ.tex?.image && doseQ.bins.some(b => b.faint)) doseQ.tex = fadeBins(doseQ.tex, doseQ.bins.filter(b => b.faint).map(b => b.rgba));
 
   const strataTex = makeStrataTexture(); strataTex.wrapS = THREE.RepeatWrapping;
-  const wallMat = new THREE.MeshStandardMaterial({ map: strataTex, roughness: 0.95, metalness: 0, envMapIntensity: 0.4, side: THREE.DoubleSide });
+  const wallMat = new THREE.MeshStandardMaterial({ map: strataTex, roughness: 0.92, metalness: 0.02, envMapIntensity: 0.25, side: THREE.DoubleSide });
   function wall(points) {
     const pos = [], uv = [], idx = []; let s = 0;
     points.forEach(([x, z], k) => {
@@ -271,19 +276,19 @@ async function main() {
   const southE = edge(NE, t => [(-0.5 + t) * W, D / 2]), eastE = edge(NE, t => [W / 2, (0.5 - t) * D]);
   const northE = edge(NE, t => [(0.5 - t) * W, -D / 2]), westE = edge(NE, t => [-W / 2, (-0.5 + t) * D]);
   for (const e of [southE, eastE, northE, westE]) diorama.add(wall(e));
-  { const cap = new THREE.Mesh(new THREE.PlaneGeometry(W, D), new THREE.MeshStandardMaterial({ color: 0x2b241d }));
+  { const cap = new THREE.Mesh(new THREE.PlaneGeometry(W, D), new THREE.MeshStandardMaterial({ color: 0x1b2028 }));
     cap.rotation.x = Math.PI / 2; cap.position.y = -T + 0.01; cap.castShadow = true; diorama.add(cap); }
   { const ring = [...southE, ...eastE.slice(1), ...northE.slice(1), ...westE.slice(1)].map(([x, z]) => new THREE.Vector3(x, terrainY(x, z) + 0.03, z));
-    diorama.add(new THREE.Line(attachToTerrain(new THREE.BufferGeometry().setFromPoints(ring)), new THREE.LineBasicMaterial({ color: 0xfff4e0, transparent: true, opacity: 0.55 }))); }
+    diorama.add(new THREE.Line(attachToTerrain(new THREE.BufferGeometry().setFromPoints(ring)), new THREE.LineBasicMaterial({ color: 0xdbe4f0, transparent: true, opacity: 0.35 }))); }
   // survey rectangle (the margin around it is context only)
   { const y = (x, z) => terrainY(x, z) + 0.06, pts = [];
     for (const [ax, az, bx, bz] of [[sx0, sz1, sx1, sz1], [sx1, sz1, sx1, sz0], [sx1, sz0, sx0, sz0], [sx0, sz0, sx0, sz1]])
       for (let k = 0; k <= 40; k++) { const x = lerp(ax, bx, k / 40), z = lerp(az, bz, k / 40); pts.push(new THREE.Vector3(x, y(x, z), z)); }
-    const l = new THREE.Line(attachToTerrain(new THREE.BufferGeometry().setFromPoints(pts)), new THREE.LineDashedMaterial({ color: 0xffffff, dashSize: span * 0.012, gapSize: span * 0.008, transparent: true, opacity: 0.45 }));
+    const l = new THREE.Line(attachToTerrain(new THREE.BufferGeometry().setFromPoints(pts)), new THREE.LineDashedMaterial({ color: 0xe2e8f0, dashSize: span * 0.012, gapSize: span * 0.008, transparent: true, opacity: 0.5 }));
     l.computeLineDistances(); diorama.add(l); }
 
-  const plinth = new THREE.Mesh(new RoundedBoxGeometry(W + 2 * M, P, D + 2 * M, 4, Math.min(P * 0.35, M * 0.4)),
-    new THREE.MeshStandardMaterial({ color: 0x17181c, roughness: 0.38, metalness: 0.25, envMapIntensity: 0.9 }));
+  const plinth = new THREE.Mesh(new RoundedBoxGeometry(W + 2 * M, P, D + 2 * M, 3, Math.min(P * 0.18, M * 0.18)),
+    new THREE.MeshStandardMaterial({ color: 0x1c212b, roughness: 0.78, metalness: 0.08, envMapIntensity: 0.35 }));
   plinth.position.y = plinthTop - P / 2; plinth.castShadow = true; plinth.receiveShadow = true; world.add(plinth);
   {
     const sv = survey.bounds_projected;
@@ -367,7 +372,7 @@ async function main() {
     uniforms: {
       uLow: { value: new Array(MAXB).fill(0) }, uCol: { value: Array.from({ length: MAXB }, () => new THREE.Color()) }, uN: { value: 1 },
       uLev: { value: new Array(MAXL).fill(1) }, uNL: { value: 0 }, uLogV0: { value: 0 }, uOpacity: { value: 0.8 },
-      uLight: { value: key.position.clone().normalize() }, uGrow: { value: 1 },
+      uLight: { value: key.position.clone().normalize() }, uGrow: { value: 1 }, uFaintBelow: { value: -1e30 }, uFaint: { value: FAINT },
     },
     vertexShader: /* glsl */`
       attribute float aValue; attribute float aEdge;
@@ -380,6 +385,7 @@ async function main() {
     fragmentShader: /* glsl */`
       uniform float uLow[${MAXB}]; uniform vec3 uCol[${MAXB}]; uniform int uN;
       uniform float uLev[${MAXL}]; uniform int uNL; uniform float uLogV0; uniform float uOpacity; uniform vec3 uLight; uniform float uGrow;
+      uniform float uFaintBelow; uniform float uFaint;
       varying float vValue; varying float vEdge; varying vec3 vN; varying vec3 vW;
       vec3 binColor(float v) {
         vec3 c = uCol[0];
@@ -394,16 +400,17 @@ async function main() {
         vec3 N = normalize(vN); vec3 V = normalize(cameraPosition - vW);
         if (!gl_FrontFacing) N = -N;
         vec3 L = normalize(uLight);
-        float diff = 0.62 + 0.5 * max(dot(N, L), 0.0);
-        float fres = pow(1.0 - clamp(abs(dot(N, V)), 0.0, 1.0), 2.2);
-        float spec = pow(max(dot(N, normalize(L + V)), 0.0), 70.0) * 0.55;
+        float diff = 0.76 + 0.28 * max(dot(N, L), 0.0);
+        float fres = pow(1.0 - clamp(abs(dot(N, V)), 0.0, 1.0), 2.6);
+        float spec = pow(max(dot(N, normalize(L + V)), 0.0), 40.0) * 0.12;
         vec3 base = binColor(vValue);
-        float line = 0.0; float w = max(fwidth(lv), 1e-4) * 1.1;
+        float line = 0.0; float w = max(fwidth(lv), 1e-4) * 1.0;
         for (int i = 0; i < ${MAXL}; i++) { if (i >= uNL) break; float d = abs(lv - log(uLev[i]) / 2.302585); line = max(line, 1.0 - smoothstep(0.0, w, d)); }
-        vec3 col = base * diff + base * fres * 0.6 + vec3(spec);
-        col = mix(col, vec3(1.0), line * 0.85);
-        float a = uOpacity * mix(0.72, 1.0, fres) + spec * 0.4;
-        a = max(a, line * 0.95);
+        vec3 col = base * diff + base * fres * 0.14 + vec3(spec);
+        col = mix(col, vec3(1.0), line * 0.42);
+        float a = uOpacity * mix(0.76, 0.94, fres);
+        a = max(a, line * 0.85);
+        if (vValue < uFaintBelow) a *= uFaint;
         gl_FragColor = vec4(col, clamp(a, 0.0, 1.0) * fade);
       }`,
   });
@@ -425,6 +432,8 @@ async function main() {
     const u = domeMat.uniforms;
     q.bins.slice(0, MAXB).forEach((b, i) => { u.uLow.value[i] = b.low == null ? -1e30 : b.low; u.uCol.value[i].copy(srgb(b.rgba)); });
     u.uN.value = Math.min(MAXB, q.bins.length);
+    const faintTop = Math.max(...q.bins.filter(b => b.faint).map(b => b.high));
+    u.uFaintBelow.value = Number.isFinite(faintTop) ? faintTop : -1e30;
     let lev = [];
     if (q === doseQ) lev = isoLevels;
     else for (let e = Math.ceil(log10(q.v0 * 1.01)); e <= log10(q.max); e++) lev.push(Math.pow(10, e));
@@ -436,15 +445,13 @@ async function main() {
   }
 
   // ---------------------------------------------------------------- isoline tubes (pipeline contours)
-  const glowTex = radialTexture();
   const isoGroup = new THREE.Group(); isoGroup.name = "isolines"; diorama.add(isoGroup);
   const isoLabels = [], isoLevelsDrawn = [];
   isoContours.forEach((c, li) => {
     if (!c.reached || !c.rings?.length) return;
-    const col = srgb(c.color), r = Math.max(0.12, span * 0.0016);
+    const col = srgb(c.color), r = Math.max(0.11, span * 0.0014);
     const mat = new THREE.MeshBasicMaterial({ color: col, toneMapped: false, transparent: true });
-    const glow = new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.22, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
-    const entry = { level: c.level, tubes: [], label: null, mat, glow };
+    const entry = { level: c.level, tubes: [], label: null, mat };
     let longest = null;
     for (const ring of c.rings) {
       if (ring.length < 4) continue;
@@ -453,11 +460,9 @@ async function main() {
       if (pts3.length < 3) continue;
       const curve = new THREE.CatmullRomCurve3(pts3, true, "centripetal");
       const seg = Math.min(1200, pts3.length * 3);
-      for (const [rad, m, ro] of [[r, mat, 0], [r * 3.2, glow, 3]]) {
-        const tube = new THREE.Mesh(attachToTerrain(new THREE.TubeGeometry(curve, seg, rad, 6, true)), m);
-        tube.renderOrder = ro; isoGroup.add(tube);
-        entry.tubes.push({ mesh: tube, count: tube.geometry.index.count, unit: 6 * 6 });
-      }
+      const tube = new THREE.Mesh(attachToTerrain(new THREE.TubeGeometry(curve, seg, r, 6, true)), mat);
+      tube.renderOrder = 3; isoGroup.add(tube);
+      entry.tubes.push({ mesh: tube, count: tube.geometry.index.count, unit: 6 * 6 });
       if (!longest || pts3.length > longest.length) longest = pts3;
     }
     if (longest) {
@@ -484,35 +489,11 @@ async function main() {
     });
   }
 
-  // ---------------------------------------------------------------- value axis (honest scale for the glass height)
+  // ---------------------------------------------------------------- value axis (omitted; scale is shown in the legend)
   const axisGroup = new THREE.Group(); diorama.add(axisGroup);
   let axisTitle = null;
-  const ax = cellXZ(G, G.nr - 1, 0);
-  const axX = ax[0] - G.dx * 0.5, axZ = ax[1] + G.dy * 0.5;
-  function buildAxis(q) {
+  function buildAxis() {
     clearGroup(axisGroup); axisTitle = null;
-    if (!q.show3d) return;
-    const y0 = terrainY(axX, axZ) + LIFT, top = q.K * q.decades;
-    const mat = new THREE.MeshBasicMaterial({ color: 0xe8ecf2, toneMapped: false });
-    const rod = new THREE.Mesh(new THREE.CylinderGeometry(span * 0.0012, span * 0.0012, top, 8), mat);
-    rod.position.set(axX, y0 + top / 2, axZ); axisGroup.add(rod);
-    const ticks = new Set([q.v0]);
-    for (const b of q.bins) if (b.low != null && b.low > q.v0 * 1.05 && b.low < q.max * 0.97) ticks.add(b.low);
-    const minGap = span * 0.022; let lastY = -Infinity;
-    for (const v of [...ticks].sort((a, b) => a - b)) {
-      const y = y0 + heightOf(q, v);
-      const t = new THREE.Mesh(new THREE.BoxGeometry(span * 0.012, span * 0.0018, span * 0.0018), mat);
-      t.position.set(axX - span * 0.006, y, axZ); axisGroup.add(t);
-      if (y - lastY < minGap) continue; lastY = y;
-      const el = document.createElement("div"); el.className = "lbl-axis"; el.textContent = fmt(v);
-      const o = new CSS2DObject(el); o.position.set(axX - span * 0.014, y, axZ); o.center.set(1, 0.5); axisGroup.add(o);
-    }
-    const yMax = y0 + top;
-    const tm = new THREE.Mesh(new THREE.BoxGeometry(span * 0.02, span * 0.0022, span * 0.0022), new THREE.MeshBasicMaterial({ color: 0xffd166, toneMapped: false }));
-    tm.position.set(axX - span * 0.01, yMax, axZ); axisGroup.add(tm);
-    const el = document.createElement("div"); el.className = "lbl-axis title"; axisTitle = el;
-    el.textContent = `${q.unit}, log scale`;
-    const o = new CSS2DObject(el); o.position.set(axX, yMax + span * 0.02, axZ); o.center.set(0.1, 1); axisGroup.add(o);
   }
 
   // ---------------------------------------------------------------- peak markers with de-collided labels
@@ -521,17 +502,21 @@ async function main() {
   const peakApex = (q, p, g = 1) => terrainY(p.x, p.z) + LIFT + heightOf(q, sampleQ(q, q.smooth, p.x, p.z) || 0) * g;
   function buildPeaks(q) {
     clearGroup(peakGroup); peakLabels.length = 0;
+    const pinMat = new THREE.MeshBasicMaterial({ color: 0xdce4f0, transparent: true, opacity: 0.65, toneMapped: false });
     q.peaks.forEach((p, n) => {
-      const rgba = binOf(q, p.value).rgba, c = srgb(rgba), top = peakApex(q, p);
-      const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: c, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, opacity: 0.9 }));
-      const sz = span * (0.035 + 0.02 * Math.min(3, Math.max(0, log10(p.value / q.v0))));
-      s.scale.set(sz, sz, 1); s.position.set(p.x, top, p.z); s.renderOrder = 12; peakGroup.add(s);
-      const g = new THREE.Mesh(new THREE.PlaneGeometry(sz * 2.4, sz * 2.4), new THREE.MeshBasicMaterial({ map: glowTex, color: c, transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
-      g.rotation.x = -Math.PI / 2; g.position.set(p.x, terrainY(p.x, p.z) + 0.3, p.z); g.renderOrder = 4; peakGroup.add(g);
+      const rgba = binOf(q, p.value).rgba, c = srgb(rgba), base = terrainY(p.x, p.z) + LIFT, top = peakApex(q, p);
+      const stemH = Math.max(0.1, top - base);
+      const pin = new THREE.Mesh(new THREE.CylinderGeometry(span * 0.0009, span * 0.0009, 1, 8), pinMat);
+      pin.scale.set(1, stemH, 1); pin.position.set(p.x, base + stemH / 2, p.z); pin.renderOrder = 11;
+      pin.userData.peakPin = { p, base }; peakGroup.add(pin);
+      const dot = new THREE.Mesh(new THREE.SphereGeometry(span * 0.0042, 14, 14), new THREE.MeshBasicMaterial({ color: c, toneMapped: false }));
+      dot.position.set(p.x, top, p.z); dot.renderOrder = 12; dot.userData.peakDot = p; peakGroup.add(dot);
+      const ring = new THREE.Mesh(new THREE.RingGeometry(span * 0.006, span * 0.009, 28), new THREE.MeshBasicMaterial({ color: c, side: THREE.DoubleSide, transparent: true, opacity: 0.75, depthWrite: false, toneMapped: false }));
+      ring.rotation.x = -Math.PI / 2; ring.position.set(p.x, base + 0.08, p.z); ring.renderOrder = 5; peakGroup.add(ring);
       const el = document.createElement("div"); el.className = "lbl-peak";
       const nucl = !q.isNuclide && p.nuclides?.length ? `<div class="n">${p.nuclides.map(x => esc(x.name)).join(" + ")}</div>` : "";
       el.style.zIndex = String(50 - n);
-      el.innerHTML = `<div class="lead"></div><div class="dot"></div><div class="box"><div class="v"><span class="ix" style="background:${cssRGB(rgba)}">${p.rank ?? n + 1}</span>${fmt(p.value)}<small>${esc(q.unit)}</small></div>${nucl}</div>`;
+      el.innerHTML = `<div class="lead"></div><div class="dot"></div><div class="box"><div class="v"><span class="ix" style="background:${cssRGB(rgba)};color:${inkOn(rgba)}">${p.rank ?? n + 1}</span>${fmt(p.value)}<small>${esc(q.unit)}</small></div>${nucl}</div>`;
       const o = new CSS2DObject(el); o.position.set(p.x, top, p.z); peakGroup.add(o);
       peakLabels.push({ o, el, lead: el.children[0], box: el.children[2], p, q });
       p.top = top; p.rgba = rgba;
@@ -618,7 +603,7 @@ async function main() {
   }
 
   // ---------------------------------------------------------------- UI
-  const ui = { mode: null, q: doseQ, ortho: true, glass: true, iso: true, drape: true, peaks: true, points: false, spin: !STILL && !REDUCED };
+  const ui = { mode: null, q: doseQ, ortho: true, glass: false, iso: true, drape: true, peaks: true, points: false, spin: false };
   let userHold = false, idleTimer = 0;
   function userActed() {
     userHold = true; controls.autoRotate = false; clearTimeout(idleTimer);
@@ -627,12 +612,12 @@ async function main() {
   const verdictChip = q => !q.isNuclide ? `<span class="chip meas">MEASURED</span>` : q.present ? `<span class="chip yes">DETECTED</span>` : `<span class="chip no">NOT DETECTED</span>`;
   function renderList() {
     const box = $("quantities"); box.replaceChildren();
-    $("qhead").textContent = "Show one map";
+    $("qhead").textContent = "Map layers";
     const items = quantities;
     for (const q of items) {
       const b = document.createElement("button"); b.className = "q" + (q.present ? "" : " nd");
       const sw = accentOf(q);
-      const sub = q.isNuclide ? (q.present ? `max ${fmt(q.max)} ${q.unit} · score ${fmt(q.verdict?.score)}` : `score ${fmt(q.verdict?.score)} · noise only`) : `max ${fmt(q.max)} ${q.unit}`;
+      const sub = q.isNuclide && !q.present ? "Below detection limit" : `Peak ${fmt(q.max)} ${q.unit}`;
       b.innerHTML = `<span class="dot" style="background:${q.present ? cssRGB(sw) : "transparent"};${q.present ? "" : "border:1px dashed #6b7280"}"></span>
         <span class="nm">${esc(q.name)}<span class="sub">${esc(sub)}</span></span>${verdictChip(q)}`;
       b.onclick = () => { userActed(); select(q); };
@@ -653,17 +638,37 @@ async function main() {
     $("toggles").appendChild(b);
   }
   const step = survey.step_m || [doseQ.dx, doseQ.dy];
+  const doseMedian = median(doseQ.raw);
+  const limitRef = (scene.thresholds || []).find(t => t.kind === "public_annual_limit" && t.unit === "uSv" && t.value > 0);
+  const limitLabel = limitRef ? `${fmt(limitRef.value / 1000)} mSv` : "";
+  const toLimitH = v => (limitRef && doseQ.unit === "µSv/h" && v > 0 ? limitRef.value / v : null);
+  const duration = h => h == null ? "–" : h < 1 ? `${Math.max(1, Math.round(h * 60))} min` : h < 48 ? `${fmt(h, 2)} h` : `${fmt(h / 24, 2)} days`;
+  const siteName = typeof survey.location_name === "string" && survey.location_name.trim() ? survey.location_name.trim() : "";
   const measured = survey.measured_nodes ?? doseQ.raw.filter(Number.isFinite).length;
   const relief = scene.terrain?.height_range_m;
-  $("meta").textContent = `${fmt(sW, 4)} × ${fmt(sD, 4)} m survey · ${measured.toLocaleString("en-US")} points · ${fmt(step[0])} m grid · ${scene.crs || ""}`;
+  $("h1").textContent = siteName || "Radiation landscape";
+  const coordsEl = $("coords");
+  const centreLonLat = survey.centre_lonlat;
+  if (Array.isArray(centreLonLat) && centreLonLat.length === 2 && centreLonLat.every(Number.isFinite)) {
+    const [lon, lat] = centreLonLat;
+    coordsEl.textContent = `${Math.abs(lat).toFixed(5)}° ${lat >= 0 ? "N" : "S"}, ${Math.abs(lon).toFixed(5)}° ${lon >= 0 ? "E" : "W"}`;
+    coordsEl.classList.remove("hidden");
+  }
+  $("meta").textContent = `${fmt(sW, 4)} × ${fmt(sD, 4)} m · ${measured.toLocaleString("en-US")} points · ${fmt(step[0])} m grid`;
   $("statv").textContent = fmt(doseQ.max);
   $("statl").innerHTML = `${esc(doseQ.unit)}<br>highest measured ${esc(doseQ.name.toLowerCase())}`;
-  const terrainNote = () => scene.terrain?.flat ? `<span class="warn">Terrain: no DEM available, shown flat</span>`
-    : `<b>Terrain</b> ${terrainScale === 0 ? "flat view" : terrainScale === 1 ? "true scale 1×" : `relief exaggerated ${terrainScale}×`}${relief ? `, elevation ${fmt(relief[0], 4)}–${fmt(relief[1], 4)} m a.s.l.` : ""}`;
+  {
+    const rows = [];
+    if (doseMedian > 0 && doseQ.max > doseMedian) rows.push([`${fmt(doseQ.max / doseMedian, 2)}×`, `the survey median of ${fmt(doseMedian)} ${doseQ.unit}`]);
+    const h = toLimitH(doseQ.max);
+    if (h != null) rows.push([duration(h), `at the peak reaches ${limitLabel}, the annual limit for the public`]);
+    $("ctx").innerHTML = rows.map(([v, t]) => `<div><b>${esc(v)}</b><span>${esc(t)}</span></div>`).join("");
+    $("ctx").classList.toggle("hidden", !rows.length);
+  }
   function setTerrainScale(value) {
-    const next = Number(value);
-    if (![0, 1, 5, 10].includes(next)) return;
-    terrainScale = scene.terrain?.flat ? 0 : next;
+    const next = scene.terrain?.flat ? 0 : Number(value);
+    if (![0, 1].includes(next)) return;
+    terrainScale = next;
     hMax = terrainMax * terrainScale;
     for (const { geometry, base, fixedBottom } of terrainGeometries) {
       const pos = geometry.getAttribute("position");
@@ -684,7 +689,6 @@ async function main() {
     b.disabled = !!scene.terrain?.flat && b.dataset.scale !== "0";
     b.onclick = () => { userActed(); setTerrainScale(b.dataset.scale); };
   }
-  const textureNote = scene.texture?.fallback ? ` <span class="warn">No orthophoto: the ground shows the dose colours.</span>` : "";
 
   function legendHTML(q, extraNote) {
     const v = q.verdict;
@@ -697,10 +701,11 @@ async function main() {
     const binLabel = b => b.low == null ? `< ${fmt(b.high)}` : b.high == null ? `≥ ${fmt(b.low)}` : `${fmt(b.low)} – ${fmt(b.high)}`;
     const bins = q.bins.slice().reverse().map(b => {
       const reached = b.low == null || q.max >= b.low, hidden = b.rgba[3] === 0;
-      return `<div class="bin${reached && !hidden ? "" : " off"}"><i style="background:${hidden ? "repeating-linear-gradient(45deg,#3a3f48 0 3px,transparent 3px 6px)" : cssRGBA(b.rgba, 1)}"></i><span>${binLabel(b)}${hidden ? " · not drawn" : ""}</span></div>`;
+      return `<div class="bin${reached && !hidden ? "" : " off"}${b.faint ? " faint" : ""}"><i style="background:${hidden ? "repeating-linear-gradient(45deg,#3a3f48 0 3px,transparent 3px 6px)" : cssRGBA(b.rgba, 1)}"></i><span>${binLabel(b)}</span></div>`;
     }).join("");
-    const unitLine = q.isNuclide ? `${esc(q.unit)} above the map baseline (${fmt(v?.baseline_cps)} ${esc(q.unit)} subtracted), smoothed σ = ${fmt(q.smoothingM)} m` : `${esc(q.unit)} · stepped colour scale of the pipeline`;
-    return `<h3>${esc(q.isNuclide ? `${q.name}: net count rate` : q.name)}</h3><div class="u">${unitLine}</div>${verdict}<div class="bins${q.bins.length > 7 ? " two" : ""}">${bins}</div><div class="enc">${extraNote}</div>`;
+    const unitLabel = q.isNuclide ? `net ${q.unit}` : q.unit;
+    const note = extraNote ? `<div class="enc">${extraNote}</div>` : "";
+    return `<div class="lg-head"><h3>${esc(q.name)}</h3><span class="lg-unit">${esc(unitLabel)}</span></div>${verdict}<div class="bins${q.bins.length > 7 ? " two" : ""}">${bins}</div>${note}`;
   }
 
   function renderPanels() {
@@ -713,40 +718,33 @@ async function main() {
       const on = Number(b.dataset.scale) === terrainScale;
       b.classList.toggle("on", on); b.setAttribute("aria-pressed", String(on));
     }
-    $("terrain-note").textContent = scene.terrain?.flat ? "No elevation model available. Regenerate with a DEM to enable terrain."
-      : terrainScale > 1 ? `Terrain height exaggerated ${terrainScale}×. Radiation height uses its own scale.`
-      : terrainScale === 0 ? "Flat map. Select terrain to show ground elevation." : "Actual ground elevation. Use relief to make small slopes visible.";
-    $("hint").textContent = "Drag to orbit · scroll to zoom · right-drag to pan · keys 1–9 switch layer · T turntable · R reset";
-    $("h1").textContent = "Radiation landscape";
+    const terrainMsg = scene.terrain?.flat ? "No elevation model available. Regenerate with a DEM to enable terrain." : "";
+    $("terrain-note").textContent = terrainMsg;
+    $("terrain-note").classList.toggle("hidden", !terrainMsg);
     terrainMat.map = ui.ortho ? orthoTex : null; terrainMat.color.set(ui.ortho && orthoTex ? 0xffffff : 0x6c7564); terrainMat.needsUpdate = true;
     const enc = q.show3d
-        ? `<b>Height of the glass surface</b> = ${q.isNuclide ? "net count rate" : "dose rate"} on a <b>log scale</b>: ×10 = +${fmt(q.K, 2)} m (true horizontal scale). Colours = the bins above. Values below ${fmt(q.v0)} ${esc(q.unit)} are not raised.`
-        : `No 3D surface: ${q.present ? "values stay below the lowest map level." : "the nuclide was not detected."}`;
+      ? ""
+      : `No 3D surface: ${q.present ? "values stay below the lowest map level." : "the nuclide was not detected."}`;
     $("legend").innerHTML = legendHTML(q, enc);
     // right column
     const pc = $("peaks");
     if (q.peaks.length) {
       pc.style.display = "";
-      pc.innerHTML = `<h2>Hotspots: ${esc(q.isNuclide ? q.name : q.name.toLowerCase())}</h2>` + q.peaks.map((p, n) => {
-        const sub = !q.isNuclide && p.nuclides?.length ? p.nuclides.map(x => `${esc(x.name)} ${fmt(x.excess_cps, 2)} counts/s`).join(" · ") : `E ${p.easting.toFixed(0)} · N ${p.northing.toFixed(0)}`;
-        return `<button class="pk" data-n="${n}"><span class="ix" style="background:${cssRGB(binOf(q, p.value).rgba)}">${p.rank ?? n + 1}</span><span><span class="v">${fmt(p.value)} ${esc(q.unit)}</span><br><span class="s">${sub}</span></span></button>`;
-      }).join("") + `<div class="pk-note">${q.isNuclide ? "Peaks of the smoothed net count rate." : "Measured maxima; nuclides = detected nuclides significant at the peak."} Click to fly there.</div>`;
+      const timed = !q.isNuclide && limitRef && doseQ.unit === "µSv/h";
+      pc.innerHTML = `<div class="pk-head"><h2>Hotspots${q.isNuclide ? ` · ${esc(q.name)}` : ""}</h2>${timed ? `<span>to ${esc(limitLabel)}</span>` : ""}</div>` + q.peaks.map((p, n) => {
+        const sub = !q.isNuclide && p.nuclides?.length ? `${p.nuclides.map(x => `${esc(x.name)} ${fmt(x.excess_cps, 2)}`).join(" · ")} cps` : `E ${p.easting.toFixed(0)} · N ${p.northing.toFixed(0)}`;
+        const rgba = binOf(q, p.value).rgba;
+        return `<button class="pk" data-n="${n}"><span class="ix" style="background:${cssRGB(rgba)};color:${inkOn(rgba)}">${p.rank ?? n + 1}</span><span><span class="v">${fmt(p.value)} <small>${esc(q.unit)}</small></span><span class="s">${sub}</span></span>${timed ? `<span class="t">${esc(duration(toLimitH(p.value)))}</span>` : ""}</button>`;
+      }).join("") + `<div class="pk-note">Click a hotspot to focus</div>`;
       for (const b of pc.querySelectorAll(".pk")) b.onclick = () => { userActed(); flyToPeak(q.peaks[+b.dataset.n], q); };
     } else pc.style.display = "none";
-    $("notes").innerHTML = [
-      `<b>Glass height</b> = selected value, log scale (axis at the SW corner), not terrain. ${terrainNote()}.${textureNote}`,
-      `Map context: ${fmt(survey.margin_m)} m beyond each survey edge. Dashed line = measured area; surroundings have no survey values.`,
-      `Dose surface smoothed σ = ${fmt(doseQ.sigmaM || doseQ.smoothingM)} m for display; labels give measured maxima. Block sides are decorative. Dashed line = survey area.`,
-      `Survey results, not a safety instrument.`,
-      `<span class="attr">${esc(scene.attribution || "")}</span>`,
-    ].map(x => `<p>${x}</p>`).join("");
   }
 
   // ---------------------------------------------------------------- camera
   const peakC = doseQ.peaks.length ? doseQ.peaks.reduce((a, p) => a.add(new THREE.Vector3(p.x, 0, p.z)), new THREE.Vector3()).divideScalar(doseQ.peaks.length) : new THREE.Vector3(sCx, 0, sCz);
-  const centre = new THREE.Vector3(peakC.x * 0.4, -T * 0.45, peakC.z * 0.4);
+  const centre = new THREE.Vector3(lerp(sCx, peakC.x, 0.5), 0, lerp(sCz, peakC.z, 0.5));
   const presets = {
-    hero: { az: 0.5, el: 0.5, r: 1.9, t: centre },
+    hero: { az: 0.42, el: 0.62, r: 1.5, t: centre },
     top: { az: 0.0, el: 1.3, r: 2.0, t: new THREE.Vector3(0, 0, 0) },
     low: { az: -0.7, el: 0.26, r: 1.45, t: new THREE.Vector3(0, TARGET_H * 0.25, 0) },
     close: { az: -0.7, el: 0.33, r: 0.85, t: new THREE.Vector3(peakC.x, TARGET_H * 0.3, peakC.z) },
@@ -791,9 +789,8 @@ async function main() {
   // ---------------------------------------------------------------- story
   const detected = nuclideQs.filter(q => q.present), absent = nuclideQs.filter(q => !q.present);
   const reachedC = isoContours.filter(c => c.reached && c.rings?.length), unreachedC = isoContours.filter(c => !c.reached || !c.rings?.length);
-  const doseMedian = median(doseQ.raw);
   const background = (scene.thresholds || []).find(t => t.kind === "background");
-  const peaks = doseQ.peaks, lowestIso = isoContours.length ? Math.min(...isoContours.map(c => c.level)) : null;
+  const peaks = doseQ.peaks;
   const attributionText = () => {
     if (!peaks.length) return "";
     const groups = new Map();
@@ -801,31 +798,37 @@ async function main() {
     return [...groups].map(([k, ranks]) => `hotspot${ranks.length > 1 ? "s" : ""} ${list(ranks.map(String))}: ${k}`).join("; ");
   };
   const unitD = doseQ.unit;
+  function overviewBody() {
+    const h = peaks.length ? toLimitH(peaks[0].value) : null;
+    if (h == null) return "All layers aligned on true-scale terrain. Switch to Explore to inspect individual maps.";
+    const rest = peaks.slice(1).map(p => duration(toLimitH(p.value)));
+    return `Standing at hotspot 1 for ${duration(h)} gives ${limitLabel}, the annual dose limit for the public${rest.length ? `; at ${rest.length > 1 ? "hotspots" : "hotspot"} ${list(peaks.slice(1).map(p => String(p.rank)))} it takes ${list(rest)}` : ""}.`;
+  }
   const chapters = [
-    { short: "The site", dur: 9, kicker: "Chapter 1 of 5 · the site",
-      title: `${survey.shape ? `${survey.shape[1]} × ${survey.shape[0]}` : ""} measurement points, ${fmt(step[0])} m apart`,
-      body: `${measured.toLocaleString("en-US")} gamma spectra over ${fmt(sW, 3)} × ${fmt(sD, 3)} m (${scene.crs}). ${scene.terrain?.flat ? "No terrain model was available, so the ground is flat." : `Terrain at true scale, ${fmt(relief?.[0], 4)}–${fmt(relief?.[1], 4)} m above sea level.`}`,
-      badge: scene.terrain?.flat ? "Flat ground: no terrain model available" : `<b>Terrain</b> at true scale 1×, relief ${fmt(relief[1] - relief[0], 2)} m`,
+    { short: "Site", dur: 9, kicker: "01 / 05 · Site",
+      title: `${survey.shape ? `${survey.shape[1]} × ${survey.shape[0]}` : ""} grid · ${fmt(step[0])} m step`,
+      body: `${measured.toLocaleString("en-US")} spectra over ${fmt(sW, 3)} × ${fmt(sD, 3)} m.${scene.terrain?.flat ? " Shown on a flat plane." : ` Elevation ${fmt(relief?.[0], 4)}–${fmt(relief?.[1], 4)} m a.s.l.`}`,
+      badge: scene.terrain?.flat ? `<b>Site</b> · flat ground and survey grid` : `<b>Site</b> · true-scale terrain (${fmt(relief[1] - relief[0], 2)} m relief)`,
       cam: [{ az: -0.75, el: 0.72, r: 2.15 }, { az: -0.15, el: 0.6, r: 1.85 }], ty: 0 },
-    { short: "Dose rate", dur: 10, kicker: "Chapter 2 of 5 · dose rate",
-      title: `Up to ${fmt(doseQ.max)} ${unitD} at ${peaks.length || "no"} hotspot${peaks.length === 1 ? "" : "s"}`,
-      body: `The survey median is ${fmt(doseMedian)} ${unitD}${background ? `; natural background is typically below ${fmt(background.value)} ${unitD}` : ""}. ${peaks.length ? `Hotspots are peaks above ${fmt(lowestIso)} ${unitD}: ${peaks.map(p => `${fmt(p.value)}`).join(", ")} ${unitD}.` : ""}`,
-      badge: `<b>Height of the glass</b> = dose rate on a log scale, not terrain`,
+    { short: "Dose", dur: 10, kicker: "02 / 05 · Dose rate",
+      title: `Peak ${fmt(doseQ.max)} ${unitD} across ${peaks.length || "no"} hotspot${peaks.length === 1 ? "" : "s"}`,
+      body: `${doseMedian > 0 && doseQ.max > doseMedian ? `${fmt(doseQ.max / doseMedian, 2)}× the survey median of ${fmt(doseMedian)} ${unitD}` : `Median ${fmt(doseMedian)} ${unitD}`}${background ? ` (natural background < ${fmt(background.value)} ${unitD})` : ""}.${peaks.length > 1 ? ` Other hotspots: ${peaks.slice(1).map(p => fmt(p.value)).join(", ")} ${unitD}.` : ""}`,
+      badge: `<b>Dose rate</b> · surface height on a log scale`,
       cam: [{ az: 0.05, el: 0.52, r: 1.55 }, { az: 0.55, el: 0.42, r: 1.3 }], ty: TARGET_H * 0.25 },
-    { short: "Isolines", dur: 10, kicker: "Chapter 3 of 5 · isolines",
+    { short: "Isolines", dur: 10, kicker: "03 / 05 · Isolines",
       title: `${reachedC.length} of ${isoContours.length} dose levels reached`,
-      body: `Contours at ${list(reachedC.map(c => fmt(c.level)))} ${unitD} are drawn on the ground${unreachedC.length ? `; ${list(unreachedC.map(c => fmt(c.level)))} ${unitD} ${unreachedC.length === 1 ? "is" : "are"} not reached anywhere` : ""}. They come from the pipeline, computed on the measured grid.`,
-      badge: `<b>Isolines</b> on the ground · glass height = dose rate, log scale`,
+      body: `Contours at ${list(reachedC.map(c => fmt(c.level)))} ${unitD} mapped on the ground${unreachedC.length ? `; ${list(unreachedC.map(c => fmt(c.level)))} ${unitD} not reached` : ""}.`,
+      badge: `<b>Isolines</b> · dose contours projected on the ground`,
       cam: [{ az: 0.6, el: 0.95, r: 1.35 }, { az: 0.15, el: 1.05, r: 1.25 }], ty: 0 },
-    { short: "Nuclides", dur: 12, kicker: "Chapter 4 of 5 · nuclides",
-      title: detected.length ? `${list(detected.map(q => q.name))} detected${absent.length ? `, ${list(absent.map(q => q.name))} not` : ""}` : "No candidate nuclide detected",
-      body: `${attributionText() ? `By hotspot, ${attributionText()}. ` : ""}${absent.length ? `${list(absent.map(q => q.name))} ${absent.length === 1 ? "stays" : "stay"} below the detection threshold: no confirmed detection.` : ""}`,
-      badge: `Select a nuclide in <b>Explore</b> to inspect its map and detection verdict`,
+    { short: "Nuclides", dur: 12, kicker: "04 / 05 · Nuclides",
+      title: detected.length ? `${list(detected.map(q => q.name))} detected` : "No candidate nuclide detected",
+      body: `${attributionText() ? `${attributionText()}. ` : ""}${absent.length ? `${list(absent.map(q => q.name))} below detection limit.` : ""}`,
+      badge: `<b>Nuclides</b> · detected isotopes per hotspot`,
       cam: [{ az: -0.55, el: 0.7, r: 1.65 }, { az: 0.5, el: 0.7, r: 1.65 }], ty: TARGET_H * 0.25 },
-    { short: "Overview", dur: 11, kicker: "Chapter 5 of 5 · overview",
-      title: peaks.length ? `Highest hotspot ${fmt(peaks[0].value)} ${unitD}${peaks[0].nuclides?.length ? `, ${peaks[0].nuclides.map(n => n.name).join(" + ")}` : ""}` : `Highest dose rate ${fmt(doseQ.max)} ${unitD}`,
-      body: `All layers sit in their surveyed position (${scene.crs}) on terrain at true scale. These are survey results for orientation, not a safety instrument.`,
-      badge: `<b>Glass height</b> = dose rate, log scale · terrain 1×`,
+    { short: "Overview", dur: 11, kicker: "05 / 05 · Overview",
+      title: peaks.length ? `Top hotspot ${fmt(peaks[0].value)} ${unitD}${peaks[0].nuclides?.length ? ` · ${peaks[0].nuclides.map(n => n.name).join(" + ")}` : ""}` : `Peak dose rate ${fmt(doseQ.max)} ${unitD}`,
+      body: overviewBody(),
+      badge: `<b>Overview</b> · all survey layers combined`,
       cam: [{ az: 0.3, el: 0.5, r: 1.95 }, { az: 0.8, el: 0.46, r: 1.85 }], ty: 0 },
   ];
   let acc = 0; for (const c of chapters) { c.start = acc; acc += c.dur; }
@@ -858,7 +861,7 @@ async function main() {
   // HUD
   const rail = $("rail");
   chapters.forEach((c, i) => {
-    const b = document.createElement("button"); b.innerHTML = `<span>${i + 1}</span>${esc(c.short)}<i><b></b></i>`;
+    const b = document.createElement("button"); b.innerHTML = `<span>0${i + 1}</span>${esc(c.short)}<i><b></b></i>`;
     b.onclick = () => { story.t = c.start; story.playing = true; };
     rail.appendChild(b); c.btn = b; c.fill = b.querySelector("b");
   });
@@ -872,12 +875,12 @@ async function main() {
     $("badge").innerHTML = c.badge;
     const side = $("storyside");
     if (s.i === 3) {
-      side.innerHTML = `<h3>Nuclide verdicts</h3>` + nuclideQs.map(q => `<div class="q${q.present ? "" : " nd"}" style="cursor:default"><span class="dot" style="background:${q.present ? cssRGB(accentOf(q)) : "transparent"};${q.present ? "" : "border:1px dashed #6b7280"}"></span><span class="nm">${esc(q.name)}<span class="sub">score ${fmt(q.verdict?.score)}${q.verdict?.threshold_z != null ? ` (threshold ${fmt(q.verdict.threshold_z)})` : ""}</span></span>${verdictChip(q)}</div>`).join("");
+      side.innerHTML = `<div class="lg-head"><h3>Nuclides</h3><span class="lg-unit">verdicts</span></div>` + nuclideQs.map(q => `<div class="s-nucl${q.present ? "" : " nd"}"><span class="dot" style="background:${q.present ? cssRGB(accentOf(q)) : "transparent"};${q.present ? "" : "border:1px dashed #6b7280"}"></span><span class="nm">${esc(q.name)}</span>${verdictChip(q)}</div>`).join("");
     } else if (s.i === 0) {
-      side.innerHTML = `<h3>Survey</h3><div class="bins">${[["grid step", `${fmt(step[0])} m`], ["points", measured.toLocaleString("en-US")], ["area", `${fmt(sW, 3)} × ${fmt(sD, 3)} m`], ["detector height", survey.detector_height_m != null ? `${fmt(survey.detector_height_m)} m` : "–"], ["CRS", scene.crs || "–"]].map(([a, b]) => `<div class="bin" style="grid-template-columns:110px 1fr"><span style="color:var(--muted)">${a}</span><span>${esc(b)}</span></div>`).join("")}</div>`;
+      side.innerHTML = `<div class="lg-head"><h3>Survey</h3><span class="lg-unit">${fmt(sW, 3)} × ${fmt(sD, 3)} m</span></div>` + [["Grid", `${fmt(step[0])} m`], ["Points", measured.toLocaleString("en-US")], ["Detector", survey.detector_height_m != null ? `${fmt(survey.detector_height_m)} m` : "–"]].map(([a, b]) => `<div class="kv"><span>${a}</span><span>${esc(b)}</span></div>`).join("");
     } else {
-      const bins = doseQ.bins.slice().reverse().map(b => `<div class="bin${b.low == null || doseQ.max >= b.low ? "" : " off"}"><i style="background:${cssRGBA(b.rgba, 1)}"></i><span>${b.low == null ? `< ${fmt(b.high)}` : b.high == null ? `≥ ${fmt(b.low)}` : `${fmt(b.low)} – ${fmt(b.high)}`}</span></div>`).join("");
-      side.innerHTML = `<h3>${esc(doseQ.name)} (${esc(unitD)})</h3><div class="bins">${bins}</div>`;
+      const bins = doseQ.bins.slice().reverse().map(b => `<div class="bin${b.low == null || doseQ.max >= b.low ? "" : " off"}${b.faint ? " faint" : ""}"><i style="background:${cssRGBA(b.rgba, 1)}"></i><span>${b.low == null ? `< ${fmt(b.high)}` : b.high == null ? `≥ ${fmt(b.low)}` : `${fmt(b.low)} – ${fmt(b.high)}`}</span></div>`).join("");
+      side.innerHTML = `<div class="lg-head"><h3>${esc(doseQ.name)}</h3><span class="lg-unit">${esc(unitD)}</span></div><div class="bins">${bins}</div>`;
     }
   }
 
@@ -891,7 +894,10 @@ async function main() {
     setVis(isoGroup, !!v.isoOn);
     if (v.isoOn) drawIso(v.iso);
     for (const L of peakLabels) L.o.position.y = peakApex(v.q, L.p, ease(clamp01(v.grow)));
-    for (const o of peakGroup.children) if (o.isSprite) { const L = peakLabels.find(l => l.p.x === o.position.x && l.p.z === o.position.z); if (L) o.position.y = L.o.position.y; }
+    for (const o of peakGroup.children) {
+      if (o.userData.peakDot) { const L = peakLabels.find(l => l.p === o.userData.peakDot); if (L) o.position.y = L.o.position.y; }
+      else if (o.userData.peakPin) { const L = peakLabels.find(l => l.p === o.userData.peakPin.p); if (L) { const b = o.userData.peakPin.base, h = Math.max(0.05, L.o.position.y - b); o.scale.y = h; o.position.y = b + h / 2; } }
+    }
     if (peakGroup.visible !== !!v.peaks) setVis(peakGroup, !!v.peaks);
     setVis(ndGroup, !!v.nd);
     points.visible = v.pointsAlpha > 0.003;
@@ -982,9 +988,7 @@ async function main() {
   } else {
     setMode("explore");
     const c = explorePose();
-    if (!STILL && !REDUCED) c.pos.sub(c.target).multiplyScalar(1.35).add(c.target).add(new THREE.Vector3(0, span * 0.25, 0));
     camera.position.copy(c.pos); controls.target.copy(c.target);
-    if (!STILL && !REDUCED) flyTo(explorePose(), 3.2);
   }
   if (STILL || REDUCED) grow = 1;
 
@@ -1045,20 +1049,13 @@ async function main() {
 function canvas(w, h) { const c = document.createElement("canvas"); c.width = w; c.height = h; return [c, c.getContext("2d")]; }
 
 function makeStrataTexture() {
-  const [c, g] = canvas(1024, 512);
-  const W = c.width, H = c.height;
-  let seed = 7; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647); // deterministic
-  const bands = [[0.0, "#2a2117"], [0.035, "#47331f"], [0.15, "#6e4f33"], [0.33, "#8a7258"], [0.45, "#94704b"], [0.70, "#5b5650"], [1.01, "#000"]];
-  const wave = (x, k) => Math.sin((x / W) * Math.PI * 2 * (2 + k) + k * 1.7) * 6 + Math.sin((x / W) * Math.PI * 2 * (5 + k * 2) + k) * 3;
-  for (let x = 0; x < W; x++) for (let b = 0; b < bands.length - 1; b++) {
-    const y0 = b === 0 ? 0 : bands[b][0] * H + wave(x, b), y1 = bands[b + 1][0] * H + (b + 1 < bands.length - 1 ? wave(x, b + 1) : 0);
-    g.fillStyle = bands[b][1]; g.fillRect(x, y0, 1, y1 - y0 + 1);
-  }
-  for (let i = 0; i < 14000; i++) { const x = rnd() * W, y = rnd() * H, a = rnd() * 0.12; g.fillStyle = rnd() > 0.5 ? `rgba(255,240,220,${a})` : `rgba(0,0,0,${a * 1.4})`; g.fillRect(x, y, 1 + rnd() * 1.5, 1 + rnd() * 1.5); }
-  for (let i = 0; i < 260; i++) { const x = rnd() * W, y = H * (0.34 + rnd() * 0.1), r = 1.5 + rnd() * 3.5; g.fillStyle = `rgba(${170 + rnd() * 50},${160 + rnd() * 40},${140 + rnd() * 40},0.75)`; g.beginPath(); g.ellipse(x, y, r * 1.3, r, rnd() * 3, 0, 7); g.fill(); }
-  const grd = g.createLinearGradient(0, 0, 0, H);
-  grd.addColorStop(0, "rgba(0,0,0,0)"); grd.addColorStop(0.75, "rgba(0,0,0,0.1)"); grd.addColorStop(1, "rgba(0,0,0,0.5)");
-  g.fillStyle = grd; g.fillRect(0, 0, W, H);
+  const [c, g] = canvas(64, 256);
+  const grd = g.createLinearGradient(0, 0, 0, 256);
+  grd.addColorStop(0, "#313844");
+  grd.addColorStop(0.08, "#282e39");
+  grd.addColorStop(1, "#1b2028");
+  g.fillStyle = grd; g.fillRect(0, 0, 64, 256);
+  g.fillStyle = "rgba(226,232,240,0.08)"; g.fillRect(0, 0, 64, 3);
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.flipY = false;
   return t;
 }
@@ -1089,9 +1086,9 @@ function scaleBarTexture(L) {
 
 function northTexture() {
   const [c, g] = canvas(256, 256);
-  g.strokeStyle = "rgba(235,236,240,0.85)"; g.lineWidth = 5; g.beginPath(); g.arc(128, 140, 92, 0, 7); g.stroke();
-  g.fillStyle = "rgba(255,209,102,0.95)"; g.beginPath(); g.moveTo(128, 58); g.lineTo(160, 170); g.lineTo(128, 150); g.lineTo(96, 170); g.closePath(); g.fill();
-  g.fillStyle = "rgba(235,236,240,0.95)"; g.font = `800 56px "Inter",system-ui,sans-serif`; g.textAlign = "center"; g.textBaseline = "middle";
+  g.strokeStyle = "rgba(218,225,236,0.75)"; g.lineWidth = 4; g.beginPath(); g.arc(128, 140, 88, 0, 7); g.stroke();
+  g.fillStyle = "rgba(218,225,236,0.92)"; g.beginPath(); g.moveTo(128, 60); g.lineTo(154, 166); g.lineTo(128, 148); g.lineTo(102, 166); g.closePath(); g.fill();
+  g.fillStyle = "rgba(218,225,236,0.92)"; g.font = `700 52px "Inter",system-ui,sans-serif`; g.textAlign = "center"; g.textBaseline = "middle";
   g.fillText("N", 128, 30);
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
   return t;
@@ -1100,7 +1097,7 @@ function northTexture() {
 function floorTexture() {
   const [c, g] = canvas(1024, 1024);
   const grd = g.createRadialGradient(512, 512, 0, 512, 512, 512);
-  grd.addColorStop(0, "#3a3d44"); grd.addColorStop(0.12, "#2a2c31"); grd.addColorStop(0.45, "#141519"); grd.addColorStop(1, "#0c0d10");
+  grd.addColorStop(0, "#232934"); grd.addColorStop(0.22, "#1c212b"); grd.addColorStop(0.6, "#161b23"); grd.addColorStop(1, "#151921");
   g.fillStyle = grd; g.fillRect(0, 0, 1024, 1024);
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
   return t;
@@ -1108,18 +1105,24 @@ function floorTexture() {
 
 function contactShadowTexture() {
   const [c, g] = canvas(512, 512);
-  g.filter = "blur(22px)"; g.fillStyle = "rgba(0,0,0,0.85)";
+  g.filter = "blur(20px)"; g.fillStyle = "rgba(5,8,14,0.55)";
   const m = 512 * (0.175 / 1.35) + 8;
   g.fillRect(m, m, 512 - 2 * m, 512 - 2 * m); g.filter = "none";
   return new THREE.CanvasTexture(c);
 }
 
-function radialTexture() {
-  const [c, g] = canvas(256, 256);
-  const grd = g.createRadialGradient(128, 128, 0, 128, 128, 128);
-  grd.addColorStop(0, "rgba(255,255,255,1)"); grd.addColorStop(0.18, "rgba(255,255,255,0.65)"); grd.addColorStop(0.5, "rgba(255,255,255,0.14)"); grd.addColorStop(1, "rgba(255,255,255,0)");
-  g.fillStyle = grd; g.fillRect(0, 0, 256, 256);
-  return new THREE.CanvasTexture(c);
+const FAINT = 0.35;
+function fadeBins(tex, colors) { // nearest-resampled overlay: every pixel carries one bin colour exactly
+  const img = tex.image, [c, g] = canvas(img.width, img.height);
+  g.drawImage(img, 0, 0);
+  const d = g.getImageData(0, 0, c.width, c.height), a = d.data;
+  for (let i = 0; i < a.length; i += 4) {
+    if (!a[i + 3]) continue;
+    for (const f of colors) if (Math.abs(a[i] - f[0]) < 8 && Math.abs(a[i + 1] - f[1]) < 8 && Math.abs(a[i + 2] - f[2]) < 8) { a[i + 3] = Math.round(a[i + 3] * FAINT); break; }
+  }
+  g.putImageData(d, 0, 0);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = tex.anisotropy; t.flipY = tex.flipY;
+  return t;
 }
 
 function hatchTexture() {

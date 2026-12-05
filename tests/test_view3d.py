@@ -214,6 +214,7 @@ def test_html_is_embedded_and_escapes_config_text(config):
         {"margin_m": -1},
         {"dem_url": "http://example.test"},
         {"orthophoto_url": 7},
+        {"geocode_url": "http://example.test"},
         {"unknown": True},
         {"orthophoto_layer": ""},
         {"library": "unpkg"},
@@ -270,12 +271,16 @@ def test_scene_contract_v2_keys_and_survey(config):
     outer = data["bounds_projected"]
     assert outer[0] == pytest.approx(west - 5) and outer[3] == pytest.approx(north + 5)
     assert survey["local_rect"] == pytest.approx([-9.0, -7.0, 9.0, 7.0])
+    lon, lat = survey["centre_lonlat"]
+    assert -180 <= lon <= 180 and -90 <= lat <= 90
     assert [g["id"] for g in data["grids"]] == ["dose", "nuclide-0"]
     assert [g["kind"] for g in data["grids"]] == ["dose", "nuclide"]
     assert data["grids"][0]["scale"] == DOSE_SCALE.to_json()
     assert all(contour["grid"] == "dose" for contour in data["contours"])
     assert data["thresholds"][0]["kind"] == "background"
     assert [t["value"] for t in data["thresholds"] if t["kind"] == "isoline"] == [1, 10, 100]
+    limit = next(t for t in data["thresholds"] if t["kind"] == "public_annual_limit")
+    assert (limit["value"], limit["unit"]) == (1000.0, "uSv")
     metadata = json.loads((config.output_dir / "view3d/scene.json").read_text())
     assert metadata["schema_version"] == 2 and metadata["library"]["mode"] == "inline"
     assert metadata["sizes"]["html_bytes"] == len(html_of(config).encode("utf-8"))
@@ -417,6 +422,28 @@ def test_template_and_viewer_script_are_data_driven():
         assert hook in script
 
 
+def test_viewer_hud_omits_verbose_explanatory_panels():
+    folder = Path(__file__).parents[1] / "hotspots"
+    html = (folder / "view3d.html").read_text()
+    script = (folder / "view3d.js").read_text()
+    assert 'id="notes"' not in html
+    assert 'id="hint"' not in html
+    assert 'id="kicker"' not in html
+    assert 'id="storykeys"' not in html
+    assert 'id="story-bottom"' in html
+    assert "Gamma survey on a 3D tabletop" not in html
+    assert 'data-scale="5"' not in html
+    assert 'data-scale="10"' not in html
+    assert "Height of the glass surface" not in script
+    assert "Radiation height uses its own scale." not in script
+    assert "Measured maxima; nuclides =" not in script
+    assert "stepped colour scale of the pipeline" not in script
+    assert "Drag to orbit" not in script
+    assert "· noise only" not in script
+    assert "Below detection limit" in script
+    assert "Click a hotspot to focus" in script
+
+
 def test_inline_library_is_offline_and_cdn_mode_is_pinned(config, monkeypatch):
     def forbidden(*args, **kwargs):
         pytest.fail("offline viewer attempted a network request")
@@ -441,6 +468,31 @@ def test_inline_library_is_offline_and_cdn_mode_is_pinned(config, monkeypatch):
     assert imports["three"] == "https://cdn.jsdelivr.net/npm/three@0.160.1/build/three.module.min.js"
     assert imports["three/addons/"] == "https://cdn.jsdelivr.net/npm/three@0.160.1/examples/jsm/"
     assert json.loads((config.output_dir / "view3d/scene.json").read_text())["library"]["mode"] == "cdn"
+
+
+def test_reverse_geocode_embeds_location_and_handles_failure(config, monkeypatch):
+    options = replace(config.view3d, geocode_url="https://example.test/reverse")
+    config = replace(config, view3d=options)
+
+    def ok(url, params, timeout):
+        assert url == "https://example.test/reverse"
+        assert params["format"] == "jsonv2"
+        return json.dumps({"name": "Letenske sady", "address": {"suburb": "Bubenec", "city": "Prague"}}).encode()
+
+    monkeypatch.setattr("hotspots.view3d.download", ok)
+    grid = load_survey(config.input)
+    result = build_viewer(config, grid, grid.dose_usv_h, [], lambda _: None)
+    assert result["survey"]["location_name"] == "Letenske sady, Prague"
+    assert scene_data(config)["survey"]["location_name"] == "Letenske sady, Prague"
+
+    def fail(*args, **kwargs):
+        raise OSError("network down")
+
+    messages = []
+    monkeypatch.setattr("hotspots.view3d.download", fail)
+    result = build_viewer(config, grid, grid.dose_usv_h, [], messages.append)
+    assert result["survey"]["location_name"] is None
+    assert any("reverse geocoding" in message for message in messages)
 
 
 def test_orthophoto_is_jpeg_by_default(config, monkeypatch):
