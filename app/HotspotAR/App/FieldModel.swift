@@ -533,7 +533,14 @@ final class FieldModel: ObservableObject {
         guard let pose else { return }
         if ProcessInfo.processInfo.systemUptime - lastSelectionTime >= 1 { refreshPointSelection() }
         let user = ARPlanar(arX: Double(pose.position.x), arZ: Double(pose.position.z))
+        // Before initialization the filter alignment is a placeholder; easing from it would crawl across the
+        // whole site origin offset after the first GPS fix, so the overlay snaps once the filter is ready.
+        if !filter.isInitialized { smoother.reset() }
         let shown = smoother.step(target: filter.alignment, userAR: user, dt: time - lastPoseTime)
+        if filter.isInitialized, let snap = smoother.lastSnap {
+            FieldDiagnostics.log.record("overlay_snap", ["reason": snap.rawValue,
+                                                         "distance_m": String(smoother.lastSnapDistance)])
+        }
         let radius = filter.isInitialized ? OverlayGeometry.uncertaintyRadius(boundaries: boundaryEnvelope, filter: filter, shown: shown.shown) : .infinity
         telemetry.update(uncertainty: radius, sigmaPosition: filter.sigmaPos, sigmaDegrees: filter.sigmaTheta * 180 / .pi)
         if time - lastDiagnosticsTime >= 1 {
