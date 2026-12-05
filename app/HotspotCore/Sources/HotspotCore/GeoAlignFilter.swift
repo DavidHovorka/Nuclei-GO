@@ -373,4 +373,3 @@ public struct GeoAlignFilter: Sendable {
         return true
     }
 }
-

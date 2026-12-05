@@ -146,4 +146,3 @@ final class GeometryTests: XCTestCase {
         XCTAssertLessThan(abs(wrapped(result.shown.theta - .pi)), 0.01)
     }
 }
-

@@ -111,4 +111,3 @@ final class SiteDataTests: XCTestCase {
         XCTAssertThrowsError(try SensorLog.encodeLine(.heading(t: .nan, trueDeg: 0, accDeg: 1)))
     }
 }
-
