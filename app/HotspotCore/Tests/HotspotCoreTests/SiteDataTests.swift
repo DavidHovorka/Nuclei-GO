@@ -12,6 +12,31 @@ final class SiteDataTests: XCTestCase {
         XCTAssertNil(try SitePackage.load(JSONEncoder().encode(legacy)).synthetic)
     }
 
+    /// `results/site.json` written by the Python step `controlpoints` (hotspots/controlpoints.py) must decode here.
+    func testControlPointSiteFromPythonPipelineLoads() throws {
+        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .appendingPathComponent("../../../../results/site.json").standardizedFileURL
+        guard FileManager.default.fileExists(atPath: url.path) else {
+            throw XCTSkip("results/site.json has not been generated")
+        }
+        let site = try SitePackage.load(Data(contentsOf: url))
+        XCTAssertEqual(site.schemaVersion, 1)
+        XCTAssertNil(site.relocation)
+        XCTAssertGreaterThanOrEqual(site.controlPoints.filter { $0.kind == .ground }.count, 2)
+        for point in site.controlPoints {
+            XCTAssertFalse(point.note?.isEmpty ?? true)
+            let distance = hypot(point.utm.easting - site.origin.easting, point.utm.northing - site.origin.northing)
+            XCTAssertLessThan(distance, point.kind == .ground ? 500 : 6000, point.id)
+        }
+    }
+
+    func testControlPointSiteWithoutPointsLoads() throws {
+        let json = """
+        {"schemaVersion":1,"origin":{"easting":458178.028,"northing":5549533.632},"controlPoints":[],"relocation":null}
+        """
+        XCTAssertTrue(try SitePackage.load(Data(json.utf8)).controlPoints.isEmpty)
+    }
+
     private let frame = SiteFrame(origin: Projection.utm33(lat: 49, lon: 15))
     private let multiPolygon = """
     {"type":"FeatureCollection","features":[{"type":"Feature","id":"synthetic","properties":{"level_uSv_h":1.0,"name":"Test area","flag":true},"geometry":{"type":"MultiPolygon","coordinates":[[[[15,49],[15.001,49],[15.001,49.001],[15,49.001],[15,49]],[[15.0002,49.0002],[15.0003,49.0002],[15.0003,49.0003],[15.0002,49.0002]]],[[[15.002,49],[15.003,49],[15.003,49.001],[15.002,49]]]]}}]}
