@@ -94,7 +94,7 @@ Chybová hlášení nikdy neobsahují zadané hodnoty, souřadnice, názvy ani o
 
 ## Sada scénářů
 
-V [`synthetic/scenarios/`](../synthetic/scenarios/) je připravených třináct scénářů:
+V [`synthetic/scenarios/`](../synthetic/scenarios/) je připravených čtrnáct scénářů:
 
 | Scénář | Co ověřuje |
 | --- | --- |
@@ -111,6 +111,7 @@ V [`synthetic/scenarios/`](../synthetic/scenarios/) je připravených třináct 
 | `ir_near_cs` | původní rozložení a slabý zdroj Ir-192 8 m od hotspotu Cs-137: stripping a detekce vedle silného zdroje |
 | `co57_ir_only` | jen Co-57 a Ir-192 blízko detekční meze; Cs-137 a Co-60 musí vyjít jako nepřítomné |
 | `all_four` | všechny čtyři kandidáty na různých místech, Co-57 mezi dvěma hotspoty Cs-137, mřížka s krokem 2 m |
+| `ntk_forecourt` | terénní test AR před NTK v Praze-Dejvicích: mřížka 36 × 36 m, krok 1 m, všechny čtyři kandidáty v měřítku 1:1 na skutečném místě; balíček pro iPad staví `scripts/make_ntk_package.py`, viz [ntk-test.md](ntk-test.md) |
 
 ## Jak generátor funguje
 

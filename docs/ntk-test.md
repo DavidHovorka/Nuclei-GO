@@ -1,0 +1,180 @@
+# Terénní test před NTK se syntetickými daty
+
+Návod a podklady k [issue #17](https://github.com/HackFJFI-2026/strazci-mesicniho-svitu/issues/17): test aplikace HotspotAR před Národní technickou knihovnou (NTK, Technická 2710/6, Praha 6 – Dejvice) na generovaných datech.
+
+> **Radiace v tomto testu je vymyšlená.** Dávkový příkon, izolinie a mapy nuklidů vytvořil generátor `synthgen`, nikdo je u NTK nenaměřil. Na místě nejsou žádné radioaktivní zdroje a hodnoty nic neříkají o skutečném záření u NTK. Skutečné jsou jen kontrolní body pro kalibraci: body bodového pole ČÚZK na svých skutečných souřadnicích.
+
+## 1. Dvě kandidátní plochy
+
+Obě plochy mají střed v místě, kam by se položila testovací mřížka 36 × 36 m. Obě leží 20–25 m od jednoho vchodu NTK. Hledá se v kruhu o **stejném poloměru 120 m**. Zvlášť počítáme body do **50 m**: tolik je poloměr, ve kterém aplikace sama hledá body kolem iPadu.
+
+| Plocha | Popis | Střed (WGS 84) | Střed (EPSG:3045) |
+| --- | --- | --- | --- |
+| **Strana k parku** (`park`) | dlážděná pěší zóna Technická u vchodu **NTK 1** (OSM uzel 2904943991), jihozápadní fasáda; na jihozápad navazují trávníky směrem k parku Jaroslava Meda | 50.1035296 N, 14.3901000 E | 456 384,335; 5 550 319,806 |
+| **Strana k univerzitám** (`universities`) | ulice Studentská u vchodu **NTK 4** (OSM uzel 9565724286), jihovýchodní fasáda naproti budově Fakulty strojní ČVUT | 50.1035000 N, 14.3911500 E | 456 459,393; 5 550 315,898 |
+
+Předpoklad: „strana k parku“ a „strana k univerzitám“ z issue chápeme takto. Parky podle OSM leží jihozápadně (park Jaroslava Meda) a univerzitní budovy ČVUT jihovýchodně od NTK. Pokud autor issue myslel jiné strany, stačí změnit `CANDIDATES` ve skriptu a dotaz zopakovat. Středy jsou od sebe 75 m, takže se kruhy 120 m z velké části překrývají.
+
+## 2. Jak se body hledaly
+
+Skript [`scripts/compare_ntk_sites.py`](../scripts/compare_ntk_sites.py) používá stejné dotazy jako zbytek repozitáře:
+
+- **Geodetické body ČÚZK** (BodovaPole PPBP, ZPBP, ZhB) a **katastrální body** (VFK katastrálního území, přijímané kódy kvality 3 a 4) stahuje funkcemi kroku `controlpoints` z [`hotspots/controlpoints.py`](../hotspots/controlpoints.py). Souřadnice převádí z S-JTSK opravnou tabulkou ČÚZK (přesnost 0,035 m). Bod PPBP s kódem přesnosti 3 má tedy σ = √(0,14² + 0,035²) = 0,144 m.
+- **Orientační body OSM** hledá stejným filtrem, jaký používá hledání bodů v okolí přímo na iPadu (`NearbyRegistries.overpassQuery` v [`NearbyControlPoints.swift`](../app/HotspotCore/Sources/HotspotCore/NearbyControlPoints.swift)). Jde o drobné prvky u země: patky lamp, hydranty, poklopy, sloupy, hraniční kameny a body `survey_point`. Shodu filtru hlídá test. Pro bod OSM aplikace počítá σ 3 m.
+- Selhání služby se zapíše jako `null` s chybou, nikdy jako prázdný seznam. Servery Overpass se zkoušejí ve třech kolech po 20 s.
+
+Spuštění (potřebuje síť, výstup jde do ignorovaného `synthetic/output/`):
+
+```bash
+.venv/bin/python -m scripts.compare_ntk_sites --out synthetic/output/ntk-inventory.json
+```
+
+## 3. Výsledek dotazu 5. 12. 2026
+
+Dotaz proběhl **5. 12. 2026 ve 13:44 UTC**. Snímek OSM byl z 13:42:50 UTC (park) a 13:43:51 UTC (univerzity).
+
+| Plocha | Body ČÚZK do 120 m | z toho do 50 m | Nejbližší bod ČÚZK | Pokryté strany | Nejdelší základna | Katastr (KK 3–4) | OSM do 120 m | OSM do 50 m |
+| --- | ---: | ---: | ---: | --- | ---: | ---: | ---: | ---: |
+| **park** | 3 PPBP | **2** | 45,7 m | JV + SZ (proti sobě) | 104,8 m | 0 | 30 (29 lamp, 1 hydrant) | **11** (10 lamp, 1 hydrant) |
+| univerzity | 4 PPBP | **0** | 62,8 m | SV + JZ | 168,1 m | 0 | 35 (33 lamp, 2 hydranty) | 5 (5 lamp) |
+
+Body ČÚZK (všechny PPBP s kódem přesnosti 3, σ 0,144 m):
+
+| Bod | E, N (EPSG:3045) | WGS 84 | Od středu park | Od středu univerzity |
+| --- | --- | --- | ---: | ---: |
+| PPBP-729272-1055 | 456 399,048; 5 550 276,523 | 50.1031415, 14.3903107 | 45,7 m | 72,1 m |
+| PPBP-729272-539 | 456 337,099; 5 550 326,896 | 50.1035899, 14.3894387 | 47,8 m | – |
+| PPBP-729272-1054 | 456 417,992; 5 550 260,300 | 50.1029970, 14.3905774 | 68,4 m | 69,3 m |
+| PPBP-729272-702 | 456 503,498; 5 550 360,599 | – | – | 62,8 m |
+| PPBP-729272-701 | 456 529,289; 5 550 382,877 | – | – | 96,8 m |
+
+Body 1054 a 1055 jsou v obou kruzích. Trigonometrické ani zhušťovací body (ZPBP, ZhB) v okolí nejsou.
+
+**Katastr:** v katastrálním území Dejvice (729272) skript nenašel žádný bod s přijatým kódem kvality. V obálce plochy u parku má všech 642 bodů kód kvality prázdný. U univerzit je prázdný u 777 bodů a 4 body mají kód 6. Podle [rešerše](research/notes/orientace-bez-vstupu/body-dostupne-vsude.md#21-katastrální-mapa-kn-lomové-body-hranic-rohy-budov-a-plotů) prázdný kód nelze automaticky brát jako kód 3. Rohy budov z katastru proto do balíčku nedáváme.
+
+**Chyby služeb při dotazu:**
+
+- `overpass-api.de` vrátil HTTP 502 (server přetížený).
+- `overpass.private.coffee` vrátil místo JSON stránku HTML (`JSONDecodeError`).
+- `maps.mail.ru` odpověděl pro park hned v prvním kole. Pro univerzity vrátil v prvním kole HTTP 504 a odpověděl až ve druhém.
+- V prvním běhu o minutu dříve (13:44:00 UTC, ještě bez opakování) selhaly všechny tři servery Overpass pro obě plochy.
+- Služby ČÚZK (BodovaPole, RÚIAN, VFK) a stažení opravné tabulky PROJ prošly bez chyby.
+
+## 4. Volba: strana k parku (NTK 1)
+
+Skript řadí plochy podle těchto kritérií:
+
+1. počet geodetických a katastrálních bodů do 50 m,
+2. jejich celkový počet do 120 m,
+3. počet pokrytých stran plochy,
+4. nejdelší základna,
+5. počet bodů OSM.
+
+Body ČÚZK (σ 0,14 m) mají vždy přednost před OSM (σ 3 m). **Vyhrála strana k parku:**
+
+- **Dva přesné body leží 46 a 48 m od středu**, na protilehlých stranách mřížky (1055 na jihu, 539 na západě). Oba ukáže i hledání v okolí na iPadu. Jejich vzájemná vzdálenost 79,8 m dává při σ 0,144 m chybu natočení asi √2 · 0,144 / 79,8 rad ≈ **0,15°**.
+- Třetí bod 1054 je 25 m od bodu 1055. Může tedy sloužit jako **nezávislý kontrolní bod**, který se do kalibrace nezapočítá.
+- Strana k univerzitám má sice o jeden bod ČÚZK víc, ale žádný do 50 m. Nejbližší je 63 m daleko a dva ze čtyř bodů (1054, 1055) jsou stejné jako u parku. Pro kalibraci by se chodilo dál a přes silnici Studentská.
+- Lamp z OSM je u parku do 50 m 11, u univerzit 5. U parku mají čísla `ref` 618124–618133 a lemují samotný předprostor. Pro přesnost 0,5 m to s σ 3 m nestačí, hodí se jen jako hrubá kontrola.
+
+**Musí se potvrdit v terénu.** Počty pocházejí z databází. Zatím nikdo na místě neověřil, že značky 1055, 539 a 1054 existují, nejsou poškozené ani zakryté (např. zaparkovaným autem) a že jsou volně přístupné. Před testem je dohledejte podle místopisu (odkaz je v poznámce bodu) a výsledek zapište do issue #17. Pokud některá značka chybí, použijte bod z hledání v okolí na iPadu nebo bod z ortofota a zapište to.
+
+## 5. Balíček dat pro iPad
+
+Skript [`scripts/make_ntk_package.py`](../scripts/make_ntk_package.py) běží offline a ze sítě nic nestahuje. Výstup je pro stejné vstupy bajtově stejný (ověřeno dvojím během, 42 souborů).
+
+```bash
+.venv/bin/python -m scripts.make_ntk_package --out synthetic/output/ntk-forecourt
+```
+
+Výstup musí být neexistující nebo prázdný podadresář ignorovaného `synthetic/output/`. Generovaná data se necommitují. Postup:
+
+1. **Scénář** [`synthetic/scenarios/ntk_forecourt.json`](../synthetic/scenarios/ntk_forecourt.json) vygeneruje `synthgen` v měřítku 1:1 na skutečném místě. Mřížka 36 × 36 m má krok 1 m (37 × 37 bodů), EPSG:3045 a jihozápadní roh v bodě E 456 366,335, N 5 550 301,806. Její střed je přesně střed plochy u parku. Bez přesunu i bez změny měřítka, takže rastry i izolinie sedí na místo. Obsahuje 4 syntetické zdroje, které leží na dlažbě:
+
+   | Nuklid | Síla | Poloha v mřížce (x, y) |
+   | --- | ---: | --- |
+   | Cs-137 | 0,25 | 9 m, 24 m |
+   | Co-60 | 0,25 | 27 m, 21 m |
+   | Ir-192 | 0,5 | 20 m, 8 m |
+   | Co-57 | 1,0 | 6 m, 9 m |
+
+2. **`site.json`** se zapíše do složky pro iPad **ještě před analýzou**, aby ho export propojil v `manifest.json` (`"site": "site.json"`). Obsahuje:
+   - počátek ve středu mřížky,
+   - `relocation: null` a `synthetic: true`,
+   - kontrolní body ze zmraženého souboru [`synthetic/ntk_control_points.json`](../synthetic/ntk_control_points.json) **na jejich skutečných souřadnicích**, nikdy přesunuté s mřížkou:
+     - **kalibrační body** `PPBP-729272-1055` a `PPBP-729272-539`,
+     - **nezávislý kontrolní bod** `CHECK-PPBP-729272-1054` s poznámkou „do not sample“. Předpona `CHECK-` ho na první pohled odliší.
+   
+   Skript odmítne soubor bodů, pokud:
+   - má méně než dva kalibrační body,
+   - se opakuje identifikátor nebo je kontrolní bod zároveň kalibrační,
+   - jsou dva body blíž než 20 m,
+   - je bod dál než 150 m od středu,
+   - má bod neplatné σ.
+3. **Analýza** (`overview`, `isolines`, `spectra`, `maps`, `export`) proběhne s výchozím `config.yaml`, jen bez podkladové mapy, bez 3D a bez síťového kroku `controlpoints`. Pipeline najde automaticky všechny čtyři nuklidy. Maximum dávkového příkonu je 15,7 µSv/h, izolinie 1, 2, 5 a 10 µSv/h jsou dosažené.
+4. **Označení „syntetické“:**
+   - každý polygon GeoJSON má `synthetic: true`, aplikace proto ukáže oranžový pruh,
+   - `manifest.json` má `synthetic` a `synthetic_notice`,
+   - názvy všech vrstev začínají `SYNTHETIC - `,
+   - ve složce je `README-SYNTHETIC-DATA.txt`.
+5. Známá pravda leží v `synthetic_truth/` (`truth.json` a scénář). `package-build.json` obsahuje otisky SHA-256 všech souborů, scénáře, bodů a modelu.
+
+Výstup:
+
+```
+synthetic/output/ntk-forecourt/
+├── dataset/                       vygenerovaný průzkum (CSV, GeoTIFF, truth/)
+├── ipad/NTK-SYNTHETIC-DATA/       složka pro import do aplikace
+├── ipad/NTK-SYNTHETIC-DATA.zip    totéž jako ZIP pro přenos přes Soubory / AirDrop
+└── package-build.json             otisky a původ dat
+```
+
+Kontrola skutečným Swift parserem aplikace (načte manifest, 22 vrstev a `site.json`):
+
+```bash
+HOTSPOT_SYNTHETIC_RESULTS="$PWD/synthetic/output/ntk-forecourt/ipad/NTK-SYNTHETIC-DATA" swift test --package-path app/HotspotCore
+```
+
+## 6. Načtení do iPadu
+
+1. Na Macu vytvořte balíček (kap. 5). `NTK-SYNTHETIC-DATA.zip` pošlete do iPadu (AirDrop nebo iCloud Drive) a v aplikaci **Soubory** ho rozbalte. Vznikne složka `NTK-SYNTHETIC-DATA` i s podsložkou `maps/`. Nechte ji pohromadě a po importu ji nepřesouvejte: aplikace si ji pamatuje přes záložku (bookmark).
+2. V HotspotAR klepněte nejdřív na **Clear all layers**. Je to nutné, kdykoli je v aplikaci jiný dataset: zapamatovaný z minula, Letná z `results/`, testovací trojúhelník nebo vestavěné demo. Bez tohoto kroku aplikace nový manifest přidá k dosavadní lokalitě a **`site.json` z balíčku ignoruje**. Vrstvy NTK by se pak vztahovaly k bodům a přesunu staré lokality. Ověřeno Swift parserem: při importu k existující lokalitě zůstanou body staré lokality a body NTK se nenačtou. **Clear all layers** maže jen seznam v aplikaci, žádné soubory.
+3. **Import → Analysis results folder / manifest** a vyberte celou složku `NTK-SYNTHETIC-DATA`, ne jen `manifest.json`. Samostatný **Site / calibration JSON** nenačítejte, balíček ho obsahuje.
+4. Zkontrolujte:
+   - **oranžový pruh „SYNTHETIC DEMO — not measured data“**,
+   - názvy vrstev začínající `SYNTHETIC - `,
+   - v **Calibration** tři body: `PPBP-729272-1055`, `PPBP-729272-539` a `CHECK-PPBP-729272-1054`.
+
+   Pokud něco chybí, dejte **Clear all layers** a import zopakujte. Bez pruhu data nepoužívejte.
+5. Na místě:
+   1. Nechte zahřát GPS.
+   2. Dojděte k bodům 1055 a 539 a podle místopisu najděte značky. Každou zaměřte tlačítkem **Sample**.
+   3. Pak dojděte k bodu 1054. Postavte se na značku a porovnejte ji se značkou v AR. Bod **nezaměřujte**, jinak přestane být nezávislý.
+   4. Když hledání v okolí nabídne `PPBP-729272-1054`, nepřidávejte ho přes **Use for calibration** ze stejného důvodu.
+   5. Nepoužívejte **Place site here**. Přesunul by lokalitu i s body ČÚZK pryč z jejich skutečných souřadnic.
+6. **Po restartu** aplikace sama obnoví lokalitu NTK i složku s vrstvami. Kalibrace se neukládá, body je nutné zaměřit znovu. Pokud se složka mezitím přesunula nebo smazala, aplikace to nahlásí a je třeba ji importovat znovu.
+7. **Návrat k jinému datasetu:** **Clear all layers**, pak import jeho složky (např. `results/`). Soubory NTK zůstanou v Soubory, lze je kdykoli načíst znovu stejným postupem.
+
+## 7. Ověření a co chybí
+
+**Ověřeno 5. 12. 2026 (bez iPadu):**
+
+- offline testy [`tests/test_ntk_package.py`](../tests/test_ntk_package.py) se všemi síťovými voláními nahrazenými náhradou:
+  - shoda filtru OSM s aplikací,
+  - parsování,
+  - hlášení výpadků jako `null`,
+  - pořadí kritérií volby,
+  - kontroly souboru bodů,
+  - stavba balíčku na malé mřížce včetně označení, odkazu na `site.json`, souřadnic bodů a ZIPu,
+  - odmítnutí výstupu mimo `synthetic/output/`;
+- plný balíček načtený Swift parserem `AnalysisManifest`: 22 vrstev, `site.json` se 3 body a `synthetic: true`;
+- bajtová opakovatelnost.
+
+**Neověřeno:**
+
+- import na fyzickém iPadu,
+- soulad mapy a AR na místě,
+- obnovení lokality po restartu na zařízení,
+- existence a přístupnost značek ČÚZK v terénu.
+
+Výsledky doplňte do issue #17 nebo do PR.

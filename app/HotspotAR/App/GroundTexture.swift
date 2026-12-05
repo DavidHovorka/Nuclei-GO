@@ -1,14 +1,17 @@
 import HotspotCore
+import HotspotSupport
 import RealityKit
 import UIKit
 
 @MainActor
 enum GroundTexture {
-    static func entity(_ raster: GroundRaster, pivot: EN, height: Float) -> ModelEntity? {
-        guard raster.corners.count == 4, let image = UIImage(data: raster.png)?.cgImage,
-              image.width <= 4096, image.height <= 4096 else { return nil }
+    static func entity(_ raster: GroundRaster, pivot: EN, height: Float, rasterCount: Int) async -> ModelEntity? {
+        guard raster.corners.count == 4 else { return nil }
         do {
-            let texture = try TextureResource.generate(from: image, options: .init(semantic: .color))
+            guard let image = try await RasterImageDecoder.shared.decode(raster.png, rasterCount: rasterCount) else { return nil }
+            try Task.checkCancellation()
+            let texture = try await TextureResource(image: image, options: .init(semantic: .color))
+            try Task.checkCancellation()
             var descriptor = MeshDescriptor(name: "ground-raster")
             descriptor.positions = MeshBuffers.Positions(raster.corners.map {
                 SIMD3(Float($0.e - pivot.e), height, -Float($0.n - pivot.n))
