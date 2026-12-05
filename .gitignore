@@ -253,3 +253,7 @@ xcuserdata/
 
 # Local iPad signing settings for scripts/ipad_install.sh
 /.ipad-install.env
+
+# Field sensor recordings contain precise locations; never commit them or their replay output.
+sensors-*.jsonl
+replay-out/
