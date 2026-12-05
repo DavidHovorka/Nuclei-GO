@@ -262,6 +262,20 @@ def test_dose_anomaly_ignores_non_finite_dose_values(bad):
     json.dumps(info, allow_nan=False)
 
 
+@pytest.mark.parametrize("step_m", [8.0, 10.0])
+def test_dose_anomaly_never_compares_the_maximum_with_itself_on_a_coarse_grid(step_m):
+    # Regression: with a grid step above ~7 m the ring tolerance reached distance 0, so the "ring" was the maximum
+    # itself and the report claimed the dose 3 m away equals the maximum.
+    cfg = dataclasses.replace(BASE_CFG, nuclides=(CS, CO60))
+    grid = _toy_grid(anomalous_dose=True)
+    n = grid.easting.size
+    grid = dataclasses.replace(
+        grid, easting=458100.0 + step_m * np.arange(float(n)), northing=5549500.0 + step_m * np.arange(float(n))
+    )
+    rates = {nuc.name: nuclide_net_rate(grid, nuc, cfg.spectrum) for nuc in cfg.nuclides}
+    assert dose_anomaly(grid, cfg, rates) is None
+
+
 def test_dose_anomaly_skips_nuclides_without_finite_rates():
     cfg = dataclasses.replace(BASE_CFG, nuclides=(CS, CO60))
     grid = _toy_grid()

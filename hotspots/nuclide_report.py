@@ -451,7 +451,9 @@ def dose_anomaly(
     rows, cols = np.indices(grid.shape)
     east, north = grid.step_m
     dist = np.hypot((rows - row) * north, (cols - col) * east)
-    ring = np.isfinite(dose) & (np.abs(dist - ANOMALY_RING_M) <= 0.5 * max(east, north))
+    # On a grid coarser than about twice the ring radius the tolerance would reach the maximum itself; it is never
+    # part of its own surroundings (no ring at all then means no comparison).
+    ring = np.isfinite(dose) & (dist > 0) & (np.abs(dist - ANOMALY_RING_M) <= 0.5 * max(east, north))
     if not ring.any():
         return None
     total = grid.counts.sum(axis=2) / config.spectrum.live_time_s
