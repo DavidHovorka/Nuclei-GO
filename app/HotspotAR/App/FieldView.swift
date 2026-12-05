@@ -110,24 +110,18 @@ struct FieldView: View {
                     .buttonStyle(.bordered)
                     .disabled(blocked || model.recording)
                 }
-                ForEach(model.groundPoints, id: \.id) { point in
-                    VStack(alignment: .leading, spacing: 2) {
-                        HStack {
-                            if let residual = model.sampledPoints[point.id] {
-                                Label(String(format: "%@ recorded (residual %.1f cm)", point.id, residual * 100), systemImage: "checkmark.circle.fill")
-                                    .foregroundStyle(.green)
-                            } else {
-                                Label("\(point.id) not recorded", systemImage: "circle").foregroundStyle(.secondary)
-                            }
-                            Spacer()
-                            Button(model.busy && model.selectedPoint == point.id ? "Sampling…" : "Sample \(point.id)") {
+                LazyVStack(alignment: .leading, spacing: 8) {
+                    ForEach(model.groundPoints, id: \.id) { point in
+                        ControlPointCard(point: point, detail: model.controlPointDetails[point.id],
+                            residual: model.pointResiduals[point.id], distance: model.distanceToPoint(point),
+                            sampling: model.busy && model.selectedPoint == point.id,
+                            sampleDisabled: blocked,
+                            excludeDisabled: blocked || model.recording || model.sampledPoints.count < 3,
+                            sample: {
                                 model.selectedPoint = point.id
                                 model.calibrateGround()
-                            }
-                            .buttonStyle(.borderedProminent)
-                            .disabled(blocked)
-                        }
-                        if let note = point.note { Text(note).font(.caption2).foregroundStyle(.secondary) }
+                            }, exclude: { model.excludePoint(point.id) })
+                        Divider()
                     }
                 }
                 ForEach(model.targets, id: \.id) { point in
