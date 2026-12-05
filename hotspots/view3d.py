@@ -12,16 +12,19 @@ y = up, z = -north, with its origin at the centre of ``bounds_projected`` (surve
 from __future__ import annotations
 
 import base64
+import html
 import io
 import json
 import re
 from collections.abc import Callable
+from functools import cache
 from pathlib import Path
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
 import numpy as np
 import rasterio
+import yaml
 from PIL import Image
 from rasterio.enums import Resampling
 from rasterio.io import MemoryFile
@@ -46,6 +49,15 @@ from .smoothing import smooth
 # Annual effective dose limit for members of the public (ICRP 103; Czech decree 422/2016 Coll.), in uSv. The viewer
 # turns a dose rate into the time needed to reach it, which reads better than a bare uSv/h value.
 PUBLIC_ANNUAL_LIMIT_USV = 1000.0
+
+# Every visible text of the viewer (template, layer names and the strings built by view3d.js).
+TEXT_FILE = Path(__file__).with_name("text") / "view3d_cs.yaml"
+
+
+@cache
+def viewer_text() -> dict:
+    with TEXT_FILE.open(encoding="utf-8") as handle:
+        return yaml.safe_load(handle)
 
 
 def download(url: str, params: dict, timeout: float) -> bytes:
@@ -85,7 +97,7 @@ def reverse_geocode(config: Config, lon: float, lat: float, log: Callable[[str],
     url = config.view3d.geocode_url
     if not url or not (np.isfinite(lon) and np.isfinite(lat)):
         return None
-    params = {"lat": f"{lat:.6f}", "lon": f"{lon:.6f}", "format": "jsonv2", "zoom": 17, "accept-language": "en,cs"}
+    params = {"lat": f"{lat:.6f}", "lon": f"{lon:.6f}", "format": "jsonv2", "zoom": 17, "accept-language": "cs,en"}
     try:
         payload = json.loads(download(url, params, config.view3d.timeout_s).decode("utf-8"))
         return _format_location(payload)
@@ -597,7 +609,7 @@ def scene_grids(
             dose,
             "max",
             id="dose",
-            name="Dose rate",
+            name=viewer_text()["scene"]["dose_name"],
             kind="dose",
             layer=0,
             quantity="ambient dose equivalent rate H*(10)",
@@ -697,13 +709,18 @@ def render_html(payload: dict, mode: str) -> str:
         raise ValueError("viewer script must not contain a closing script tag")
     serialized = json.dumps(payload, ensure_ascii=True, allow_nan=False, separators=(",", ":")).replace("<", "\\u003c")
     import_map = json.dumps({"imports": library_imports(mode)}, separators=(",", ":"))
+    text = viewer_text()
+    serialized_text = json.dumps(text, ensure_ascii=True, separators=(",", ":")).replace("<", "\\u003c")
     values = {
         "__LIBRARY_NOTICE__": library_notice(mode),
         "__IMPORT_MAP__": import_map,
         "__VIEWER_JS__": script,
         "__SCENE_DATA__": serialized,
+        "__VIEWER_TEXT__": serialized_text,
         "__APP_VERSION__": __version__,
+        "__TEXT_lang__": html.escape(text["lang"]),
     }
+    values |= {f"__TEXT_{key}__": html.escape(value) for key, value in text["html"].items()}
     pattern = re.compile("|".join(map(re.escape, values)))
     return pattern.sub(lambda match: values[match.group(0)], template)
 
@@ -754,7 +771,15 @@ def build_viewer(config: Config, grid: SurveyGrid, dose: np.ndarray, maps: list[
     east_grid, north_grid = np.meshgrid(grid.easting, grid.northing)
     measured = np.column_stack((east_grid[grid.valid], north_grid[grid.valid]))
     stride_points = max(1, int(np.ceil(len(measured) / 10000)))
-    layers = [{"id": "dose", "name": "Dose rate", "unit": "µSv/h", "image": dose_image, "scale": DOSE_SCALE.to_json()}]
+    layers = [
+        {
+            "id": "dose",
+            "name": viewer_text()["scene"]["dose_name"],
+            "unit": "µSv/h",
+            "image": dose_image,
+            "scale": DOSE_SCALE.to_json(),
+        }
+    ]
     layers.extend(
         {
             "id": f"nuclide-{index}",
