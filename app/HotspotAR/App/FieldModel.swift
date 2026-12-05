@@ -136,6 +136,8 @@ final class FieldModel: ObservableObject {
         return (selection.nearby + selection.retained + selection.other).first { $0.id == identifier }?.distance
     }
 
+    /// A ground fit owns the alignment, so the GPS preparation banner has nothing left to say.
+    var isControlPointCalibrated: Bool { filter.isControlPointCalibrated }
     var groundPoints: [ControlPoint] { site?.controlPoints.filter { $0.kind == .ground } ?? [] }
     var targets: [ControlPoint] { site?.controlPoints.filter { $0.kind == .distantTarget } ?? [] }
     var quality: String {
@@ -195,6 +197,7 @@ final class FieldModel: ObservableObject {
     var visibleError: String {
         guard let error else { return "" }
         if error == GroundSampling.noGroundText(distance: nil, farHit: nil) { return error }
+        if error == Self.sitePlacementNeedsGPSText { return "Přesun lokality potřebuje GPS a kompas. Dva body zaměříš i bez nich." }
         if error.hasPrefix("Ground unavailable") { return "Zem nenalezena. Zamiř na skutečný bod a klepni na Zamiř." }
         if error.hasPrefix("Bearing already") { return "Směr už je uložen. Pro nové zaměření resetuj kalibraci." }
         if error.hasPrefix("Sighting point") { return "Bod je pro směrové zaměření příliš blízko. Ustup nebo vyber přesnější bod." }
@@ -650,9 +653,11 @@ final class FieldModel: ObservableObject {
         guard let site else { return }
         let now = ProcessInfo.processInfo.systemUptime
         var fix = replayLoaded ? nil : lastFix
-        // Once calibrated, the filter knows the user position better than raw GPS, so distances to the points
-        // (and the "walk to the point" guidance) use it instead.
-        if !replayLoaded, filter.isInitialized, let pose, tracking == "normal", filter.sigmaPos.isFinite,
+        // Once calibrated by ground points, the filter knows the user position better than raw GPS, so distances
+        // to the points (and the "walk to the point" guidance) use it instead. An uncalibrated filter only echoes
+        // GPS: repeated weak fixes shrink its sigma without making it right, so it must not upgrade the quality
+        // that decides between ground capture and bearings.
+        if !replayLoaded, filter.isControlPointCalibrated, let pose, tracking == "normal", filter.sigmaPos.isFinite,
            filter.sigmaPos < (fix?.accuracy ?? .infinity) {
             let user = filter.alignment.toMap(ARPlanar(arX: Double(pose.position.x), arZ: Double(pose.position.z)))
             fix = (frame.utm(user), max(1, filter.sigmaPos), now)
@@ -852,10 +857,40 @@ final class FieldModel: ObservableObject {
     @Published private(set) var failedGroundPointIDs: Set<String> = []
 
     func usesBearing(_ point: ControlPoint) -> Bool {
-        if failedGroundPointIDs.contains(point.id) { return true }
-        guard let distance = distance(to: point.id) else { return false }
-        return distance > GroundSampling.maximumRange || (distance > GroundSampling.comfortableRange
-            && BearingSighting.angularSigma(pointSigma: point.sigma, distance: distance) != nil)
+        captureMode(for: point) == .bearing
+    }
+
+    /// A missing, stale or weak GPS fix never turns "Zaměřit" into a bearing sight (issue #80, `PointCaptureMode`).
+    func captureMode(for point: ControlPoint) -> PointCaptureMode {
+        let selection = pointSelection
+        let failed: Bool = failedGroundPointIDs.contains(point.id)
+        return PointCaptureMode.decide(distance: distance(to: point.id), quality: selection.quality,
+                                       accuracy: selection.accuracy, pointSigma: point.sigma, groundFailed: failed)
+    }
+
+    /// Distance shown on a point card: only a usable position may tell the user to walk to a point.
+    func displayDistance(_ entry: CalibrationSelection.Entry) -> Double? {
+        pointSelection.quality == .usable ? entry.distance : nil
+    }
+
+    /// Why a capture cannot start now, or nil. GPS is never a reason: two ground samples calibrate without it.
+    private var captureBlockedReason: String? {
+        if busy { return "busy" }
+        if replayLoaded { return "replaying" }
+        if tracking != "normal" { return "tracking_not_normal" }
+        return nil
+    }
+
+    /// GPS preparation and filter state, logged with every capture and sighting attempt (issue #80).
+    private var gpsAttemptFields: [String: String] {
+        let preparation = location.gpsPreparation
+        let selection = pointSelection
+        return ["gps_phase": String(describing: preparation.phase),
+                "gps_accuracy_m": preparation.accuracy.map { String($0) } ?? "unknown",
+                "gps_selection_quality": selection.quality.rawValue,
+                "filter_initialized": String(filter.isInitialized),
+                "control_point_locked": String(filter.isControlPointCalibrated),
+                "tracking": tracking]
     }
 
     func hasSighted(_ id: String) -> Bool {
@@ -865,10 +900,17 @@ final class FieldModel: ObservableObject {
 
     func calibrateGround() {
         let identifier = selectedPoint
-        FieldDiagnostics.log.record("capture_attempt", ["point_id": identifier, "point_name": name(identifier)])
-        guard !busy, !replayLoaded, tracking == "normal", groundPoints.contains(where: { $0.id == selectedPoint }) else {
+        let selected: ControlPoint? = groundPoints.first { $0.id == identifier }
+        let blockedReason: String? = captureBlockedReason ?? (selected == nil ? "point_not_selected" : nil)
+        var attempt: [String: String] = gpsAttemptFields
+        attempt["point_id"] = identifier
+        attempt["point_name"] = name(identifier)
+        attempt["capture_mode"] = selected.map { captureMode(for: $0).rawValue } ?? "none"
+        attempt["blocked_reason"] = blockedReason ?? "none"
+        FieldDiagnostics.log.record("capture_attempt", attempt)
+        guard blockedReason == nil else {
             FieldDiagnostics.log.record("capture_result", ["point_id": identifier, "point_name": name(identifier),
-                "outcome": "blocked", "reason": "busy_replay_tracking_or_selection", "source": "none",
+                "outcome": "blocked", "reason": blockedReason ?? "unknown", "source": "none",
                 "sample_count": "0", "sample_spread_max_from_median_m": "unavailable"])
             return
         }
@@ -967,6 +1009,7 @@ final class FieldModel: ObservableObject {
             fields["distance_m"] = range.map { String($0) } ?? "unknown"
             fields["angular_sigma_rad"] = angularSigma.map { String($0) } ?? "unknown"
             fields["precision"] = precision?.rawValue ?? "unavailable"
+            fields.merge(gpsAttemptFields) { current, _ in current }
             FieldDiagnostics.log.record("bearing_sighting", fields)
         }
         let blockedReason: String?
@@ -1071,13 +1114,18 @@ final class FieldModel: ObservableObject {
     /// goes to the current GPS fix and the second lies in the camera direction. GPS and compass only set this rough
     /// placement; sampling the taped ground points afterwards fixes the overlay to them.
     func placeSiteHere() {
-        guard !recording, !busy, !replayLoaded, let site, groundPoints.count >= 2 else { return }
+        guard !recording, !busy, !replayLoaded, let site, groundPoints.count >= 2 else {
+            logSitePlacement(blockedReason: "busy_recording_replay_or_points"); return
+        }
         guard tracking == "normal", filter.isInitialized, filter.sigmaTheta * 180 / .pi < 30, let pose else {
-            error = "Wait for tracking, GPS and compass heading before placing the site."; return
+            logSitePlacement(blockedReason: tracking != "normal" ? "tracking_not_normal" : "filter_not_initialized")
+            error = Self.sitePlacementNeedsGPSText; return
         }
         guard let fix = lastFix, fix.accuracy <= 25, pose.timestamp - fix.time < 15 else {
-            error = "Waiting for a recent GPS fix (25 m or better)."; return
+            logSitePlacement(blockedReason: "no_recent_gps_fix")
+            error = Self.sitePlacementNeedsGPSText; return
         }
+        logSitePlacement(blockedReason: nil)
         guard let ray = camera.sightRay(), hypot(ray.x, ray.z) > 0.2 else {
             error = "Aim the camera along the ground toward the second point."; return
         }
@@ -1095,6 +1143,16 @@ final class FieldModel: ObservableObject {
             status = String(format: "Site placed: %@ at your GPS position (±%.0f m), %@ toward bearing %.0f°. Now sample %@ and %@ on the tape.",
                             name(anchor), fix.accuracy, name(toward), (bearing + 360).truncatingRemainder(dividingBy: 360), name(anchor), name(toward))
         } catch { self.error = "Cannot place the site here. Check that the site has two distinct ground points." }
+    }
+
+    /// Moving the site for a test away from it needs GPS and the compass; calibrating at the real site does not.
+    static let sitePlacementNeedsGPSText = "Site placement needs GPS and compass. Calibrating with two points works without them."
+
+    private func logSitePlacement(blockedReason: String?) {
+        var fields: [String: String] = gpsAttemptFields
+        fields["outcome"] = blockedReason == nil ? "started" : "blocked"
+        fields["blocked_reason"] = blockedReason ?? "none"
+        FieldDiagnostics.log.record("site_placement_attempt", fields)
     }
 
     /// Single entry point for swapping in an edited copy of the current site (control points added or removed),
