@@ -2,16 +2,22 @@
 
 Steps (all offline, nothing is downloaded):
 
-1. ``synthgen`` generates the survey of ``synthetic/scenarios/ntk_forecourt.json`` 1:1 at its true place (no scaling,
-   no relocation) into ``<out>/dataset``.
+1. ``synthgen`` generates the survey of ``synthetic/scenarios/ntk_forecourt.json`` 1:1 (no scaling, no relocation) into
+   ``<out>/dataset``. The scene is only translated so that the grid centre lies exactly on ``--center`` (default: the
+   team's NTK test point); the sources keep their places relative to the grid.
 2. ``site.json`` is written into the iPad folder with the real ČÚZK control points of
-   ``synthetic/ntk_control_points.json`` at their true coordinates plus a separate independent check point.
+   ``synthetic/ntk_control_points.json`` at their true coordinates plus a separate independent check point, and
+   ``control_points.geojson`` with the link to each point's description sheet (místopis) and the committed
+   orthophoto crops of ``synthetic/ntk_crops/`` (refreshed online by ``scripts/refresh_control_point_crops.py``).
+   A ``TEST`` marker is placed on the grid centre. The marker is only shown (AR pole, map pin); it is never
+   a control point.
 3. The analysis pipeline (overview, isolines, spectra, maps, export) writes the layers and ``manifest.json``.
 4. Every layer, the manifest and ``site.json`` are flagged synthetic; a notice, the known truth and a zip are added.
 
 Usage (the output must lie in the ignored ``synthetic/output/`` and be absent or empty)::
 
     python -m scripts.make_ntk_package --out synthetic/output/ntk-forecourt
+    python -m scripts.make_ntk_package --out synthetic/output/ntk-other --center 456379.61,5550317.57
 """
 
 from __future__ import annotations
@@ -21,13 +27,16 @@ import dataclasses
 import hashlib
 import json
 import math
+import re
 import shutil
 import zipfile
 from pathlib import Path
 from typing import Any
 
 from hotspots.config import InputConfig, load_config
-from hotspots.geo import write_json
+from hotspots.controlpoints import CROP_DIR, crop_path
+from hotspots.export import control_point_links
+from hotspots.geo import LONLAT_DECIMALS, feature_collection, to_lonlat_transformer, write_json
 from hotspots.pipeline import run
 from synthgen.cli import DEFAULT_REFERENCE, _learn
 from synthgen.generation import generate
@@ -37,11 +46,16 @@ from synthgen.scene import Scene, load_scene
 ROOT = Path(__file__).resolve().parents[1]
 SCENARIO = ROOT / "synthetic/scenarios/ntk_forecourt.json"
 CONTROL_POINTS = ROOT / "synthetic/ntk_control_points.json"
+CROPS = ROOT / "synthetic/ntk_crops"
 OUTPUT_ROOT = ROOT / "synthetic/output"
 PACKAGE_NAME = "NTK-SYNTHETIC-DATA"
 STEPS = ["overview", "isolines", "spectra", "maps", "export"]
 TITLE_PREFIX = "SYNTHETIC - "
 CHECK_PREFIX = "CHECK-"
+# The team's test spot on the NTK forecourt (EPSG:3045); the grid of the default package is centred exactly on it.
+NTK_TEST_POINT = (456379.61, 5550317.57)
+TEST_MARKER_ID = "TEST"
+MAX_CENTRE_SHIFT_M = 100.0  # the scenario was drawn for the forecourt; a larger move would put it on other ground
 MIN_SEPARATION_M = 20.0
 MAX_DISTANCE_M = 150.0  # registry points farther from the grid centre are not practical for a walk-in calibration
 NOTICE = (
@@ -90,17 +104,111 @@ def grid_centre(scene: Scene) -> tuple[float, float]:
     return scene.grid.x0 + scene.grid.width_m / 2, scene.grid.y0 + scene.grid.height_m / 2
 
 
+def centred_scene(scene: Scene, centre: tuple[float, float]) -> Scene:
+    """``scene`` moved so its grid centre is ``centre``; sources move with the grid, nothing is scaled or turned."""
+    if not all(math.isfinite(value) for value in centre):
+        raise ValueError("the centre must be finite EPSG:3045 coordinates")
+    east, north = grid_centre(scene)
+    if math.dist((east, north), centre) > MAX_CENTRE_SHIFT_M:
+        raise ValueError(f"the centre is farther than {MAX_CENTRE_SHIFT_M:g} m from the scenario's grid centre")
+    # Rounded like synthgen rounds a grid placed by its centre, so the grid stays exactly serialisable.
+    x0 = round(centre[0] - scene.grid.width_m / 2, 3)
+    y0 = round(centre[1] - scene.grid.height_m / 2, 3)
+    d_e, d_n = x0 - scene.grid.x0, y0 - scene.grid.y0
+    sources = tuple(dataclasses.replace(source, e=source.e + d_e, n=source.n + d_n) for source in scene.sources)
+    return dataclasses.replace(scene, grid=dataclasses.replace(scene.grid, x0=x0, y0=y0), sources=sources)
+
+
+def test_marker(scene: Scene) -> dict[str, Any]:
+    """The visible TEST marker on the grid centre: shown in AR and on the map, never used for calibration."""
+    east, north = grid_centre(scene)
+    return {
+        "id": TEST_MARKER_ID,
+        "name": TEST_MARKER_ID,
+        "utm": {"easting": round(east, 4), "northing": round(north, 4)},
+        "note": "Synthetic grid centre (team test point). Not a control point: do not capture it.",
+    }
+
+
 def site_document(scene: Scene, calibration: list[dict], check: dict) -> dict[str, Any]:
-    """site.json for the iPad: grid centre as origin, real points at true coordinates, no relocation."""
+    """site.json for the iPad: grid centre as origin, real points at true coordinates, no relocation.
+
+    The TEST marker sits in its own ``markers`` list so no consumer of ``controlPoints`` (calibration, capture list,
+    pipeline) ever sees it.
+    """
     east, north = grid_centre(scene)
     keys = ("id", "utm", "sigma", "kind", "note")
     return {
         "schemaVersion": 1,
         "origin": {"easting": round(east, 4), "northing": round(north, 4)},
         "controlPoints": [{key: point[key] for key in keys if key in point} for point in [*calibration, check]],
+        "markers": [test_marker(scene)],
         "relocation": None,
         "synthetic": True,
     }
+
+
+def description_url(note: str) -> str | None:
+    """The ČÚZK description sheet (místopis) link that the frozen notes end with."""
+    match = re.search(r"https://\S+", note)
+    return match.group(0) if match else None
+
+
+GRID_CENTRE_DISTANCE_RE = re.compile(r",?\s*\d+(?:\.\d+)? m [NSEW]{1,3} of the grid centre,?")
+
+
+def note_without_grid_centre_distance(note: str) -> str:
+    """Remove directions measured from the original scenario centre after the package is translated."""
+    return re.sub(GRID_CENTRE_DISTANCE_RE, "", note).replace(",,", ",").strip()
+
+
+def write_control_points(package: Path, calibration: list[dict], check: dict, crops: Path = CROPS) -> int:
+    """``control_points.geojson`` with notes, description sheet links and crops for the cards in the app.
+
+    Crops are copied from ``crops/control_points`` (committed, so the package still builds offline); a point
+    without a crop simply has no image. Returns the number of copied crops.
+    """
+    to_lonlat = to_lonlat_transformer("EPSG:3045")
+    features = []
+    copied = 0
+    for point in [*calibration, check]:
+        east, north = _point_xy(point)
+        path = crop_path(point["id"])
+        image = None
+        if (crops / path).is_file():
+            (package / CROP_DIR).mkdir(exist_ok=True)
+            shutil.copyfile(crops / path, package / path)
+            image, copied = path, copied + 1
+        lon, lat = to_lonlat.transform(east, north)
+        note = note_without_grid_centre_distance(point.get("note") or "")
+        properties = {
+            "id": point["id"],
+            "kind": point["kind"],
+            "source": "ČÚZK",
+            "sigma_m": point["sigma"],
+            "note": note,
+            "description_url": description_url(note),
+            "easting": east,
+            "northing": north,
+            "selected": True,
+            "image": image,
+        }
+        features.append(
+            {
+                "type": "Feature",
+                "id": point["id"],
+                "properties": properties,
+                "geometry": {
+                    "type": "Point",
+                    "coordinates": [round(float(lon), LONLAT_DECIMALS), round(float(lat), LONLAT_DECIMALS)],
+                },
+            }
+        )
+    write_json(
+        package / "control_points.geojson",
+        feature_collection(features, crs_projected="EPSG:3045", licence="ČÚZK data: CC BY 4.0"),
+    )
+    return copied
 
 
 def flag_synthetic(package: Path) -> None:
@@ -120,6 +228,11 @@ def flag_synthetic(package: Path) -> None:
         # The app also reads an adjacent site.json, but an explicit link makes the package self-describing.
         manifest["site"] = "site.json"
         manifest.setdefault("documents", {})["site"] = "site.json"
+    # The network step controlpoints does not run, so export did not link the frozen points' cards.
+    links = control_point_links(package)
+    if "control_points" in links:
+        manifest["control_points"] = links["control_points"]
+        manifest.setdefault("documents", {})["control_points"] = links["control_points"]["geojson"]
     for layer in manifest["layers"]:
         if not layer["title"].startswith(TITLE_PREFIX):
             layer["title"] = TITLE_PREFIX + layer["title"]
@@ -136,6 +249,7 @@ def notice_text(scene: Scene, calibration: list[dict], check: dict) -> str:
         "true coordinates; find them on site with their description sheets (links in the point notes).",
         "",
         f"Grid: {scene.grid.nx} x {scene.grid.ny} points, step {scene.grid.step_m:g} m, EPSG:3045, full scale.",
+        "Grid centre (TEST marker, not a control point): E {:.2f}, N {:.2f}".format(*grid_centre(scene)),
         "Calibration points: " + ", ".join(point["id"] for point in calibration),
         f"Independent check point (do not sample): {check['id']}",
         "Known source positions: synthetic_truth/truth.json",
@@ -166,11 +280,16 @@ def build_package(
     *,
     scenario: Path = SCENARIO,
     control_points: Path = CONTROL_POINTS,
+    centre: tuple[float, float] | None = NTK_TEST_POINT,
     model: KernelModel | None = None,
     log=print,
 ) -> Path:
-    """Generate, analyse and flag the package in ``output``; returns the iPad folder. Never reuses old artifacts."""
-    scene = load_scene(scenario)
+    """Generate, analyse and flag the package in ``output``; returns the iPad folder. Never reuses old artifacts.
+
+    ``centre`` moves the grid centre (and the TEST marker) onto that EPSG:3045 point; ``None`` keeps the scenario's.
+    """
+    original = load_scene(scenario)
+    scene = original if centre is None else centred_scene(original, centre)
     calibration, check, provenance = load_control_points(control_points, grid_centre(scene))
     if output.exists() and (not output.is_dir() or any(output.iterdir())):
         raise ValueError(f"{output} must be absent or an empty directory")
@@ -181,6 +300,7 @@ def build_package(
     package.mkdir(parents=True)
     # Before the pipeline, so the export step links it in manifest.json ("site": "site.json").
     write_json(package / "site.json", site_document(scene, calibration, check))
+    write_control_points(package, calibration, check)
     base = load_config(ROOT / "config.yaml")
     config = dataclasses.replace(
         base,
@@ -208,6 +328,12 @@ def build_package(
             "relocation": None,
             "scenario": scenario.name,
             "scenario_sha256": _sha256(scenario),
+            "grid_centre": dict(zip(("easting", "northing"), (round(v, 4) for v in grid_centre(scene)), strict=True)),
+            # The copy in synthetic_truth/ is the scenario as committed; every position in it moved by this vector.
+            "scenario_shift_m": {
+                "dE": round(scene.grid.x0 - original.grid.x0, 4),
+                "dN": round(scene.grid.y0 - original.grid.y0, 4),
+            },
             "control_points_sha256": _sha256(control_points),
             "model_reference_sha256": model.reference_sha256,
             "registry_provenance": provenance,
@@ -222,15 +348,34 @@ def build_package(
     return package
 
 
+def parse_centre(text: str) -> tuple[float, float]:
+    """``E,N`` in EPSG:3045 metres, e.g. ``456379.61,5550317.57``."""
+    parts = text.split(",")
+    try:
+        east, north = (float(part) for part in parts)
+    except ValueError:
+        raise argparse.ArgumentTypeError("expected E,N in EPSG:3045 metres, e.g. 456379.61,5550317.57") from None
+    if not (math.isfinite(east) and math.isfinite(north)):
+        raise argparse.ArgumentTypeError("the centre must be finite")
+    return east, north
+
+
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--out", type=Path, default=OUTPUT_ROOT / "ntk-forecourt")
+    parser.add_argument(
+        "--center",
+        type=parse_centre,
+        default=NTK_TEST_POINT,
+        metavar="E,N",
+        help="grid centre and TEST marker in EPSG:3045 (default: the NTK test point %(default)s)",
+    )
     args = parser.parse_args(argv)
     output = args.out.resolve()
     if not output.is_relative_to(OUTPUT_ROOT.resolve()) or output == OUTPUT_ROOT.resolve():
         parser.error("the package must be written into a subdirectory of synthetic/output/ (ignored by Git)")
     try:
-        build_package(output)
+        build_package(output, centre=args.center)
     except ValueError as exc:
         parser.error(str(exc))
 
