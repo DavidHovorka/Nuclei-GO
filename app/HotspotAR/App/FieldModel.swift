@@ -35,6 +35,8 @@ final class FieldModel: ObservableObject {
     private var lastSelectionTime = -Double.infinity
     private var lastDiagnosticsTime = -Double.infinity
     private var lastDiagnosticQuality = ""
+    private var memoryTask: Task<Void, Never>?
+    private var memorySchedule = MemorySamplingSchedule()
     private var lifecycleObservers: Set<AnyCancellable> = []
     let camera = ARSessionController()
     /// Public control points near the device, looked up while live location runs (map or AR screen).
@@ -195,8 +197,11 @@ final class FieldModel: ObservableObject {
             }.store(in: &lifecycleObservers)
         NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)
             .receive(on: DispatchQueue.main)
-            .sink { _ in
-                MainActor.assumeIsolated { FieldDiagnostics.log.record("memory_warning") }
+            .sink { [weak self] _ in
+                MainActor.assumeIsolated {
+                    FieldDiagnostics.log.record("memory_warning")
+                    self?.recordMemoryFootprint(trigger: .memoryWarning)
+                }
             }.store(in: &lifecycleObservers)
         renderer = OverlayRenderer(view: camera.view)
         camera.onPose = { [weak self] sample in self?.receive(sample) }
@@ -247,6 +252,8 @@ final class FieldModel: ObservableObject {
         } catch { self.error = "Cannot load the bundled demo. Reinstall the app or import valid site data." }
     }
 
+    deinit { memoryTask?.cancel() }
+
     private func loadFromDocuments() -> Bool {
         if restoreSession() { return true }
         guard let directory = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else { return false }
@@ -296,6 +303,7 @@ final class FieldModel: ObservableObject {
         isActive = true
         renderer?.resume()
         nearby.resume()
+        startMemorySampling()
         guard !replayLoaded else { return }
         camera.start(reset: needsReset)
         needsReset = false
@@ -307,6 +315,7 @@ final class FieldModel: ObservableObject {
         siteFarFromGPS = false
         renderer?.suspend()
         nearby.suspend()
+        stopMemorySampling()
         replayTask?.cancel()
         replaying = false
         calibrationTask?.cancel()
@@ -715,6 +724,10 @@ final class FieldModel: ObservableObject {
         failedGroundPointIDs = []
         FieldDiagnostics.startRun("ar_reset")
         lastDiagnosticsTime = -.infinity
+        memorySchedule.reset()
+        if isActive, memorySchedule.shouldRecord(at: ProcessInfo.processInfo.systemUptime) {
+            recordMemoryFootprint(trigger: .periodic)
+        }
         let record = FieldRecord.reset(t: time, clearCalibration: clearCalibration)
         guard alignmentSession.apply(record) == .reset else { return }
         if clearCalibration == true { lastFix = nil }
@@ -1051,6 +1064,50 @@ final class FieldModel: ObservableObject {
 }
 
 extension FieldModel {
+    fileprivate func startMemorySampling() {
+        memoryTask?.cancel()
+        memoryTask = Task { @MainActor [weak self] in
+            while !Task.isCancelled {
+                guard let self else { return }
+                let now = ProcessInfo.processInfo.systemUptime
+                if self.memorySchedule.shouldRecord(at: now) {
+                    self.recordMemoryFootprint(trigger: .periodic)
+                }
+                let delay = self.memorySchedule.nextDelay(at: now)
+                do { try await Task.sleep(for: .seconds(delay)) } catch { return }
+            }
+        }
+    }
+
+    fileprivate func stopMemorySampling() {
+        memoryTask?.cancel()
+        memoryTask = nil
+    }
+
+    fileprivate func recordMemoryFootprint(trigger: MemoryFootprintEvent.Trigger) {
+        var rasterCount = 0
+        var rasterPNGBytes = 0
+        for layer in layers {
+            if let raster = layer.raster {
+                rasterCount += 1
+                rasterPNGBytes += raster.png.count
+            }
+        }
+        let renderCounts = renderer?.diagnosticsCounts()
+        let counts = MemoryFootprintCounts(
+            layers: layers.count,
+            rasters: rasterCount,
+            rasterPNGBytes: rasterPNGBytes,
+            rkEntities: renderCounts?.entities ?? 0,
+            rkTextures: renderCounts?.textures ?? 0,
+            rkWarningMeshes: renderCounts?.warningMeshes ?? 0,
+            rkMarkers: renderCounts?.markers ?? 0,
+            thermalState: ProcessInfo.processInfo.thermalState.rawValue
+        )
+        let event = MemoryFootprintEvent(trigger: trigger, memory: ProcessMemoryUsage.current(), counts: counts)
+        FieldDiagnostics.log.record(MemoryFootprintEvent.eventName, event.fields)
+    }
+
     /// Looks up a recorded raster in the remembered results folders and accepts only the identical file.
     fileprivate func rasterResolver() -> (RecordedLayer.RasterReference) -> Data? {
         let folders = resultsFolders
