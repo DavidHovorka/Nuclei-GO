@@ -839,7 +839,7 @@ final class FieldModel: ObservableObject {
                 "accepted": String(accepted), "reason": reason])
         }
         guard let site, let pose, let point = site.controlPoints.first(where: { $0.id == identifier }) else { return }
-        let user = filter.alignment.toMap(pose.planar)
+        let user = filter.alignment.toMap(ARPlanar(arX: Double(pose.position.x), arZ: Double(pose.position.z)))
         let target = frame.local(site.relocation?.apply(point.utm) ?? point.utm)
         let distance = hypot(target.e - user.e, target.n - user.n)
         range = distance.isFinite ? distance : nil
