@@ -231,7 +231,7 @@ private let calibration = [
     let series = ReplayOutput.timeSeriesCSV(report.samples).split(separator: "\n")
     #expect(series.first.map(String.init) == ReplayOutput.timeSeriesHeader)
     #expect(series.count == report.samples.count + 1)
-    #expect(series.allSatisfy { $0.split(separator: ",", omittingEmptySubsequences: false).count == 14 })
+    #expect(series.allSatisfy { $0.split(separator: ",", omittingEmptySubsequences: false).count == 16 })
     let points = ReplayOutput.controlPointCSV(report.controlPoints).split(separator: "\n")
     #expect(points.count == 5)
     #expect(points.last?.hasPrefix("D,1,") == true)
@@ -276,7 +276,9 @@ private let calibration = [
 @Test func siteFarFromGPSSnapsInsteadOfReportingLag() throws {
     // Synthetic stand-in for a site package loaded tens of kilometres from where the iPad is.
     let far = EN(e: 31_000, n: -31_500)
-    let report = try replay([Segment(truth: firstTruth, taps: []),
+    // An AR reset preserves map position. Keep both sessions at the same distant location instead
+    // of simulating an unrelated GPS teleport after the reset.
+    let report = try replay([Segment(truth: firstTruth, taps: [], gpsOffset: far),
                              Segment(truth: firstTruth, taps: [], gpsOffset: far)])
     #expect(report.summary.segments == 2)
     #expect(report.summary.smootherSnaps == ["initial": 2])
