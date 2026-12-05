@@ -8,7 +8,7 @@ import lzma
 import zipfile
 import zlib
 from dataclasses import dataclass
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 import numpy as np
 import pandas as pd
@@ -151,8 +151,9 @@ def load_dataset(path: str | Path) -> Dataset:
             with zipfile.ZipFile(path) as archive:
                 names: dict[str, list[str]] = {}
                 for info in archive.infolist():
-                    if not info.is_dir():
-                        names.setdefault(Path(info.filename).name, []).append(info.filename)
+                    if not info.is_dir():  # Some Windows tools store "\\" as the separator.
+                        base = PurePosixPath(info.filename.replace("\\", "/")).name
+                        names.setdefault(base, []).append(info.filename)
                 if CSV_NAME not in names:
                     raise SynthgenError(f"Archive does not contain {CSV_NAME}.")
                 if len(names[CSV_NAME]) > 1 or len(names.get(TIF_NAME, [])) > 1:

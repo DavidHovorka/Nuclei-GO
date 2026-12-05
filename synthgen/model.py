@@ -20,7 +20,7 @@ from pathlib import Path
 import numpy as np
 
 from synthgen.dataset import Dataset
-from synthgen.errors import SynthgenError, describe_nuclides, is_nuclide_name
+from synthgen.errors import SynthgenError, describe_nuclides, is_finite_number, is_nuclide_name
 
 FORMAT_VERSION = 1
 NODES_M = np.array([0, 0.5, 1, 1.5, 2, 2.5, 3, 4, 5, 6, 7, 8, 10, 12, 14, 17, 20.0])
@@ -31,6 +31,7 @@ MONOTONE_FROM_M = 1.0  # Inside a disc source, band spectra legitimately change 
 MONOTONE_BAND_CHANNELS = 16  # 48 keV, roughly one photopeak FWHM at 662 keV.
 MIN_SPECTRAL_NODE_WEIGHT = 2.0  # Summed interpolation weight, roughly "two spectra".
 LIVE_TIME_S = 180.0
+MIN_DOSE_USV_H = 1e-6  # Floor for noise-free and noisy dose rates, so doses stay positive.
 
 
 @dataclass(frozen=True)
@@ -155,16 +156,6 @@ def _design(e: np.ndarray, n: np.ndarray, nuclides: tuple[str, ...], sources: li
     return np.hstack(blocks)
 
 
-def _is_real(value: object) -> bool:
-    """A finite real number (bool and complex are rejected)."""
-    if isinstance(value, (bool, np.bool_)) or not isinstance(value, (int, float, np.integer, np.floating)):
-        return False
-    try:
-        return bool(np.isfinite(float(value)))
-    except OverflowError:
-        return False
-
-
 def _model_array(value: object, shape: tuple[int, ...] | None) -> np.ndarray:
     """Validate one model array and return it as float; `shape` None means a non-empty 1-D spectrum."""
     array = np.asarray(value)
@@ -204,9 +195,9 @@ class KernelModel:
             1 <= self.count_scale <= 1_000_000
         ):
             raise SynthgenError("Model count scale must be a positive integer.")
-        if not (_is_real(self.dose_noise) and 0 <= self.dose_noise < 1):
+        if not (is_finite_number(self.dose_noise) and 0 <= self.dose_noise < 1):
             raise SynthgenError("Model dose noise must be between 0 and 1.")
-        if not _is_real(self.background_dose_usv_h):
+        if not is_finite_number(self.background_dose_usv_h):
             raise SynthgenError("Model contains non-finite values.")
         if self.background_dose_usv_h < 0:
             raise SynthgenError("Model contains negative values.")
@@ -242,7 +233,7 @@ class KernelModel:
             mean += contribution
             dose += weights @ self.dose_kernels[s.nuclide]
             per_nuclide[s.nuclide] += contribution.sum(axis=1) / LIVE_TIME_S
-        return np.clip(mean, 0, None), np.clip(dose, 1e-6, None), per_nuclide
+        return np.clip(mean, 0, None), np.clip(dose, MIN_DOSE_USV_H, None), per_nuclide
 
     def save(self, path: str | Path) -> None:
         meta = {
@@ -338,7 +329,7 @@ def fit_kernels(
 
     Row 0 is the background, followed by one block of len(NODES_M) rows per nuclide.
     """
-    if not all(_is_real(s.strength) and s.strength > 0 for s in sources):
+    if not all(is_finite_number(s.strength) and s.strength > 0 for s in sources):
         raise SynthgenError("Reference source strengths must be positive.")
     nuclides = tuple(dict.fromkeys(s.nuclide for s in sources))
     sel = slice(None) if points is None else points

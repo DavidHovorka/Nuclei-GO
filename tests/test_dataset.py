@@ -90,6 +90,17 @@ def test_zip_with_two_dataset_csvs_is_rejected(toy_model, small_scene, tmp_path)
         load_dataset(archive)
 
 
+def test_zip_with_windows_separators_is_read(toy_model, small_scene, tmp_path):
+    # Same archives as hotspots.dataset accepts: some Windows tools store "\\" in member names.
+    generate(small_scene, toy_model, tmp_path / "data")
+    archive = tmp_path / "Dataset.zip"
+    with zipfile.ZipFile(archive, "w") as zf:
+        for name in ("Hackathon_data.csv", "Complete_dose_map.tif"):
+            zf.write(tmp_path / "data" / name, arcname=f"Dataset\\{name}")
+    data = load_dataset(archive)
+    assert data.n_points == 273 and data.raster is not None
+
+
 def test_zip_directory_entries_are_ignored(toy_model, small_scene, tmp_path):
     generate(small_scene, toy_model, tmp_path / "data")
     archive = tmp_path / "Dataset.zip"
