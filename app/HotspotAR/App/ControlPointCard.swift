@@ -11,6 +11,8 @@ struct ControlPointCard: View {
     let detail: ControlPointDetail?
     let residual: ControlPointResidual?
     let distance: Double?
+    let recommended: Bool
+    let selected: Bool
     let origin: ControlPointOrigin
     let sampling: Bool
     let sampleDisabled: Bool
@@ -37,7 +39,14 @@ struct ControlPointCard: View {
                         .accessibilityLabel("Orthophoto crop with control point at the crosshair")
                 }
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(name).font(.headline)
+                    HStack(spacing: 6) {
+                        Text(name).font(.headline)
+                            .foregroundStyle(selected ? Color.accentColor : Color.primary)
+                        if recommended {
+                            Image(systemName: "star.fill").foregroundStyle(.orange)
+                                .accessibilityLabel("Doporučený bod")
+                        }
+                    }
                     if origin == .synthetic {
                         Label("Ukázkový bod", systemImage: "exclamationmark.triangle")
                             .font(.caption).foregroundStyle(.orange)
@@ -53,7 +62,7 @@ struct ControlPointCard: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             if let residual {
-                Label(residual.excluded ? "Vynechán" : residual.suspicious ? "Ověř zaměření" : "Zaměřeno", systemImage: residual.excluded ? "minus.circle" : residual.suspicious ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
+                Label(residual.excluded ? "Vynechán" : residual.needsRedo ? "Zaměř znovu" : residual.suspicious ? "Ověř zaměření" : "Zaměřeno", systemImage: residual.excluded ? "minus.circle" : residual.suspicious ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
                     .font(.caption)
                     .foregroundStyle(residual.excluded ? Color.secondary : residual.suspicious ? Color.orange : Color.green)
             }
