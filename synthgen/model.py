@@ -13,6 +13,7 @@ from __future__ import annotations
 import dataclasses
 import json
 import zipfile
+import zlib
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -64,6 +65,10 @@ def radial_basis(r: np.ndarray) -> np.ndarray:
 def decreasing_fit(values: np.ndarray, weights: np.ndarray | None = None) -> np.ndarray:
     """Weighted least-squares non-increasing fit (pool adjacent violators)."""
     weights = np.ones(len(values)) if weights is None else np.asarray(weights, dtype=float)
+    if len(values) == 0:
+        return np.zeros(0)
+    if (weights <= 0).any():
+        raise ValueError("decreasing_fit needs positive weights.")
     blocks: list[list[float]] = []  # [weighted sum, weight, item count]
     for v, w in zip(values, weights, strict=True):
         blocks.append([float(v) * w, float(w), 1])
@@ -150,6 +155,31 @@ def _design(e: np.ndarray, n: np.ndarray, nuclides: tuple[str, ...], sources: li
     return np.hstack(blocks)
 
 
+def _is_real(value: object) -> bool:
+    """A finite real number (bool and complex are rejected)."""
+    if isinstance(value, (bool, np.bool_)) or not isinstance(value, (int, float, np.integer, np.floating)):
+        return False
+    try:
+        return bool(np.isfinite(float(value)))
+    except OverflowError:
+        return False
+
+
+def _model_array(value: object, shape: tuple[int, ...] | None) -> np.ndarray:
+    """Validate one model array and return it as float; `shape` None means a non-empty 1-D spectrum."""
+    array = np.asarray(value)
+    if array.dtype == bool or not (np.issubdtype(array.dtype, np.integer) or np.issubdtype(array.dtype, np.floating)):
+        raise SynthgenError("Model arrays must contain real numbers.")
+    if (array.ndim != 1 or array.size == 0) if shape is None else array.shape != shape:
+        raise SynthgenError("Model arrays have inconsistent shapes.")
+    array = array.astype(float)
+    if not np.isfinite(array).all():
+        raise SynthgenError("Model contains non-finite values.")
+    if (array < 0).any():
+        raise SynthgenError("Model contains negative values.")
+    return array
+
+
 @dataclass
 class KernelModel:
     nuclides: tuple[str, ...]
@@ -166,17 +196,27 @@ class KernelModel:
         # Nuclide names become output file names, so they must be plain names such as Cs-137.
         if not self.nuclides or not all(is_nuclide_name(nu) for nu in self.nuclides):
             raise SynthgenError("Model contains an invalid nuclide name.")
+        if len(set(self.nuclides)) != len(self.nuclides):
+            raise SynthgenError("Model lists a nuclide more than once.")
         if set(self.spectrum_kernels) != set(self.nuclides) or set(self.dose_kernels) != set(self.nuclides):
             raise SynthgenError("Model kernels do not match its nuclide list.")
-        if not (isinstance(self.count_scale, int) and 1 <= self.count_scale <= 1_000_000):
-            raise SynthgenError("Model count scale must be a positive integer.")
-        if not (np.isfinite(self.dose_noise) and 0 <= self.dose_noise < 1):
-            raise SynthgenError("Model dose noise must be between 0 and 1.")
-        arrays = [self.background_spectrum, *self.spectrum_kernels.values(), *self.dose_kernels.values()]
-        if not np.isfinite(self.background_dose_usv_h) or not all(
-            np.isfinite(np.asarray(a, dtype=float)).all() for a in arrays
+        if not (isinstance(self.count_scale, int) and not isinstance(self.count_scale, bool)) or not (
+            1 <= self.count_scale <= 1_000_000
         ):
+            raise SynthgenError("Model count scale must be a positive integer.")
+        if not (_is_real(self.dose_noise) and 0 <= self.dose_noise < 1):
+            raise SynthgenError("Model dose noise must be between 0 and 1.")
+        if not _is_real(self.background_dose_usv_h):
             raise SynthgenError("Model contains non-finite values.")
+        if self.background_dose_usv_h < 0:
+            raise SynthgenError("Model contains negative values.")
+        self.background_dose_usv_h = float(self.background_dose_usv_h)
+        self.background_spectrum = _model_array(self.background_spectrum, None)
+        n_channels = len(self.background_spectrum)
+        self.spectrum_kernels = {
+            nu: _model_array(k, (len(NODES_M), n_channels)) for nu, k in self.spectrum_kernels.items()
+        }
+        self.dose_kernels = {nu: _model_array(k, (len(NODES_M),)) for nu, k in self.dose_kernels.items()}
 
     @property
     def n_channels(self) -> int:
@@ -226,8 +266,11 @@ class KernelModel:
         try:
             with open(path, "rb") as fh, np.load(fh, allow_pickle=False) as data:
                 meta = json.loads(str(data["meta"]))
-                if meta.get("format_version") != FORMAT_VERSION:
+                version = meta.get("format_version")
+                if type(version) is not int or version != FORMAT_VERSION:
                     raise SynthgenError("Unsupported model format version.")
+                if type(meta["count_scale"]) is not int:  # int() would silently truncate 2.5 or parse "6".
+                    raise SynthgenError("Model file is not a valid synthgen model.")
                 if not np.array_equal(data["nodes_m"], NODES_M):
                     raise SynthgenError("Model was built with different kernel nodes.")
                 nuclides = tuple(meta["nuclides"])
@@ -237,14 +280,25 @@ class KernelModel:
                     background_dose_usv_h=float(meta["background_dose_usv_h"]),
                     spectrum_kernels={nu: data[f"spectrum_kernel_{i}"] for i, nu in enumerate(nuclides)},
                     dose_kernels={nu: data[f"dose_kernel_{i}"] for i, nu in enumerate(nuclides)},
-                    count_scale=int(meta["count_scale"]),
+                    count_scale=meta["count_scale"],
                     dose_noise=float(meta["dose_noise"]),
                     reference_sha256=str(meta.get("reference_sha256", "")),
                     diagnostics=dict(meta.get("diagnostics", {})),
                 )
         except SynthgenError:
             raise
-        except (KeyError, TypeError, ValueError, AttributeError, OverflowError, EOFError, zipfile.BadZipFile):
+        except (
+            KeyError,
+            TypeError,
+            ValueError,
+            AttributeError,
+            OverflowError,
+            EOFError,
+            RuntimeError,
+            NotImplementedError,
+            zipfile.BadZipFile,
+            zlib.error,
+        ):
             raise SynthgenError("Model file is not a valid synthgen model.") from None
 
 
@@ -264,9 +318,16 @@ def estimate_dose_noise(dataset: Dataset, fitted_dose_usv_h: np.ndarray) -> tupl
     raster = dataset.raster_at_points()
     csv = dataset.h10_sv_h
     if raster is not None:
-        rel = (raster - csv) / csv
+        # Zero CSV doses and no-data pixels (NaN) carry no information about the relative noise.
+        ok = (csv > 0) & np.isfinite(csv) & np.isfinite(raster)
+        if not ok.any():
+            raise SynthgenError("Reference dataset has no positive dose values to estimate the dose noise.")
+        rel = (raster[ok] - csv[ok]) / csv[ok]
         return float(np.std(rel) / np.sqrt(2)), "csv_vs_geotiff"
-    rel = (csv * 1e6 - fitted_dose_usv_h) / fitted_dose_usv_h
+    ok = fitted_dose_usv_h > 0
+    if not ok.any():
+        raise SynthgenError("Fitted dose is not positive anywhere, so the dose noise cannot be estimated.")
+    rel = (csv[ok] * 1e6 - fitted_dose_usv_h[ok]) / fitted_dose_usv_h[ok]
     return float(np.std(rel)), "fit_residual"
 
 
@@ -277,10 +338,14 @@ def fit_kernels(
 
     Row 0 is the background, followed by one block of len(NODES_M) rows per nuclide.
     """
+    if not all(_is_real(s.strength) and s.strength > 0 for s in sources):
+        raise SynthgenError("Reference source strengths must be positive.")
     nuclides = tuple(dict.fromkeys(s.nuclide for s in sources))
     sel = slice(None) if points is None else points
     design = _design(dataset.e[sel], dataset.n[sel], nuclides, sources)
-    weight = np.abs(design).sum(axis=0)
+    # Node support counts nearby spectra, so it must not scale with the source strengths.
+    unit_sources = [dataclasses.replace(s, strength=1.0) for s in sources]
+    weight = np.abs(_design(dataset.e[sel], dataset.n[sel], nuclides, unit_sources)).sum(axis=0)
     k = len(NODES_M)
     blocks = [np.arange(1 + b * k, 1 + (b + 1) * k) for b in range(len(nuclides))]
     # A node needs nearby points to be estimated. Dose is smooth, so any support
@@ -344,7 +409,7 @@ def model_from_coefficients(
     return KernelModel(
         nuclides=nuclides,
         background_spectrum=np.clip(spec_coef[0], 0, None),
-        background_dose_usv_h=float(dose_coef[0]),
+        background_dose_usv_h=max(0.0, float(dose_coef[0])),  # Least squares can undershoot zero.
         spectrum_kernels={nu: make_monotone(spec_coef[1 + i * k : 1 + (i + 1) * k]) for i, nu in enumerate(nuclides)},
         dose_kernels={nu: make_monotone(dose_coef[1 + i * k : 1 + (i + 1) * k]) for i, nu in enumerate(nuclides)},
         count_scale=count_scale,
@@ -377,4 +442,6 @@ def learn_model(dataset: Dataset, sources: list[PlacedSource]) -> KernelModel:
 def pearson_chi2(observed: np.ndarray, mean: np.ndarray, count_scale: int, min_mean: float = 1e-6) -> float:
     """Mean Pearson chi2 per channel with variance count_scale * mean."""
     ok = mean > min_mean
+    if not ok.any():
+        return 0.0
     return float(((observed[ok] - mean[ok]) ** 2 / (count_scale * mean[ok])).mean())

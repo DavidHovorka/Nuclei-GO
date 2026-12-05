@@ -209,6 +209,8 @@ def _source_from(value: object, grid: GridSpec, index: int) -> PlacedSource:
         e, n = a, b
     else:
         e, n = _project(b, a, where)
+    if not (math.isfinite(e) and math.isfinite(n)):
+        raise SynthgenError(f"{where}: position must be finite.")
     return PlacedSource(nuclide=nuclide, e=float(e), n=float(n), strength=strength)
 
 
@@ -269,12 +271,20 @@ def parse_scene(raw: object, name: str = "") -> Scene:
     )
 
 
+def _reject_constant(_: str) -> None:
+    raise SynthgenError("Scene file is not valid JSON.")
+
+
 def load_scene(path: str | Path) -> Scene:
     path = Path(path)
     try:
-        raw = json.loads(path.read_text(encoding="utf-8"))
+        raw = json.loads(path.read_text(encoding="utf-8"), parse_constant=_reject_constant)
     except json.JSONDecodeError as exc:
         raise SynthgenError(f"Scene file is not valid JSON (line {exc.lineno}).") from None
     except UnicodeDecodeError:
         raise SynthgenError("Scene file is not valid UTF-8 text.") from None
+    except SynthgenError:
+        raise
+    except ValueError:
+        raise SynthgenError("Scene file is not valid JSON.") from None
     return parse_scene(raw, name=path.stem)

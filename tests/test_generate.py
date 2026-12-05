@@ -178,3 +178,43 @@ def test_every_accepted_grid_survives_the_csv_round_trip(toy_model, tmp_path):
         assert (grid.nx, grid.ny) == (scene.grid.nx, scene.grid.ny)
         assert data.raster_at_points().shape == (data.n_points,)  # CSV and GeoTIFF stay aligned.
     assert accepted >= 30
+
+
+def test_oversized_source_strength_fails_cleanly(toy_model, small_scene_raw, tmp_path):
+    # Regression: the Poisson sampler raised a bare ValueError (or counts overflowed int64).
+    small_scene_raw["sources"][0]["strength"] = 1e20
+    with pytest.raises(SynthgenError, match="too large"):
+        generate(parse_scene(small_scene_raw), toy_model, tmp_path)
+
+
+def test_large_dose_noise_never_gives_negative_doses(toy_model, small_scene, tmp_path):
+    import dataclasses
+
+    noisy_model = dataclasses.replace(toy_model, dose_noise=0.99)
+    generate(small_scene, noisy_model, tmp_path)
+    data = load_dataset(tmp_path)
+    assert (data.h10_sv_h > 0).all()
+    assert (data.raster.values > 0).all()
+
+
+def test_unprojectable_source_gets_null_coordinates(toy_model, small_scene_raw, tmp_path):
+    small_scene_raw["sources"].append({"nuclide": "Cs-137", "e": 1e9, "n": 1e9})
+    generate(parse_scene(small_scene_raw), toy_model, tmp_path)
+    text = (tmp_path / "truth" / "truth.json").read_text()
+    assert "Infinity" not in text and "NaN" not in text
+    far = json.loads(text)["sources"][2]
+    assert far["lon"] is None and far["lat"] is None
+    assert json.loads(text)["sources"][0]["lon"] is not None
+
+
+def test_large_origin_coordinates_keep_millimetres(toy_model, tmp_path):
+    # Regression: 10 significant digits wrote 10000001.333 as 10000001.33, which
+    # hotspots.dataset (1 mm grid tolerance) rejected as an uneven grid.
+    from hotspots.dataset import grid_from_frame
+
+    scene = parse_scene({"seed": 2, "origin": {"e": 1e7, "n": 1e7}, "size_m": 13.33, "step_m": 1.333})
+    generate(scene, toy_model, tmp_path)
+    frame = pd.read_csv(tmp_path / "Hackathon_data.csv")
+    np.testing.assert_allclose(np.unique(frame["X"]), 1e7 + 1.333 * np.arange(11), rtol=0, atol=1e-6)
+    grid = grid_from_frame(frame)
+    assert grid.valid.shape == (11, 11) and grid.valid.all()
