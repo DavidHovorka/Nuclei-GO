@@ -179,6 +179,7 @@ public struct FieldAlignmentSession: Sendable {
             let replacement = rebuiltFilter(pairs: pairs, pose: pose)
             guard replacement.isControlPointCalibrated else { throw CoreError.degenerateGeometry }
             filter = replacement
+            if lastAcceptedCalibrationWalked == nil { lastAcceptedCalibrationWalked = walkedDistance }
             sightedPointPrecisions = [:]
             isAlignmentFrozen = false
         } else {
@@ -208,6 +209,7 @@ public struct FieldAlignmentSession: Sendable {
             let replacement = rebuiltFilter(pairs: pairs, pose: pose)
             guard replacement.isControlPointCalibrated else { throw CoreError.degenerateGeometry }
             filter = replacement
+            if lastAcceptedCalibrationWalked == nil { lastAcceptedCalibrationWalked = walkedDistance }
             sightedPointPrecisions = [:]
             isAlignmentFrozen = false
         } else {
@@ -405,7 +407,7 @@ public struct FieldAlignmentSession: Sendable {
                             pointID: identifier, timestamp: time, tap: tap, catalogue: map,
                             alignment: filter.alignment, calibrated: canVerifyCheckPoint,
                             walkedSinceCalibration: max(0, walkedDistance - lastAcceptedCalibrationWalked),
-                            captureSigma: sigma, calibrationPointCount: sampledPointCount,
+                            measurementSigma: sigma, captureSigma: captureSigma, calibrationPointCount: sampledPointCount,
                             geometry: calibrationCheck) else { return .ignored }
                     checkPointVerifications.append(verification)
                     if checkPointVerifications.count > 20 { checkPointVerifications.removeFirst() }
