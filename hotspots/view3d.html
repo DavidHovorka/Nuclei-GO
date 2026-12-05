@@ -45,12 +45,17 @@ __LIBRARY_NOTICE__
   .title { padding: 14px 18px 12px; }
   .kicker { font-size: 11.5px; color: var(--accent); font-weight: 650; letter-spacing: 0.02em; }
   h1 { margin: 0 0 4px; font-size: 20px; font-weight: 650; letter-spacing: -0.01em; }
-  .loc { color: #d5dde8; font-size: 12.5px; font-weight: 500; margin-bottom: 2px; }
+  .eyebrow { color: var(--faint); font-size: 10.5px; font-weight: 650; letter-spacing: 0.09em; text-transform: uppercase; margin-bottom: 3px; }
   .coords { color: var(--accent); font-size: 11.5px; font-weight: 600; font-variant-numeric: tabular-nums; margin-bottom: 4px; }
   .meta { color: var(--muted); font-size: 11.5px; }
-  .stat { display: flex; align-items: center; gap: 10px; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
-  .stat b { font-size: 26px; font-weight: 700; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+  .stat { display: grid; grid-template-columns: 56px 1fr; align-items: center; gap: 10px; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
+  .stat b { text-align: right; font-size: 26px; font-weight: 700; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
   .stat span { color: var(--muted); font-size: 11.5px; line-height: 1.3; }
+  /* what the peak means: two plain comparisons, numbers aligned in one column */
+  .ctx { display: grid; gap: 5px; margin-top: 10px; }
+  .ctx div { display: grid; grid-template-columns: 56px 1fr; gap: 10px; align-items: baseline; }
+  .ctx b { font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--accent); text-align: right; white-space: nowrap; }
+  .ctx span { color: var(--muted); font-size: 11.5px; line-height: 1.35; }
   .section { padding: 12px 12px 10px; }
   .section h2, #peaks h2, #attrib h2 { margin: 0 6px 8px; font-size: 12px; color: var(--faint); font-weight: 600; }
   .q { width: 100%; display: grid; grid-template-columns: 12px 1fr auto; align-items: center; gap: 10px; text-align: left;
@@ -65,11 +70,13 @@ __LIBRARY_NOTICE__
   .chip.yes { color: #052214; background: var(--ok); }
   .chip.no { color: #a7b1c0; background: transparent; border: 1px solid #485263; }
   .chip.meas { color: #1d1605; background: var(--accent); }
-  #togglebar { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); z-index: 5; width: max-content; max-width: calc(100vw - 440px); padding: 10px 14px; }
-  #toggles { display: flex; flex-wrap: nowrap; justify-content: center; gap: 6px; }
-  .tg { font-size: 13px; color: var(--muted); background: transparent; border: 1px solid var(--line);
-    border-radius: 6px; padding: 6px 12px; cursor: pointer; white-space: nowrap; }
-  .tg.on { color: var(--text); background: rgba(226,232,240,0.11); border-color: rgba(226,232,240,0.24); }
+  #togglebar { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); z-index: 5; width: max-content; max-width: calc(100vw - 440px);
+    padding: 5px; display: flex; align-items: center; flex-wrap: wrap; justify-content: center; gap: 4px; }
+  #toggles { display: flex; flex-wrap: nowrap; justify-content: center; gap: 2px; }
+  .tg { font-size: 12.5px; color: var(--muted); background: transparent; border: 1px solid transparent;
+    border-radius: 6px; padding: 6px 11px; cursor: pointer; white-space: nowrap; }
+  .tg:hover { color: var(--text); background: rgba(226,232,240,0.05); }
+  .tg.on { color: var(--text); background: rgba(226,232,240,0.11); border-color: rgba(226,232,240,0.16); }
 
   /* legend */
   #legend { position: fixed; left: 20px; bottom: 20px; min-width: 172px; max-width: 240px; padding: 11px 14px; z-index: 5; }
@@ -85,6 +92,7 @@ __LIBRARY_NOTICE__
   .bins.two .bin i { height: 11px; border-radius: 2px; border-bottom: 0; }
   .bin.off { color: var(--faint); }
   .bin.off i { opacity: 0.32; }
+  .bin.faint i { opacity: 0.45; }
   .enc { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--line); color: var(--muted); font-size: 11px; }
   .enc b { color: var(--text); font-weight: 600; }
   .verdict { margin: 0 0 8px; padding: 6px 8px; border-radius: 7px; font-size: 11px; }
@@ -94,23 +102,27 @@ __LIBRARY_NOTICE__
   /* right column */
   #right { position: fixed; right: 20px; top: 20px; width: 250px; display: flex; flex-direction: column; gap: 10px; z-index: 5; pointer-events: none; }
   #right > * { pointer-events: auto; }
-  #peaks, #attrib { padding: 12px; }
+  #peaks, #attrib { padding: 12px 10px; }
   .pk-note { color: var(--faint); font-size: 11px; margin: 6px 6px 0; line-height: 1.4; }
-  .pk { display: grid; grid-template-columns: 22px 1fr; gap: 8px; width: 100%; padding: 7px 6px; border-radius: 8px; cursor: pointer;
+  .pk-head { display: flex; justify-content: space-between; align-items: baseline; margin: 0 6px 4px; }
+  .pk-head h2 { margin: 0 !important; }
+  .pk-head span { color: var(--faint); font-size: 11px; font-weight: 600; }
+  .pk { display: grid; grid-template-columns: 22px 1fr auto; gap: 10px; align-items: start; width: 100%; padding: 7px 6px; border-radius: 8px; cursor: pointer;
     background: transparent; border: 0; color: var(--text); text-align: left; }
   .pk:hover { background: rgba(255,255,255,0.06); }
   .ix { width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; font-size: 11px; font-weight: 750; color: #111; }
-  .pk .v { font-weight: 650; font-variant-numeric: tabular-nums; }
-  .pk .s { color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+  .pk .v { display: block; font-weight: 650; font-size: 14px; font-variant-numeric: tabular-nums; }
+  .pk .v small { color: var(--muted); font-size: 11px; font-weight: 500; }
+  .pk .s { display: block; color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+  .pk .t { font-size: 13px; font-weight: 650; color: var(--accent); font-variant-numeric: tabular-nums; white-space: nowrap; padding-top: 1px; }
   .absent { color: var(--muted); font-size: 11.5px; margin: 8px 6px 0; padding-top: 8px; border-top: 1px solid var(--line); }
 
   /* Terrain controls describe ground elevation independently of the data surface. */
-  #terrain-controls { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px;
-    border-bottom: 1px solid var(--line); padding-bottom: 9px; margin-bottom: 9px; }
-  #terrain-controls span { color: var(--text); font-size: 13.5px; font-weight: 600; margin-right: 4px; }
+  #terrain-controls { display: flex; align-items: center; gap: 2px; padding-right: 6px; margin-right: 2px; border-right: 1px solid var(--line); }
+  #terrain-controls span { color: var(--faint); font-size: 10.5px; font-weight: 650; letter-spacing: 0.08em; text-transform: uppercase; margin: 0 6px 0 8px; white-space: nowrap; }
   #terrain-controls button { border-radius: 6px; }
   #terrain-controls button:disabled { opacity: 0.4; cursor: default; }
-  #terrain-note { color: var(--muted); font-size: 11px; text-align: center; margin: 0 0 8px; }
+  #terrain-note { flex-basis: 100%; order: 3; color: var(--muted); font-size: 11px; text-align: center; margin: 2px 0 4px; }
   #terrain-note:empty { display: none; }
   #ui { max-height: calc(100vh - 340px); overflow-y: auto; }
   #peaks { overflow-y: auto; max-height: 45vh; }
@@ -173,17 +185,16 @@ __LIBRARY_NOTICE__
   .lbl-nd .big { font-size: 22px; font-weight: 800; letter-spacing: 0.1em; color: #e5e7eb; padding: 8px 16px; border: 2px dashed rgba(229,231,235,0.6);
     border-radius: 12px; background: rgba(15,16,20,0.8); white-space: nowrap; }
   .lbl-nd .sm { margin-top: 6px; font-size: 12px; color: #c4c9d2; white-space: nowrap; text-shadow: 0 1px 4px #000; }
+  @media (max-width: 1280px) {
+    #terrain-controls span { display: none; }
+    /* one row right of the legend (up to 240 px wide) instead of a centred block that wraps */
+    #togglebar { left: auto; right: 20px; transform: none; max-width: calc(100vw - 292px); flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+  }
   @media (max-width: 1120px) {
-    #toggles { flex-wrap: wrap; }
     #story-bottom { flex-wrap: wrap; justify-content: center; gap: 10px; }
     #badge { order: -1; flex-basis: auto; }
   }
   @media (max-width: 900px) {
-    #ui { width: 240px; left: 10px; top: 64px; }
-    #legend { left: 10px; bottom: 10px; min-width: 160px; max-width: 220px; }
-    #peaks, #attrib { display: none; }
-    #togglebar { bottom: auto; top: 58px; left: auto; right: 10px; transform: none; width: auto; max-width: calc(100vw - 270px); }
-    #right { right: 10px; top: auto; bottom: 10px; width: 46vw; }
     #modes { top: 10px; }
     #story-bottom { left: 12px; right: 12px; bottom: 12px; flex-direction: column; align-items: stretch; gap: 8px; }
     #caption { flex: none; min-width: 0; }
@@ -192,16 +203,30 @@ __LIBRARY_NOTICE__
     #rail button { min-width: 0; flex: 1; }
     #storyside { display: none; }
   }
-  @media (max-width: 600px) {
-    #ui { width: 180px; max-height: calc(100vh - 340px); }
-    #ui .title { display: none; }
-    #legend { min-width: 150px; max-width: 180px; max-height: 220px; }
-    #togglebar { width: auto; max-width: calc(100vw - 210px); max-height: calc(100vh - 180px); overflow-y: auto; }
-    #terrain-controls { align-items: stretch; }
-    #terrain-controls span { flex-basis: 100%; text-align: center; }
+  /* narrow screens: summary on top, layers as one scrolling row, map controls along the bottom */
+  @media (max-width: 900px) {
+    #ui { left: 10px; right: 10px; top: 56px; width: auto; max-width: 560px; max-height: none; overflow: visible; gap: 6px; }
+    #ui .title { padding: 10px 12px; }
+    #ui .title .eyebrow, #ui .title .meta { display: none; }
+    h1 { font-size: 17px; margin: 0; }
+    .stat { margin-top: 6px; padding-top: 6px; }
+    .stat b { font-size: 22px; }
+    .ctx { margin-top: 6px; gap: 3px; }
+    #ui .section { padding: 5px; }
+    #ui .section h2 { display: none; }
+    #quantities { display: flex; gap: 2px; overflow-x: auto; scrollbar-width: none; }
+    .q { width: auto; flex: 0 0 auto; grid-template-columns: 10px auto; gap: 7px; padding: 6px 10px; }
+    .q .dot { width: 10px; height: 10px; }
+    .q .sub, .q .chip { display: none; }
+    #legend { left: 10px; bottom: 62px; min-width: 0; max-width: 150px; max-height: 200px; padding: 8px 10px; }
+    #togglebar { top: auto; left: 10px; right: 10px; bottom: 10px; transform: none; width: auto; max-width: none; max-height: none;
+      flex-wrap: nowrap; justify-content: flex-start; overflow-x: auto; scrollbar-width: none; }
+    #toggles { flex-wrap: nowrap; }
+    #terrain-controls span { display: none; }
     #right { display: none; }
-    .q { grid-template-columns: 8px 1fr; gap: 6px; }
-    .q .chip { grid-column: 2; justify-self: start; }
+  }
+  @media (max-width: 600px) {
+    #ui .title .coords { display: none; }
   }
   @media (max-height: 880px) {
     .title .meta { display: none; }
@@ -225,11 +250,12 @@ __LIBRARY_NOTICE__
 </nav>
 <div id="ui">
   <header class="card title">
+    <div class="eyebrow">Gamma survey</div>
     <h1 id="h1">Radiation landscape</h1>
-    <div class="loc hidden" id="loc"></div>
     <div class="coords hidden" id="coords"></div>
     <div class="meta" id="meta"></div>
     <div class="stat"><b id="statv">–</b><span id="statl"></span></div>
+    <div class="ctx hidden" id="ctx"></div>
   </header>
   <section class="card section">
     <h2 id="qhead">Map layers</h2>
