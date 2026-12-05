@@ -17,6 +17,7 @@ Repozitář obsahuje zadání, poskytnuté datasety, projektovou dokumentaci, ge
 - [Syntetické datasety](docs/synthetic-dataset.md): generátor vlastních testovacích dat se známou pravdou.
 - [Energetická okna radionuklidů](docs/windows.md): volba oken pro čisté četnosti a naměřené posuny, šum a přeslechy.
 - [Automatická detekce radionuklidů](docs/nuclides.md): metoda vyhodnocení úrovně 2, ověření na syntetických scénářích a detekční meze.
+- [Jak přispět](CONTRIBUTING.md): rychlý kontext pro nové přispěvatele, práce podle issues, sestavení do iPadu skriptem `scripts/ipad_install.sh`.
 - [Informace o akci](INFO.md): harmonogram a pokyny k odevzdání.
 - [Shrnutí úloh](TASKS.md): česká shrnutí s jasně označenými vysvětlujícími doplňky.
 - [Rešerše orientace iPadu v terénu](docs/research/README.md): **hotová**. Jak přesně umístit mapu v AR bez vstupu do nebezpečné plochy, viz [Orientace iPadu v terénu](#orientace-ipadu-v-terénu).
@@ -258,6 +259,9 @@ Ověření postupu 5. 12. 2026: na macOS s Pythonem 3.14.5 byla vytvořena čist
 | `tests/` | Automatické testy pipeline a generátoru (`pytest`) |
 | `docs/` | Průzkum datasetu, dokumentace oken, detekce radionuklidů, generátoru a [rešerše orientace iPadu](docs/research/README.md) |
 | `docs/workflow.md` | Úplný společný postup od vstupních dat přes analýzu po import a kalibraci v AR |
+| `scripts/ipad_install.sh` | Sestaví zadaný commit (výchozí `origin/main`) v čisté kopii a nainstaluje ho do připojeného iPadu; podpis z ignorovaného `.ipad-install.env` |
+| `scripts/make_field_test_site.py` | `site.json` s páskovým trojúhelníkem A, B, C pro test mimo skutečnou lokalitu |
+| `CONTRIBUTING.md`, `.github/pull_request_template.md` | Návod pro přispěvatele a šablona PR s kontrolním seznamem testu na iPadu |
 | `scripts/open_questions_report.py` | Samostatný diagnostický HTML report poskytnutého datasetu |
 | `.github/workflows/` | CI kontroly Pythonu, shody instrukcí a iPad projektu |
 | `TASKS.md`, `INFO.md` | Shrnutí úloh a informace o akci |
