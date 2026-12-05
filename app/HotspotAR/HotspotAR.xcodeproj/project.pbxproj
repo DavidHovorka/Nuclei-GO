@@ -15,6 +15,7 @@
 		100000000000000000000051 /* FieldView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 100000000000000000000041 /* FieldView.swift */; };
 		100000000000000000000052 /* FieldModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 100000000000000000000042 /* FieldModel.swift */; };
 		100000000000000000000053 /* SensorControllers.swift in Sources */ = {isa = PBXBuildFile; fileRef = 100000000000000000000043 /* SensorControllers.swift */; };
+		1000000000000000000000F2 /* FieldMediaCapture.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1000000000000000000000F1 /* FieldMediaCapture.swift */; };
 		100000000000000000000054 /* OverlayRenderer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 100000000000000000000044 /* OverlayRenderer.swift */; };
 		100000000000000000000055 /* site.json in Resources */ = {isa = PBXBuildFile; fileRef = 100000000000000000000046 /* site.json */; };
 		100000000000000000000056 /* isolines.geojson in Resources */ = {isa = PBXBuildFile; fileRef = 100000000000000000000047 /* isolines.geojson */; };
@@ -35,6 +36,7 @@
 		100000000000000000000041 /* FieldView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FieldView.swift; sourceTree = "<group>"; };
 		100000000000000000000042 /* FieldModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FieldModel.swift; sourceTree = "<group>"; };
 		100000000000000000000043 /* SensorControllers.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SensorControllers.swift; sourceTree = "<group>"; };
+		1000000000000000000000F1 /* FieldMediaCapture.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FieldMediaCapture.swift; sourceTree = "<group>"; };
 		100000000000000000000044 /* OverlayRenderer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OverlayRenderer.swift; sourceTree = "<group>"; };
 		100000000000000000000045 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		100000000000000000000046 /* site.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = site.json; sourceTree = "<group>"; };
@@ -75,6 +77,7 @@
 				100000000000000000000041 /* FieldView.swift */,
 				100000000000000000000042 /* FieldModel.swift */,
 				100000000000000000000043 /* SensorControllers.swift */,
+				1000000000000000000000F1 /* FieldMediaCapture.swift */,
 				100000000000000000000044 /* OverlayRenderer.swift */,
 				200000000000000000000011,
 				200000000000000000000012,
@@ -182,6 +185,7 @@
 				100000000000000000000051 /* FieldView.swift in Sources */,
 				100000000000000000000052 /* FieldModel.swift in Sources */,
 				100000000000000000000053 /* SensorControllers.swift in Sources */,
+				1000000000000000000000F2 /* FieldMediaCapture.swift in Sources */,
 				100000000000000000000054 /* OverlayRenderer.swift in Sources */,
 				200000000000000000000001,
 				200000000000000000000002,

@@ -75,6 +75,9 @@ def summarize(output):
     documents = output / "Documents"
     diagnostics = sorted((documents / "Diagnostics").rglob("*.jsonl"))
     sensors = sorted(documents.glob("sensors-*.jsonl"))
+    media = documents / "Diagnostics" / "Media"
+    snapshots = sorted(media.glob("snap-*.jpg")) if media.is_dir() else []
+    clips = sorted(media.glob("clip-*.mp4")) if media.is_dir() else []
     files = sorted(p for p in documents.rglob("*") if p.is_file())
     build = documents / "BUILD.txt"
     stamp = build.read_text(encoding="utf-8", errors="replace") if build.is_file() else ""
@@ -84,6 +87,8 @@ def summarize(output):
     summary = {
         "diagnostic_runs": len(diagnostics),
         "sensor_recordings": len(sensors),
+        "media_snapshots": len(snapshots),
+        "media_clips": len(clips),
         "total_bytes": sum(p.stat().st_size for p in files),
         "files": [{"path": p.relative_to(output).as_posix(), "bytes": p.stat().st_size} for p in files],
         "newest_diagnostics_file": newest.relative_to(output).as_posix() if newest else None,
@@ -142,6 +147,7 @@ def pull(output, device, bundle):
     summary["missing_optional_sources"] = [name for name in ("Diagnostics", "BUILD.txt") if name not in entries]
     (output / "summary.json").write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
     print(f"Diagnostics runs: {summary['diagnostic_runs']}; sensor recordings: {summary['sensor_recordings']}")
+    print(f"Screenshots: {summary['media_snapshots']}; screen clips: {summary['media_clips']}")
     print(f"Files: {len(summary['files'])}; total bytes: {summary['total_bytes']}")
     print(f"App version: {summary['version'] or 'not recorded'}; commit: {summary['commit'] or 'not recorded'}")
     print("Newest diagnostics filename and individual file sizes: see summary.json in the saved snapshot.")

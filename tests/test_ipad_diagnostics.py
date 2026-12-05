@@ -277,3 +277,21 @@ def test_main_without_xcode_fails_without_creating_snapshot(tmp_path, monkeypatc
     assert diagnostics.main([]) == 1
     assert "Run this command on the Mac" in capsys.readouterr().out
     assert not (tmp_path / ".cache").exists()
+
+
+def test_summary_counts_field_media(tmp_path):
+    media = tmp_path / "Documents" / "Diagnostics" / "Media"
+    media.mkdir(parents=True)
+    (media / "snap-2026-12-05T17-03-07.123Z-periodic.jpg").write_bytes(b"\xff\xd8")
+    (media / "snap-2026-12-05T17-03-27.123Z-capture_rejected.jpg").write_bytes(b"\xff\xd8")
+    (media / "clip-2026-12-05T17-04-07.123Z-periodic.mp4").write_bytes(b"\x00")
+    summary = diagnostics.summarize(tmp_path)
+    assert summary["media_snapshots"] == 2
+    assert summary["media_clips"] == 1
+    assert summary["diagnostic_runs"] == 0
+
+
+def test_summary_without_media_reports_zero(tmp_path):
+    summary = diagnostics.summarize(tmp_path)
+    assert summary["media_snapshots"] == 0
+    assert summary["media_clips"] == 0
