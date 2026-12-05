@@ -74,6 +74,8 @@ DOCUMENTS = {
     "nuclides_verdicts": "nuclides.json",
     "nuclide_maps_figure": "maps/nuclide_maps.png",
     "kmz": "results.kmz",
+    "control_points": "control_points.geojson",
+    "site": "site.json",
 }
 # Pipeline step that writes each document; the manifest lists only documents written in the current run, so a
 # reused output directory never links reports of an earlier dataset or configuration.
@@ -92,6 +94,8 @@ DOCUMENT_STEPS = {
     "nuclides_verdicts": "spectra",
     "nuclide_maps_figure": "maps",
     "kmz": "export",
+    "control_points": "controlpoints",
+    "site": "controlpoints",
 }
 KML_FILL_ALPHA = 0x60
 KMZ_DATE = (1980, 1, 1, 0, 0, 0)  # fixed, so the archive is byte-identical for the same results

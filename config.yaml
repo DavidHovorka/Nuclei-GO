@@ -50,6 +50,33 @@ view3d:
   texture_size: 768
   timeout_s: 10
 
+# Level 5: public control points around the survey area for the iPad calibration (site.json, control_points.geojson,
+# control_points/<id>.png). Sources: ČÚZK geodetic control (BodovaPole), cadastral boundary points (VFK) and
+# OpenStreetMap towers, chimneys, masts and pylons. network: false skips the step; a null URL disables one source.
+controlpoints:
+  network: true
+  bodova_pole_url: https://ags.cuzk.gov.cz/arcgis/rest/services/BodovaPole/MapServer
+  cadastral_areas_url: https://ags.cuzk.gov.cz/arcgis/rest/services/RUIAN/MapServer/7
+  vfk_url: https://services.cuzk.gov.cz/vfk/stavy
+  overpass_urls:
+    - https://overpass-api.de/api/interpreter
+    - https://overpass.private.coffee/api/interpreter
+    - https://maps.mail.ru/osm/tools/overpass/api/interpreter
+  orthophoto_url: https://ags.cuzk.gov.cz/arcgis1/services/ORTOFOTO/MapServer/WMSServer
+  orthophoto_layer: "0"
+  band_m: [5, 40]              # ground points this far beyond the area edge (reachable without entering)
+  fallback_max_m: 100          # widen the band up to here while fewer than 2 points or sides are found
+  target_range_m: [500, 5000]  # distant targets from the area centre
+  hotspot_uSv_h: 1             # grid nodes above this dose rate are hotspots
+  hotspot_clearance_m: 5       # minimum distance of a ground point from a hotspot node
+  cadastre_quality_codes: [3, 4]   # KK 3: sigma 0.14 m, KK 4: 0.26 m; points without a code are dropped
+  max_ground_points: 6
+  max_targets: 2
+  osm_sigma_m: 2               # position error of an OSM feature
+  crop_size_m: 30              # orthophoto crop around each selected ground point
+  crop_pixels: 512
+  timeout_s: 30
+
 # Level 2: summary spectra and automatic verdicts.
 spectra:
   hot_quantile: 0.95       # points above this dose quantile form the "hot" summed spectrum
