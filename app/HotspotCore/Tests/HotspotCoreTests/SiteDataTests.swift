@@ -30,6 +30,25 @@ final class SiteDataTests: XCTestCase {
         }
     }
 
+    /// The committed `results/` folder imports as in the app: site, layers and control point metadata from the
+    /// top-level manifest keys written by the Python pipeline, with every linked crop present.
+    func testCommittedResultsFolderLoadsControlPointMetadata() throws {
+        let folder = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .appendingPathComponent("../../../../results").standardizedFileURL
+        let manifest = folder.appendingPathComponent("manifest.json")
+        guard FileManager.default.fileExists(atPath: folder.appendingPathComponent("site.json").path) else {
+            throw XCTSkip("results/site.json has not been generated")
+        }
+        let root = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: manifest)) as? [String: Any])
+        XCTAssertEqual(root["site"] as? String, "site.json")
+        let package = try AnalysisResultsFolder.load(folder)
+        XCTAssertFalse(package.layers.isEmpty)
+        for point in package.site.controlPoints {
+            let detail = try XCTUnwrap(package.controlPointDetails[point.id], point.id)
+            XCTAssertEqual(detail.descriptionURL?.scheme, "https", point.id)
+        }
+    }
+
     func testControlPointSiteWithoutPointsLoads() throws {
         let json = """
         {"schemaVersion":1,"origin":{"easting":458178.028,"northing":5549533.632},"controlPoints":[],"relocation":null}
