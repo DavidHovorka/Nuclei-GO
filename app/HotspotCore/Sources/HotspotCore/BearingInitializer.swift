@@ -6,14 +6,16 @@ public struct BearingObservation: Equatable, Sendable {
     public let target: EN
     public let azimuthAR: Double
     public let pointSigma: Double
+    public let aimSigmaRad: Double
     public let userAR: ARPlanar
 
     public init(id: String, target: EN, azimuthAR: Double, pointSigma: Double,
-                userAR: ARPlanar = ARPlanar(x: 0, y: 0)) {
+                userAR: ARPlanar = ARPlanar(x: 0, y: 0), aimSigmaRad: Double = BearingSighting.aimSigmaRad) {
         self.id = id
         self.target = target
         self.azimuthAR = azimuthAR
         self.pointSigma = pointSigma
+        self.aimSigmaRad = aimSigmaRad
         self.userAR = userAR
     }
 }
@@ -335,8 +337,8 @@ public enum BearingInitializer {
         var indexByID: [String: Int] = [:]
         for observation in observations {
             let finite = [observation.target.e, observation.target.n, observation.azimuthAR,
-                          observation.pointSigma, observation.userAR.x, observation.userAR.y].allSatisfy(\.isFinite)
-            guard !observation.id.isEmpty, finite, observation.pointSigma > 0 else { continue }
+                          observation.pointSigma, observation.aimSigmaRad, observation.userAR.x, observation.userAR.y].allSatisfy(\.isFinite)
+            guard !observation.id.isEmpty, finite, observation.pointSigma > 0, observation.aimSigmaRad > 0 else { continue }
             if let existing = indexByID[observation.id] {
                 result[existing] = observation
             } else {
@@ -486,7 +488,7 @@ public enum BearingInitializer {
                 let dy = obs.target.n - prior.position.n
                 let dist = max(1.0, hypot(dx, dy))
                 let impliedTheta = wrapped(atan2(dy, dx) - obs.azimuthAR)
-                let sigma = hypot(BearingSighting.aimSigmaRad, atan(obs.pointSigma / dist))
+                let sigma = hypot(obs.aimSigmaRad, atan(obs.pointSigma / dist))
                 let weight = 1.0 / (sigma * sigma)
                 sumSin += weight * sin(impliedTheta)
                 sumCos += weight * cos(impliedTheta)
@@ -562,7 +564,7 @@ public enum BearingInitializer {
             } else {
                 distanceEstimate = 50.0
             }
-            let sigma = hypot(BearingSighting.aimSigmaRad, atan(obs.pointSigma / distanceEstimate))
+            let sigma = hypot(obs.aimSigmaRad, atan(obs.pointSigma / distanceEstimate))
             let weight = 1.0 / (distanceEstimate * distanceEstimate * sigma * sigma)
             let rhs = nx * pe + ny * pn
             a00 += weight * nx * nx
@@ -602,10 +604,10 @@ public enum BearingInitializer {
             let squaredRange = dx * dx + dy * dy
             let dist = sqrt(squaredRange)
             guard dist.isFinite, dist >= 0.25 else { return nil }
-            if BearingSighting.angularSigma(pointSigma: obs.pointSigma, distance: dist) == nil {
+            if BearingSighting.angularSigma(pointSigma: obs.pointSigma, distance: dist, aimSigma: obs.aimSigmaRad) == nil {
                 allRangesValid = false
             }
-            let sigma = hypot(BearingSighting.aimSigmaRad, atan(obs.pointSigma / max(1.0, dist)))
+            let sigma = hypot(obs.aimSigmaRad, atan(obs.pointSigma / max(1.0, dist)))
             let phi = atan2(dy, dx)
             rayAngles.append(phi)
             let residual = wrapped(obs.azimuthAR - (phi - theta))
