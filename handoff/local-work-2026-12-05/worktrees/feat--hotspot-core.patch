@@ -1,0 +1,1418 @@
+diff --git a/.gitignore b/.gitignore
+index 18daa324cb90fa55fb068706a42fc806b793cda8..b04dfcd4441f10ff833c9141145dcf1fb157af99 100644
+--- a/.gitignore
++++ b/.gitignore
+@@ -228,6 +228,7 @@ __marimo__/
+ 
+ # Local iPad builds, measurements, and signing state
+ .build/
++app/**/.build/
+ DerivedData/
+ *.xcuserstate
+ xcuserdata/
+diff --git a/AI_USE.md b/AI_USE.md
+index 45395de2508fc4409f33586bc26c373380e65f88..c7e70f4d6f5af7e4bce87fb551a5d4b49191c741 100644
+--- a/AI_USE.md
++++ b/AI_USE.md
+@@ -4,6 +4,8 @@ Sem uveďte své prohlášení o použití AI. Můžete například uvést, že
+ 
+ ## Dosavadní použití AI
+ 
++- **Codex / GPT-6.1 Sol v T3 Code, 4. 12. 2026:** implementace nového Swift balíčku `app/HotspotCore` od základu, bez čtení nebo přebírání kódu z `prototype/`. Rozsah zahrnuje projekci GRS80 / UTM 33N, rigidní zarovnání, EKF GPS/VIO/kompasu, kontrolní body, vyhlazení, načítání lokality a GeoJSON, senzorový záznam, syntetické testy a českou dokumentaci. Referenční souřadnice šesti bodů pro test projekce byly předem vypočteny lokálním `pyproj`; nejedná se o záznam poloh zařízení. Návrh fúze v rešerši sloužil jako matematický návrh, nikoli zdroj kódu. Testy na Macu nepotvrzují bezpečnost, přesnost ani orientaci skutečného iPadu v terénu.
++
+ - **Claude Code (Claude Opus 5.5):** překlad dokumentace repozitáře z angličtiny do češtiny (`README.md`, `INFO.md`, `AI_USE.md`, `assignments/*/ASSIGNMENT.md`). Vzorce, kód, názvy souborů a odkazy zůstaly beze změny. Překlad je potřeba zkontrolovat člověkem.
+ - **Claude Code (Claude Opus 5.5), 4. 12. 2026: rešerše orientace iPadu v terénu** ([`docs/research/`](docs/research/README.md)). Několik sub-agentů s webovým vyhledáváním zpracovalo dílčí témata (přesnost kompasu a GPS, komerční GIS AR, radiační AR projekty, ARKit na iPadu, kalibrace z okraje plochy, vzdálené cíle a Slunce, zarovnání podle okolí, akademické metody). Kontrolní (master) agent jejich závěry porovnal, opravil rozpory a klíčová čísla (chyby azimutu, potřebný azimut 0,2°, převod S-JTSK → ETRS89, magnetickou deklinaci, přesnost `Float`) přepočítal vlastními skripty v Pythonu (pyproj, pygeomag). Další sub-agent doplnil část o zdrojích bodů se známými souřadnicemi ([`body-dostupne-vsude.md`](docs/research/notes/orientace-bez-vstupu/body-dostupne-vsude.md)): dotazoval živé služby ČÚZK (bodová pole, katastr, DMVS) a OSM (Overpass) a odhadl pokrytí záložní kaskády. Master agent ověřil podíl DKM/KMD, přesnost ortofota, licence a URL služeb, opravil chyby (URL a souřadnicové systémy ortofota, registrace u DMVS, výpočet rezervy, součty kaskády) a označil procenta pokrytí jako odhad. AI napsala i shrnutí a úpravy README. Zdroje jsou v reportech odkázané, ale závěry jsou zčásti odhady: přesnost postupu, drift ARKitu a zaměřování musí tým ověřit testem v terénu na skutečném iPadu.
+ 
+diff --git a/README.md b/README.md
+index 03f32952c1684473e5068d477cd4ac982af84b93..e8e04b9c8821522cf0aaf12c1db2fab3eb615387 100644
+--- a/README.md
++++ b/README.md
+@@ -13,6 +13,7 @@ Repozitář obsahuje zadání, poskytnuté datasety, projektovou dokumentaci a [
+ - [Informace o akci](INFO.md): harmonogram a pokyny k odevzdání.
+ - [Shrnutí úloh](TASKS.md): česká shrnutí s jasně označenými vysvětlujícími doplňky.
+ - [Rešerše orientace iPadu v terénu](docs/research/README.md): **hotová**. Jak přesně umístit mapu v AR bez vstupu do nebezpečné plochy, viz [Orientace iPadu v terénu](#orientace-ipadu-v-terénu).
++- [HotspotCore](app/HotspotCore/README.md): samostatné nové výpočetní jádro pro AR mapu; projekce, fúze GPS/VIO/kompasu, kontrolní body, GeoJSON a syntetické testy bez závislosti na ARKit.
+ 
+ Celá textová dokumentace repozitáře (README, `INFO.md`, `AI_USE.md`, `TASKS.md` a `assignments/*/ASSIGNMENT.md`) je v češtině. Původní anglické znění je v historii gitu. Binární podklady od organizátorů (`.pptx`, `.pdf`, `.docx`, `.zip`) a datové soubory zůstaly beze změny.
+ 
+@@ -26,11 +27,18 @@ Postup sestavení diagnostického prototypu v Xcode, přípravy značek a venkov
+ | `TASKS.md`, `INFO.md` | Shrnutí úloh a informace o akci |
+ | `assignments/` | Zadání úloh od organizátorů, u úlohy 4 i dataset (`assignments/4/Dataset.zip`) |
+ | `docs/research/` | Rešerše orientace iPadu v terénu: [shrnutí](docs/research/README.md), hlavní report `orientace-ipadu-bez-vstupu.md`, starší report `geolokovane-ar-presnost.md` a dílčí poznámky v `notes/` |
++| `app/HotspotCore/` | Nový nezávislý Swift package pro projekci, kalibraci a fúzi senzorů, načítání vrstev a syntetické testy; základ pro samostatnou iPad aplikaci |
+ | `prototype/` | Nativní diagnostický prototyp pro iPad, výpočetní jádro, syntetické testy a návod k měření přesnosti |
+ | `AI_USE.md` | Prohlášení o použití AI |
+ | `AGENTS.md`, `CLAUDE.md` | Pokyny pro AI agenty (oba soubory musí být shodné) |
+ | `LICENSE` | Licence MIT |
+ 
++## Výpočetní jádro HotspotCore
++
++`app/HotspotCore` vzniká od základu, bez přebírání kódu diagnostického prototypu. Je to knihovna pro iOS 17 / macOS 14 (Swift tools 6.0), bez externích závislostí a bez importů ARKit/UIKit. Zachovává měřítko 1:1, počítá v `Double` a lokálních metrech UTM grid E/N. Obsahuje Krügerovu projekci GRS80 / UTM 33N, vážený rigidní fit, šestistavový EKF s pomalým GPS biasem, χ² branami a kontrolními body, bezpečnostní rezervu a vyhlazení obrazu. Načítá `Polygon`/`MultiPolygon` GeoJSON v lon/lat s `level_uSv_h`, validuje `site.json` a kóduje lokální senzorový záznam bez snímků. Nejde ještě o hotový prohlížeč ani o analytickou pipeline.
++
++Na Macu spusťte z kořene `swift test --package-path app/HotspotCore`. Celkem 27 syntetických/numerických testů pokrývá projekci proti šesti předem vypočteným referencím `pyproj` s tolerancí 1 mm, znaménka kompasu, kalibraci a reset, brány a NaN, drift, soubory a vyhlazení. Výpočet milimetrově přesné projekce **neznamená** milimetrovou přesnost GPS: realizace WGS84/ITRF proti ETRS89 ani skutečná přesnost senzorů se tím neřeší. Aplikace musí dodat konvergenci mřížky do `FilterConfig` a sjednotit směry kompasu a AR paprsku. Konvence, přesné [veřejné API](app/HotspotCore/API.md), parametry filtru, formáty a omezení jsou v [dokumentaci jádra](app/HotspotCore/README.md). Záznam obsahuje polohu a export musí zůstat výslovný a lokální; přesnost, drift a bezpečnost vyžadují ověření člověkem na zařízení.
++
+ ## Rozsah a výstupy
+ 
+ Zadání odděluje analýzu od vizualizace pomocí zdokumentovaných souborů. Nativní aplikace pro iPad je povolena; webová aplikace je jedním z příkladů upřednostňovaného přístupu, který kromě vlastního řešení týmu nevyžaduje žádný další software.
+diff --git a/app/HotspotCore/API.md b/app/HotspotCore/API.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..4503bf0a505754c1d4eef87858b886370c74167b
+--- /dev/null
++++ b/app/HotspotCore/API.md
+@@ -0,0 +1,133 @@
++# Veřejné API HotspotCore
++
++Deklarace bez těl metod; automaticky syntetizované metody `Codable` a `Equatable` plynou z uvedených konformit. Všechny podpisy integračního kontraktu jsou zachované. Konstruktory, parametry `FilterConfig`, `ARPlanar(x:y:)`, `CoreError` a `Relocation.apply(_:)` jsou navíc. Význam jednotek, směrů a časů je v [README](README.md).
++
++```swift
++import Foundation
++
++public struct EN: Equatable, Codable, Sendable {
++    public var e: Double
++    public var n: Double
++    public init(e: Double, n: Double)
++}
++public struct UTM33: Equatable, Codable, Sendable {
++    public var easting: Double
++    public var northing: Double
++    public init(easting: Double, northing: Double)
++}
++public enum Projection {
++    public static func utm33(lat: Double, lon: Double) -> UTM33
++    public static func latLon(_ p: UTM33) -> (lat: Double, lon: Double)
++    public static func gridConvergenceDeg(lat: Double, lon: Double) -> Double
++}
++public struct SiteFrame: Codable, Sendable {
++    public let origin: UTM33
++    public init(origin: UTM33)
++    public func local(_ p: UTM33) -> EN
++    public func utm(_ p: EN) -> UTM33
++    public func local(lat: Double, lon: Double) -> EN
++}
++public struct ARPlanar: Equatable, Codable, Sendable {
++    public var x: Double
++    public var y: Double
++    public init(arX: Double, arZ: Double)
++    public init(x: Double, y: Double)
++}
++public struct Alignment: Codable, Sendable {
++    public var theta: Double
++    public var t: EN
++    public init(theta: Double, t: EN)
++    public func toMap(_ q: ARPlanar) -> EN
++    public func toAR(_ p: EN) -> ARPlanar
++}
++public enum CoreError: Error, Equatable {
++    case insufficientPoints, degenerateGeometry, invalidValue, invalidGeoJSON, invalidSitePackage
++}
++public enum RigidFit {
++    public static func solve(pairs: [(ar: ARPlanar, map: EN, sigma: Double)]) throws -> (alignment: Alignment, rmsResidual: Double, residuals: [Double], sigmaThetaRad: Double, sigmaPosM: Double)
++}
++public struct FilterConfig: Codable, Sendable {
++    public var sigB: Double
++    public var tauB: Double
++    public var vioDrift: Double
++    public var gpsGate: Double
++    public var compassGate: Double
++    public var rejectionLimit: Int
++    public var gridConvergenceDeg: Double
++    public static let `default`: FilterConfig
++    public init(sigB: Double = 4, tauB: Double = 300, vioDrift: Double = 0.015,
++                gpsGate: Double = 13.8, compassGate: Double = 10.8,
++                rejectionLimit: Int = 8, gridConvergenceDeg: Double = 0)
++}
++public struct GeoAlignFilter: Sendable {
++    public init(config: FilterConfig = .default)
++    public mutating func predict(userAR: ARPlanar, timestamp: TimeInterval)
++    @discardableResult
++    public mutating func updateGPS(_ p: EN, horizontalAccuracy: Double, timestamp: TimeInterval) -> Bool
++    @discardableResult
++    public mutating func updateCompass(trueHeadingDeg: Double, accuracyDeg: Double, deviceYawAR: Double) -> Bool
++    public mutating func updateControlPoint(pointAR: ARPlanar, userAR: ARPlanar, map: EN, sigma: Double)
++    public mutating func updateYaw(theta: Double, sigma: Double)
++    public mutating func onSessionReset(userAR: ARPlanar)
++    public var alignment: Alignment { get }
++    public var sigmaPos: Double { get }
++    public var sigmaTheta: Double { get }
++    public var isInitialized: Bool { get }
++}
++public enum SafetyMargin {
++    public static func radius(distance d: Double, sigmaPos: Double, sigmaTheta: Double, k: Double = 2) -> Double
++}
++public struct RenderSmoother: Sendable {
++    public init(timeConstant: Double = 1.5)
++    public mutating func step(target: Alignment, userAR: ARPlanar, dt: Double) -> (shown: Alignment, needsCrossfade: Bool)
++}
++public enum YawSighting {
++    public static func theta(userMap: EN, targetMap: EN, rayAR: ARPlanar) -> Double
++    public static func sigma(distance: Double, userPosSigma: Double, aimSigmaRad: Double) -> Double
++}
++public struct DoseLayer: Sendable {
++    public let id: String
++    public let levelMicroSvPerHour: Double?
++    public let polygons: [[[EN]]]
++    public let properties: [String: String]
++    public init(id: String, levelMicroSvPerHour: Double?, polygons: [[[EN]]], properties: [String: String])
++}
++public enum GeoJSONLoader {
++    public static func loadIsolines(_ data: Data, frame: SiteFrame) throws -> [DoseLayer]
++}
++public struct ControlPoint: Codable, Sendable {
++    public let id: String
++    public let utm: UTM33
++    public let sigma: Double
++    public let kind: Kind
++    public let note: String?
++    public enum Kind: String, Codable, Sendable { case ground, distantTarget }
++    public init(id: String, utm: UTM33, sigma: Double, kind: Kind, note: String? = nil)
++}
++public struct SitePackage: Codable, Sendable {
++    public let schemaVersion: Int
++    public let origin: UTM33
++    public let controlPoints: [ControlPoint]
++    public let relocation: Relocation?
++    public struct Relocation: Codable, Sendable {
++        public let dE: Double
++        public let dN: Double
++        public let rotationDeg: Double
++        public let pivot: UTM33
++        public init(dE: Double, dN: Double, rotationDeg: Double, pivot: UTM33)
++        public func apply(_ point: UTM33) -> UTM33
++    }
++    public init(schemaVersion: Int = 1, origin: UTM33, controlPoints: [ControlPoint] = [], relocation: Relocation? = nil)
++    public static func load(_ data: Data) throws -> SitePackage
++}
++public enum SensorEvent: Codable, Sendable {
++    case arPose(t: Double, x: Double, y: Double, z: Double, yaw: Double, tracking: String)
++    case gps(t: Double, lat: Double, lon: Double, hAcc: Double)
++    case heading(t: Double, trueDeg: Double, accDeg: Double)
++    case controlTap(t: Double, pointId: String, x: Double, y: Double, z: Double)
++}
++public struct SensorLog {
++    public static func encodeLine(_ e: SensorEvent) throws -> Data
++    public static func decode(_ data: Data) throws -> [SensorEvent]
++}
++```
+diff --git a/app/HotspotCore/Package.swift b/app/HotspotCore/Package.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..377536400b0bb0ed482b29ef0376900c506b9306
+--- /dev/null
++++ b/app/HotspotCore/Package.swift
+@@ -0,0 +1,12 @@
++// swift-tools-version: 6.0
++import PackageDescription
++
++let package = Package(
++    name: "HotspotCore",
++    platforms: [.iOS(.v17), .macOS(.v14)],
++    products: [.library(name: "HotspotCore", targets: ["HotspotCore"])],
++    targets: [
++        .target(name: "HotspotCore"),
++        .testTarget(name: "HotspotCoreTests", dependencies: ["HotspotCore"])
++    ]
++)
+diff --git a/app/HotspotCore/README.md b/app/HotspotCore/README.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..c04c7e1362af335b2f0bbadd26a33955225ebb9b
+--- /dev/null
++++ b/app/HotspotCore/README.md
+@@ -0,0 +1,116 @@
++# HotspotCore – výpočetní jádro AR mapy
++
++Samostatný Swift package bez závislostí pro iOS 17 a macOS 14 (Swift tools 6.0). Importuje pouze `Foundation`, nikoli ARKit nebo UIKit. Veškerá geografická matematika používá `Double`. Jádro vzniklo od základu; není odvozeno od `prototype/`.
++
++## Co umí
++
++- GRS80 / UTM 33N: dopředná Krügerova řada do šestého řádu, numerická inverze a konvergence mřížky. `UTM33` pojmenovává souřadnice easting/northing, přestože autoritativní EPSG:3045 definuje pořadí os N/E. Pole JSON nikdy nejsou anonymní dvojicí N/E.
++- Lokální metrický rámec lokality, rigidní vážené zarovnání bez změny měřítka nebo zrcadlení, rezidua a nejistoty.
++- EKF se stavem `[theta, cE, cN, bE, bN, beta]`, GPS/VIO/kompas, body a vzdálené cíle, zachování polohy po restartu AR.
++- Vyhlazení vykreslení a signál pro prolnutí, odhad bezpečnostní rezervy.
++- GeoJSON `Polygon`/`MultiPolygon` v lon/lat, `site.json` a JSON Lines senzorových událostí bez snímků a bez síťových přenosů.
++
++## Osy, úhly a kompas
++
++```text
++Pohled shora:
++
++          N (grid) / q.y = -AR.z
++          ^
++          |      kladny theta: proti smeru hodin
++          |     /
++          +--------------> E (grid) / q.x = AR.x
++
++map = R(theta) * q + t
++R(theta) = [[cos(theta), -sin(theta)],
++            [sin(theta),  cos(theta)]]
++```
++
++`EN` jsou metry od `SiteFrame.origin`, osy jsou **sever a východ mřížky UTM**, nikoli zeměpisný sever. `ARPlanar(arX:arZ:)` převádí `q=(x,-z)` z AR světa s `.gravity`. Úhly uvnitř jádra jsou radiány, normalizované do `(-π, π]`. Stupně používá kompas, konvergence a explicitně pojmenovaná rotace balíčku lokality. `Alignment.theta` je měnitelný: při přímém nastavení vlastní hodnoty je za její normalizaci odpovědný volající; všechny výsledky operací jádra normalizaci dodržují.
++
++`deviceYawAR` je pravotočivý yaw kolem AR osy **+Y**, nikoli azimut paprsku v rovině EN. Pro dopředný kamerový paprsek `-Z` platí `q=(-sin(yaw),cos(yaw))`, a tedy jeho rovinný úhel je `π/2 + yaw`. `trueHeadingDeg` je azimut od zeměpisného severu po směru hodin. Označíme-li konvergenci `gamma` stejným znaménkem jako PROJ, převod je:
++
++```text
++map ray angle = pi/2 - trueHeading + gamma
++theta = gamma - trueHeading - deviceYawAR
++compass measurement = theta + beta
++```
++
++`beta` je bias **převedeného úhlu theta**, tedy opačné znaménko proti aditivní chybě azimutu kompasu. V Praze je `gamma ≈ -0,445°`, nikoli `+0,445°`; v přesném referenčním bodě 50,0966 N / 14,4153 E je `-0,448545668°`. Při nulovém AR yaw a azimutu 90° vychází `theta = -90,445°`: dopředný paprsek míří na východ a nepatrně na jih mřížky. To ověřuje samostatný test.
++
++API filtru neobsahuje geografický počátek, proto **konvergenci musí dodat aplikace**. Výchozí `FilterConfig.gridConvergenceDeg = 0` je neutrální, nikoli pražská konstanta:
++
++```swift
++let coordinate = Projection.latLon(frame.origin)
++let config = FilterConfig(gridConvergenceDeg:
++    Projection.gridConvergenceDeg(lat: coordinate.lat, lon: coordinate.lon))
++var filter = GeoAlignFilter(config: config)
++```
++
++Předání `CLHeading` bez sjednocení orientace displeje a směru referenčního paprsku není obecně správně: aplikace musí zajistit, že heading i `deviceYawAR` popisují tentýž fyzický směr. Musí také potlačit kompas při náklonu nad 60° nebo špatném sledování; toto API nemá parametr náklonu. Jádro samo odmítá `accuracyDeg > 25`, zápornou přesnost, záporný/neplatný heading a nekonečná nebo NaN měření.
++
++## Filtr a kalibrace
++
++1. `predict` dostává aktuální `userAR` a monotónní čas v sekundách. První volání pouze stanoví referenční AR pozici; volejte je před prvním GPS měřením. Stejné nebo starší časy se ignorují. Posun se otočí aktuálním `theta`, stav je parametrizovaný kolem uživatele, ne kolem AR počátku.
++2. GPS měří `c+b`. `horizontalAccuracy` se používá jako efektivní směrodatná odchylka na osu; nejde o zaručený statistický význam údaje Core Location. První platné GPS inicializuje polohu. GPS časy musí být rostoucí; měření je třeba zpracovávat synchronně s odpovídající AR pozicí, nikoli poslat opožděné GPS k aktuálnímu VIO snímku. Převod `Date` na čas od startu systému provádí aplikace.
++3. GPS bias je Gauss–Markov: `b <- exp(-dt/tauB)*b`, `Qb = sigB²*(1-exp(-2dt/tauB))`; výchozí `sigB=4 m`, `tauB=300 s`.
++4. VIO drift má výchozí 1,5 % ušlé dráhy. Přírůstek poziční variance je `vioDrift² * (s_new²-s_old²)` na osu, takže nezávisí na dělení dráhy na snímky. Dráha se nuluje při kontrolním bodu nebo resetu. Úhlový procesní šum je `0,1°/√m` a `0,02°/√s`, drift biasu kompasu `0,02°/√s`; tyto hodnoty jsou pracovní model, nikoli měření hardwaru.
++5. Inovace GPS mají χ² bránu **13,8 / 2 DoF**, kompas **10,8 / 1 DoF**. Osm po sobě jdoucích platných odlehlých měření se odmítne, deváté projde bez brány, pak se čítač vynuluje. Neplatná měření se do obnovy nepočítají. Kovová anomálie trvající déle může proto filtr ovlivnit; nejde o bezpečnostní certifikaci.
++6. Jediný kontrolní bod používá EKF model `c + R(theta)*(pointAR-userAR)`. Dva a více bodů ve stejném AR sezení zároveň umožní dávkový vážený rigidní fit: přenastaví blok `theta,c`, uchovají biasy a z geometrie přepočtou korelovanou nejistotu polohy u uživatele. Nepočítají stejné body dvakrát jako nezávislá měření. Dva odlišné body stačí; kolineární dvojice v rovině není degenerací. Shodné body nebo nulová rotační informace ano. Další ťuknutí se považuje za nové pozorování; opakovaným přehráním stejného ťuknutí by se nejistota uměle zmenšovala.
++7. `updateYaw` měří přímo úhel z dobře známého vzdáleného cíle. `YawSighting.theta` porovnává úhel uživatel→cíl s AR paprskem, `sigma` kombinuje `userPosSigma / distance` a chybu zamíření kvadraticky.
++8. Po `onSessionReset` zůstanou poloha uživatele a biasy, zruší se staré AR kontrolní dvojice a otevře `sigmaTheta=π`. `isInitialized` je znovu `false`, dokud nepřijde kompas, zaměření yaw nebo dvojice bodů. Reset volejte s novou AR pozicí a bezprostředně navazujte predikcí; starou a novou AR soustavu nelze odčítat.
++
++Kovariance se aktualizuje Josephovým tvarem. `sigmaPos` je odmocnina největšího vlastního čísla pozičního bloku, tedy nejistota nejhoršího směru (m); `sigmaTheta` je 1σ v radiánech. Samotné `isInitialized` znamená jen dostupný odhad polohy i natočení, **nikoli oprávnění vstoupit do nebezpečné oblasti**.
++
++## Rezerva a vykreslení
++
++`SafetyMargin.radius(distance:sigmaPos:sigmaTheta:k:)` vrací
++`r = k * sqrt(sigmaPos² + (distance*sigmaTheta)²)`, standardně `k=2`. Záporné nebo neplatné vstupy vracejí nekonečnou rezervu, nikdy nulu. Drift od poslední kalibrace je již v `sigmaPos` filtru, proto se podruhé nepřičítá. Vzorec je zjednodušený odhad, ne přesný kvantil 2D rozdělení ani garantovaná mez. Nezahrnuje nepřesnost radiační mapy, terénu, systémové chyby zaměření ani možné selhání AR. Dozimetr a nezávislá kontrola v terénu zůstávají nezbytné.
++
++`RenderSmoother` vyhlazuje polohu kolem aktuálního uživatele a úhel nejkratší cestou přes ±π, s časovou konstantou 1,5 s. Časový krok se pro opravy omezuje na 0,1 s (pauza nesmí vyvolat skok), rychlost opravy polohy na 2,5 m/s a úhlu na 1°/s. První platný cíl se zobrazí přímo, protože předchozí obraz ještě neexistuje. Neplatný cíl zachová předchozí obraz, neplatné `dt` obraz zmrazí. `needsCrossfade` je **úrovňový signál**, dokud rozdíl poloh u uživatele přesahuje 8 m; aplikace obstará prolnutí a nemá znovu spouštět animaci v každém snímku. Čistá rotace kolem uživatele tuto translační podmínku nespouští. Vykreslené vyhlazení není změnou odhadu filtru: bezpečnostní rozhodování musí zohlednit i rozdíl mezi vyhlazeným a odhadnutým umístěním.
++
++## Soubory a API
++
++Přesné veřejné deklarace jsou v [API.md](API.md); původní integrační kontrakt je zachován. Navíc jsou veřejné konstruktory datových typů, konfigurovatelné parametry filtru, `ARPlanar(x:y:)`, `CoreError` a `SitePackage.Relocation.apply(_:)`.
++
++`GeoJSONLoader` očekává `FeatureCollection` s geometrií `Polygon` nebo `MultiPolygon`. Hierarchie je `polygons → rings → points`, první kruh je vnější, další jsou otvory; jejich pořadí se zachovává. Kruhy musí mít alespoň čtyři body a být uzavřené. Pořadí GeoJSON je **lon,lat**, nikoli lat,lon; výšky se validují a ignorují. Chybné geometrii nebo dávce parser nevymýšlí náhradní hodnoty. `level_uSv_h` je volitelné nezáporné číslo (ne řetězec nebo boolean); vlastnosti se zachovají jako řetězce, složené hodnoty jako kanonický JSON. ID pochází z `Feature.id`, poté `properties.id`, jinak `feature-N`. Prázdná kolekce je platná.
++
++`SitePackage.load` přijímá `schemaVersion=1`, konečný počátek, libovolný počet bodů včetně nuly, unikátní neprázdná ID a kladné konečné sigma. Přesun obsahuje pouze posun a rotaci kolem pivotu; měřítko je pevné 1:1. Načítání **neaplikuje přesun automaticky**. Aplikace musí stejným `relocation.apply` transformovat počátek, všechny kontrolní body i geometrii mapy. Při načtení je neznámý JSON klíč ignorován standardním `Codable`; nezavádí další parametr transformace.
++
++```json
++{
++  "schemaVersion": 1,
++  "origin": {"easting": 500000, "northing": 5500000},
++  "controlPoints": [
++    {"id": "synthetic", "utm": {"easting": 500010, "northing": 5500020}, "sigma": 0.2, "kind": "ground", "note": "Synthetic example"}
++  ],
++  "relocation": null
++}
++```
++
++`SensorLog.encodeLine` přidává LF a `decode` čte všechny neprázdné řádky v původním pořadí; toleruje CRLF i poslední řádek bez LF, chybný řádek ukončí načítání chybou. Schéma používá standardní pojmenované varianty Swift `Codable`, například:
++
++```json
++{"heading":{"accDeg":5,"t":3,"trueDeg":90}}
++```
++
++Záznam neobsahuje snímky, ale **obsahuje polohu**. Balíček nic neukládá sám; export do souboru musí být výslovný lokální úkon uživatele. V testech nejsou terénní exporty ani záznamy zařízení.
++
++## Testy a reference
++
++Z kořene repozitáře na Macu s nainstalovaným Xcode / Swift:
++
++```sh
++swift test --package-path app/HotspotCore
++cmp AGENTS.md CLAUDE.md
++```
++
++Testy pokrývají šest předem vypočtených bodů projekce v ČR (tolerance 1 mm na souřadnici), inverzi, znaménka konvergence/kompasu, rigidní fit se šumem a bez zrcadlení, degenerace, syntetickou trajektorii a kontrolní body, restart, brány a obnovu, NaN/overflow, drift, vyhlazení, GeoJSON, validaci balíčku a senzorový záznam. Čísla projekce byla vytvořena před implementací tímto výpočtem, nikoli odvozena z testované Swift implementace:
++
++```sh
++/Users/theo/Desktop/Hackaton/data/_venv/bin/python -I -c 'from pyproj import Transformer, Proj; transform = Transformer.from_crs(4326, 3045, always_xy=True); projection = Proj("EPSG:3045"); points = [(50.0966,14.4153),(49.2,16.6),(49.75,13.38),(50.77,15.06),(48.98,14.47),(49.83,18.28)]; [print(lat,lon,transform.transform(lon,lat),projection.get_factors(lon,lat).meridian_convergence) for lat,lon in points]'
++```
++
++Jde o matematické referenční souřadnice, nikoli polohy skutečného zařízení. Vzorce projekce: [Karney, Transverse Mercator](https://geographiclib.sourceforge.io/2009-03/transversemercator.html). Návrh filtru vychází z rešerše ve větvi `origin/docs/gps-fusion-strategy`, `docs/research/fuze-polohy-gps-arkit.md`; Python simulace nebyla přebírána. Krügerova řada a milimetrová přesnost jsou určeny pro oblast ČR / zónu 33, nikoli pro celý svět nebo singularitu Transverse Mercator. Inverze vrací NaN mimo podporovaný severní rozsah souřadnic.
++
++Převod lat/lon používá elipsoid GRS80 bez časově závislé realizace referenčního rámce. **Milimetrová shoda projekce s PROJ není milimetrovou přesností GPS**: rozdíl WGS84/ITRF proti ETRS89 není řešen a skutečnou orientaci, tracking, drift i bezpečnost musí člověk ověřit na iPadu.
+diff --git a/app/HotspotCore/Sources/HotspotCore/GeoAlignFilter.swift b/app/HotspotCore/Sources/HotspotCore/GeoAlignFilter.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..0f4cdab8662007f5087ed8c92da827c8c26fe25a
+--- /dev/null
++++ b/app/HotspotCore/Sources/HotspotCore/GeoAlignFilter.swift
+@@ -0,0 +1,277 @@
++import Foundation
++
++public struct FilterConfig: Codable, Sendable {
++    public var sigB: Double
++    public var tauB: Double
++    public var vioDrift: Double
++    public var gpsGate: Double
++    public var compassGate: Double
++    public var rejectionLimit: Int
++    public var gridConvergenceDeg: Double
++    public static let `default` = FilterConfig()
++    public init(sigB: Double = 4, tauB: Double = 300, vioDrift: Double = 0.015,
++                gpsGate: Double = 13.8, compassGate: Double = 10.8,
++                rejectionLimit: Int = 8, gridConvergenceDeg: Double = 0) {
++        self.sigB = sigB; self.tauB = tauB; self.vioDrift = vioDrift
++        self.gpsGate = gpsGate; self.compassGate = compassGate
++        self.rejectionLimit = rejectionLimit; self.gridConvergenceDeg = gridConvergenceDeg
++    }
++}
++
++public struct GeoAlignFilter: Sendable {
++    private let config: FilterConfig
++    private var state = [Double](repeating: 0, count: 6)
++    private var covariance = [Double](repeating: 0, count: 36)
++    private var userAR = ARPlanar(x: 0, y: 0)
++    private var lastTimestamp: TimeInterval?
++    private var lastGPSTimestamp: TimeInterval?
++    private var hasPosition = false
++    private var hasYaw = false
++    private var gpsRejections = 0
++    private var compassRejections = 0
++    private var distanceSinceControl = 0.0
++    private var controlPairs: [(ar: ARPlanar, map: EN, sigma: Double)] = []
++
++    public init(config: FilterConfig = .default) {
++        var sanitized = config
++        if !sanitized.sigB.isFinite || sanitized.sigB <= 0 || !(sanitized.sigB * sanitized.sigB).isFinite { sanitized.sigB = 4 }
++        if !sanitized.tauB.isFinite || sanitized.tauB <= 0 { sanitized.tauB = 300 }
++        if !sanitized.vioDrift.isFinite || sanitized.vioDrift < 0 || !(sanitized.vioDrift * sanitized.vioDrift).isFinite { sanitized.vioDrift = 0.015 }
++        if !sanitized.gpsGate.isFinite || sanitized.gpsGate <= 0 { sanitized.gpsGate = 13.8 }
++        if !sanitized.compassGate.isFinite || sanitized.compassGate <= 0 { sanitized.compassGate = 10.8 }
++        if !sanitized.gridConvergenceDeg.isFinite || abs(sanitized.gridConvergenceDeg) > 180 { sanitized.gridConvergenceDeg = 0 }
++        sanitized.rejectionLimit = max(1, sanitized.rejectionLimit)
++        self.config = sanitized
++        let diagonal: [Double] = [Double.pi * .pi, 10000, 10000, sanitized.sigB * sanitized.sigB,
++                        sanitized.sigB * sanitized.sigB, pow(10 * .pi / 180, 2)]
++        for index in 0..<6 { covariance[index * 6 + index] = diagonal[index] }
++    }
++
++    public var isInitialized: Bool { hasPosition && hasYaw }
++    public var sigmaPos: Double {
++        let east = covariance[7]
++        let north = covariance[14]
++        let cross = covariance[8]
++        return sqrt(max(0, (east + north + hypot(east - north, 2 * cross)) / 2))
++    }
++    public var sigmaTheta: Double { sqrt(max(0, covariance[0])) }
++    public var alignment: Alignment {
++        let offset = rotated(EN(e: userAR.x, n: userAR.y), state[0])
++        return Alignment(theta: state[0], t: EN(e: state[1] - offset.e, n: state[2] - offset.n))
++    }
++
++    public mutating func predict(userAR: ARPlanar, timestamp: TimeInterval) {
++        guard [userAR.x, userAR.y, timestamp].allSatisfy(\.isFinite) else { return }
++        guard let lastTimestamp else {
++            self.userAR = userAR; self.lastTimestamp = timestamp
++            return
++        }
++        guard timestamp > lastTimestamp else { return }
++        let elapsed = timestamp - lastTimestamp
++        let displacement = EN(e: userAR.x - self.userAR.x, n: userAR.y - self.userAR.y)
++        let distance = hypot(displacement.e, displacement.n)
++        let delta = rotated(displacement, state[0])
++        guard elapsed.isFinite, distance.isFinite, delta.e.isFinite, delta.n.isFinite else { return }
++        let decay = exp(-elapsed / config.tauB)
++        var transition = Self.identity(6)
++        transition[6] = -delta.n
++        transition[12] = delta.e
++        transition[21] = decay
++        transition[28] = decay
++        var candidate = state
++        candidate[1] += delta.e; candidate[2] += delta.n
++        candidate[3] *= decay; candidate[4] *= decay
++        var propagated = [Double](repeating: 0, count: 36)
++        for row in 0..<6 {
++            for column in 0..<6 {
++                for left in 0..<6 {
++                    for right in 0..<6 {
++                        propagated[row * 6 + column] += transition[row * 6 + left] * covariance[left * 6 + right] * transition[column * 6 + right]
++                    }
++                }
++            }
++        }
++        let positionNoise = pow(config.vioDrift, 2) * distance * (2 * distanceSinceControl + distance)
++        propagated[7] += positionNoise; propagated[14] += positionNoise
++        propagated[0] += pow(0.1 * .pi / 180, 2) * distance + pow(0.02 * .pi / 180, 2) * elapsed
++        let biasNoise = config.sigB * config.sigB * (1 - decay * decay)
++        propagated[21] += biasNoise; propagated[28] += biasNoise
++        propagated[35] += pow(0.02 * .pi / 180, 2) * elapsed
++        guard propagated.allSatisfy(\.isFinite), candidate.allSatisfy(\.isFinite) else { return }
++        state = candidate; covariance = propagated
++        distanceSinceControl += distance
++        self.userAR = userAR; self.lastTimestamp = timestamp
++    }
++
++    @discardableResult
++    public mutating func updateGPS(_ p: EN, horizontalAccuracy: Double, timestamp: TimeInterval) -> Bool {
++        guard [p.e, p.n, horizontalAccuracy, timestamp].allSatisfy(\.isFinite), horizontalAccuracy > 0,
++              lastGPSTimestamp.map({ timestamp > $0 }) ?? true else { return false }
++        lastGPSTimestamp = timestamp
++        let sigma = max(0.05, horizontalAccuracy)
++        guard (sigma * sigma).isFinite else { return false }
++        if !hasPosition {
++            state[1] = p.e; state[2] = p.n
++            covariance[7] = sigma * sigma + config.sigB * config.sigB
++            covariance[14] = covariance[7]
++            hasPosition = true
++            gpsRejections = 0
++            return true
++        }
++        let innovation = [p.e - state[1] - state[3], p.n - state[2] - state[4]]
++        let accepted = correct(innovation: innovation, rows: [[0, 1, 0, 1, 0, 0], [0, 0, 1, 0, 1, 0]],
++                               variance: sigma * sigma, gate: gpsRejections >= config.rejectionLimit ? .infinity : config.gpsGate)
++        gpsRejections = accepted ? 0 : min(config.rejectionLimit, gpsRejections + 1)
++        return accepted
++    }
++
++    @discardableResult
++    public mutating func updateCompass(trueHeadingDeg: Double, accuracyDeg: Double, deviceYawAR: Double) -> Bool {
++        guard [trueHeadingDeg, accuracyDeg, deviceYawAR].allSatisfy(\.isFinite),
++              (0...360).contains(trueHeadingDeg), (0...25).contains(accuracyDeg) else { return false }
++        let thetaMeasurement = wrapped((config.gridConvergenceDeg - trueHeadingDeg) * .pi / 180 - deviceYawAR)
++        let variance = pow(max(1, accuracyDeg) * .pi / 180, 2)
++        if !hasYaw {
++            state[0] = wrapped(thetaMeasurement - state[5])
++            covariance[0] = variance + covariance[35]
++            hasYaw = true
++            compassRejections = 0
++            return true
++        }
++        let accepted = correct(innovation: [wrapped(thetaMeasurement - state[0] - state[5])],
++                               rows: [[1, 0, 0, 0, 0, 1]], variance: variance,
++                               gate: compassRejections >= config.rejectionLimit ? .infinity : config.compassGate)
++        compassRejections = accepted ? 0 : min(config.rejectionLimit, compassRejections + 1)
++        return accepted
++    }
++
++    public mutating func updateControlPoint(pointAR: ARPlanar, userAR: ARPlanar, map: EN, sigma: Double) {
++        guard [pointAR.x, pointAR.y, userAR.x, userAR.y, map.e, map.n, sigma].allSatisfy(\.isFinite), sigma > 0,
++              (sigma * sigma).isFinite else { return }
++        let oldPosition = alignment.toMap(userAR)
++        self.userAR = userAR
++        state[1] = oldPosition.e; state[2] = oldPosition.n
++        controlPairs.append((pointAR, map, sigma))
++        if let fit = try? RigidFit.solve(pairs: controlPairs) {
++            let position = fit.alignment.toMap(userAR)
++            state[0] = fit.alignment.theta; state[1] = position.e; state[2] = position.n
++            var center = EN(e: 0, n: 0)
++            let weights = controlPairs.map { 1 / ($0.sigma * $0.sigma) }
++            let total = weights.reduce(0, +)
++            for (pair, weight) in zip(controlPairs, weights) {
++                center.e += pair.ar.x * weight / total; center.n += pair.ar.y * weight / total
++            }
++            let lever = rotated(EN(e: userAR.x - center.e, n: userAR.y - center.n), state[0])
++            for index in 0..<3 {
++                for other in 0..<6 { covariance[index * 6 + other] = 0; covariance[other * 6 + index] = 0 }
++            }
++            let thetaVariance = fit.sigmaThetaRad * fit.sigmaThetaRad
++            let positionVariance = fit.sigmaPosM * fit.sigmaPosM
++            covariance[0] = thetaVariance
++            covariance[7] = positionVariance + lever.n * lever.n * thetaVariance
++            covariance[14] = positionVariance + lever.e * lever.e * thetaVariance
++            covariance[1] = -lever.n * thetaVariance; covariance[6] = covariance[1]
++            covariance[2] = lever.e * thetaVariance; covariance[12] = covariance[2]
++            covariance[8] = -lever.n * lever.e * thetaVariance; covariance[13] = covariance[8]
++            hasPosition = true; hasYaw = true
++            distanceSinceControl = 0
++            return
++        }
++        let offset = rotated(EN(e: pointAR.x - userAR.x, n: pointAR.y - userAR.y), state[0])
++        _ = correct(innovation: [map.e - state[1] - offset.e, map.n - state[2] - offset.n],
++                    rows: [[-offset.n, 1, 0, 0, 0, 0], [offset.e, 0, 1, 0, 0, 0]],
++                    variance: max(0.000001, sigma * sigma), gate: .infinity)
++        hasPosition = true
++        distanceSinceControl = 0
++    }
++
++    public mutating func updateYaw(theta: Double, sigma: Double) {
++        guard theta.isFinite, sigma.isFinite, sigma > 0, (sigma * sigma).isFinite else { return }
++        if !hasYaw {
++            state[0] = wrapped(theta); covariance[0] = sigma * sigma; hasYaw = true
++            return
++        }
++        _ = correct(innovation: [wrapped(theta - state[0])], rows: [[1, 0, 0, 0, 0, 0]],
++                    variance: max(1e-12, sigma * sigma), gate: .infinity)
++    }
++
++    public mutating func onSessionReset(userAR: ARPlanar) {
++        guard userAR.x.isFinite, userAR.y.isFinite else { return }
++        self.userAR = userAR
++        lastTimestamp = nil
++        controlPairs.removeAll()
++        distanceSinceControl = 0
++        hasYaw = false
++        for index in 0..<6 { covariance[index] = 0; covariance[index * 6] = 0 }
++        covariance[0] = .pi * .pi
++        gpsRejections = 0; compassRejections = 0
++    }
++
++    private static func identity(_ size: Int) -> [Double] {
++        var result = [Double](repeating: 0, count: size * size)
++        for index in 0..<size { result[index * size + index] = 1 }
++        return result
++    }
++
++    private mutating func correct(innovation: [Double], rows: [[Double]], variance: Double, gate: Double) -> Bool {
++        let count = rows.count
++        guard innovation.allSatisfy(\.isFinite), variance.isFinite else { return false }
++        var projected = [Double](repeating: 0, count: 6 * count)
++        for row in 0..<6 {
++            for measurement in 0..<count {
++                for column in 0..<6 { projected[row * count + measurement] += covariance[row * 6 + column] * rows[measurement][column] }
++            }
++        }
++        var innovationCovariance = [Double](repeating: 0, count: count * count)
++        for row in 0..<count {
++            for column in 0..<count {
++                for index in 0..<6 { innovationCovariance[row * count + column] += rows[row][index] * projected[index * count + column] }
++                if row == column { innovationCovariance[row * count + column] += variance }
++            }
++        }
++        let inverse: [Double]
++        if count == 1 {
++            guard innovationCovariance[0] > 0 else { return false }
++            inverse = [1 / innovationCovariance[0]]
++        } else {
++            let determinant = innovationCovariance[0] * innovationCovariance[3] - innovationCovariance[1] * innovationCovariance[2]
++            guard determinant.isFinite, determinant > 0 else { return false }
++            inverse = [innovationCovariance[3] / determinant, -innovationCovariance[1] / determinant,
++                       -innovationCovariance[2] / determinant, innovationCovariance[0] / determinant]
++        }
++        var chiSquared = 0.0
++        for row in 0..<count {
++            for column in 0..<count { chiSquared += innovation[row] * inverse[row * count + column] * innovation[column] }
++        }
++        guard chiSquared.isFinite, chiSquared <= gate else { return false }
++        var gain = [Double](repeating: 0, count: 6 * count)
++        for row in 0..<6 {
++            for column in 0..<count {
++                for index in 0..<count { gain[row * count + column] += projected[row * count + index] * inverse[index * count + column] }
++            }
++        }
++        var candidate = state
++        for row in 0..<6 {
++            for column in 0..<count { candidate[row] += gain[row * count + column] * innovation[column] }
++        }
++        candidate[0] = wrapped(candidate[0]); candidate[5] = wrapped(candidate[5])
++        var remaining = Self.identity(6)
++        for row in 0..<6 {
++            for column in 0..<6 {
++                for index in 0..<count { remaining[row * 6 + column] -= gain[row * count + index] * rows[index][column] }
++            }
++        }
++        var posterior = [Double](repeating: 0, count: 36)
++        for row in 0..<6 {
++            for column in 0..<6 {
++                for left in 0..<6 {
++                    for right in 0..<6 { posterior[row * 6 + column] += remaining[row * 6 + left] * covariance[left * 6 + right] * remaining[column * 6 + right] }
++                }
++                for index in 0..<count { posterior[row * 6 + column] += variance * gain[row * count + index] * gain[column * count + index] }
++            }
++        }
++        guard candidate.allSatisfy(\.isFinite), posterior.allSatisfy(\.isFinite) else { return false }
++        state = candidate; covariance = posterior
++        return true
++    }
++}
+diff --git a/app/HotspotCore/Sources/HotspotCore/Geometry.swift b/app/HotspotCore/Sources/HotspotCore/Geometry.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..5fd6c330c8c170936cfbb215b4decfb6fa9d4d48
+--- /dev/null
++++ b/app/HotspotCore/Sources/HotspotCore/Geometry.swift
+@@ -0,0 +1,229 @@
++import Foundation
++
++public struct EN: Equatable, Codable, Sendable {
++    public var e: Double
++    public var n: Double
++    public init(e: Double, n: Double) { self.e = e; self.n = n }
++}
++
++public struct UTM33: Equatable, Codable, Sendable {
++    public var easting: Double
++    public var northing: Double
++    public init(easting: Double, northing: Double) {
++        self.easting = easting; self.northing = northing
++    }
++}
++
++func wrapped(_ angle: Double) -> Double {
++    guard angle.isFinite else { return .nan }
++    let value = angle.remainder(dividingBy: 2 * .pi)
++    return value <= -.pi ? value + 2 * .pi : value
++}
++
++func rotated(_ point: EN, _ theta: Double) -> EN {
++    EN(e: cos(theta) * point.e - sin(theta) * point.n,
++       n: sin(theta) * point.e + cos(theta) * point.n)
++}
++
++public enum Projection {
++    private static let flattening = 1 / 298.257222101
++    private static let eccentricity = sqrt(flattening * (2 - flattening))
++    private static let thirdFlattening = flattening / (2 - flattening)
++    private static let radius: Double = {
++        let value = thirdFlattening
++        return 6378137 / (1 + value) * (1 + pow(value, 2) / 4 + pow(value, 4) / 64 + pow(value, 6) / 256)
++    }()
++    private static let alpha: [Double] = {
++        let value = thirdFlattening
++        return [
++            value / 2 - 2 * pow(value, 2) / 3 + 5 * pow(value, 3) / 16 + 41 * pow(value, 4) / 180 - 127 * pow(value, 5) / 288 + 7891 * pow(value, 6) / 37800,
++            13 * pow(value, 2) / 48 - 3 * pow(value, 3) / 5 + 557 * pow(value, 4) / 1440 + 281 * pow(value, 5) / 630 - 1983433 * pow(value, 6) / 1935360,
++            61 * pow(value, 3) / 240 - 103 * pow(value, 4) / 140 + 15061 * pow(value, 5) / 26880 + 167603 * pow(value, 6) / 181440,
++            49561 * pow(value, 4) / 161280 - 179 * pow(value, 5) / 168 + 6601661 * pow(value, 6) / 7257600,
++            34729 * pow(value, 5) / 80640 - 3418889 * pow(value, 6) / 1995840,
++            212378941 * pow(value, 6) / 319334400
++        ]
++    }()
++
++    public static func utm33(lat: Double, lon: Double) -> UTM33 {
++        guard lat.isFinite, lon.isFinite, abs(lat) < 90, abs(lon - 15) < 90 else {
++            return UTM33(easting: .nan, northing: .nan)
++        }
++        let latitude = lat * .pi / 180
++        let longitude = (lon - 15) * .pi / 180
++        let tau = tan(latitude)
++        let sigma = sinh(eccentricity * atanh(eccentricity * tau / hypot(1, tau)))
++        let tauPrime = tau * hypot(1, sigma) - sigma * hypot(1, tau)
++        let xiPrime = atan2(tauPrime, cos(longitude))
++        let etaPrime = asinh(sin(longitude) / hypot(tauPrime, cos(longitude)))
++        var xi = xiPrime
++        var eta = etaPrime
++        for (index, coefficient) in alpha.enumerated() {
++            let order = Double(2 * (index + 1))
++            xi += coefficient * sin(order * xiPrime) * cosh(order * etaPrime)
++            eta += coefficient * cos(order * xiPrime) * sinh(order * etaPrime)
++        }
++        return UTM33(easting: 500000 + 0.9996 * radius * eta, northing: 0.9996 * radius * xi)
++    }
++
++    public static func latLon(_ p: UTM33) -> (lat: Double, lon: Double) {
++        guard p.easting.isFinite, p.northing.isFinite,
++              (0...10000000).contains(p.northing), (-1000000...2000000).contains(p.easting) else {
++            return (.nan, .nan)
++        }
++        var latitude = p.northing / (0.9996 * radius) * 180 / .pi
++        var longitude = 15 + (p.easting - 500000) / (0.9996 * radius * max(0.01, cos(latitude * .pi / 180))) * 180 / .pi
++        for _ in 0..<12 {
++            let estimate = utm33(lat: latitude, lon: longitude)
++            let northStep = utm33(lat: latitude + 0.00001, lon: longitude)
++            let eastStep = utm33(lat: latitude, lon: longitude + 0.00001)
++            let northE = (northStep.easting - estimate.easting) / 0.00001
++            let northN = (northStep.northing - estimate.northing) / 0.00001
++            let eastE = (eastStep.easting - estimate.easting) / 0.00001
++            let eastN = (eastStep.northing - estimate.northing) / 0.00001
++            let errorE = p.easting - estimate.easting
++            let errorN = p.northing - estimate.northing
++            let determinant = northE * eastN - eastE * northN
++            guard determinant.isFinite, abs(determinant) > 1e-12 else { return (.nan, .nan) }
++            latitude += (errorE * eastN - eastE * errorN) / determinant
++            longitude += (northE * errorN - errorE * northN) / determinant
++            if hypot(errorE, errorN) < 1e-8 { break }
++        }
++        return (latitude, longitude)
++    }
++
++    public static func gridConvergenceDeg(lat: Double, lon: Double) -> Double {
++        let lower = utm33(lat: lat - 0.00001, lon: lon)
++        let upper = utm33(lat: lat + 0.00001, lon: lon)
++        return -atan2(upper.easting - lower.easting, upper.northing - lower.northing) * 180 / .pi
++    }
++}
++
++public struct SiteFrame: Codable, Sendable {
++    public let origin: UTM33
++    public init(origin: UTM33) { self.origin = origin }
++    public func local(_ p: UTM33) -> EN {
++        EN(e: p.easting - origin.easting, n: p.northing - origin.northing)
++    }
++    public func utm(_ p: EN) -> UTM33 {
++        UTM33(easting: p.e + origin.easting, northing: p.n + origin.northing)
++    }
++    public func local(lat: Double, lon: Double) -> EN { local(Projection.utm33(lat: lat, lon: lon)) }
++}
++
++public struct ARPlanar: Equatable, Codable, Sendable {
++    public var x: Double
++    public var y: Double
++    public init(arX: Double, arZ: Double) { x = arX; y = -arZ }
++    public init(x: Double, y: Double) { self.x = x; self.y = y }
++}
++
++public struct Alignment: Codable, Sendable {
++    public var theta: Double
++    public var t: EN
++    public init(theta: Double, t: EN) { self.theta = wrapped(theta); self.t = t }
++    public func toMap(_ q: ARPlanar) -> EN {
++        let offset = rotated(EN(e: q.x, n: q.y), theta)
++        return EN(e: offset.e + t.e, n: offset.n + t.n)
++    }
++    public func toAR(_ p: EN) -> ARPlanar {
++        let point = rotated(EN(e: p.e - t.e, n: p.n - t.n), -theta)
++        return ARPlanar(x: point.e, y: point.n)
++    }
++}
++
++public enum CoreError: Error, Equatable {
++    case insufficientPoints, degenerateGeometry, invalidValue, invalidGeoJSON, invalidSitePackage
++}
++
++public enum RigidFit {
++    public static func solve(pairs: [(ar: ARPlanar, map: EN, sigma: Double)]) throws -> (alignment: Alignment, rmsResidual: Double, residuals: [Double], sigmaThetaRad: Double, sigmaPosM: Double) {
++        guard pairs.count >= 2 else { throw CoreError.insufficientPoints }
++        guard pairs.allSatisfy({ [$0.ar.x, $0.ar.y, $0.map.e, $0.map.n, $0.sigma].allSatisfy(\.isFinite) && $0.sigma > 0 }) else {
++            throw CoreError.invalidValue
++        }
++        let weights = pairs.map { 1 / ($0.sigma * $0.sigma) }
++        let weightSum = weights.reduce(0, +)
++        var arCenter = EN(e: 0, n: 0)
++        var mapCenter = EN(e: 0, n: 0)
++        for (pair, weight) in zip(pairs, weights) {
++            arCenter.e += weight * pair.ar.x / weightSum; arCenter.n += weight * pair.ar.y / weightSum
++            mapCenter.e += weight * pair.map.e / weightSum; mapCenter.n += weight * pair.map.n / weightSum
++        }
++        var dot = 0.0
++        var cross = 0.0
++        var spread = 0.0
++        var mapSpread = 0.0
++        for (pair, weight) in zip(pairs, weights) {
++            let ar = EN(e: pair.ar.x - arCenter.e, n: pair.ar.y - arCenter.n)
++            let map = EN(e: pair.map.e - mapCenter.e, n: pair.map.n - mapCenter.n)
++            dot += weight * (ar.e * map.e + ar.n * map.n)
++            cross += weight * (ar.e * map.n - ar.n * map.e)
++            spread += weight * (ar.e * ar.e + ar.n * ar.n)
++            mapSpread += weight * (map.e * map.e + map.n * map.n)
++        }
++        guard weightSum.isFinite, spread.isFinite, mapSpread.isFinite,
++              spread / weightSum > 1e-12, mapSpread / weightSum > 1e-12,
++              hypot(dot, cross) > 1e-12 * sqrt(spread * mapSpread) else { throw CoreError.degenerateGeometry }
++        let theta = atan2(cross, dot)
++        let center = rotated(arCenter, theta)
++        let alignment = Alignment(theta: theta, t: EN(e: mapCenter.e - center.e, n: mapCenter.n - center.n))
++        let residuals = pairs.map { pair in
++            let estimate = alignment.toMap(pair.ar)
++            return hypot(estimate.e - pair.map.e, estimate.n - pair.map.n)
++        }
++        let weightedSquared = zip(residuals, weights).reduce(0) { $0 + $1.0 * $1.0 * $1.1 }
++        let inflation = max(1, weightedSquared / Double(max(1, 2 * pairs.count - 3)))
++        return (alignment, sqrt(weightedSquared / weightSum), residuals,
++                sqrt(inflation / spread), sqrt(inflation / weightSum))
++    }
++}
++
++public enum SafetyMargin {
++    public static func radius(distance d: Double, sigmaPos: Double, sigmaTheta: Double, k: Double = 2) -> Double {
++        guard [d, sigmaPos, sigmaTheta, k].allSatisfy(\.isFinite), d >= 0, sigmaPos >= 0, sigmaTheta >= 0, k >= 0 else { return .infinity }
++        return k * hypot(sigmaPos, d * sigmaTheta)
++    }
++}
++
++public enum YawSighting {
++    public static func theta(userMap: EN, targetMap: EN, rayAR: ARPlanar) -> Double {
++        guard [userMap.e, userMap.n, targetMap.e, targetMap.n, rayAR.x, rayAR.y].allSatisfy(\.isFinite),
++              hypot(rayAR.x, rayAR.y) > 0, hypot(targetMap.e - userMap.e, targetMap.n - userMap.n) > 0 else { return .nan }
++        return wrapped(atan2(targetMap.n - userMap.n, targetMap.e - userMap.e) - atan2(rayAR.y, rayAR.x))
++    }
++    public static func sigma(distance: Double, userPosSigma: Double, aimSigmaRad: Double) -> Double {
++        guard [distance, userPosSigma, aimSigmaRad].allSatisfy(\.isFinite), distance > 0, userPosSigma >= 0, aimSigmaRad >= 0 else { return .infinity }
++        return hypot(userPosSigma / distance, aimSigmaRad)
++    }
++}
++
++public struct RenderSmoother: Sendable {
++    private let timeConstant: Double
++    private var previous: Alignment?
++    public init(timeConstant: Double = 1.5) {
++        self.timeConstant = timeConstant.isFinite && timeConstant > 0 ? timeConstant : 1.5
++    }
++    public mutating func step(target: Alignment, userAR: ARPlanar, dt: Double) -> (shown: Alignment, needsCrossfade: Bool) {
++        guard [target.theta, target.t.e, target.t.n, userAR.x, userAR.y].allSatisfy(\.isFinite) else {
++            return (previous ?? Alignment(theta: 0, t: EN(e: 0, n: 0)), false)
++        }
++        guard let previous else { self.previous = target; return (target, false) }
++        let oldPosition = previous.toMap(userAR)
++        let newPosition = target.toMap(userAR)
++        let distance = hypot(newPosition.e - oldPosition.e, newPosition.n - oldPosition.n)
++        let elapsed = dt.isFinite && dt > 0 ? min(dt, 0.1) : 0
++        let fraction = -expm1(-elapsed / timeConstant)
++        let angleDifference = wrapped(target.theta - previous.theta)
++        let angleLimit = elapsed * .pi / 180
++        let angleStep = min(angleLimit, max(-angleLimit, fraction * angleDifference))
++        let theta = wrapped(previous.theta + angleStep)
++        let positionFraction = distance > 0 ? min(fraction, 2.5 * elapsed / distance) : 0
++        let position = EN(e: oldPosition.e + positionFraction * (newPosition.e - oldPosition.e),
++                          n: oldPosition.n + positionFraction * (newPosition.n - oldPosition.n))
++        let offset = rotated(EN(e: userAR.x, n: userAR.y), theta)
++        let shown = Alignment(theta: theta, t: EN(e: position.e - offset.e, n: position.n - offset.n))
++        self.previous = shown
++        return (shown, distance > 8)
++    }
++}
+diff --git a/app/HotspotCore/Sources/HotspotCore/SiteData.swift b/app/HotspotCore/Sources/HotspotCore/SiteData.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..1395b20f59bdfe23c358466e3a75c30a1b59c06b
+--- /dev/null
++++ b/app/HotspotCore/Sources/HotspotCore/SiteData.swift
+@@ -0,0 +1,149 @@
++import Foundation
++
++public struct DoseLayer: Sendable {
++    public let id: String
++    public let levelMicroSvPerHour: Double?
++    public let polygons: [[[EN]]]
++    public let properties: [String: String]
++    public init(id: String, levelMicroSvPerHour: Double?, polygons: [[[EN]]], properties: [String: String]) {
++        self.id = id; self.levelMicroSvPerHour = levelMicroSvPerHour
++        self.polygons = polygons; self.properties = properties
++    }
++}
++
++public enum GeoJSONLoader {
++    public static func loadIsolines(_ data: Data, frame: SiteFrame) throws -> [DoseLayer] {
++        guard frame.origin.easting.isFinite, frame.origin.northing.isFinite,
++              let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
++              root["type"] as? String == "FeatureCollection",
++              let features = root["features"] as? [[String: Any]] else { throw CoreError.invalidGeoJSON }
++        return try features.enumerated().map { index, feature in
++            guard feature["type"] as? String == "Feature",
++                  let geometry = feature["geometry"] as? [String: Any],
++                  let type = geometry["type"] as? String,
++                  let coordinates = geometry["coordinates"] as? [Any] else { throw CoreError.invalidGeoJSON }
++            let rawPolygons: [Any]
++            switch type {
++            case "Polygon": rawPolygons = [coordinates]
++            case "MultiPolygon": rawPolygons = coordinates
++            default: throw CoreError.invalidGeoJSON
++            }
++            let polygons: [[[EN]]] = try rawPolygons.map { rawPolygon in
++                guard let rings = rawPolygon as? [Any], !rings.isEmpty else { throw CoreError.invalidGeoJSON }
++                return try rings.map { rawRing in
++                    guard let positions = rawRing as? [[Any]], positions.count >= 4 else { throw CoreError.invalidGeoJSON }
++                    let points: [EN] = try positions.map { position in
++                        guard position.count >= 2, let longitude = number(position[0]), let latitude = number(position[1]),
++                              (-180...180).contains(longitude), (-90...90).contains(latitude) else { throw CoreError.invalidGeoJSON }
++                        if position.count > 2, !position.dropFirst(2).allSatisfy({ number($0) != nil }) { throw CoreError.invalidGeoJSON }
++                        let point = frame.local(lat: latitude, lon: longitude)
++                        guard point.e.isFinite, point.n.isFinite else { throw CoreError.invalidGeoJSON }
++                        return point
++                    }
++                    guard points.first == points.last else { throw CoreError.invalidGeoJSON }
++                    return points
++                }
++            }
++            let rawProperties: [String: Any]
++            if feature["properties"] is NSNull { rawProperties = [:] }
++            else if let properties = feature["properties"] as? [String: Any] { rawProperties = properties }
++            else { throw CoreError.invalidGeoJSON }
++            var level: Double?
++            if let rawLevel = rawProperties["level_uSv_h"], !(rawLevel is NSNull) {
++                guard let value = number(rawLevel), value >= 0 else { throw CoreError.invalidGeoJSON }
++                level = value
++            }
++            var properties: [String: String] = [:]
++            for (key, value) in rawProperties {
++                if let string = value as? String { properties[key] = string }
++                else {
++                    let encoded = try JSONSerialization.data(withJSONObject: value, options: [.fragmentsAllowed, .sortedKeys])
++                    properties[key] = String(decoding: encoded, as: UTF8.self)
++                }
++            }
++            let identifier: String
++            if let value = feature["id"] as? String { identifier = value }
++            else if let value = feature["id"], let numeric = number(value) { identifier = String(numeric) }
++            else if let value = rawProperties["id"] as? String { identifier = value }
++            else { identifier = "feature-\(index)" }
++            return DoseLayer(id: identifier, levelMicroSvPerHour: level, polygons: polygons, properties: properties)
++        }
++    }
++
++    private static func number(_ value: Any) -> Double? {
++        guard let value = value as? NSNumber, String(cString: value.objCType) != "c", value.doubleValue.isFinite else { return nil }
++        return value.doubleValue
++    }
++}
++
++public struct ControlPoint: Codable, Sendable {
++    public let id: String
++    public let utm: UTM33
++    public let sigma: Double
++    public let kind: Kind
++    public let note: String?
++    public enum Kind: String, Codable, Sendable { case ground, distantTarget }
++    public init(id: String, utm: UTM33, sigma: Double, kind: Kind, note: String? = nil) {
++        self.id = id; self.utm = utm; self.sigma = sigma; self.kind = kind; self.note = note
++    }
++}
++
++public struct SitePackage: Codable, Sendable {
++    public let schemaVersion: Int
++    public let origin: UTM33
++    public let controlPoints: [ControlPoint]
++    public let relocation: Relocation?
++    public struct Relocation: Codable, Sendable {
++        public let dE: Double
++        public let dN: Double
++        public let rotationDeg: Double
++        public let pivot: UTM33
++        public init(dE: Double, dN: Double, rotationDeg: Double, pivot: UTM33) {
++            self.dE = dE; self.dN = dN; self.rotationDeg = rotationDeg; self.pivot = pivot
++        }
++        public func apply(_ point: UTM33) -> UTM33 {
++            let offset = rotated(EN(e: point.easting - pivot.easting, n: point.northing - pivot.northing), rotationDeg * .pi / 180)
++            return UTM33(easting: pivot.easting + offset.e + dE, northing: pivot.northing + offset.n + dN)
++        }
++    }
++    public init(schemaVersion: Int = 1, origin: UTM33, controlPoints: [ControlPoint] = [], relocation: Relocation? = nil) {
++        self.schemaVersion = schemaVersion; self.origin = origin
++        self.controlPoints = controlPoints; self.relocation = relocation
++    }
++    public static func load(_ data: Data) throws -> SitePackage {
++        let package = try JSONDecoder().decode(SitePackage.self, from: data)
++        guard package.schemaVersion == 1, finite(package.origin),
++              package.controlPoints.allSatisfy({ finite($0.utm) && $0.sigma.isFinite && $0.sigma > 0 && !$0.id.isEmpty }),
++              Set(package.controlPoints.map(\.id)).count == package.controlPoints.count else { throw CoreError.invalidSitePackage }
++        if let relocation = package.relocation {
++            guard [relocation.dE, relocation.dN, relocation.rotationDeg].allSatisfy(\.isFinite), finite(relocation.pivot) else {
++                throw CoreError.invalidSitePackage
++            }
++        }
++        return package
++    }
++    private static func finite(_ point: UTM33) -> Bool { point.easting.isFinite && point.northing.isFinite }
++}
++
++public enum SensorEvent: Codable, Sendable {
++    case arPose(t: Double, x: Double, y: Double, z: Double, yaw: Double, tracking: String)
++    case gps(t: Double, lat: Double, lon: Double, hAcc: Double)
++    case heading(t: Double, trueDeg: Double, accDeg: Double)
++    case controlTap(t: Double, pointId: String, x: Double, y: Double, z: Double)
++}
++
++public struct SensorLog {
++    public static func encodeLine(_ e: SensorEvent) throws -> Data {
++        let encoder = JSONEncoder()
++        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
++        var data = try encoder.encode(e)
++        data.append(10)
++        return data
++    }
++    public static func decode(_ data: Data) throws -> [SensorEvent] {
++        try data.split(separator: 10).compactMap { line in
++            if line.allSatisfy({ $0 == 13 || $0 == 32 || $0 == 9 }) { return nil }
++            return try JSONDecoder().decode(SensorEvent.self, from: Data(line))
++        }
++    }
++}
+diff --git a/app/HotspotCore/Tests/HotspotCoreTests/FilterTests.swift b/app/HotspotCore/Tests/HotspotCoreTests/FilterTests.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..9efb1b5a2b6a380b09a00533fbe6aca1052adddf
+--- /dev/null
++++ b/app/HotspotCore/Tests/HotspotCoreTests/FilterTests.swift
+@@ -0,0 +1,152 @@
++import Foundation
++import XCTest
++@testable import HotspotCore
++
++final class FilterTests: XCTestCase {
++    func testCompassConvertsClockwiseTrueAzimuthAndGridConvergence() {
++        var filter = GeoAlignFilter(config: FilterConfig(gridConvergenceDeg: -0.445))
++        XCTAssertTrue(filter.updateCompass(trueHeadingDeg: 90, accuracyDeg: 5, deviceYawAR: 0))
++        XCTAssertEqual(filter.alignment.theta, -90.445 * .pi / 180, accuracy: 1e-12)
++        let cameraRay = ARPlanar(arX: 0, arZ: -1)
++        let projected = filter.alignment.toMap(cameraRay)
++        XCTAssertGreaterThan(projected.e, 0.99)
++        XCTAssertLessThan(projected.n, 0)
++        var rotatedFilter = GeoAlignFilter(config: FilterConfig(gridConvergenceDeg: -0.445))
++        _ = rotatedFilter.updateCompass(trueHeadingDeg: 0, accuracyDeg: 5, deviceYawAR: .pi / 2)
++        XCTAssertEqual(rotatedFilter.alignment.theta, -90.445 * .pi / 180, accuracy: 1e-12)
++    }
++
++    func testSyntheticTrajectoryConvergesAndControlsCalibrate() {
++        var filter = GeoAlignFilter()
++        let truth = Alignment(theta: -0.3, t: EN(e: 20, n: -10))
++        var user = ARPlanar(x: 0, y: 0)
++        for step in 0...180 {
++            let time = Double(step)
++            user = ARPlanar(x: 25 * sin(time / 40), y: time / 4)
++            let position = truth.toMap(user)
++            filter.predict(userAR: user, timestamp: time)
++            _ = filter.updateGPS(EN(e: position.e + 1.5 + 2 * sin(time * 1.7), n: position.n - 1 + 2 * cos(time * 1.3)), horizontalAccuracy: 3, timestamp: time)
++            _ = filter.updateCompass(trueHeadingDeg: 0.3 * 180 / .pi + 2 * sin(time * 0.7), accuracyDeg: 8, deviceYawAR: 0)
++        }
++        XCTAssertTrue(filter.isInitialized)
++        let expected = truth.toMap(user)
++        let coarse = filter.alignment.toMap(user)
++        XCTAssertLessThan(hypot(coarse.e - expected.e, coarse.n - expected.n), 4)
++        XCTAssertLessThan(abs(wrapped(filter.alignment.theta - truth.theta)), 0.08)
++        let first = ARPlanar(x: user.x - 25, y: user.y)
++        let second = ARPlanar(x: user.x + 25, y: user.y)
++        filter.updateControlPoint(pointAR: first, userAR: user, map: truth.toMap(first), sigma: 0.2)
++        filter.updateControlPoint(pointAR: second, userAR: user, map: truth.toMap(second), sigma: 0.2)
++        XCTAssertLessThan(filter.sigmaPos, 0.5)
++        let calibrated = filter.alignment.toMap(user)
++        XCTAssertLessThan(hypot(calibrated.e - expected.e, calibrated.n - expected.n), 0.5)
++        XCTAssertLessThan(filter.sigmaTheta, 0.01)
++        let newUser = ARPlanar(x: 0, y: 0)
++        filter.onSessionReset(userAR: newUser)
++        XCTAssertEqual(filter.alignment.toMap(newUser).e, calibrated.e, accuracy: 1e-10)
++        XCTAssertEqual(filter.alignment.toMap(newUser).n, calibrated.n, accuracy: 1e-10)
++        XCTAssertFalse(filter.isInitialized)
++        XCTAssertEqual(filter.sigmaTheta, .pi, accuracy: 1e-12)
++        filter.predict(userAR: newUser, timestamp: 181)
++        filter.updateYaw(theta: -0.8, sigma: 0.002)
++        XCTAssertTrue(filter.isInitialized)
++        XCTAssertEqual(filter.alignment.toMap(newUser), calibrated)
++    }
++
++    func testGPSRejectsEightOutliersThenRecovers() {
++        var filter = GeoAlignFilter()
++        XCTAssertTrue(filter.updateGPS(EN(e: 0, n: 0), horizontalAccuracy: 1, timestamp: 0))
++        for step in 1...8 {
++            XCTAssertFalse(filter.updateGPS(EN(e: 500, n: 500), horizontalAccuracy: 1, timestamp: Double(step)))
++        }
++        XCTAssertTrue(filter.updateGPS(EN(e: 500, n: 500), horizontalAccuracy: 1, timestamp: 9))
++        XCTAssertFalse(filter.updateGPS(EN(e: 0, n: 0), horizontalAccuracy: 1, timestamp: 9))
++    }
++
++    func testCompassRejectsEightOutliersThenRecovers() {
++        var filter = GeoAlignFilter()
++        filter.updateYaw(theta: 0, sigma: 0.001)
++        for _ in 0..<8 { XCTAssertFalse(filter.updateCompass(trueHeadingDeg: 180, accuracyDeg: 1, deviceYawAR: 0)) }
++        XCTAssertTrue(filter.updateCompass(trueHeadingDeg: 180, accuracyDeg: 1, deviceYawAR: 0))
++    }
++
++    func testInvalidMeasurementsNeverPoisonState() {
++        var filter = GeoAlignFilter()
++        filter.predict(userAR: ARPlanar(x: 0, y: 0), timestamp: 0)
++        _ = filter.updateGPS(EN(e: 2, n: 3), horizontalAccuracy: 3, timestamp: 0)
++        _ = filter.updateCompass(trueHeadingDeg: 0, accuracyDeg: 5, deviceYawAR: 0)
++        let initial = filter.alignment
++        XCTAssertFalse(filter.updateGPS(EN(e: .nan, n: 0), horizontalAccuracy: 1, timestamp: 1))
++        XCTAssertFalse(filter.updateGPS(EN(e: 0, n: 0), horizontalAccuracy: -1, timestamp: 1))
++        XCTAssertFalse(filter.updateCompass(trueHeadingDeg: .nan, accuracyDeg: 1, deviceYawAR: 0))
++        XCTAssertFalse(filter.updateCompass(trueHeadingDeg: 0, accuracyDeg: 26, deviceYawAR: 0))
++        XCTAssertFalse(filter.updateCompass(trueHeadingDeg: -1, accuracyDeg: 1, deviceYawAR: 0))
++        filter.predict(userAR: ARPlanar(x: .nan, y: 0), timestamp: 1)
++        filter.updateControlPoint(pointAR: ARPlanar(x: 0, y: 0), userAR: ARPlanar(x: 0, y: 0), map: EN(e: .infinity, n: 0), sigma: 1)
++        filter.updateYaw(theta: .nan, sigma: 1)
++        filter.onSessionReset(userAR: ARPlanar(x: .nan, y: 0))
++        XCTAssertEqual(filter.alignment.theta, initial.theta)
++        XCTAssertEqual(filter.alignment.t, initial.t)
++        XCTAssertTrue(filter.sigmaPos.isFinite)
++    }
++
++    func testPredictionNoiseGrowsWithDistanceAndTimeOrderIsPreserved() {
++        var stationary = GeoAlignFilter()
++        stationary.updateYaw(theta: 0, sigma: 0.001)
++        _ = stationary.updateGPS(EN(e: 0, n: 0), horizontalAccuracy: 1, timestamp: 0)
++        stationary.predict(userAR: ARPlanar(x: 0, y: 0), timestamp: 0)
++        var moving = stationary
++        stationary.predict(userAR: ARPlanar(x: 0, y: 0), timestamp: 10)
++        moving.predict(userAR: ARPlanar(x: 100, y: 0), timestamp: 10)
++        XCTAssertGreaterThan(moving.sigmaPos, stationary.sigmaPos)
++        XCTAssertGreaterThan(moving.sigmaTheta, stationary.sigmaTheta)
++        let before = moving.alignment.toMap(ARPlanar(x: 100, y: 0))
++        moving.predict(userAR: ARPlanar(x: 500, y: 500), timestamp: 9)
++        XCTAssertEqual(moving.alignment.toMap(ARPlanar(x: 100, y: 0)), before)
++    }
++
++    func testControlPointsWorkWithoutGPSAndAcrossUserMovement() {
++        var filter = GeoAlignFilter()
++        let truth = Alignment(theta: 1, t: EN(e: -40, n: 70))
++        let first = ARPlanar(x: 0, y: 0)
++        let second = ARPlanar(x: 30, y: 40)
++        filter.predict(userAR: first, timestamp: 0)
++        filter.updateControlPoint(pointAR: first, userAR: first, map: truth.toMap(first), sigma: 0.2)
++        filter.predict(userAR: second, timestamp: 10)
++        filter.updateControlPoint(pointAR: second, userAR: second, map: truth.toMap(second), sigma: 0.2)
++        XCTAssertTrue(filter.isInitialized)
++        XCTAssertEqual(filter.alignment.theta, truth.theta, accuracy: 1e-12)
++        XCTAssertEqual(filter.alignment.t.e, truth.t.e, accuracy: 1e-10)
++        XCTAssertEqual(filter.alignment.t.n, truth.t.n, accuracy: 1e-10)
++        XCTAssertLessThan(filter.sigmaPos, 0.5)
++    }
++
++    func testYawInnovationWrapsAtPi() {
++        var filter = GeoAlignFilter()
++        filter.updateYaw(theta: .pi - 0.01, sigma: 0.1)
++        filter.updateYaw(theta: -.pi + 0.01, sigma: 0.1)
++        XCTAssertLessThan(abs(wrapped(filter.alignment.theta - .pi)), 1e-10)
++    }
++
++    func testVIOPositionDriftIsOnePointFivePercentOfWalkedDistance() {
++        var filter = GeoAlignFilter()
++        filter.predict(userAR: ARPlanar(x: 0, y: 0), timestamp: 0)
++        filter.updateYaw(theta: 0, sigma: 0.000001)
++        _ = filter.updateGPS(EN(e: 0, n: 0), horizontalAccuracy: 1, timestamp: 0)
++        let initialVariance = filter.sigmaPos * filter.sigmaPos
++        for step in 1...100 { filter.predict(userAR: ARPlanar(x: Double(step), y: 0), timestamp: Double(step)) }
++        let finalVariance = filter.sigmaPos * filter.sigmaPos
++        XCTAssertGreaterThanOrEqual(finalVariance - initialVariance, 2.25)
++    }
++
++    func testFiniteOverflowInputsDoNotCorruptFilter() {
++        var filter = GeoAlignFilter(config: FilterConfig(sigB: .greatestFiniteMagnitude, vioDrift: .greatestFiniteMagnitude, gridConvergenceDeg: .greatestFiniteMagnitude))
++        filter.predict(userAR: ARPlanar(x: 0, y: 0), timestamp: 0)
++        _ = filter.updateGPS(EN(e: 1, n: 2), horizontalAccuracy: 1, timestamp: 0)
++        XCTAssertTrue(filter.updateCompass(trueHeadingDeg: 0, accuracyDeg: 1, deviceYawAR: 0))
++        let initial = filter.alignment
++        filter.predict(userAR: ARPlanar(x: .greatestFiniteMagnitude, y: .greatestFiniteMagnitude), timestamp: 1)
++        XCTAssertEqual(filter.alignment.t, initial.t)
++        XCTAssertEqual(filter.alignment.theta, initial.theta)
++    }
++}
+diff --git a/app/HotspotCore/Tests/HotspotCoreTests/GeometryTests.swift b/app/HotspotCore/Tests/HotspotCoreTests/GeometryTests.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..6f41dcdf0e64cecf0182d52132d3cce259fe3ad7
+--- /dev/null
++++ b/app/HotspotCore/Tests/HotspotCoreTests/GeometryTests.swift
+@@ -0,0 +1,136 @@
++import Foundation
++import XCTest
++@testable import HotspotCore
++
++final class GeometryTests: XCTestCase {
++    private let reference: [(lat: Double, lon: Double, east: Double, north: Double, convergence: Double)] = [
++        (50.0966, 14.4153, 458180.41139487986, 5549534.91693988, -0.4485456681796743),
++        (49.2, 16.6, 616556.553030858, 5450921.329621863, 1.211327680066306),
++        (49.75, 13.38, 383300.95745564764, 5512094.49286424, -1.236575321804569),
++        (50.77, 15.06, 504230.9565674443, 5624250.241851005, 0.046476814016604875),
++        (48.98, 14.47, 461219.0187852851, 5425367.810422494, -0.3998796349019292),
++        (49.83, 18.28, 735874.3173224583, 5524891.26704489, 2.507508180931732)
++    ]
++
++    func testProjectionAgainstPyprojGRS80() {
++        for point in reference {
++            let projected = Projection.utm33(lat: point.lat, lon: point.lon)
++            XCTAssertEqual(projected.easting, point.east, accuracy: 0.001)
++            XCTAssertEqual(projected.northing, point.north, accuracy: 0.001)
++            XCTAssertEqual(Projection.gridConvergenceDeg(lat: point.lat, lon: point.lon), point.convergence, accuracy: 0.000001)
++        }
++    }
++
++    func testProjectionRoundTrip() {
++        for point in reference {
++            let result = Projection.latLon(Projection.utm33(lat: point.lat, lon: point.lon))
++            XCTAssertEqual(result.lat, point.lat, accuracy: 1e-10)
++            XCTAssertEqual(result.lon, point.lon, accuracy: 1e-10)
++        }
++    }
++
++    func testProjectionRejectsInvalidInputs() {
++        XCTAssertTrue(Projection.utm33(lat: .nan, lon: 15).easting.isNaN)
++        XCTAssertTrue(Projection.utm33(lat: 90, lon: 15).easting.isNaN)
++        XCTAssertTrue(Projection.latLon(UTM33(easting: .infinity, northing: 0)).lat.isNaN)
++        XCTAssertTrue(Projection.gridConvergenceDeg(lat: .nan, lon: 15).isNaN)
++    }
++
++    func testSiteAndARFramesRoundTrip() {
++        let frame = SiteFrame(origin: UTM33(easting: 500000, northing: 5500000))
++        let point = EN(e: 12.25, n: -32.75)
++        XCTAssertEqual(frame.local(frame.utm(point)), point)
++        let ar = ARPlanar(arX: 3, arZ: -5)
++        XCTAssertEqual(ar, ARPlanar(x: 3, y: 5))
++        let alignment = Alignment(theta: 0.7, t: point)
++        let result = alignment.toAR(alignment.toMap(ar))
++        XCTAssertEqual(result.x, ar.x, accuracy: 1e-12)
++        XCTAssertEqual(result.y, ar.y, accuracy: 1e-12)
++        XCTAssertEqual(Alignment(theta: -.pi, t: point).theta, .pi)
++    }
++
++    func testRigidFitKnownTransformWithNoise() throws {
++        let truth = Alignment(theta: 0.4, t: EN(e: 12, n: -3))
++        let points = [ARPlanar(x: 0, y: 0), ARPlanar(x: 50, y: 0), ARPlanar(x: 10, y: 40), ARPlanar(x: -20, y: 25)]
++        let pairs = points.enumerated().map { index, point in
++            let position = truth.toMap(point)
++            return (ar: point, map: EN(e: position.e + (index.isMultiple(of: 2) ? 0.03 : -0.03), n: position.n + 0.02), sigma: 0.1)
++        }
++        let result = try RigidFit.solve(pairs: pairs)
++        XCTAssertEqual(result.alignment.theta, truth.theta, accuracy: 0.002)
++        XCTAssertEqual(result.alignment.t.e, truth.t.e, accuracy: 0.05)
++        XCTAssertEqual(result.alignment.t.n, truth.t.n, accuracy: 0.05)
++        XCTAssertLessThan(result.rmsResidual, 0.05)
++        XCTAssertEqual(result.residuals.count, 4)
++        XCTAssertGreaterThan(result.sigmaThetaRad, 0)
++        XCTAssertEqual(result.sigmaPosM, 0.05, accuracy: 1e-12)
++    }
++
++    func testRigidFitRejectsInsufficientAndDegeneratePoints() {
++        let pair = (ar: ARPlanar(x: 1, y: 2), map: EN(e: 3, n: 4), sigma: 0.2)
++        XCTAssertThrowsError(try RigidFit.solve(pairs: []))
++        XCTAssertThrowsError(try RigidFit.solve(pairs: [pair]))
++        XCTAssertThrowsError(try RigidFit.solve(pairs: [pair, pair]))
++        XCTAssertThrowsError(try RigidFit.solve(pairs: [pair, (ARPlanar(x: 5, y: 6), EN(e: 7, n: 8), 0)]))
++        XCTAssertThrowsError(try RigidFit.solve(pairs: [pair, (ARPlanar(x: .nan, y: 6), EN(e: 7, n: 8), 1)]))
++    }
++
++    func testRigidFitNeverMirrorsOrChangesScale() throws {
++        let points = [ARPlanar(x: 0, y: 0), ARPlanar(x: 10, y: 0), ARPlanar(x: 0, y: 4)]
++        let result = try RigidFit.solve(pairs: points.map { (ar: $0, map: EN(e: -$0.x, n: $0.y), sigma: 0.1) })
++        let origin = result.alignment.toMap(ARPlanar(x: 0, y: 0))
++        let east = result.alignment.toMap(ARPlanar(x: 1, y: 0))
++        let north = result.alignment.toMap(ARPlanar(x: 0, y: 1))
++        XCTAssertEqual((east.e - origin.e) * (north.n - origin.n) - (east.n - origin.n) * (north.e - origin.e), 1, accuracy: 1e-12)
++        XCTAssertGreaterThan(result.rmsResidual, 1)
++    }
++
++    func testYawSightingSignsAndUncertainty() {
++        XCTAssertEqual(YawSighting.theta(userMap: EN(e: 0, n: 0), targetMap: EN(e: 0, n: 1000), rayAR: ARPlanar(x: 1, y: 0)), .pi / 2, accuracy: 1e-12)
++        XCTAssertEqual(YawSighting.theta(userMap: EN(e: 0, n: 0), targetMap: EN(e: 1000, n: 0), rayAR: ARPlanar(x: 0, y: 1)), -.pi / 2, accuracy: 1e-12)
++        XCTAssertEqual(YawSighting.sigma(distance: 1000, userPosSigma: 3, aimSigmaRad: 0.004), 0.005, accuracy: 1e-12)
++        XCTAssertTrue(YawSighting.sigma(distance: 0, userPosSigma: 3, aimSigmaRad: 0.004).isInfinite)
++        XCTAssertTrue(YawSighting.theta(userMap: EN(e: 0, n: 0), targetMap: EN(e: 0, n: 0), rayAR: ARPlanar(x: 1, y: 0)).isNaN)
++    }
++
++    func testSafetyMarginConservativeInvalidInputs() {
++        XCTAssertEqual(SafetyMargin.radius(distance: 100, sigmaPos: 3, sigmaTheta: 0.04), 10, accuracy: 1e-12)
++        XCTAssertTrue(SafetyMargin.radius(distance: 100, sigmaPos: .nan, sigmaTheta: 0).isInfinite)
++        XCTAssertTrue(SafetyMargin.radius(distance: -1, sigmaPos: 1, sigmaTheta: 0).isInfinite)
++    }
++
++    func testRenderSmootherCapsStepsAndSignalsCrossfade() {
++        var smoother = RenderSmoother()
++        let user = ARPlanar(x: 100, y: -50)
++        let initial = Alignment(theta: 0, t: EN(e: 0, n: 0))
++        _ = smoother.step(target: initial, userAR: user, dt: 0.1)
++        let target = Alignment(theta: 1, t: EN(e: 80, n: 20))
++        var previous = initial
++        var lastDistance = Double.infinity
++        for _ in 0..<1000 {
++            let result = smoother.step(target: target, userAR: user, dt: 0.1)
++            let before = previous.toMap(user)
++            let after = result.shown.toMap(user)
++            XCTAssertLessThanOrEqual(hypot(after.e - before.e, after.n - before.n), 0.25000001)
++            XCTAssertLessThanOrEqual(abs(wrapped(result.shown.theta - previous.theta)), 0.05000001)
++            let desired = target.toMap(user)
++            let distance = hypot(after.e - desired.e, after.n - desired.n)
++            XCTAssertLessThanOrEqual(distance, lastDistance)
++            lastDistance = distance
++            previous = result.shown
++        }
++        XCTAssertLessThan(lastDistance, 0.001)
++        let large = smoother.step(target: Alignment(theta: 1, t: EN(e: 200, n: 20)), userAR: user, dt: 10)
++        XCTAssertTrue(large.needsCrossfade)
++        let frozen = smoother.step(target: initial, userAR: user, dt: .nan)
++        XCTAssertEqual(frozen.shown.t, large.shown.t)
++    }
++
++    func testRenderSmootherShortestAngleAcrossWrap() {
++        var smoother = RenderSmoother(timeConstant: 0.1)
++        let user = ARPlanar(x: 0, y: 0)
++        _ = smoother.step(target: Alignment(theta: .pi - 0.01, t: EN(e: 0, n: 0)), userAR: user, dt: 0.1)
++        let result = smoother.step(target: Alignment(theta: -.pi + 0.01, t: EN(e: 0, n: 0)), userAR: user, dt: 0.1)
++        XCTAssertLessThan(abs(wrapped(result.shown.theta - .pi)), 0.01)
++    }
++}
+diff --git a/app/HotspotCore/Tests/HotspotCoreTests/SiteDataTests.swift b/app/HotspotCore/Tests/HotspotCoreTests/SiteDataTests.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..3b37ef6567348c475e0b497f63d464b9289b5a45
+--- /dev/null
++++ b/app/HotspotCore/Tests/HotspotCoreTests/SiteDataTests.swift
+@@ -0,0 +1,104 @@
++import Foundation
++import XCTest
++import HotspotCore
++
++final class SiteDataTests: XCTestCase {
++    private let frame = SiteFrame(origin: Projection.utm33(lat: 49, lon: 15))
++    private let multiPolygon = """
++    {"type":"FeatureCollection","features":[{"type":"Feature","id":"synthetic","properties":{"level_uSv_h":1.0,"name":"Test area","flag":true},"geometry":{"type":"MultiPolygon","coordinates":[[[[15,49],[15.001,49],[15.001,49.001],[15,49]],[[15.0002,49.0002],[15.0003,49.0002],[15.0003,49.0003],[15.0002,49.0002]]],[[[15.002,49],[15.003,49],[15.003,49.001],[15.002,49]]]]}}]}
++    """
++
++    func testMultiPolygonPreservesRingsAndProperties() throws {
++        let layers = try GeoJSONLoader.loadIsolines(Data(multiPolygon.utf8), frame: frame)
++        XCTAssertEqual(layers.count, 1)
++        XCTAssertEqual(layers[0].id, "synthetic")
++        XCTAssertEqual(layers[0].levelMicroSvPerHour, 1)
++        XCTAssertEqual(layers[0].polygons.count, 2)
++        XCTAssertEqual(layers[0].polygons[0].count, 2)
++        XCTAssertEqual(layers[0].polygons[0][0][0].e, 0, accuracy: 1e-8)
++        XCTAssertEqual(layers[0].polygons[0][0][0].n, 0, accuracy: 1e-8)
++        XCTAssertGreaterThan(layers[0].polygons[0][0][1].e, 70)
++        XCTAssertEqual(layers[0].properties["name"], "Test area")
++        XCTAssertEqual(layers[0].properties["flag"], "true")
++    }
++
++    func testPolygonAndOptionalLevel() throws {
++        let json = """
++        {"type":"FeatureCollection","features":[{"type":"Feature","properties":{},"geometry":{"type":"Polygon","coordinates":[[[15,49],[15.001,49],[15.001,49.001],[15,49]]]}}]}
++        """
++        let layers = try GeoJSONLoader.loadIsolines(Data(json.utf8), frame: frame)
++        XCTAssertEqual(layers[0].polygons.count, 1)
++        XCTAssertNil(layers[0].levelMicroSvPerHour)
++        XCTAssertEqual(layers[0].id, "feature-0")
++        XCTAssertEqual(try GeoJSONLoader.loadIsolines(Data("{\"type\":\"FeatureCollection\",\"features\":[]}".utf8), frame: frame).count, 0)
++    }
++
++    func testMalformedGeoJSONIsRejected() {
++        for json in [
++            "{}",
++            multiPolygon.replacingOccurrences(of: "MultiPolygon", with: "LineString"),
++            multiPolygon.replacingOccurrences(of: "[15,49]", with: "[true,49]"),
++            multiPolygon.replacingOccurrences(of: "[15,49]", with: "[15,149]"),
++            multiPolygon.replacingOccurrences(of: "\"level_uSv_h\":1.0", with: "\"level_uSv_h\":true"),
++            multiPolygon.replacingOccurrences(of: "\"level_uSv_h\":1.0", with: "\"level_uSv_h\":-1")
++        ] { XCTAssertThrowsError(try GeoJSONLoader.loadIsolines(Data(json.utf8), frame: frame)) }
++        let openRing = """
++        {"type":"FeatureCollection","features":[{"type":"Feature","properties":{},"geometry":{"type":"Polygon","coordinates":[[[15,49],[15.001,49],[15.001,49.001],[15,49.002]]]}}]}
++        """
++        XCTAssertThrowsError(try GeoJSONLoader.loadIsolines(Data(openRing.utf8), frame: frame))
++    }
++
++    func testSitePackageLoadsZeroPointsAndRelocationWithoutScale() throws {
++        let json = """
++        {"schemaVersion":1,"origin":{"easting":500000,"northing":5500000},"controlPoints":[],"relocation":{"dE":20,"dN":-10,"rotationDeg":90,"pivot":{"easting":500000,"northing":5500000}}}
++        """
++        let package = try SitePackage.load(Data(json.utf8))
++        XCTAssertEqual(package.schemaVersion, 1)
++        XCTAssertTrue(package.controlPoints.isEmpty)
++        let relocation = try XCTUnwrap(package.relocation)
++        let point = relocation.apply(UTM33(easting: 500003, northing: 5500004))
++        XCTAssertEqual(point.easting, 500016, accuracy: 1e-8)
++        XCTAssertEqual(point.northing, 5499993, accuracy: 1e-8)
++        let pivot = relocation.apply(package.origin)
++        XCTAssertEqual(hypot(point.easting - pivot.easting, point.northing - pivot.northing), 5, accuracy: 1e-8)
++        XCTAssertThrowsError(try SitePackage.load(Data(json.replacingOccurrences(of: "\"schemaVersion\":1", with: "\"schemaVersion\":2").utf8)))
++        XCTAssertThrowsError(try SitePackage.load(Data(json.replacingOccurrences(of: "500000", with: "1e999").utf8)))
++    }
++
++    func testSitePackageControlValidationAndRoundTrip() throws {
++        let point = ControlPoint(id: "synthetic-control", utm: frame.origin, sigma: 0.2, kind: .ground, note: "Synthetic point")
++        let package = SitePackage(origin: frame.origin, controlPoints: [point])
++        let encoder = JSONEncoder()
++        let decoded = try SitePackage.load(encoder.encode(package))
++        XCTAssertEqual(decoded.controlPoints[0].id, point.id)
++        XCTAssertEqual(decoded.controlPoints[0].kind, .ground)
++        XCTAssertThrowsError(try SitePackage.load(encoder.encode(SitePackage(origin: frame.origin, controlPoints: [point, point]))))
++        let invalid = ControlPoint(id: "invalid", utm: frame.origin, sigma: -1, kind: .distantTarget)
++        XCTAssertThrowsError(try SitePackage.load(encoder.encode(SitePackage(origin: frame.origin, controlPoints: [invalid]))))
++    }
++
++    func testSensorLogAllEventsRoundTripAndNoImages() throws {
++        let events: [SensorEvent] = [
++            .arPose(t: 1, x: 2, y: 1.5, z: -4, yaw: 0.3, tracking: "normal"),
++            .gps(t: 2, lat: 49, lon: 15, hAcc: 4),
++            .heading(t: 3, trueDeg: 90, accDeg: 5),
++            .controlTap(t: 4, pointId: "synthetic", x: 3, y: 0, z: -5)
++        ]
++        var data = Data()
++        for event in events {
++            let line = try SensorLog.encodeLine(event)
++            XCTAssertEqual(line.last, 10)
++            XCTAssertFalse(String(decoding: line, as: UTF8.self).contains("image"))
++            data.append(line)
++        }
++        data.append(Data("\r\n \n".utf8))
++        let decoded = try SensorLog.decode(data)
++        XCTAssertEqual(decoded.count, events.count)
++        for (original, replay) in zip(events, decoded) {
++            XCTAssertEqual(try SensorLog.encodeLine(original), try SensorLog.encodeLine(replay))
++        }
++        XCTAssertEqual(try SensorLog.decode(Data()).count, 0)
++        XCTAssertThrowsError(try SensorLog.decode(Data("{bad json}\n".utf8)))
++        XCTAssertThrowsError(try SensorLog.encodeLine(.heading(t: .nan, trueDeg: 0, accDeg: 1)))
++    }
++}

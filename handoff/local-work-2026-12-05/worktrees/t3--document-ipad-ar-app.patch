@@ -1,0 +1,177 @@
+diff --git a/AI_USE.md b/AI_USE.md
+index a0a93da039d6ba9666a8fbec7de5232969eb3b9c..69dac72634c191232c8af0240aa6152b0b5f4fbc 100644
+--- a/AI_USE.md
++++ b/AI_USE.md
+@@ -1,8 +1,9 @@
+ # Prohlášení o použití AI
+ 
+-Sem uveďte své prohlášení o použití AI. Můžete například uvést, že používáte nástroje AI jako pomoc při generování kódu, psaní dokumentace nebo jiných relevantních úkolech. Buďte transparentní ohledně rozsahu, v jakém se AI na projektu podílela.
++Tento soubor zaznamenává, jaké nástroje AI jsme použili, k čemu a jaké kontroly ještě zbývají.
+ 
+ ## Dosavadní použití AI
+ 
+ - **Claude Code (Claude Opus 5.5):** překlad dokumentace repozitáře z angličtiny do češtiny (`README.md`, `INFO.md`, `AI_USE.md`, `assignments/*/ASSIGNMENT.md`). Vzorce, kód, názvy souborů a odkazy zůstaly beze změny. Překlad je potřeba zkontrolovat člověkem.
+ - **Claude Code (Claude Opus 5.5), 4. 12. 2026: rešerše orientace iPadu v terénu** ([`docs/research/`](docs/research/README.md)). Několik sub-agentů s webovým vyhledáváním zpracovalo dílčí témata (přesnost kompasu a GPS, komerční GIS AR, radiační AR projekty, ARKit na iPadu, kalibrace z okraje plochy, vzdálené cíle a Slunce, zarovnání podle okolí, akademické metody). Kontrolní (master) agent jejich závěry porovnal, opravil rozpory a klíčová čísla (chyby azimutu, potřebný azimut 0,2°, převod S-JTSK → ETRS89, magnetickou deklinaci, přesnost `Float`) přepočítal vlastními skripty v Pythonu (pyproj, pygeomag). Další sub-agent doplnil část o zdrojích bodů se známými souřadnicemi ([`body-dostupne-vsude.md`](docs/research/notes/orientace-bez-vstupu/body-dostupne-vsude.md)): dotazoval živé služby ČÚZK (bodová pole, katastr, DMVS) a OSM (Overpass) a odhadl pokrytí záložní kaskády. Master agent ověřil podíl DKM/KMD, přesnost ortofota, licence a URL služeb, opravil chyby (URL a souřadnicové systémy ortofota, registrace u DMVS, výpočet rezervy, součty kaskády) a označil procenta pokrytí jako odhad. AI napsala i shrnutí a úpravy README. Zdroje jsou v reportech odkázané, ale závěry jsou zčásti odhady: přesnost postupu, drift ARKitu a zaměřování musí tým ověřit testem v terénu na skutečném iPadu.
++- **Codex v T3 Code, 4. 12. 2026: HotspotAR.** Codex obnovil rozpracované výpočetní jádro `HotspotCore` a doplnil běhovou část nativní aplikace pro iPad: napojení senzorů a vykreslování v AR, import, záznam a přehrávání. Připravil také syntetické ověřovací vstupy, testy a [český návod](app/HotspotAR/README.md). Kód z dřívějšího `prototype/` nebyl převzat. Prošlo 27 testů jádra, 11 testů podpůrného balíčku a nepodepsané sestavení pro simulátor. Nezávislá kontrola implementace dalším agentem Codex ještě není uzavřena; uvedené kontroly nenahrazují instalaci ani ověření senzorů a přesnosti na skutečném iPadu.
+diff --git a/README.md b/README.md
+index d3fe9297d1effa51670035b62255be90ce3c7904..eddc33eb50afd330f3895ec4365bbacec253eee7 100644
+--- a/README.md
++++ b/README.md
+@@ -6,7 +6,7 @@ Cílem je převést simulovaná gama-spektrometrická měření na geografické
+ 
+ ## Aktuální stav
+ 
+-Repozitář zatím obsahuje zadání, poskytnuté datasety a projektovou dokumentaci. Analytická pipeline ani aplikace pro iPad **zatím nejsou implementovány**. Architektura a milníky níže popisují zamýšlenou implementaci, ne funkční vlastnosti.
++Repozitář obsahuje zadání, poskytnuté datasety, projektovou dokumentaci a [HotspotAR, nativní AR prohlížeč pro iPad](app/HotspotAR/README.md). Prohlížeč načítá polygonové vrstvy izolinií, umožňuje kalibraci podle známých bodů a umí zaznamenat a offline přehrát senzorová data. Na iPadu v terénu zatím nebyl ověřen. Analytická pipeline, která by vrstvy vytvářela z poskytnutých měření, **zde zatím není implementována**. Architektura a milníky níže popisují cílový stav, ne seznam hotových funkcí.
+ 
+ - [Úplné zadání úlohy 4](assignments/4/ASSIGNMENT.md): závazné požadavky a bodování.
+ - [Archiv s datasetem](assignments/4/Dataset.zip): poskytnutá simulovaná měření.
+@@ -16,7 +16,7 @@ Repozitář zatím obsahuje zadání, poskytnuté datasety a projektovou dokumen
+ 
+ Celá textová dokumentace repozitáře (README, `INFO.md`, `AI_USE.md`, `TASKS.md` a `assignments/*/ASSIGNMENT.md`) je v češtině. Původní anglické znění je v historii gitu. Binární podklady od organizátorů (`.pptx`, `.pdf`, `.docx`, `.zip`) a datové soubory zůstaly beze změny.
+ 
+-Příkazy pro instalaci a spuštění zatím nejsou k dispozici. Zdokumentujeme a ověříme je, jakmile bude implementace hotová.
++[Návod k HotspotAR](app/HotspotAR/README.md) popisuje sestavení v Xcode, spuštění na vlastním iPadu, import dat bez nového sestavení a postup kalibrace. Přibalená ukázka je syntetická a nepochází z měření. **Překryv ani zobrazený odhad nejistoty nikdy nepoužívejte k rozhodování, kudy je bezpečné chodit.**
+ 
+ ## Struktura repozitáře
+ 
+@@ -26,6 +26,8 @@ Příkazy pro instalaci a spuštění zatím nejsou k dispozici. Zdokumentujeme
+ | `TASKS.md`, `INFO.md` | Shrnutí úloh a informace o akci |
+ | `assignments/` | Zadání úloh od organizátorů, u úlohy 4 i dataset (`assignments/4/Dataset.zip`) |
+ | `docs/research/` | Rešerše orientace iPadu v terénu: [shrnutí](docs/research/README.md), hlavní report `orientace-ipadu-bez-vstupu.md`, starší report `geolokovane-ar-presnost.md` a dílčí poznámky v `notes/` |
++| `app/HotspotAR/` | Nativní prohlížeč pro iPad, syntetická data a [návod k použití](app/HotspotAR/README.md) |
++| `app/HotspotCore/` | [Výpočetní jádro](app/HotspotCore/README.md) pro geografické souřadnice, import a zarovnání v AR |
+ | `AI_USE.md` | Prohlášení o použití AI |
+ | `AGENTS.md`, `CLAUDE.md` | Pokyny pro AI agenty (oba soubory musí být shodné) |
+ | `LICENSE` | Licence MIT |
+@@ -139,19 +141,19 @@ Kalibrace na bodech se známými souřadnicemi z ČÚZK geografické umístění
+ 
+ Zadání povoluje přesunout simulovanou lokalitu **pouze posunem a rotací**. Venku musí měřítko zůstat 1:1. Zmenšení je vhodné pro samostatnou stolní demonstraci.
+ 
+-Pro úroveň 4 obstaráme vhodná data terénu a ortofota se zdokumentovanými zdroji a licencemi. Samotná LiDAR síť nejbližšího okolí tento požadavek na geografickou vizualizaci nesplňuje. Upřednostňujeme lokální zpracování a lokální data; přesnou polohu zařízení držíme na zařízení a neukládáme ji do logů ani neposíláme do telemetrie. Případné externí služby se snímky nebo terénem a jejich síťové požadavky zdokumentujeme.
++Pro úroveň 4 obstaráme vhodná data terénu a ortofota se zdokumentovanými zdroji a licencemi. Samotná LiDAR síť nejbližšího okolí tento požadavek na geografickou vizualizaci nesplňuje. HotspotAR zpracovává polohu lokálně a neposílá ji do telemetrie. Výslovně spuštěný senzorový záznam ale polohu obsahuje; sdílejte jej jen záměrně. Případné externí služby se snímky nebo terénem a jejich síťové požadavky zdokumentujeme.
+ 
+ ## Orientace iPadu v terénu
+ 
+-Do plochy nesmíme vstoupit, dokud aplikace neukáže bezpečná místa. Kalibraci proto děláme **zvenku, z okraje plochy**. Zvolený postup (podrobně v [rešerši](docs/research/README.md)):
++Kalibraci děláme **zvenku, z okraje plochy**. HotspotAR neurčuje, kam je bezpečné vstoupit. Následující návrh z [rešerše](docs/research/README.md) slouží k posouzení zarovnání; skutečný postup pro aplikaci je v [návodu k HotspotAR](app/HotspotAR/README.md#kalibrace-a-nezávislá-kontrola):
+ 
+ 1. **Příprava doma:** z katastru a ortofota ČÚZK vybrat 3–5 kontrolních bodů mimo plochu (rohy plotů, obrubníky, poklopy) a 1–3 vzdálené cíle (věž, komín). Převést je v Pythonu do EPSG:3045 přes EPSG:4258 s gridem ČÚZK, ne přímo z EPSG:5514.
+ 2. **Hrubé umístění** podle GPS a kompasu slouží jen k nalezení bodů. Nejistota je desítky metrů, žádná trasa dovnitř.
+ 3. **Kalibrace z okraje:** body na okraji zaměřit křížkem a LiDARem (medián z 5 ťuknutí), aplikace spočítá natočení a posun mapy (2D Helmert).
+ 4. **Vzdálená věž:** zaměření vzdáleného cíle dá nezávislý přesný azimut (kombinace s body ≈ 0,1–0,2°, odhad).
+-5. **Kontrola na nezávislém bodě**, který nebyl ve výpočtu: chyba ≤ 0,3 m, jinak se nevstupuje.
+-6. **Bezpečnostní rezerva:** nebezpečná místa se zvětší o r = k · √(σ₀² + (d · σθ)² + (c · s)²), k = 2.
+-7. **Vstup** jen tam, kde je rezerva malá (< ~1 m). Po ~50 m chůze rekontrola na věž. Dozimetr zůstává hlavní ochranou.
++5. **Kontrola na nezávislém bodě**, který nebyl ve výpočtu: chyba ≤ 0,3 m je cílová hodnota pro kontrolu zarovnání, nikoli bezpečnostní kritérium.
++6. **Odhad nejistoty:** polohu hranice ovlivňuje nejistota r = k · √(σ₀² + (d · σθ)² + (c · s)²), k = 2. Pásmo v AR není ověřená hranice nebezpečné oblasti.
++7. **Opakovaná kontrola zarovnání:** po chůzi v bezpečném prostoru znovu zaměřit vzdálený cíl a zkontrolovat nezávislý bod.
+ 8. **V aplikaci:** všechna geo čísla v `Double`, do RealityKitu jen malé lokální offsety jako `Float`. Kompas po kalibraci vypnutý (`.gravity`).
+ 
+ **Odkud vzít body** (podrobně v [rešerši, kapitola 9](docs/research/README.md#9-odkud-vzít-body)):
+@@ -164,7 +166,7 @@ Do plochy nesmíme vstoupit, dokud aplikace neukáže bezpečná místa. Kalibra
+ 
+ ## Plán implementace
+ 
+-Všechny milníky níže jsou naplánované a zatím nesplněné.
++Milníky níže popisují podmínky dokončení. HotspotAR už pokrývá část kalibrace, importu a vizualizace; terénní ověření, analytická pipeline a zbývající typy vrstev jsou stále před námi.
+ 
+ ### 1. Ověřit postup práce se zařízením a umístění v AR
+ 
+@@ -225,7 +227,7 @@ Po dohodě na kontraktu souborů může práce běžet nezávisle: analýza, viz
+ - **Přesnost AR nemůže být lepší než georeferencování samotné mapy záření.** Pokud byly souřadnice dat změřené GPS bez RTK, nese mapa sama chybu řádově metrů a žádná kalibrace iPadu ji neopraví.
+ - Kompas iPadu (10–20°) a GPS (3–5 m) samy na přesné umístění nestačí. Přesnost ~0,5 m závisí na kalibraci z okraje a na dostupnosti kontrolních bodů a výhledu na vzdálený cíl.
+ - Drift ARKitu venku na našem iPadu zatím nikdo nezměřil (literatura 0,5–2 % ušlé vzdálenosti). Do rezervy ho proto započítáváme a po delší chůzi je nutná rekontrola.
+-- AR je navigační pomůcka, ne bezpečnostní systém. Hlavní ochranou při vstupu do plochy zůstává dozimetr.
++- AR překryv slouží k vizualizaci, nikoli k rozhodování o bezpečném vstupu do plochy.
+ 
+ ## Užitečné open-source projekty
+ 
+@@ -246,5 +248,5 @@ Zadání vyžaduje veřejný repozitář s úplným README, konfigurací, zafixo
+ 
+ - Kód projektu je zveřejněn pod licencí MIT; viz [LICENSE](LICENSE).
+ - Poskytnutá data k úloze 4 jsou pod licencí CC BY-SA 4.0. Toto README a projektová dokumentace a výsledky odvozené ze zadání a dat jsou zveřejněny pod licencí [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). Uveďte autory úlohy 4 HackFJFI 2026 a zachovejte poděkování ze zadání.
+-- [AI_USE.md](AI_USE.md) je zatím šablona s prvním záznamem (AI překlad dokumentace do češtiny). Před odevzdáním ho nahradíme přesným popisem, které nástroje AI byly použity, k čemu a jak, jak zadání vyžaduje.
++- [AI_USE.md](AI_USE.md) uvádí dosavadní použití AI při překladu, rešerši a vývoji HotspotAR. Před odevzdáním záznam doplníme podle skutečného rozsahu práce a kontrol.
+ - Tajné údaje, podpisové materiály pro zařízení, logy s přesnou polohou zařízení a velké generované vývojové soubory do správy verzí nepatří. Požadované výstupy k odevzdání ponecháme a zachováme upozornění třetích stran.
+diff --git a/app/HotspotAR/README.md b/app/HotspotAR/README.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..510757b9db46724460d0bb9734e6d8d759ac4c37
+--- /dev/null
++++ b/app/HotspotAR/README.md
+@@ -0,0 +1,75 @@
++# HotspotAR pro iPad
++
++HotspotAR zobrazuje polygonové vrstvy izolinií nad živým obrazem kamery. V panelu `Layers` lze vrstvy zapínat a měnit jejich průhlednost. Aplikace se spustí se syntetickou ukázkou označenou `SYNTHETIC DEMO — not measured data`. Přiložené body neoznačují skutečné orientační značky a dávkové hodnoty nepocházejí z měření.
++
++**Překryv ani azurová pásma odhadované nejistoty nikdy nepoužívejte k rozhodování, kudy je bezpečné chodit.** Aplikace není dozimetr ani ověřená navigace.
++
++## Spuštění na iPadu
++
++Potřebujete Mac s Xcode, které podporuje Swift 6 a verzi iPadOS vašeho zařízení, a iPad s iPadOS 18 nebo novějším. Projekt používá jazykový režim Swift 6.0 a dva místní balíčky: [`app/HotspotCore`](../HotspotCore/README.md) a `app/HotspotAR/Support`.
++
++1. Z kořene repozitáře otevřete projekt: `open app/HotspotAR/HotspotAR.xcodeproj`. Vyberte sdílené schéma `HotspotAR`.
++2. V `Xcode → Settings → Accounts` přidejte své Apple ID. V cíli `HotspotAR` otevřete `Signing & Capabilities`, povolte `Automatically manage signing` a v `Team` vyberte vlastní `Personal Team`. Nastavte jedinečný `Bundle Identifier`, například `com.example.yourname.hotspotar` s vlastní předponou. Osobní nastavení podpisu neukládejte do Gitu.
++3. Připojte odemčený iPad k Macu kabelem, na iPadu potvrďte `Trust This Computer?` a nechte Xcode zařízení spárovat. Na iPadu zapněte `Settings → Privacy & Security → Developer Mode`, restartujte zařízení a po odemčení zapnutí potvrďte.
++4. V Xcode vyberte připojený iPad jako cílové zařízení a spusťte `Product → Run` (`⌘R`). Při prvním spuštění povolte kameru a polohu při používání aplikace. Pro práci s GPS použijte přesnou polohu.
++
++Toto je postup pro vlastní nasazení z Xcode, ne potvrzení, že podpis nebo instalace už byly ověřeny.
++
++## Import vlastních dat
++
++Uložte oba soubory do místa dostupného v aplikaci Soubory (`Files`). V HotspotAR nejdřív zvolte `Import → Site / calibration JSON` a vyberte `site.json`. Tím se smažou předchozí vrstvy. Poté zvolte `Import → GeoJSON layer` a vyberte soubor `.geojson`; obsah nahradí aktuální sadu vrstev. Sestavovat aplikaci znovu nemusíte. Import zahájí nové sledování, takže potom zopakujte kalibraci. Pokud běží záznam, nejdřív jej zastavte; z přehrávání se vraťte přes `Live / restart`.
++
++### `site.json`
++
++```json
++{
++  "schemaVersion": 1,
++  "origin": {"easting": 500000, "northing": 5540000},
++  "controlPoints": [
++    {"id": "DEMO-A", "utm": {"easting": 500000, "northing": 5540000}, "sigma": 0.2, "kind": "ground", "note": "Synthetic ground point"},
++    {"id": "DEMO-TOWER", "utm": {"easting": 500000, "northing": 5540300}, "sigma": 1, "kind": "distantTarget"}
++  ],
++  "relocation": {
++    "dE": 12,
++    "dN": -8,
++    "rotationDeg": 15,
++    "pivot": {"easting": 500000, "northing": 5540000}
++  }
++}
++```
++
++- Povinná jsou pole `schemaVersion` (celé číslo `1`), `origin` a pole `controlPoints` (může být prázdné). `origin`, každé `utm` i `relocation.pivot` jsou objekty s konečnými číselnými souřadnicemi `easting` a `northing` v metrech v GRS80 / UTM 33N (EPSG:3045), nikoli zeměpisná šířka a délka ani nepojmenované dvojice.
++- Každý bod má jedinečné neprázdné textové `id`, souřadnice `utm`, kladné konečné číslo `sigma` (nejistota v metrech) a `kind` s hodnotou `ground` nebo `distantTarget`. Textové `note` je nepovinné.
++- Bez přesunu vynechte `relocation` nebo zadejte `null`. Pokud ho použijete, všechna čtyři pole v ukázce jsou povinná. Kladné `rotationDeg` otáčí v rovině UTM od východu k severu (proti směru hodinových ručiček při pohledu shora); po otočení kolem `pivot` se přičtou `dE` a `dN` v metrech. Stejná transformace se použije na počátek, všechny body i geometrii vrstvy. Měřítko zůstává 1:1. Pro měření na původním místě přesun nepoužívejte.
++
++### GeoJSON
++
++Použijte `FeatureCollection` podle RFC 7946 s geometriemi `Polygon` nebo `MultiPolygon`, nikoli `LineString`. Souřadnice zapisujte jako **`[longitude, latitude]`** ve WGS 84 v desetinných stupních. Případná výška se nepoužije. Každý prstenec musí být uzavřený a obsahovat alespoň čtyři pozice včetně zopakované první pozice. První prstenec je obvod, další jsou otvory.
++
++Do `properties.level_uSv_h` zapište úroveň dávkového příkonu v µSv/h jako konečné nezáporné číslo, ne řetězec. Pokud klíč vynecháte nebo nastavíte na `null`, vrstva nemá číselnou úroveň; v seznamu se zobrazí její ID. Aplikace přijímá nejvýše 4 000 pozic celkem a každá musí být méně než 10 km od počátku lokality. Vzorové soubory jsou [syntetické `site.json`](Resources/site.json) a [syntetické `isolines.geojson`](Resources/isolines.geojson).
++
++## Kalibrace a nezávislá kontrola
++
++1. Na bezpečném místě použijte dva dobře oddělené, v terénu jednoznačně identifikovatelné zemní body se známými souřadnicemi. Počkejte na `Tracking: normal`. Vyberte první bod v `Known point`, držte středový kříž na značce a klepněte na `Sample ground point`. Během vzorkování držte iPad v klidu. Totéž proveďte pro druhý bod. Zemní značky musí být dosažitelné paprskem na stabilní vodorovnou plochu do 8 m od zařízení.
++2. Volitelně po ustavení polohy vyberte známý cíl typu `distantTarget` vzdálený **více než 30 m**, namiřte na něj bez příliš strmého sklonu a klepněte na `Sight distant target`. Tento krok zpřesňuje azimut; nenahrazuje nezávislou kontrolu.
++3. Porovnejte zobrazenou polohu s třetím známým zemním bodem, který nebyl použit ke kalibraci. Použijte například samostatnou testovací vrstvu s vrcholem na souřadnicích třetí značky. Na třetím bodě nemačkejte `Sample ground point`: tím by se stal vstupem kalibrace. Kontrolu zopakujte po chůzi nebo ztrátě sledování; po `Live / restart` znovu kalibrujte.
++
++## Záznam a offline přehrávání
++
++Při normálním živém sledování klepněte na `Record sensors`. Sledování se restartuje, takže kalibraci, kterou chcete zaznamenat, proveďte až po zahájení záznamu. Záznam ukončíte přes `Stop recording` a soubor `.jsonl` uložíte nebo nasdílíte přes `Export recording`, které otevírá systémovou nabídku sdílení (`ShareLink`). Aplikace zapisuje místně a záznam zastaví, pokud by překročil 32 MiB.
++
++Soubor obsahuje nastavení lokality, vrstvu a senzorové a kalibrační události včetně přesné polohy, **nikoli obrazové snímky z kamery**. Zacházejte s ním jako se soukromými údaji; nesdílejte jej neúmyslně a nevkládejte terénní záznamy do Gitu ani do CI. `Import → Sensor recording JSONL` přehraje uložené události offline a aktualizuje diagnostiku. Při přehrávání kamera a živý sběr polohy neběží a AR překryv se nevykresluje. Tlačítko `Live / restart` obnoví živý režim.
++
++## Ověření a omezení
++
++Z kořene repozitáře na Macu spusťte:
++
++```sh
++swift test --package-path app/HotspotCore
++swift test --package-path app/HotspotAR/Support
++xcodebuild -project app/HotspotAR/HotspotAR.xcodeproj -scheme HotspotAR -configuration Debug -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build
++```
++
++Prošlo 27 testů jádra, 11 testů podpůrného balíčku a nepodepsané sestavení `Debug` pro simulátor iOS. To neověřuje podpis, instalaci, funkci senzorů, orientaci displeje ani přesnost v terénu. Tyto kontroly je nutné provést na skutečném iPadu.
++
++Aplikace používá přibližnou rovinu země odhadnutou paprskem ARKitu; nepřizpůsobuje vrstvu skutečnému reliéfu. Neobsahuje digitální model reliéfu (DMR), ortofoto, rastrové vrstvy ani stolní režim (*tabletop*). Analytická pipeline pro výpočet vrstev není součástí tohoto prohlížeče. HotspotAR nepřebírá kód z dřívějšího `prototype/`.

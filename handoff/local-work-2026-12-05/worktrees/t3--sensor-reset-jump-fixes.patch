@@ -1,0 +1,594 @@
+diff --git a/app/HotspotAR/Support/Sources/HotspotSupport/CameraHeading.swift b/app/HotspotAR/Support/Sources/HotspotSupport/CameraHeading.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..87475b540174b96c6cb7b89ad621f4b7a22fb432
+--- /dev/null
++++ b/app/HotspotAR/Support/Sources/HotspotSupport/CameraHeading.swift
+@@ -0,0 +1,47 @@
++import Foundation
++import simd
++
++/// Pure geometry that links the ARKit camera pose with `CLHeading` and the `HotspotCore` compass contract.
++public enum CameraHeading {
++    /// Maximum angle between the forward camera ray and the horizontal plane for compass fusion.
++    /// It matches the 60 degree limit documented in `HotspotCore/README.md`.
++    public static let maximumTiltDegrees = 60.0
++
++    /// Right-handed yaw about AR +Y of the forward camera ray (-Z of the camera transform), as expected by
++    /// `GeoAlignFilter.updateCompass(deviceYawAR:)`: the ray projects to `q = (-sin(yaw), cos(yaw))`.
++    ///
++    /// The back camera points along -Z regardless of the interface orientation, so portrait and landscape give
++    /// the same yaw for the same physical viewing direction. Returns `nil` when the ray is more than
++    /// `maximumTiltDegrees` away from the horizontal plane (device nearly flat) or the transform is invalid.
++    public static func deviceYawAR(cameraTransform: simd_float4x4, maximumTiltDegrees: Double = maximumTiltDegrees) -> Double? {
++        let back = cameraTransform.columns.2
++        let forward = SIMD3(-Double(back.x), -Double(back.y), -Double(back.z))
++        let length = simd_length(forward)
++        guard length.isFinite, length > 1e-6, maximumTiltDegrees.isFinite else { return nil }
++        let horizontal = hypot(forward.x, forward.z) / length
++        guard horizontal > 1e-6, horizontal >= cos(min(90, max(0, maximumTiltDegrees)) * .pi / 180) - 1e-12 else { return nil }
++        return atan2(-forward.x, -forward.z)
++    }
++
++    /// `CLDeviceOrientation` raw value for `CLLocationManager.headingOrientation` from a
++    /// `UIInterfaceOrientation` raw value. UIKit names landscape interface orientations by the side of the home
++    /// edge, which is the opposite of device orientations, but the raw values already line up:
++    /// interface `.landscapeLeft` (4) is device and Core Location `.landscapeRight` (4). Unknown values fall back
++    /// to portrait (1).
++    public static func headingOrientationRawValue(interfaceOrientationRawValue: Int) -> Int32 {
++        (1...4).contains(interfaceOrientationRawValue) ? Int32(interfaceOrientationRawValue) : 1
++    }
++}
++
++/// Uncertainty for motion that no AR session observed, for example while the app was in the background.
++public enum SessionResetPolicy {
++    /// Conservative walking speed in metres per second used to bound unobserved motion.
++    public static let maximumWalkingSpeed = 2.0
++
++    /// 1-sigma horizontal motion in metres between the last observed motion and a session reset.
++    /// Returns 0 when no earlier motion is known or the times are invalid.
++    public static func unknownMotion(lastObservedTime: Double?, resetTime: Double, speed: Double = maximumWalkingSpeed) -> Double {
++        guard let lastObservedTime, lastObservedTime.isFinite, resetTime.isFinite, speed.isFinite, speed > 0 else { return 0 }
++        return max(0, resetTime - lastObservedTime) * speed
++    }
++}
+diff --git a/app/HotspotAR/Support/Tests/HotspotSupportTests/CameraHeadingTests.swift b/app/HotspotAR/Support/Tests/HotspotSupportTests/CameraHeadingTests.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..a5d0b6dc9d45bc41226f5e8c21d7c097b9e0dfea
+--- /dev/null
++++ b/app/HotspotAR/Support/Tests/HotspotSupportTests/CameraHeadingTests.swift
+@@ -0,0 +1,95 @@
++import Foundation
++import HotspotCore
++import simd
++import XCTest
++@testable import HotspotSupport
++
++final class CameraHeadingTests: XCTestCase {
++    /// Camera pose: yaw about world +Y, then pitch (positive looks down), then roll about the camera ray.
++    /// Roll 0 is ARKit's native landscape sensor frame; roll ±π/2 are the portrait orientations.
++    private func camera(yaw: Double, pitchDown: Double, roll: Double) -> simd_float4x4 {
++        let yawRotation = simd_quatd(angle: yaw, axis: SIMD3(0, 1, 0))
++        let pitchRotation = simd_quatd(angle: -pitchDown, axis: SIMD3(1, 0, 0))
++        let rollRotation = simd_quatd(angle: roll, axis: SIMD3(0, 0, 1))
++        let rotation = simd_matrix4x4(yawRotation * pitchRotation * rollRotation)
++        return simd_float4x4(rotation.columns.0.float, rotation.columns.1.float, rotation.columns.2.float, SIMD4<Float>(3, 1.5, -2, 1))
++    }
++
++    func testYawFollowsForwardRayInPortraitAndLandscape() throws {
++        for roll in [0, Double.pi / 2, -Double.pi / 2, Double.pi] {
++            for yaw in [0, 0.7, -2.5, Double.pi / 2] {
++                for pitch in [0.0, 30, 59.9] {
++                    let transform = camera(yaw: yaw, pitchDown: pitch * .pi / 180, roll: roll)
++                    let measured = try XCTUnwrap(CameraHeading.deviceYawAR(cameraTransform: transform), "roll \(roll) pitch \(pitch)")
++                    XCTAssertEqual(wrapped(measured - yaw), 0, accuracy: 1e-5, "roll \(roll) yaw \(yaw) pitch \(pitch)")
++                }
++            }
++        }
++    }
++
++    func testPortraitUprightLookingNorthIsZeroYaw() throws {
++        // Portrait: camera +X points down along the long edge, +Z points back to the user (world +Z).
++        let portrait = simd_float4x4(SIMD4(0, -1, 0, 0), SIMD4(1, 0, 0, 0), SIMD4(0, 0, 1, 0), SIMD4(0, 0, 0, 1))
++        XCTAssertEqual(try XCTUnwrap(CameraHeading.deviceYawAR(cameraTransform: portrait)), 0, accuracy: 1e-9)
++        // The former +Y-column formula reported -90 degrees for the same pose.
++        let top = portrait.columns.1
++        XCTAssertEqual(atan2(-Double(top.x), -Double(top.z)), -.pi / 2, accuracy: 1e-9)
++        let landscape = matrix_identity_float4x4
++        XCTAssertEqual(try XCTUnwrap(CameraHeading.deviceYawAR(cameraTransform: landscape)), 0, accuracy: 1e-9)
++    }
++
++    func testFlatOrSteepDeviceHasNoYaw() {
++        for roll in [0, Double.pi / 2] {
++            XCTAssertNil(CameraHeading.deviceYawAR(cameraTransform: camera(yaw: 0.4, pitchDown: .pi / 2, roll: roll)))
++            XCTAssertNil(CameraHeading.deviceYawAR(cameraTransform: camera(yaw: 0.4, pitchDown: -.pi / 2, roll: roll)))
++            XCTAssertNil(CameraHeading.deviceYawAR(cameraTransform: camera(yaw: 0.4, pitchDown: 61 * .pi / 180, roll: roll)))
++            XCTAssertNotNil(CameraHeading.deviceYawAR(cameraTransform: camera(yaw: 0.4, pitchDown: 60 * .pi / 180, roll: roll)))
++        }
++        XCTAssertEqual(CameraHeading.maximumTiltDegrees, 60)
++        var invalid = matrix_identity_float4x4
++        invalid.columns.2 = SIMD4(.nan, 0, 1, 0)
++        XCTAssertNil(CameraHeading.deviceYawAR(cameraTransform: invalid))
++    }
++
++    func testCompassWithCameraYawRecoversTrueAlignment() throws {
++        let gamma = -0.445
++        for truthTheta in [-2.0, 0.3, 1.2] {
++            for roll in [0, Double.pi / 2] {
++                let yaw = 0.8
++                let transform = camera(yaw: yaw, pitchDown: 20 * .pi / 180, roll: roll)
++                let deviceYaw = try XCTUnwrap(CameraHeading.deviceYawAR(cameraTransform: transform))
++                // The physical camera ray in the map: AR ray angle pi/2 + yaw, rotated by theta.
++                let mapAngle = .pi / 2 + yaw + truthTheta
++                var heading = (90 + gamma - mapAngle * 180 / .pi).truncatingRemainder(dividingBy: 360)
++                if heading < 0 { heading += 360 }
++                var filter = GeoAlignFilter(config: FilterConfig(gridConvergenceDeg: gamma))
++                XCTAssertTrue(filter.updateCompass(trueHeadingDeg: heading, accuracyDeg: 3, deviceYawAR: deviceYaw))
++                XCTAssertEqual(wrapped(filter.alignment.theta - truthTheta), 0, accuracy: 1e-5)
++            }
++        }
++    }
++
++    func testHeadingOrientationMatchesInterfaceOrientation() {
++        // UIInterfaceOrientation raw values: portrait 1, upside down 2, landscapeRight 3, landscapeLeft 4.
++        // CLDeviceOrientation raw values: portrait 1, upside down 2, landscapeLeft 3, landscapeRight 4.
++        XCTAssertEqual(CameraHeading.headingOrientationRawValue(interfaceOrientationRawValue: 1), 1)
++        XCTAssertEqual(CameraHeading.headingOrientationRawValue(interfaceOrientationRawValue: 2), 2)
++        XCTAssertEqual(CameraHeading.headingOrientationRawValue(interfaceOrientationRawValue: 3), 3)
++        XCTAssertEqual(CameraHeading.headingOrientationRawValue(interfaceOrientationRawValue: 4), 4)
++        XCTAssertEqual(CameraHeading.headingOrientationRawValue(interfaceOrientationRawValue: 0), 1)
++        XCTAssertEqual(CameraHeading.headingOrientationRawValue(interfaceOrientationRawValue: 5), 1)
++    }
++
++    func testUnobservedMotionGrowsWithGap() {
++        XCTAssertEqual(SessionResetPolicy.unknownMotion(lastObservedTime: 10, resetTime: 25), 30)
++        XCTAssertEqual(SessionResetPolicy.unknownMotion(lastObservedTime: nil, resetTime: 25), 0)
++        XCTAssertEqual(SessionResetPolicy.unknownMotion(lastObservedTime: 30, resetTime: 25), 0)
++        XCTAssertEqual(SessionResetPolicy.unknownMotion(lastObservedTime: .nan, resetTime: 25), 0)
++    }
++}
++
++private func wrapped(_ angle: Double) -> Double { atan2(sin(angle), cos(angle)) }
++
++private extension SIMD4 where Scalar == Double {
++    var float: SIMD4<Float> { SIMD4<Float>(Float(x), Float(y), Float(z), Float(w)) }
++}
+diff --git a/app/HotspotCore/Sources/HotspotCore/GeoAlignFilter.swift b/app/HotspotCore/Sources/HotspotCore/GeoAlignFilter.swift
+index 8789b1f4010e02f1c6ea5493f5bd9decec2ba5cf..a2fa601d215ca341cce40e6c6cba6d4e1c124963 100644
+--- a/app/HotspotCore/Sources/HotspotCore/GeoAlignFilter.swift
++++ b/app/HotspotCore/Sources/HotspotCore/GeoAlignFilter.swift
+@@ -18,7 +18,32 @@ public struct FilterConfig: Codable, Sendable {
+     }
+ }
+ 
++/// Outcome of `GeoAlignFilter.updateControlPoint`.
++public enum ControlPointResult: Equatable, Sendable {
++    /// Two or more distinct points produced a weighted rigid fit; `maxResidual` is in metres.
++    case fitted(maxResidual: Double)
++    /// A single point corrected the position through the EKF.
++    case singlePoint
++    /// A repeated measurement of the only control point replaced its earlier observation.
++    case replaced
++    /// The point disagrees with earlier points of this AR session; the filter is unchanged.
++    /// `mismatch` and `tolerance` are in metres.
++    case inconsistent(mismatch: Double, tolerance: Double)
++    /// Invalid input or a numerically unusable update; the filter is unchanged.
++    case rejected
++}
++
+ public struct GeoAlignFilter: Sendable {
++    /// Gate in standard deviations used to reject inconsistent control point pairs.
++    public static let controlPointGate = 3.0
++
++    private struct ControlPair: Sendable {
++        var ar: ARPlanar
++        var map: EN
++        var sigma: Double
++        var odometer: Double
++    }
++
+     private let config: FilterConfig
+     private var state = [Double](repeating: 0, count: 6)
+     private var covariance = [Double](repeating: 0, count: 36)
+@@ -30,7 +55,9 @@ public struct GeoAlignFilter: Sendable {
+     private var gpsRejections = 0
+     private var compassRejections = 0
+     private var distanceSinceControl = 0.0
+-    private var controlPairs: [(ar: ARPlanar, map: EN, sigma: Double)] = []
++    private var distanceWithoutYaw = 0.0
++    private var odometer = 0.0
++    private var controlPairs: [ControlPair] = []
+ 
+     public init(config: FilterConfig = .default) {
+         var sanitized = config
+@@ -105,7 +132,9 @@ public struct GeoAlignFilter: Sendable {
+                 }
+             }
+         }
+-        let unknownHeadingVariance = hasYaw ? 0 : distance * distance
++        // Without a heading the walked path has an unknown direction. Its displacement error grows with the
++        // cumulative path length s, so the increment is (s + d)^2 - s^2 independently of the frame rate.
++        let unknownHeadingVariance = hasYaw ? 0 : distance * (2 * distanceWithoutYaw + distance)
+         let positionNoise = pow(config.vioDrift, 2) * distance * (2 * distanceSinceControl + distance) + unknownHeadingVariance
+         propagated[7] += positionNoise; propagated[14] += positionNoise
+         propagated[0] += pow(0.1 * .pi / 180, 2) * distance + pow(0.02 * .pi / 180, 2) * elapsed
+@@ -115,6 +144,8 @@ public struct GeoAlignFilter: Sendable {
+         guard propagated.allSatisfy(\.isFinite), candidate.allSatisfy(\.isFinite) else { return }
+         state = candidate; covariance = propagated
+         distanceSinceControl += distance
++        odometer += distance
++        if !hasYaw { distanceWithoutYaw += distance }
+         self.userAR = userAR; self.lastTimestamp = timestamp
+     }
+ 
+@@ -166,6 +197,7 @@ public struct GeoAlignFilter: Sendable {
+             }
+             covariance[0] = variance + covariance[35]
+             hasYaw = true
++            distanceWithoutYaw = 0
+             compassRejections = 0
+             return true
+         }
+@@ -176,17 +208,27 @@ public struct GeoAlignFilter: Sendable {
+         return accepted
+     }
+ 
+-    public mutating func updateControlPoint(pointAR: ARPlanar, userAR: ARPlanar, map: EN, sigma: Double) {
++    @discardableResult
++    public mutating func updateControlPoint(pointAR: ARPlanar, userAR: ARPlanar, map: EN, sigma: Double) -> ControlPointResult {
+         guard [pointAR.x, pointAR.y, userAR.x, userAR.y, map.e, map.n, sigma].allSatisfy(\.isFinite), sigma > 0,
+-              (sigma * sigma).isFinite else { return }
++              (sigma * sigma).isFinite else { return .rejected }
+         let existingIndex = controlPairs.firstIndex { hypot($0.map.e - map.e, $0.map.n - map.n) < 1e-6 }
+         var candidatePairs = controlPairs
++        let pair = ControlPair(ar: pointAR, map: map, sigma: sigma, odometer: odometer)
+         if let existingIndex {
+-            candidatePairs[existingIndex] = (pointAR, map, sigma)
++            candidatePairs[existingIndex] = pair
+         } else {
+-            candidatePairs.append((pointAR, map, sigma))
++            candidatePairs.append(pair)
+         }
+-        if let fit = try? RigidFit.solve(pairs: candidatePairs) {
++        if candidatePairs.count >= 2, let violation = distanceViolation(candidatePairs) {
++            return .inconsistent(mismatch: violation.mismatch, tolerance: violation.tolerance)
++        }
++        if let fit = try? RigidFit.solve(pairs: candidatePairs.map { ($0.ar, $0.map, $0.sigma) }) {
++            let span = (candidatePairs.map(\.odometer).max() ?? 0) - (candidatePairs.map(\.odometer).min() ?? 0)
++            for (residual, candidate) in zip(fit.residuals, candidatePairs) {
++                let tolerance = Self.controlPointGate * (candidate.sigma + config.vioDrift * span)
++                if !(residual <= tolerance) { return .inconsistent(mismatch: residual, tolerance: tolerance) }
++            }
+             let position = fit.alignment.toMap(userAR)
+             var center = EN(e: 0, n: 0)
+             let weights = candidatePairs.map { 1 / ($0.sigma * $0.sigma) }
+@@ -202,7 +244,7 @@ public struct GeoAlignFilter: Sendable {
+             let c01 = -lever.n * thetaVariance
+             let c02 = lever.e * thetaVariance
+             let c12 = -lever.n * lever.e * thetaVariance
+-            guard [position.e, position.n, thetaVariance, c11, c22, c01, c02, c12].allSatisfy(\.isFinite) else { return }
++            guard [position.e, position.n, thetaVariance, c11, c22, c01, c02, c12].allSatisfy(\.isFinite) else { return .rejected }
+             self.userAR = userAR
+             controlPairs = candidatePairs
+             state[0] = fit.alignment.theta; state[1] = position.e; state[2] = position.n
+@@ -217,9 +259,18 @@ public struct GeoAlignFilter: Sendable {
+             covariance[8] = c12; covariance[13] = c12
+             hasPosition = true; hasYaw = true
+             distanceSinceControl = 0
+-            return
++            distanceWithoutYaw = 0
++            return .fitted(maxResidual: fit.residuals.max() ?? 0)
++        }
++        if existingIndex != nil {
++            // Re-measuring the only control point replaces its observation instead of fusing the same map
++            // error twice. Pairs that already allow a fit but failed numerically are left unchanged.
++            guard candidatePairs.count == 1, replaceSinglePoint(pointAR: pointAR, userAR: userAR, map: map, sigma: sigma) else {
++                return .rejected
++            }
++            controlPairs = candidatePairs
++            return .replaced
+         }
+-        if existingIndex != nil { return }
+         let previousState = state
+         let previousUserAR = self.userAR
+         let oldPosition = alignment.toMap(userAR)
+@@ -232,11 +283,61 @@ public struct GeoAlignFilter: Sendable {
+         guard accepted else {
+             state = previousState
+             self.userAR = previousUserAR
+-            return
++            return .rejected
+         }
+         controlPairs = candidatePairs
+         hasPosition = true
+         distanceSinceControl = 0
++        return .singlePoint
++    }
++
++    /// Worst pair whose AR distance differs from its map distance by more than the combined point sigmas plus
++    /// the VIO drift accumulated between the two measurements. A swapped point is a typical cause.
++    private func distanceViolation(_ pairs: [ControlPair]) -> (mismatch: Double, tolerance: Double)? {
++        var worst: (mismatch: Double, tolerance: Double, ratio: Double)?
++        for first in pairs.indices {
++            for second in pairs.indices where second > first {
++                let a = pairs[first], b = pairs[second]
++                let arDistance = hypot(a.ar.x - b.ar.x, a.ar.y - b.ar.y)
++                let mapDistance = hypot(a.map.e - b.map.e, a.map.n - b.map.n)
++                let mismatch = abs(arDistance - mapDistance)
++                let drift = config.vioDrift * abs(a.odometer - b.odometer)
++                let tolerance = Self.controlPointGate * (hypot(a.sigma, b.sigma) + drift)
++                guard !(mismatch <= tolerance) else { continue }
++                let ratio = mismatch / tolerance
++                if worst.map({ ratio > $0.ratio }) ?? true { worst = (mismatch, tolerance, ratio) }
++            }
++        }
++        return worst.map { ($0.mismatch, $0.tolerance) }
++    }
++
++    /// Places the user from the newest observation of the only control point. The position covariance is the
++    /// map sigma plus the lever arm times the current heading uncertainty, correlated through theta.
++    private mutating func replaceSinglePoint(pointAR: ARPlanar, userAR: ARPlanar, map: EN, sigma: Double) -> Bool {
++        let offset = rotated(EN(e: pointAR.x - userAR.x, n: pointAR.y - userAR.y), state[0])
++        let position = EN(e: map.e - offset.e, n: map.n - offset.n)
++        var updated = covariance
++        for other in 0..<6 {
++            updated[6 + other] = 0; updated[other * 6 + 1] = 0
++            updated[12 + other] = 0; updated[other * 6 + 2] = 0
++        }
++        for other in [0, 3, 4, 5] {
++            let east = offset.n * covariance[other]
++            let north = -offset.e * covariance[other]
++            updated[6 + other] = east; updated[other * 6 + 1] = east
++            updated[12 + other] = north; updated[other * 6 + 2] = north
++        }
++        let thetaVariance = covariance[0]
++        updated[7] = sigma * sigma + offset.n * offset.n * thetaVariance
++        updated[14] = sigma * sigma + offset.e * offset.e * thetaVariance
++        updated[8] = -offset.n * offset.e * thetaVariance; updated[13] = updated[8]
++        guard position.e.isFinite, position.n.isFinite, updated.allSatisfy(\.isFinite) else { return false }
++        state[1] = position.e; state[2] = position.n
++        covariance = updated
++        self.userAR = userAR
++        hasPosition = true
++        distanceSinceControl = 0
++        return true
+     }
+ 
+     public mutating func updateYaw(theta: Double, sigma: Double) {
+@@ -249,22 +350,47 @@ public struct GeoAlignFilter: Sendable {
+             }
+             covariance[0] = sigma * sigma
+             hasYaw = true
++            distanceWithoutYaw = 0
+             return
+         }
+         _ = correct(innovation: [wrapped(theta - state[0])], rows: [[1, 0, 0, 0, 0, 0]],
+                     variance: max(1e-12, sigma * sigma), gate: .infinity)
+     }
+ 
+-    public mutating func onSessionReset(userAR: ARPlanar) {
+-        guard userAR.x.isFinite, userAR.y.isFinite else { return }
++    /// Starts a new AR session while keeping the user position and biases.
++    /// - Parameters:
++    ///   - userAR: user position in the new AR world, usually its origin.
++    ///   - timestamp: time of the reset. When given, the first `predict` of the new session propagates the
++    ///     displacement since the reset (for example walking during `limited(.initializing)`) instead of only
++    ///     setting a reference. `nil` keeps the legacy behaviour.
++    ///   - unknownMotion: 1-sigma horizontal motion in metres that no AR session observed (for example time in
++    ///     the background). It is added to the position variance on both axes; `.infinity` discards the position
++    ///     so that the next GPS fix reinitialises it.
++    public mutating func onSessionReset(userAR: ARPlanar, timestamp: TimeInterval? = nil, unknownMotion: Double = 0) {
++        guard userAR.x.isFinite, userAR.y.isFinite, timestamp?.isFinite ?? true,
++              !unknownMotion.isNaN, unknownMotion >= 0 else { return }
+         self.userAR = userAR
+-        lastTimestamp = nil
++        lastTimestamp = timestamp
+         controlPairs.removeAll()
+         distanceSinceControl = 0
++        distanceWithoutYaw = 0
+         hasYaw = false
+         for index in 0..<6 { covariance[index] = 0; covariance[index * 6] = 0 }
+         covariance[0] = .pi * .pi
+         gpsRejections = 0; compassRejections = 0
++        guard unknownMotion > 0 else { return }
++        let variance = unknownMotion * unknownMotion
++        if variance.isFinite, (covariance[7] + variance).isFinite, (covariance[14] + variance).isFinite,
++           covariance[7] + variance <= 10000, covariance[14] + variance <= 10000 {
++            covariance[7] += variance; covariance[14] += variance
++        } else {
++            hasPosition = false
++            for other in 0..<6 {
++                covariance[6 + other] = 0; covariance[other * 6 + 1] = 0
++                covariance[12 + other] = 0; covariance[other * 6 + 2] = 0
++            }
++            covariance[7] = 10000; covariance[14] = 10000
++        }
+     }
+ 
+     private static func identity(_ size: Int) -> [Double] {
+diff --git a/app/HotspotCore/Sources/HotspotCore/SiteData.swift b/app/HotspotCore/Sources/HotspotCore/SiteData.swift
+index cddd97ca949507d1829e7c9c69492b2e2982eaa6..c2babc1d7e7dee68f55d4cce4b1becdd63560e67 100644
+--- a/app/HotspotCore/Sources/HotspotCore/SiteData.swift
++++ b/app/HotspotCore/Sources/HotspotCore/SiteData.swift
+@@ -63,13 +63,19 @@ public enum GeoJSONLoader {
+             }
+             let identifier: String
+             if let value = feature["id"] as? String { identifier = value }
+-            else if let value = feature["id"], let numeric = number(value) { identifier = String(numeric) }
++            else if let value = feature["id"], let numeric = number(value) { identifier = numericIdentifier(numeric) }
+             else if let value = rawProperties["id"] as? String { identifier = value }
+             else { identifier = "feature-\(index)" }
+             return DoseLayer(id: identifier, levelMicroSvPerHour: level, polygons: polygons, properties: properties)
+         }
+     }
+ 
++    /// Integral numeric feature ids keep their integer spelling ("1", not "1.0").
++    private static func numericIdentifier(_ value: Double) -> String {
++        if value == value.rounded(), abs(value) < 9_007_199_254_740_992 { return String(Int64(value)) }
++        return String(value)
++    }
++
+     private static func number(_ value: Any) -> Double? {
+         guard let value = value as? NSNumber, String(cString: value.objCType) != "c", value.doubleValue.isFinite else { return nil }
+         return value.doubleValue
+diff --git a/app/HotspotCore/Tests/HotspotCoreTests/FilterTests.swift b/app/HotspotCore/Tests/HotspotCoreTests/FilterTests.swift
+index 332374208313cf5228862fa4f4f1e7056bf06cd7..7867112d920f6fed554e6e9602cccf51a220d409 100644
+--- a/app/HotspotCore/Tests/HotspotCoreTests/FilterTests.swift
++++ b/app/HotspotCore/Tests/HotspotCoreTests/FilterTests.swift
+@@ -175,8 +175,9 @@ final class FilterTests: XCTestCase {
+     func testRepeatedControlPointTapNeverCollapsesMapSigma() {
+         var single = GeoAlignFilter()
+         single.updateYaw(theta: 0, sigma: 0.001)
++        XCTAssertEqual(single.updateControlPoint(pointAR: ARPlanar(x: 0, y: 0), userAR: ARPlanar(x: 0, y: 0), map: EN(e: 0, n: 0), sigma: 1), .singlePoint)
+         for _ in 0..<100 {
+-            single.updateControlPoint(pointAR: ARPlanar(x: 0, y: 0), userAR: ARPlanar(x: 0, y: 0), map: EN(e: 0, n: 0), sigma: 1)
++            XCTAssertEqual(single.updateControlPoint(pointAR: ARPlanar(x: 0, y: 0), userAR: ARPlanar(x: 0, y: 0), map: EN(e: 0, n: 0), sigma: 1), .replaced)
+         }
+         XCTAssertGreaterThanOrEqual(single.sigmaPos, 0.999)
+ 
+@@ -188,6 +189,128 @@ final class FilterTests: XCTestCase {
+         XCTAssertEqual(pair.sigmaPos, 1 / sqrt(2), accuracy: 1e-12)
+     }
+ 
++    func testRemeasuredSingleControlPointReplacesEarlierObservation() {
++        var filter = GeoAlignFilter()
++        filter.updateYaw(theta: 0, sigma: 0.001)
++        let user = ARPlanar(x: 0, y: 0)
++        filter.updateControlPoint(pointAR: ARPlanar(x: 2, y: 0), userAR: user, map: EN(e: 10, n: 10), sigma: 0.2)
++        XCTAssertEqual(filter.alignment.toMap(user).e, 8, accuracy: 1e-3)
++        // The first sample was off by 1 m; the new sample must move the estimate instead of being ignored.
++        XCTAssertEqual(filter.updateControlPoint(pointAR: ARPlanar(x: 3, y: 0), userAR: user, map: EN(e: 10, n: 10), sigma: 0.2), .replaced)
++        XCTAssertEqual(filter.alignment.toMap(user).e, 7, accuracy: 1e-6)
++        XCTAssertEqual(filter.alignment.toMap(user).n, 10, accuracy: 1e-6)
++        XCTAssertGreaterThanOrEqual(filter.sigmaPos, 0.2)
++        let lever = 3.0 * 0.001
++        XCTAssertEqual(filter.sigmaPos, hypot(0.2, lever), accuracy: 1e-6)
++    }
++
++    func testSwappedControlPointIsRejectedAndFilterUnchanged() {
++        var filter = GeoAlignFilter()
++        let user = ARPlanar(x: 0, y: 0)
++        filter.predict(userAR: user, timestamp: 0)
++        XCTAssertEqual(filter.updateControlPoint(pointAR: ARPlanar(x: 0, y: 0), userAR: user, map: EN(e: 0, n: 0), sigma: 0.2), .singlePoint)
++        let before = filter.alignment
++        let sigmaBefore = filter.sigmaPos
++        // The AR points are 5 m apart, but the user selected a map point that is 25 m away.
++        let result = filter.updateControlPoint(pointAR: ARPlanar(x: 5, y: 0), userAR: user, map: EN(e: 25, n: 0), sigma: 0.2)
++        guard case let .inconsistent(mismatch, tolerance) = result else { return XCTFail("Expected rejection, got \(result)") }
++        XCTAssertEqual(mismatch, 20, accuracy: 1e-9)
++        XCTAssertEqual(tolerance, 3 * hypot(0.2, 0.2), accuracy: 1e-9)
++        XCTAssertEqual(filter.alignment.theta, before.theta)
++        XCTAssertEqual(filter.alignment.t, before.t)
++        XCTAssertEqual(filter.sigmaPos, sigmaBefore)
++        XCTAssertFalse(filter.isInitialized)
++        // The correct point still calibrates afterwards.
++        guard case .fitted = filter.updateControlPoint(pointAR: ARPlanar(x: 5, y: 0), userAR: user, map: EN(e: 5, n: 0), sigma: 0.2) else {
++            return XCTFail("Consistent pair must fit")
++        }
++        XCTAssertTrue(filter.isInitialized)
++    }
++
++    func testThirdControlPointWithLargeResidualIsRejected() {
++        var filter = GeoAlignFilter()
++        let user = ARPlanar(x: 0, y: 0)
++        filter.predict(userAR: user, timestamp: 0)
++        filter.updateControlPoint(pointAR: ARPlanar(x: 0, y: 0), userAR: user, map: EN(e: 0, n: 0), sigma: 0.1)
++        filter.updateControlPoint(pointAR: ARPlanar(x: 10, y: 0), userAR: user, map: EN(e: 10, n: 0), sigma: 0.1)
++        let before = filter.alignment
++        // Distances to both points differ only slightly, but the point lies on the wrong side of the baseline.
++        let result = filter.updateControlPoint(pointAR: ARPlanar(x: 5, y: 5), userAR: user, map: EN(e: 5, n: -5), sigma: 0.1)
++        guard case .inconsistent = result else { return XCTFail("Expected rejection, got \(result)") }
++        XCTAssertEqual(filter.alignment.theta, before.theta)
++        XCTAssertEqual(filter.alignment.t, before.t)
++    }
++
++    func testControlPointToleranceIncludesDriftBetweenMeasurements() {
++        var filter = GeoAlignFilter()
++        filter.predict(userAR: ARPlanar(x: 0, y: 0), timestamp: 0)
++        filter.updateControlPoint(pointAR: ARPlanar(x: 0, y: 0), userAR: ARPlanar(x: 0, y: 0), map: EN(e: 0, n: 0), sigma: 0.1)
++        for step in 1...200 { filter.predict(userAR: ARPlanar(x: Double(step), y: 0), timestamp: Double(step)) }
++        // 200 m walked: 1.5 % drift allows a 2 m distance mismatch that the point sigmas alone would reject.
++        let result = filter.updateControlPoint(pointAR: ARPlanar(x: 200, y: 0), userAR: ARPlanar(x: 200, y: 0), map: EN(e: 202, n: 0), sigma: 0.1)
++        guard case .fitted = result else { return XCTFail("Expected fit, got \(result)") }
++    }
++
++    func testUnknownHeadingVarianceUsesCumulativePath() {
++        var filter = GeoAlignFilter()
++        XCTAssertTrue(filter.updateGPS(EN(e: 0, n: 0), horizontalAccuracy: 1, timestamp: 0))
++        filter.predict(userAR: ARPlanar(x: 0, y: 0), timestamp: 0)
++        let initialVariance = filter.sigmaPos * filter.sigmaPos
++        for step in 1...100 { filter.predict(userAR: ARPlanar(x: Double(step) * 0.1, y: 0), timestamp: Double(step) * 0.1) }
++        let added = filter.sigmaPos * filter.sigmaPos - initialVariance
++        // 10 m at 10 Hz without heading: (sum of steps)^2 = 100 m^2 plus VIO drift, not 100 * 0.1^2 = 1 m^2.
++        XCTAssertEqual(added, 100 + 0.015 * 0.015 * 100, accuracy: 1e-6)
++    }
++
++    func testResetPropagatesMotionDuringLimitedTracking() {
++        var filter = GeoAlignFilter()
++        filter.predict(userAR: ARPlanar(x: 0, y: 0), timestamp: 0)
++        filter.updateYaw(theta: 0.3, sigma: 0.001)
++        XCTAssertTrue(filter.updateGPS(EN(e: 0, n: 0), horizontalAccuracy: 0.5, timestamp: 0))
++        let before = filter.sigmaPos
++        filter.onSessionReset(userAR: ARPlanar(x: 0, y: 0), timestamp: 100)
++        // Tracking is limited(.initializing): the app does not call predict while the user walks 20 m.
++        filter.predict(userAR: ARPlanar(x: 20, y: 0), timestamp: 110)
++        XCTAssertGreaterThanOrEqual(filter.sigmaPos, 20)
++        XCTAssertGreaterThan(filter.sigmaPos, before)
++        // Tracking is normal again: a heading and a GPS fix 20 m away are accepted.
++        XCTAssertTrue(filter.updateCompass(trueHeadingDeg: 0, accuracyDeg: 5, deviceYawAR: 0))
++        XCTAssertTrue(filter.updateGPS(EN(e: 0, n: 20), horizontalAccuracy: 1, timestamp: 111))
++        XCTAssertLessThan(hypot(filter.alignment.toMap(ARPlanar(x: 20, y: 0)).e, filter.alignment.toMap(ARPlanar(x: 20, y: 0)).n - 20), 1.5)
++
++        var legacy = GeoAlignFilter()
++        legacy.predict(userAR: ARPlanar(x: 0, y: 0), timestamp: 0)
++        legacy.updateYaw(theta: 0.3, sigma: 0.001)
++        _ = legacy.updateGPS(EN(e: 0, n: 0), horizontalAccuracy: 0.5, timestamp: 0)
++        legacy.onSessionReset(userAR: ARPlanar(x: 0, y: 0))
++        legacy.predict(userAR: ARPlanar(x: 20, y: 0), timestamp: 110)
++        XCTAssertLessThan(legacy.sigmaPos, 5, "Without a reset timestamp the first pose only sets a reference")
++    }
++
++    func testResetInflatesPositionForUnobservedMotion() {
++        var filter = GeoAlignFilter()
++        filter.updateYaw(theta: 0, sigma: 0.001)
++        XCTAssertTrue(filter.updateGPS(EN(e: 0, n: 0), horizontalAccuracy: 1, timestamp: 0))
++        let before = filter.sigmaPos
++        filter.onSessionReset(userAR: ARPlanar(x: 0, y: 0), timestamp: 50, unknownMotion: 30)
++        XCTAssertEqual(filter.sigmaPos * filter.sigmaPos, before * before + 900, accuracy: 1e-6)
++        XCTAssertTrue(filter.updateGPS(EN(e: 25, n: 0), horizontalAccuracy: 1, timestamp: 51))
++
++        var lost = GeoAlignFilter()
++        lost.updateYaw(theta: 0, sigma: 0.001)
++        XCTAssertTrue(lost.updateGPS(EN(e: 0, n: 0), horizontalAccuracy: 1, timestamp: 0))
++        lost.onSessionReset(userAR: ARPlanar(x: 0, y: 0), timestamp: 50, unknownMotion: .infinity)
++        lost.updateYaw(theta: 0, sigma: 0.001)
++        XCTAssertFalse(lost.isInitialized)
++        XCTAssertTrue(lost.updateGPS(EN(e: 500, n: 0), horizontalAccuracy: 1, timestamp: 51))
++        XCTAssertEqual(lost.alignment.toMap(ARPlanar(x: 0, y: 0)).e, 500, accuracy: 1e-9)
++
++        var unchanged = filter
++        unchanged.onSessionReset(userAR: ARPlanar(x: 0, y: 0), timestamp: 60, unknownMotion: -1)
++        unchanged.onSessionReset(userAR: ARPlanar(x: 0, y: 0), timestamp: .nan)
++        XCTAssertEqual(unchanged.sigmaPos, filter.sigmaPos)
++    }
++
+     func testRepeatedStationaryGPSAndCompassRespectBiasUncertainty() {
+         var gpsFilter = GeoAlignFilter()
+         for step in 0..<21 {
+diff --git a/app/HotspotCore/Tests/HotspotCoreTests/SiteDataTests.swift b/app/HotspotCore/Tests/HotspotCoreTests/SiteDataTests.swift
+index f0ab18f86931bc6431897b8edaf7701197d15429..61a4600fb64aca14c612cb5f858cef35faa2465d 100644
+--- a/app/HotspotCore/Tests/HotspotCoreTests/SiteDataTests.swift
++++ b/app/HotspotCore/Tests/HotspotCoreTests/SiteDataTests.swift
+@@ -33,6 +33,13 @@ final class SiteDataTests: XCTestCase {
+         XCTAssertEqual(try GeoJSONLoader.loadIsolines(Data("{\"type\":\"FeatureCollection\",\"features\":[]}".utf8), frame: frame).count, 0)
+     }
+ 
++    func testNumericFeatureIdentifiersKeepIntegerSpelling() throws {
++        let integral = multiPolygon.replacingOccurrences(of: "\"id\":\"synthetic\"", with: "\"id\":1")
++        XCTAssertEqual(try GeoJSONLoader.loadIsolines(Data(integral.utf8), frame: frame)[0].id, "1")
++        let fractional = multiPolygon.replacingOccurrences(of: "\"id\":\"synthetic\"", with: "\"id\":2.5")
++        XCTAssertEqual(try GeoJSONLoader.loadIsolines(Data(fractional.utf8), frame: frame)[0].id, "2.5")
++    }
++
+     func testMalformedGeoJSONIsRejected() {
+         for json in [
+             "{}",

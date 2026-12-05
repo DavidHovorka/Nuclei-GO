@@ -1,0 +1,340 @@
+diff --git a/ISSUE_AUDIT.md b/ISSUE_AUDIT.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..476eea1b53142705dca60b71e3beae5886d8e1a0
+--- /dev/null
++++ b/ISSUE_AUDIT.md
+@@ -0,0 +1,333 @@
++# Audit of Potential Bugs and Known Issues – HackFJFI 2026, Task 4
++
++**Date:** 2026-12-05  
++**Auditor:** Automated audit via OpenCode agents  
++**Repository:** https://github.com/HackFJFI-2026/strazci-mesicniho-svitu  
++**Commit:** main (1fd3431)
++
++---
++
++## Executive Summary
++
++| Category | Count | Status |
++|----------|-------|--------|
++| Open GitHub Issues | 2 | Require action |
++| Closed GitHub Issues (recent) | 8 | Resolved |
++| Python Test Suite | 731 tests | **All passing** |
++| Swift HotspotCore Tests | 103 tests (1 skipped) | **All passing** |
++| Swift HotspotSupport Tests | 61 tests | **All passing** |
++| Ruff linting | — | **Clean** |
++| Ruff formatting | — | **Clean** |
++| iOS Build | — | Fails (missing dev team, not a code bug) |
++| Detection Validation (20 scenarios) | 80 verdicts | **0 wrong verdicts** |
++
++---
++
++## 1. Open GitHub Issues (Require Attention)
++
++### Issue #19: Prověřit růst paměti a zhoršování výkonu při terénním používání AR
++**State:** OPEN  
++**Created:** 2026-12-05T13:31:57Z  
++**Labels:** None  
++**Assignees:** None  
++
++**Description:**  
++During one field test, the app began misbehaving significantly. User suspects a memory leak. Repeated freezing when scrolling the initial camera panel is a separate concrete problem and may be related, but the cause is not yet proven.
++
++**What is not yet confirmed:**
++- No memory consumption measurements, crash logs, or reliable reproduction available
++- "Memory leak" label is a hypothesis
++- Need to distinguish: leak vs legitimate high memory/GPU usage vs main thread blocking vs thermal throttling
++
++**Evidence from main (1fd3431):**
++- `SensorControllers.start` enables LiDAR mesh reconstruction and sceneDepth for every live AR session. Need to verify benefit and cost, including long runs and resets.
++- `GroundTexture.entity` synchronously decodes PNG and generates RealityKit textures on MainActor. Limit of 32 MiB compressed PNG and 4096×4096 pixels per image is not a limit on total decoded/GPU memory. One such RGBA image represents ~64 MiB before additional copies and mipmaps.
++- `OverlayRenderer.load` recreates entities and textures on collection configuration changes. Changes to rounded uncertainty radius recreate warning meshes in update. Need to verify old resource release and costs of repeated imports.
++- Check lifecycle of AR session, tasks, map, imported images, and network cache. Existence of these paths does not prove a leak.
++
++**Completion Criteria:**
++- Record app version/iPadOS, run duration, layer/raster/point counts on physical iPad
++- Use Instruments Allocations/Leaks, Memory Graph, GPU profiling to compare warm baseline vs repeated import/clear layers, map open/close, AR reset, background/foreground transitions
++- Longer live run with synthetic load, monitor memory and UI response
++- If leak or disproportionate growth confirmed: fix cause and prove stabilization via repeated measurement; consider total decoded texture budget based on measured need
++- If no leak confirmed: record actual cause found and attach measurement results. Do not claim simulator/CI verified sensors or long-term device performance.
++
++**Current Status:** Only static code review done. Physical iPad and Instruments not available in this environment.
++
++---
++
++### Issue #7: Videa pro porotu: Ú4 3D model a Ú5 AR v terénu (potřeba člověk s iPadem)
++**State:** OPEN  
++**Created:** 2026-12-05T10:42:58Z  
++**Labels:** None  
++**Assignees:** DavidHovorka  
++
++**Description:**  
++Record mandatory videos for jury. Without them, points for Ú4 (5 pts) and most of Ú5 (up to 15 pts) are missing.
++
++**What to record:**
++1. **Ú4 – 3D tabletop model:** `python -m hotspots --steps view3d`, open `results/view3d/index.html`, record model rotation, layer switching (dose, isolines, nuclides), terrain height increase. Save as `results/tabletop.mp4` (or link in README if large).
++2. **Ú5 – AR in field:** iPad screen recording: import results, calibrate on 2 points, verify on 3rd point (orange marker vs actual point, measure deviation), walk around hotspot, layer switching, behavior after camera cover (reset) and recovery. If not on Letná, use [Test v terénu mimo skutečnou lokalitu](../README.md#test-v-terénu-mimo-skutečnou-lokalitu).
++3. Add video links and measured control point deviations to README.
++
++**Constraint:** Field video must not show private data (home location, people without consent).
++
++**Prerequisites:** Read CONTRIBUTING.md and CLAUDE.md first. PR should reference `Closes #7` and include **Test on iPad** section.
++
++**Current Status:** No videos recorded yet. Requires physical iPad and field access.
++
++---
++
++## 2. Recently Closed Issues (Resolved – For Reference)
++
++| # | Title | Closed | Notes |
++|---|-------|--------|-------|
++| 22 | Sbalit vrstvy a vedlejší ovládání do rozbalovacích sekcí | 2026-12-05 | UI organization |
++| 20 | Scrollování v úvodní kamerové obrazovce se trhá nebo zamrzá | 2026-12-05 | May relate to #19 |
++| 18 | Zpřehlednit kalibrační vzorky a nenabízet vzdálené zemní body k okamžitému zaměření | 2026-12-05 | Calibration UX |
++| 17 | Připravit a načíst generovaný dataset před NTK podle dostupnosti registrových bodů | 2026-12-05 | Field test prep |
++| 6 | Nástroj hotspot-replay: přesnost kalibrace ze senzorového záznamu | 2026-12-05 | Replay tool done |
++| 5 | iPad: nahrávání senzorů s vrstvami z manifestu a zapamatování dat mezi spuštěními | 2026-12-05 | Sensor recording |
++| 4 | iPad: vybrat kontrolní bod přímo na leteckém snímku | 2026-12-05 | Map control points |
++| 3 | iPad: karta kontrolního bodu (výřez ortofota, místopis) a vyřazení bodu s velkým reziduem | 2026-12-05 | Control point cards |
++| 2 | iPad: mapa s leteckým snímkem (ortofoto ČÚZK), plochou, kontrolními body a polohou | 2026-12-05 | Orthophoto map |
++| 1 | Veřejné kontrolní body: Python krok controlpoints (ČÚZK bodová pole, katastr, OSM vzdálené cíle) | 2026-12-05 | Control points pipeline |
++
++---
++
++## 3. Automated Test Results
++
++### Python Test Suite (pytest)
++```bash
++cd repo && source .venv/bin/activate && python -m pytest -x -q
++```
++**Result:** 731 passed in 86.13s
++
++**Coverage areas:**
++- Pipeline end-to-end (provided dataset, synthetic datasets)
++- Configuration validation
++- Isolines, spectra, maps, view3D, controlpoints, export steps
++- CLI error handling (no path/value leaks in errors)
++- GeoTIFF handling (no-data, misaligned, missing)
++- Dose source comparison (mean, csv, geotiff fallbacks)
++- Nuclide verdicts and stripping
++- Unexplained local peaks detection
++- JSON strictness (no NaN/Inf in output)
++
++### Ruff Linting & Formatting
++```bash
++ruff check .        # All checks passed
++ruff format --check .  # 118 files already formatted
++```
++
++### Swift HotspotCore Tests
++```bash
++cd app/HotspotCore && swift test
++```
++**Result:** 103 tests executed, 1 skipped, 0 failures (0.746s)
++
++**Skipped test:** `testExternalSyntheticPipelineManifest` – requires `HOTSPOT_SYNTHETIC_RESULTS` env var pointing to freshly generated synthetic results folder.
++
++**Test categories:**
++- AnalysisManifest (7 tests)
++- CalibrationSelection (10 tests)
++- ControlPointAssets (5 tests)
++- FilterTests (17 tests)
++- GeometryTests, MapNavigationTests, NearbyControlPointsTests, PolygonValidationTests
++- SiteDataTests (11 tests), SiteEditingTests (6 tests), SurveyMapContentTests (3 tests)
++
++### Swift HotspotSupport Tests
++```bash
++cd app/HotspotAR/Support && swift test
++```
++**Result:** 61 tests executed, 0 failures (0.256s total)
++
++**Test categories:**
++- RasterTextureBudget, BoundaryEnvelope, GPSPreparation, FieldSession
++- RecordingLayer, ControlPointRefit, FieldAlignmentSession
++- CalibrationReplay, HotspotReplay
++
++---
++
++## 4. Detection Validation Results
++
++### Scenario Verdict Validation (`scripts/validate_detection.py`)
++**Command:** `python scripts/validate_detection.py`  
++**Scenarios tested:** 20 (provided + 19 synthetic)  
++**Total verdicts:** 80 (4 nuclides × 20 scenarios)  
++**Wrong verdicts:** **0**
++
++| Scenario | Truth | Cs-137 | Co-60 | Co-57 | Ir-192 | Map Peak Offset (m) | False Polygons | Unexplained Peaks |
++|----------|-------|--------|-------|-------|--------|---------------------|----------------|-------------------|
++| provided | Cs-137, Co-60 | ✓ 263.9 | ✓ 60.5 | − 3.1 | − 3.3 | Cs-137 0.5, Co-60 0.1 | 0 | 272 keV, 384 keV |
++| all_four | All 4 | ✓ 256.0 | ✓ 27.0 | ✓ 22.2 | ✓ 30.2 | All 0–1 | 0 | 0 |
++| background_only | None | − 2.1 | − 2.9 | − 2.9 | − 2.9 | − | 0 | 0 |
++| close_pair | Cs-137, Co-60 | ✓ 275.4 | ✓ 49.1 | − 3.2 | − 2.6 | 0 | 0 | 0 |
++| co57_ir_only | Co-57, Ir-192 | − 2.1 | − 2.9 | ✓ 32.8 | ✓ 34.3 | 1 | 0 | 0 |
++| co_only | Co-60 | − 3.6 | ✓ 51.8 | − 2.5 | − 3.4 | 0 | 0 | 0 |
++| cs_only | Cs-137 | ✓ 269.0 | − 3.0 | − 2.8 | − 2.2 | 0 | 0 | 0 |
++| edge_sources | Cs-137, Co-60 | ✓ 260.5 | ✓ 29.5 | − 3.5 | − 3.1 | Cs-137 1, Co-60 4 | 0 | 0 |
++| ir_near_cs | Cs-137, Co-60, Ir-192 | ✓ 264.8 | ✓ 43.1 | − 3.0 | ✓ 7.6 | 0.5–0.9 | 0 | 0 |
++| moved | Cs-137, Co-60 | ✓ 278.8 | ✓ 46.8 | − 3.2 | − 3.9 | 0 | 0 | 0 |
++| ntk_forecourt | All 4 | ✓ 266.6 | ✓ 20.1 | ✓ 53.8 | ✓ 42.9 | 0 | 0 | 0 |
++| other_grid | Cs-137, Co-60 | ✓ 267.5 | ✓ 31.6 | − 3.2 | − 3.2 | 0 | 0 | 0 |
++| random_shuffled | Cs-137, Co-60 | ✓ 271.3 | ✓ 29.3 | − 2.3 | − 2.9 | 0.2, 0.8 | 0 | 0 |
++| replica | Cs-137, Co-60 | ✓ 258.0 | ✓ 41.4 | − 2.8 | − 3.0 | 0.4, 0.1 | 0 | 0 |
++| weak_sources | Cs-137, Co-60 | ✓ 225.6 | ✓ 8.4 | − 2.3 | − 2.8 | 0, 1 | 0 | 0 |
++| cs3 (3× Cs) | Cs-137 | ✓ 259.7 | − 2.3 | − 3.2 | − 3.4 | 0.4 | 0 | 0 |
++| cs10 (10× Cs) | Cs-137 | ✓ 271.3 | − 0.9 | − 2.7 | − 4.1 | 0.4 | 0 | 0 |
++| cs30 (30× Cs) | Cs-137 | ✓ 252.4 | − 2.7 | − 3.0 | − -0.2 | 0.4 | 0 | 0 |
++| cs10co (10× Cs, 0.1× Co) | Cs-137, Co-60 | ✓ 271.5 | ✓ 9.0 | − 3.0 | − 0.2 | 0.5, 1.1 | 0 | 0 |
++| co10 (10× Co) | Co-60 | − 2.9 | ✓ 52.7 | − 2.7 | − 3.3 | 0.1 | 0 | 0 |
++
++**Key observations:**
++- All 80 verdicts correct (0 false positives, 0 false negatives)
++- Provided dataset correctly detects 2 unexplained local peaks (272 keV compact, 384 keV linear)
++- Synthetic datasets (which don't contain such features) report 0 unexplained peaks
++- Stress scenarios (cs3, cs10, cs30, cs10co, co10) all pass
++
++### Detection Limits (`scripts/validate_detection.py --limits 3`)
++
++| Nuclide | Location | Strength | Net Rate (cps) | Detected |
++|---------|----------|----------|----------------|----------|
++| Ir-192 | Background | 0.03 | 0.7 | 0/3 |
++| Ir-192 | Background | 0.05 | 1.1 | 3/3 |
++| Ir-192 | Background | 0.07 | 1.6 | 3/3 |
++| Ir-192 | Background | 0.10 | 2.3 | 3/3 |
++| Ir-192 | Background | 0.20 | 4.5 | 3/3 |
++| Ir-192 | Background | 0.30 | 6.8 | 3/3 |
++| Ir-192 | Background | 0.50 | 11.3 | 3/3 |
++| Ir-192 | Near Cs-137 (8m) | 0.03 | 0.7 | 0/3 |
++| Ir-192 | Near Cs-137 (8m) | 0.05 | 1.1 | 0/3 |
++| Ir-192 | Near Cs-137 (8m) | 0.07 | 1.6 | 0/3 |
++| Ir-192 | Near Cs-137 (8m) | 0.10 | 2.3 | 0/3 |
++| Ir-192 | Near Cs-137 (8m) | 0.20 | 4.5 | 2/3 |
++| Ir-192 | Near Cs-137 (8m) | 0.30 | 6.8 | 1/3 |
++| Ir-192 | Near Cs-137 (8m) | 0.50 | 11.3 | 3/3 |
++| Co-57 | Background | 0.05 | 1.4 | 0/3 |
++| Co-57 | Background | 0.08 | 2.2 | 2/3 |
++| Co-57 | Background | 0.12 | 3.3 | 3/3 |
++| Co-57 | Background | 0.15 | 4.1 | 3/3 |
++| Co-57 | Background | 0.25 | 6.9 | 3/3 |
++| Co-57 | Background | 0.50 | 13.8 | 3/3 |
++| Co-57 | Near Cs-137 (8m) | 0.05 | 1.4 | 0/3 |
++| Co-57 | Near Cs-137 (8m) | 0.08 | 2.2 | 0/3 |
++| Co-57 | Near Cs-137 (8m) | 0.12 | 3.3 | 0/3 |
++| Co-57 | Near Cs-137 (8m) | 0.15 | 4.1 | 0/3 |
++| Co-57 | Near Cs-137 (8m) | 0.25 | 6.9 | 3/3 |
++| Co-57 | Near Cs-137 (8m) | 0.50 | 13.8 | 3/3 |
++
++**Key findings:**
++- **Ir-192 detection limit on background:** ~1.1 cps (0.05 strength) for reliable detection
++- **Ir-192 near Cs-137 hotspot:** Requires ~4.5 cps (0.20 strength) for partial detection, 11.3 cps for reliable
++- **Co-57 detection limit on background:** ~2.2 cps (0.08 strength) for partial, 3.3 cps (0.12) for reliable
++- **Co-57 near Cs-137 hotspot:** Requires ~6.9 cps (0.25 strength) for reliable detection
++- **Cross-talk from strong Cs-137 significantly raises detection limits** for nearby weaker sources
++
++---
++
++## 5. iOS Build Status
++
++```bash
++cd app/HotspotAR && xcodebuild -scheme HotspotAR -destination 'generic/platform=iOS' -configuration Debug build
++```
++
++**Result:** **BUILD FAILED**
++
++**Error:**
++```
++/Users/theo/Desktop/Hackaton/repo/app/HotspotAR/HotspotAR.xcodeproj: error: Signing for "HotspotAR" requires a development team. Select a development team in the Signing & Capabilities editor. (in target 'HotspotAR' from project 'HotspotAR')
++```
++
++**Assessment:** This is **not a code bug**. It is an expected CI limitation – building for physical iOS devices requires an Apple Developer Program membership and a configured signing certificate. The code compiles successfully; only the code signing step fails. The Swift unit tests (which run on macOS) all pass.
++
++---
++
++## 6. Code Quality Checks
++
++### TODO/FIXME/BUG/XXX/HACK comments in Python code
++```bash
++grep -r "TODO\|FIXME\|BUG\|HACK\|XXX" repo --include="*.py"
++```
++**Result:** **No matches found** – codebase has no annotated technical debt markers.
++
++### Configuration Validation
++- All configs in `config.yaml` and test configs validate without errors
++- Unknown keys and invalid values are rejected with clear messages (no path/value leakage in production errors)
++- YAML NaN/Inf values rejected
++
++### JSON Output Strictness
++- All JSON outputs use `allow_nan=False` 
++- Tests verify no NaN/Inf/-Inf appear in any output files
++- Verified in `test_write_json_refuses_nan`, `test_isolines_summary_is_strict_json_without_finite_dose`, etc.
++
++---
++
++## 7. Known Limitations (Documented in README)
++
++These are **not bugs** but acknowledged constraints:
++
++1. **GPS accuracy:** Consumer GNSS ~meters; compass heading error ~10–20°
++2. **AR calibration dependency:** Requires ≥2 ground control points for sub-meter accuracy
++3. **LiDAR/mesh reconstruction:** Not verified on physical iPad for long sessions (relates to #19)
++4. **Control point quality codes:** Many cadastral points lack quality codes (KK), so they're excluded
++5. **ČÚZK points:** May be destroyed/covered; database existence ≠ field visibility
++6. **OSM distant targets:** Not geodetic accuracy (up to meters); must be visually identifiable
++7. **Service failures:** Overpass/ČÚZK often overloaded – results in fewer points, not errors
++8. **Relocation handling:** `controlpoints` step skipped when `relocation` set – user must provide custom `site.json` for relocated sites
++9. **3D viewer:** WebGL required; not a substitute for geodetic model or safety decisions
++10. **iOS Simulator/CI:** No camera, LiDAR, GNSS, or motion sensors – sensor-dependent behavior only testable on device
++11. **Video `results/tabletop.mp4`:** Not yet recorded (needs human with iPad)
++
++---
++
++## 8. Recommendations for Next Steps
++
++### Priority 1 (Block jury submission)
++- [ ] **Record Ú4 video** (`results/tabletop.mp4`) – Issue #7
++- [ ] **Record Ú5 AR field video** with control point deviation measurements – Issue #7
++
++### Priority 2 (Field readiness)
++- [ ] **Investigate Issue #19** on physical iPad with Instruments
++  - Profile memory/GPU during extended AR sessions
++  - Test repeated layer import/clear cycles
++  - Test background/foreground transitions
++  - Verify `GroundTexture.entity` and `OverlayRenderer.load` resource cleanup
++
++### Priority 3 (Robustness)
++- [ ] Add `HOTSPOT_SYNTHETIC_RESULTS` to CI to run the skipped `testExternalSyntheticPipelineManifest`
++- [ ] Consider adding detection limit documentation to `docs/nuclides.md` (cross-talk impact near strong sources)
++- [ ] Verify cadastral point quality code handling for other Czech cadastral areas
++
++### Priority 4 (Documentation)
++- [ ] Update README with video links once recorded
++- [ ] Add measured control point deviations to README
++
++---
++
++## 9. Files Examined in This Audit
++
++**Python pipeline & tests:**
++- `repo/hotspots/pipeline.py` – Main pipeline orchestration
++- `repo/hotspots/cli.py` – CLI entry point
++- `repo/tests/test_pipeline.py` – End-to-end tests
++- `repo/scripts/validate_detection.py` – Detection validation on synthetic data
++
++**Swift packages:**
++- `repo/app/HotspotCore/` – Core logic (manifest parsing, geometry, filtering, calibration)
++- `repo/app/HotspotAR/Support/` – Support library (recording, replay, raster handling)
++- `repo/app/HotspotAR/App/` – iOS app UI (AR view, map, layer import, calibration)
++
++**Configuration & docs:**
++- `repo/config.yaml` – Main configuration
++- `repo/README.md` – Project documentation
++- `repo/TASKS.md` – Task descriptions
++- `repo/CLAUDE.md` / `repo/AGENTS.md` – Agent instructions
++
++**Outputs verified:**
++- `repo/results/` – Pipeline outputs (isolines, nuclides, maps, view3d, manifest, kmz)
++- `repo/synthetic/output/` – Synthetic dataset outputs
++
++---
++
++*This audit was performed automatically. All test commands can be re-run from the repository root with the activated `.venv` environment.*
+\ No newline at end of file

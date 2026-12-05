@@ -1,0 +1,1784 @@
+diff --git a/README.md b/README.md
+index ad57367f1535ded7ea4fa8ba2b27081752e90aa5..187ea4f8a18d9c2f3efe96f789170ebe32e1e019 100644
+--- a/README.md
++++ b/README.md
+@@ -83,6 +83,8 @@ Krok `spectra` vyhodnocuje všechny kandidátní radionuklidy automaticky (`pres
+ | Co-57 | nepřítomen | 3,4 | 3,4 | 4,0 |
+ | Ir-192 | nepřítomen | 3,0 | 4,1 | 3,0 |
+ 
++Linie Co-60 (1173 a 1332 keV) jsou v **sumárním spektru** všech bodů pod hranicí `5 σ` (z ≈ 2,2 a 2,0), protože signál se ztrácí v součtu přes celou plochu. Verdikt „přítomen“ proto vychází z **lokálního rozdílového spektra** (okolí kandidáta minus chladné body), kde fit dosahuje 67,9 σ.
++
+ **Pozorovaná anomálie v poskytnutých datech:** centrální maximum příkonu dávky (49,6 µSv/h v bodě E = 458178, N = 5549534) je téměř bodové (ve 3 m klesá na 8,6 µSv/h), zatímco celková četnost impulzů spektrometru se v okolí téměř nemění (712 vs. 703 cps) a signál Co-60 je prostorově široký (11,2 cps ve středu vs. 8,4 cps ve 3 m). Podrobnosti jsou v [`results/nuclides.md`](results/nuclides.md).
+ 
+ ![Sumární spektrum všech měřicích bodů](results/summary_spectrum.png)
+@@ -134,10 +136,15 @@ Testy generují data jen do dočasných adresářů a poskytnutý dataset neměn
+ | --- | --- |
+ | `README.md` | Tato dokumentace projektu |
+ | `config.yaml` | Výchozí konfigurace analytické pipeline pro poskytnutý dataset |
+-| `hotspots/` | Analytická pipeline v Pythonu (úrovně 0–3, export KMZ a manifestu) |
++| `hotspots/` | Analytická pipeline v Pythonu (úrovně 0–3, export KMZ a manifestu); po modulech viz [Jak kód funguje](#jak-kód-funguje) |
++| `hotspots/text/nuclides_cs.yaml` | České texty generovaného reportu `results/nuclides.md` (šablony se zástupnými poli) |
+ | `results/` | Vygenerované výsledky pro poskytnutý dataset (`rough.png`, izolinie, spektra, mapy, KMZ, `manifest.json`) |
+ | `synthgen/`, `synthetic/` | Generátor syntetických testovacích datasetů a scénáře |
+ | `tests/` | Automatické testy pipeline a generátoru (`pytest`) |
++| `scripts/` | Pomocné diagnostické skripty mimo pipeline (`open_questions_report.py`) |
++| `.github/workflows/` | GitHub Actions: `tests.yml` (ruff + pytest při každém push a PR) a `instruction-consistency.yml` (kontrola shody `AGENTS.md` a `CLAUDE.md`) |
++| `pyproject.toml` | Metadata balíčku a nastavení nástrojů (ruff, pytest) |
++| `requirements.txt`, `requirements-dev.txt` | Zafixované závislosti pro běh pipeline a navíc pro vývoj a testy (pytest, ruff, matplotlib pro obrázky generátoru) |
+ | `docs/` | Průzkum datasetu, dokumentace oken, detekce radionuklidů, generátoru a [rešerše orientace iPadu](docs/research/README.md) |
+ | `TASKS.md`, `INFO.md` | Shrnutí úloh a informace o akci |
+ | `assignments/` | Zadání úloh od organizátorů, u úlohy 4 i dataset (`assignments/4/Dataset.zip`) |
+@@ -145,6 +152,55 @@ Testy generují data jen do dočasných adresářů a poskytnutý dataset neměn
+ | `AGENTS.md`, `CLAUDE.md` | Pokyny pro AI agenty (oba soubory musí být shodné) |
+ | `LICENSE` | Licence MIT (kód); pro odvozené výsledky a dokumentaci platí CC BY-SA 4.0 ([`results/LICENSE`](results/LICENSE), [`docs/LICENSE`](docs/LICENSE)) |
+ 
++## Jak kód funguje
++
++Příkaz `python -m hotspots --config config.yaml` spustí `hotspots/__main__.py` → `cli.py`, který načte konfiguraci a zavolá `pipeline.run()`. Pipeline postupně spouští kroky registrované v `pipeline.STEPS`; volbou `--steps` lze spustit jen některé. Kroky si data předávají jen přes objekt `Context`, který mřížku, rastr, dávku, čisté četnosti a verdikty načítá nebo počítá líně a ukládá do mezipaměti, takže každý krok čte jen to, co potřebuje.
++
++### Moduly balíčku `hotspots/`
++
++| Soubor | Účel |
++| --- | --- |
++| `__main__.py` | Vstupní bod `python -m hotspots`, jen volá `cli.main()` |
++| `cli.py` | Argumenty příkazové řádky (`--config`, `--steps`), srozumitelné chybové hlášky a návratové kódy |
++| `config.py` | Načtení a validace `config.yaml` do dataclass; neznámé klíče jsou chyba, aby překlep nikdy tiše nepoužil výchozí hodnotu |
++| `dataset.py` | Čtení CSV se spektry a GeoTIFF s dávkou; mřížku vždy rekonstruuje ze souřadnic (velikost, krok, počátek), chybějící body označí jako NaN |
++| `pipeline.py` | `Context` se sdílenými daty a kroky `overview`, `isolines`, `spectra`, `maps`, `export` |
++| `geo.py` | Převod souřadnic přes pyproj (EPSG:3045 → WGS 84, vždy pořadí východ/sever) a zápis GeoJSON/JSON |
++| `raster.py` | Zápis jednopásmových GeoTIFF (sever nahoře, `float32`, středy pixelů přesně na bodech mřížky) |
++| `smoothing.py` | Gaussovské vyhlazení s chybějícími body (normalizovaná konvoluce, zvláštní σ pro každou osu) |
++| `isolines.py` | Úroveň 1: vyplněné polygony izolinií dávky (contourpy) do GeoJSON a obrázek |
++| `spectra.py` | Energetická osa kanálů a čisté četnosti v oknech radionuklidů s lineárně interpolovaným kontinuem z postranních pásem |
++| `peakfit.py` | Fit fotopíků metodou nejmenších čtverců: gaussovské skupiny linií na hladkém kontinuu (blízké linie Ir-192 a Co-57 jako jeden pík) |
++| `verdicts.py` | Verdikty přítomen/nepřítomen: mapa nadbytku četností, výběr kandidátních míst, rozdílové spektrum a jeho fit, kombinované skóre `5 σ` |
++| `nuclide_report.py` | Výstupy úrovně 2: sumární spektra, identifikace píků, obrázky fitů, detekce anomálie dávky, `nuclides.md` a `nuclides.json` |
++| `maps.py` | Úroveň 3: mapy čistých četností pro každý nuklid, vyhlazení, odečet pozadí (half-sample mode), úrovně obrysů a filtrace šumových ostrůvků |
++| `colors.py` | Stupňovité barevné škály s explicitními RGBA intervaly a průhledné PNG překryvy (stejné intervaly jdou do manifestu pro iPad) |
++| `overview.py` | Úroveň 0: `rough.png`, rastr dávky nad podkladovou mapou (contextily) v CRS průzkumu |
++| `export.py` | `manifest.json` (kontrakt pro prohlížeč: vrstvy, rohy ve WGS 84, škály, verdikty, `relocation`) a `results.kmz` pro Google Earth |
++| `text/nuclides_cs.yaml` | České texty reportu `nuclides.md`; kód doplňuje jen čísla do zástupných polí |
++
++### Pořadí volání v `pipeline.py`
++
++1. **`overview`**: `Context.grid` (`dataset.load_survey`) a `Context.dose` → `overview.plot_overview` → `rough.png`.
++2. **`isolines`**: `smoothing.smooth` (volitelné, výchozí vypnuto) → `isolines.compute_isolines` → `isolines_geojson` a `plot_isolines` → `isolines_total.geojson`, `.png`, souhrn.
++3. **`spectra`**: `spectra.nuclide_net_rate` pro každý nuklid → `verdicts.compute_verdicts` (uvnitř `peakfit.fit_group`) → `verdicts.spectral_reference` → `nuclide_report.summary_spectra`, `identify_peaks`, `dose_anomaly` → `render_summary`, `render_hot_cold`, `render_fits` → `nuclides.json` a `nuclides.md`.
++4. **`maps`**: `maps.compute_nuclide_map` → `raster.write_geotiff`, `maps.nuclide_geojson`, `colors.write_overlay_png` → `maps/<nuklid>_cps.{tif,geojson,png}` a `maps/nuclide_maps.png`.
++5. **`export`** (vždy poslední): `raster.write_geotiff` a `colors.write_overlay_png` pro dávku → `export.dose_layers` a `nuclide_layers` → `export.write_kmz` → `export.build_manifest` → `manifest.json`. Pokud předchozí kroky v tomto běhu neproběhly, `export` si izolinie a mapy dopočítá sám.
++
++### Generátor `synthgen/` a skripty
++
++| Soubor | Účel |
++| --- | --- |
++| `synthgen/cli.py`, `__main__.py` | Příkazy `python -m synthgen {learn,make,validate}` |
++| `synthgen/dataset.py` | Čtení datasetu ve formátu úlohy 4 (ZIP, adresář nebo CSV) |
++| `synthgen/model.py` | Empirická radiální jádra (průměrné spektrum a dávka podle vzdálenosti od zdroje) naučená z referenčního datasetu |
++| `synthgen/scene.py` | Popis scény v JSON: umístění mřížky, zdroje, semínko šumu |
++| `synthgen/generation.py` | Zápis syntetického datasetu (CSV, GeoTIFF, `truth/`) pro danou scénu |
++| `synthgen/geotiff.py` | Minimální čtení a zápis jednopásmových GeoTIFF |
++| `synthgen/errors.py` | Typ chyby pro neplatný vstup a kontrola názvů nuklidů |
++| `synthgen/figures.py`, `_figures.py` | Srovnávací obrázky poskytnutých a syntetických dat do `docs/img` |
++| `scripts/open_questions_report.py` | Diagnostický HTML report otevřených otázek k datasetu (není součástí pipeline) |
++
+ ## Rozsah a výstupy
+ 
+ Zadání odděluje analýzu od vizualizace pomocí zdokumentovaných souborů. Nativní aplikace pro iPad je povolena; webová aplikace je jedním z příkladů upřednostňovaného přístupu, který kromě vlastního řešení týmu nevyžaduje žádný další software.
+@@ -155,8 +211,8 @@ Zadání odděluje analýzu od vizualizace pomocí zdokumentovaných souborů. N
+ | 1 | Vygenerovat polygony izolinií dávkového příkonu, zpočátku na 1, 10 a 100 µSv/h | `results/isolines_total.geojson` s vlastností `level_uSv_h` | 10 |
+ | 2 | Sečíst spektra, identifikovat fotopíky a vydat verdikty přítomen/nepřítomen pro kandidátní radionuklidy | `results/summary_spectrum.png` a `results/nuclides.md` | 10 |
+ | 3 | Zmapovat čisté četnosti ve fotopících pro každý identifikovaný radionuklid, nejlépe s odečtem kontinua | `results/maps/<nuclide>_cps.geojson` | 15 |
+-| 4 | Ukázat výsledky ve 3D nad terénem a ortofotem, případně i jako miniaturu na stole | `results/tabletop.mp4` | 5 |
+-| 5 | Ukázat rastr dávky, izolinie a vrstvy jednotlivých radionuklidů venku v AR, s umístěním a orientací svázanými s GPS a kompasem | Video z procházky, na které odkazuje `demo/` | 25 |
++| 4 | Ukázat výsledky ve 3D nad terénem a ortofotem, případně i jako miniaturu na stole | `results/tabletop.mp4` *(plánováno, zatím neexistuje)* | 5 |
++| 5 | Ukázat rastr dávky, izolinie a vrstvy jednotlivých radionuklidů venku v AR, s umístěním a orientací svázanými s GPS a kompasem | Video z procházky, na které odkazuje `demo/` *(plánováno, zatím neexistuje)* | 25 |
+ 
+ Zbývajících **30 bodů** je za open source (5), dokumentaci (10) a opakovatelnost spuštění (15). Úrovně 1 a 3 přijímají i KMZ nebo GeoTIFF podle zadání. Zdokumentujte úrovně izolinií, kterých data nedosahují, a zdůvodněte případné jiné úrovně nebo vyhlazení.
+ 
+@@ -174,7 +230,9 @@ Archiv obsahuje `Complete_dose_map.tif`, `Hackathon_data.csv` a `readme.txt` s p
+ - Každé spektrum odpovídá **180 sekundám** měření. Kanál `k` pokrývá `3k` až `3k + 3` keV se středem `3k + 1.5` keV.
+ - Data zahrnují přírodní pozadí. Jsou simulovaná; k demonstraci není potřeba žádný detektor záření ani radioaktivní zdroj.
+ 
+-## Plánovaná architektura
++## Architektura
++
++Analytická část (horní polovina schématu) je hotová; import do aplikace pro iPad a 3D/AR zobrazení jsou zatím plánované.
+ 
+ ```text
+ Poskytnutý dataset + konfigurace
+@@ -191,19 +249,19 @@ Poskytnutý dataset + konfigurace
+ 
+ ### Analytická pipeline
+ 
+-Analytická pipeline v Pythonu používá zafixované verze knihoven NumPy, pandas, SciPy, tifffile, contourpy, pyproj, Matplotlib, contextily, Pillow a PyYAML (`requirements.txt`). Metody může vysvětlovat notebook, ale celá analýza se spouští jedním zdokumentovaným příkazem bez interaktivních úprav.
++Analytická pipeline v Pythonu používá zafixované verze knihoven NumPy, pandas, SciPy, tifffile, contourpy, pyproj, Matplotlib, contextily, Pillow a PyYAML (`requirements.txt`). Celá analýza se spouští jedním zdokumentovaným příkazem (`python -m hotspots --config config.yaml`) bez interaktivních úprav.
+ 
+-Pipeline ověří vstupy, zrekonstruuje prostorovou mřížku, vygeneruje izolinie dávky, sečte spektra, spočítá čisté četnosti pro jednotlivé radionuklidy a exportuje požadované výsledky. Všechna rozhodnutí specifická pro dataset budou v konfiguraci.
++Pipeline ověří vstupy, zrekonstruuje prostorovou mřížku, vygeneruje izolinie dávky, sečte spektra, spočítá čisté četnosti pro jednotlivé radionuklidy a exportuje požadované výsledky. Všechna rozhodnutí specifická pro dataset jsou v konfiguraci (`config.yaml`). Podrobně po modulech viz [Jak kód funguje](#jak-kód-funguje).
+ 
+ ### Výstupní soubory a kontrakt pro import
+ 
+-Kontrakt souborů je potřeba definovat dřív, než se analýza a vizualizace začnou vyvíjet nezávisle:
++Kontrakt souborů odděluje analýzu od vizualizace, aby se obě části mohly vyvíjet nezávisle:
+ 
+ - Standardní výstupy GeoJSON/GeoTIFF zůstávají vědeckými výstupy.
+ - Verzovaný manifest (`results/manifest.json`) popisuje cesty k vrstvám a dokumentům, jednotky, souřadnicové systémy (CRS), geografický rozsah a rohy rastrů ve WGS 84, parametry mřížky, barevné škály RGBA, verdikty radionuklidů a případný přesun `relocation`. Energetická okna a podrobné výsledky detekce jsou uložené v `results/nuclides.json`.
+-- Exportovaná složka nebo ZIP bude obsahovat manifest a odkazované soubory. Aplikace je načte za běhu, místo aby měla jeden dataset zabudovaný ve své binárce.
+-- Ke standardním výstupům mohou být přiloženy soubory specifické pro prohlížeč, ale musí z nich jít reprodukovatelně vygenerovat.
+-- Analytické výsledky ponecháme v **původních souřadnicích**. Případný přesun pro demonstraci uložíme zvlášť v konfiguraci a použijeme ho jen při zobrazení.
++- Složka `results/` obsahuje manifest a všechny odkazované soubory. Plánovaná aplikace je načte za běhu, místo aby měla jeden dataset zabudovaný ve své binárce.
++- Soubory specifické pro prohlížeč (PNG překryvy, KMZ) se generují reprodukovatelně ze stejných dat jako standardní výstupy.
++- Analytické výsledky zůstávají v **původních souřadnicích**. Případný přesun pro demonstraci je uložen zvlášť (`relocation` v konfiguraci a manifestu) a použije se jen při zobrazení.
+ 
+ ### Nativní prohlížeč pro iPad
+ 
+@@ -368,7 +426,9 @@ Jde o referenční nástroje a možnosti, ne o nainstalované závislosti ani po
+ Zadání vyžaduje veřejný repozitář s úplným README, konfigurací, zafixovanými závislostmi nebo reprodukovatelným prostředím, výsledky analýzy a odkazy na demonstrace. Velká videa by měla být hostovaná jinde a odkázaná z repozitáře. Termíny a pokyny k odevzdání najdete v [INFO.md](INFO.md).
+ 
+ - Kód projektu je zveřejněn pod licencí MIT; viz [LICENSE](LICENSE).
+-- Poskytnutá data a zadání úlohy 4 HackFJFI 2026 (autoři: Václav Štěpán, Martin Kaschner, FJFI ČVUT) jsou zveřejněna pod licencí [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). Toto README, odvozená projektová dokumentace ([docs/LICENSE](docs/LICENSE)) i vygenerované výsledky ([results/LICENSE](results/LICENSE)) jsou zveřejněny pod licencí [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
++- Poskytnutá data a zadání úlohy 4 HackFJFI 2026 (autoři: Václav Štěpán, Martin Kaschner, FJFI ČVUT) jsou zveřejněna pod licencí [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
++- **Kód** (`hotspots/`, `synthgen/`, `scripts/`, `tests/`) je pod licencí MIT podle kořenového [LICENSE](LICENSE).
++- **Vygenerované výsledky** (`results/`, [results/LICENSE](results/LICENSE)) a **dokumentace** v `docs/` ([docs/LICENSE](docs/LICENSE)) včetně tohoto README jsou pod licencí [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/), protože jsou odvozené z dat a zadání úlohy. Výjimkou je `docs/research/`: rešerše orientace iPadu je vlastní prací týmu, z dat úlohy odvozená není.
+ - [AI_USE.md](AI_USE.md) průběžně zaznamenává použité nástroje AI a jejich podíl na projektu (přepis a překlad zadání i dokumentace do češtiny, rešerši orientace iPadu v terénu a dokončení analytické pipeline). Před odevzdáním ho ještě doplníme a ověříme tak, aby odpovídal konečné podobě projektu podle zadání.
+ - Tajné údaje, podpisové materiály pro zařízení, logy s přesnou polohou zařízení a velké generované vývojové soubory do správy verzí nepatří. Požadované výstupy k odevzdání ponecháme a zachováme upozornění třetích stran.
+ 
+diff --git a/hotspots/colors.py b/hotspots/colors.py
+index e92a94ffeb5dcd59be87716d9801d0c893f7c604..6befde06a86a836e301204508a06331c77ea45d0 100644
+--- a/hotspots/colors.py
++++ b/hotspots/colors.py
+@@ -64,13 +64,20 @@ class ColorScale:
+ 
+         Plot ``np.where(np.isfinite(v), scale.index(v), np.nan)``; every bin gets the same width on a colourbar,
+         whose inner edges ``1 .. n - 1`` are labelled with :attr:`breaks`.
++
++        The colours honour each bin's alpha, so a legend matches the overlay pixels. ``opaque=True`` (default)
++        pre-composites every bin over white: the colour an overlay pixel shows on a white background (a nearly
++        transparent bin is a pale tint, a fully transparent one is white), drawn opaque so a colourbar looks
++        the same on any figure background. ``opaque=False`` keeps the raw RGBA alpha instead.
+         """
+-        colors = [
+-            (*(c / 255 for c in b.rgba[:3]), (1.0 if opaque else b.rgba[3] / 255))
+-            if b.rgba[3] > 0
+-            else (1.0, 1.0, 1.0, 1.0 if opaque else 0.0)  # transparent bins show as white on a colourbar
+-            for b in self.bins
+-        ]
++        colors = []
++        for b in self.bins:
++            r, g, bl = (c / 255 for c in b.rgba[:3])
++            a = b.rgba[3] / 255
++            if opaque:
++                colors.append((a * r + 1 - a, a * g + 1 - a, a * bl + 1 - a, 1.0))
++            else:
++                colors.append((r, g, bl, a))
+         cmap = ListedColormap(colors).with_extremes(bad=(0, 0, 0, 0))
+         return cmap, BoundaryNorm(np.arange(len(self.bins) + 1) - 0.5, len(self.bins))
+ 
+diff --git a/hotspots/config.py b/hotspots/config.py
+index 45080373e56fbb8fc493a43c86f24e4260f8bcbc..ecb314866666a39b985b5f4c2166296dee237ada 100644
+--- a/hotspots/config.py
++++ b/hotspots/config.py
+@@ -262,6 +262,13 @@ def _crs(value: Any) -> str:
+         raise ConfigError("'input.crs' must be a projected system with coordinates in metres")
+     if not crs.axis_info or not all(a.unit_conversion_factor == 1.0 for a in crs.axis_info):
+         raise ConfigError("'input.crs' must use coordinates in metres")
++    # The grid code reads x as easting (growing east) and y as northing (growing north). Axis order does not
++    # matter (coordinates are always taken x/y), but a south- or west-pointing axis (e.g. EPSG:5513/2065,
++    # S-JTSK Krovak) would mirror every raster.
++    if sorted(a.direction.lower() for a in crs.axis_info) != ["east", "north"]:
++        raise ConfigError(
++            "'input.crs' must have axes pointing east and north (for S-JTSK use EPSG:5514 instead of 5513/2065)"
++        )
+     return name
+ 
+ 
+diff --git a/hotspots/dataset.py b/hotspots/dataset.py
+index 0f453cd53b7a72e29a756d48c470e5f560fd3658..c458e759ad35d78d497915cc834c318e6dfb50d3 100644
+--- a/hotspots/dataset.py
++++ b/hotspots/dataset.py
+@@ -5,7 +5,9 @@ with a different size, step, origin or row order works without code changes. Row
+ southernmost row and column 0 the westernmost column.
+ 
+ Missing measurements are allowed: grid nodes without a CSV row are marked invalid (see :class:`SurveyGrid`), and
+-whole grid lines may be missing as long as the remaining lines are whole multiples of the step apart.
++whole grid lines may be missing as long as the remaining lines are whole multiples of the step apart. A row with
++an empty or non-finite cell is treated like a missing row (see :func:`grid_from_frame`), and coordinates a few
++millimetres off the grid are snapped to the nearest grid line (see :func:`coord_tolerance`).
+ """
+ 
+ from __future__ import annotations
+@@ -29,7 +31,9 @@ import tifffile
+ from .config import InputConfig
+ 
+ SV_TO_USV = 1e6
+-COORD_TOLERANCE_M = 1e-3  # coordinates closer than this are the same grid line
++COORD_TOLERANCE_M = 0.05  # absolute cap: coordinates closer than this may be snapped to the same grid line
++COORD_TOLERANCE_STEP_FRACTION = 0.1  # ... but never more than this fraction of the grid step
++COORD_TOLERANCE_MIN_M = 1e-3  # floor, used when the step cannot be estimated
+ REQUIRED_COLUMNS = ("X", "Y", "Z", "H10")
+ CHANNEL_PATTERN = re.compile(r"^ch_(\d+)$")
+ MAX_GRID_FILL = 2  # at most this many grid nodes per measured point (the rest are missing nodes)
+@@ -49,6 +53,17 @@ class DatasetError(ValueError):
+     """Raised when input data cannot be interpreted. Messages contain no data values or paths."""
+ 
+ 
++class DatasetWarning(UserWarning):
++    """Emitted when input data are usable but had to be repaired (e.g. incomplete rows dropped)."""
++
++
++def _strip_dot_slash(name: str) -> str:
++    """Remove leading ``./`` segments only (``../x.csv`` stays as it is, unlike ``str.lstrip("./")``)."""
++    while name.startswith("./"):
++        name = name.removeprefix("./")
++    return name
++
++
+ @dataclass
+ class SurveyGrid:
+     """Survey measurements on a regular grid.
+@@ -121,8 +136,8 @@ def open_member(cfg: InputConfig, name: str) -> Iterator[IO[bytes]]:
+         try:
+             with zipfile.ZipFile(cfg.archive) as archive:
+                 infos = [info for info in archive.infolist() if not info.is_dir()]
+-                target = name.lstrip("./")
+-                exact = [info.filename for info in infos if info.filename.lstrip("./") == target]
++                target = _strip_dot_slash(name)
++                exact = [info.filename for info in infos if _strip_dot_slash(info.filename) == target]
+                 if exact:
+                     member = exact[0]
+                 else:
+@@ -143,44 +158,68 @@ def open_member(cfg: InputConfig, name: str) -> Iterator[IO[bytes]]:
+             yield handle
+ 
+ 
++def coord_tolerance(values: np.ndarray) -> float:
++    """Distance within which coordinates are snapped to the same grid line.
++
++    It is ``COORD_TOLERANCE_STEP_FRACTION`` (10 %) of the estimated grid step, capped at ``COORD_TOLERANCE_M``
++    (5 cm) and never below ``COORD_TOLERANCE_MIN_M`` (1 mm). The step is estimated before the lines are known as the
++    smallest gap between sorted coordinates that is at least a fifth of the largest gap, so few-millimetre GPS
++    jitter inside a line is not mistaken for the step. A wrong estimate only makes the tolerance smaller (stricter).
++    """
++    gaps = np.diff(np.sort(values))
++    if gaps.size == 0 or gaps.max() <= 0:
++        return COORD_TOLERANCE_MIN_M
++    step = gaps[gaps >= 0.2 * gaps.max()].min()
++    return float(max(COORD_TOLERANCE_MIN_M, min(COORD_TOLERANCE_M, COORD_TOLERANCE_STEP_FRACTION * step)))
++
++
+ def _axis(values: np.ndarray, label: str) -> tuple[np.ndarray, np.ndarray]:
+     """Return the evenly spaced grid lines of ``values`` and the line index of every value.
+ 
+-    Coordinates closer than ``COORD_TOLERANCE_M`` belong to the same grid line. The step is the smallest gap
++    Coordinates closer than :func:`coord_tolerance` belong to the same grid line, so every point is snapped to
++    the nearest grid line (its index); the line position is the mean of its points. The step is the smallest gap
+     between lines; larger gaps must be whole multiples of it (lines without any measurement are filled in, so a
+     missing row or column becomes invalid nodes). Positions are checked on the original values, so floating-point
+     noise or an origin with many decimals does not break a regular grid.
+     """
+     if values.size == 0:
+         raise DatasetError(f"grid needs at least two distinct {label} coordinates")
++    tol = coord_tolerance(values)
+     order = np.argsort(values, kind="stable")
+     ordered = values[order]
+-    line = np.cumsum(np.concatenate([[True], np.diff(ordered) > COORD_TOLERANCE_M])) - 1
++    line = np.cumsum(np.concatenate([[True], np.diff(ordered) > tol])) - 1
+     present = np.bincount(line, weights=ordered) / np.bincount(line)
+     if present.size < 2:
+         raise DatasetError(f"grid needs at least two distinct {label} coordinates")
+     gaps = np.diff(present)
+     multiples = np.rint(gaps / gaps.min())
+-    if np.any(np.abs(gaps - multiples * gaps.min()) > COORD_TOLERANCE_M * multiples):
++    if np.any(np.abs(gaps - multiples * gaps.min()) > tol * multiples):
+         raise DatasetError(f"{label} coordinates are not evenly spaced")
+     slot = np.concatenate([[0], np.cumsum(multiples)]).astype(np.int64)
+     if slot[-1] + 1 > MAX_GRID_FILL * present.size:
+         raise DatasetError("CSV points are too sparse to form a regular grid")
+     # Least-squares origin and step through the lines that are present.
+     step, origin = np.polyfit(slot, present, 1) if slot.size > 2 else (present[1] - present[0], present[0])
+-    if not np.allclose(origin + step * slot, present, rtol=0, atol=COORD_TOLERANCE_M):
++    if not np.allclose(origin + step * slot, present, rtol=0, atol=tol):
+         raise DatasetError(f"{label} coordinates are not evenly spaced")
+     axis = origin + step * np.arange(slot[-1] + 1)
+     axis[slot] = present  # keep measured line positions exactly
+     index = np.empty(values.size, dtype=np.int64)
+     index[order] = slot[line]
+-    if np.any(np.abs(values - axis[index]) > COORD_TOLERANCE_M):
++    if np.any(np.abs(values - axis[index]) > tol):
+         raise DatasetError(f"{label} coordinates do not lie on straight grid lines")
+     return axis, index
+ 
+ 
+ def grid_from_frame(frame: pd.DataFrame) -> SurveyGrid:
+-    """Build a :class:`SurveyGrid` from a table with X, Y, Z, H10 and ch_N columns in any row order."""
++    """Build a :class:`SurveyGrid` from a table with X, Y, Z, H10 and ch_N columns in any row order.
++
++    A row with an empty or non-finite cell (NaN, inf) in any used column - X, Y, Z, H10 or a spectrum channel - is
++    dropped with a :class:`DatasetWarning`, so its grid node becomes a missing node (``valid`` False), exactly like
++    a row absent from the CSV. Dropping is preferred over filling a blank spectrum channel with 0: a zero would be a
++    fabricated measurement that can hide or fake a photopeak, while a missing node is already handled everywhere.
++    Only if no complete row remains is the dataset rejected.
++    """
+     missing = [c for c in REQUIRED_COLUMNS if c not in frame.columns]
+     if missing:
+         raise DatasetError(f"CSV is missing columns: {', '.join(missing)}")
+@@ -193,8 +232,17 @@ def grid_from_frame(frame: pd.DataFrame) -> SurveyGrid:
+         raise DatasetError("CSV contains no data rows")
+     if not all(pd.api.types.is_numeric_dtype(data[c]) for c in columns):
+         raise DatasetError("CSV contains non-numeric values")
+-    if not np.isfinite(data.to_numpy(dtype=float)).all():
+-        raise DatasetError("CSV contains missing or non-finite values")
++    complete = np.isfinite(data.to_numpy(dtype=float)).all(axis=1)
++    if not complete.all():
++        if not complete.any():
++            raise DatasetError("CSV contains no complete data rows (every row has missing or non-finite values)")
++        warnings.warn(
++            f"CSV: {int((~complete).sum())} of {complete.size} rows have missing or non-finite values; "
++            "they are treated as missing grid nodes",
++            DatasetWarning,
++            stacklevel=2,
++        )
++        data = data[complete]
+ 
+     x = data["X"].to_numpy(dtype=float)
+     y = data["Y"].to_numpy(dtype=float)
+@@ -203,7 +251,7 @@ def grid_from_frame(frame: pd.DataFrame) -> SurveyGrid:
+     if np.unique(rows * shape[1] + cols).size != len(data):
+         raise DatasetError("CSV contains duplicate grid points")
+     if shape[0] * shape[1] > MAX_GRID_FILL * len(data):
+-        # Also guards memory: one stray coordinate a millimetre off would otherwise define a tiny step.
++        # Also guards memory: a stray coordinate just beyond the snap tolerance would otherwise define a tiny step.
+         raise DatasetError("CSV points are too sparse to form a regular grid")
+ 
+     counts_flat = data[[col for _, col in channels]].to_numpy()
+diff --git a/hotspots/export.py b/hotspots/export.py
+index 7da8b664981a51d11b9a261b86ab7f832964abb0..ca641617bfa7cd0f2bb41ecd92f690259265d02a 100644
+--- a/hotspots/export.py
++++ b/hotspots/export.py
+@@ -1,10 +1,13 @@
+ """Exports for viewers: ``manifest.json`` (the contract for the AR viewer) and ``results.kmz`` (Google Earth).
+ 
+ All paths in the manifest are relative to the results directory and use ``/``. Every raster layer covers the
+-survey grid: one pixel per grid node, north-up, extent half a grid step beyond the outermost nodes. Its position
++survey grid: one pixel per grid node, rows from grid north to south ("grid-north-up": the up direction is
++the projected CRS's grid north, which differs from true north by the meridian convergence ``grid_convergence_deg``,
++about 0.45 degrees in Prague in UTM 33N, i.e. 0.8 m over 100 m), extent half a grid step beyond the outermost nodes. Its position
+ is given as a quad of WGS 84 corners (``quad_lonlat``: south-west, south-east, north-east, north-west, the order of
+ KML ``gx:LatLonQuad``); in a projected CRS the grid is a rectangle, in lon/lat it is a slightly rotated
+-quadrilateral, so a viewer should map the image onto the quad rather than onto a lon/lat bounding box.
++quadrilateral, so a viewer must map the image onto the quad rather than onto a lon/lat bounding box or a
++true-north-aligned rectangle.
+ 
+ Colours are explicit RGBA bins (:class:`hotspots.colors.ColorScale`), never colormap names. The manifest has no
+ timestamps, so the same input gives the same file. Results stay in the original coordinates; ``relocation``
+@@ -16,7 +19,8 @@ Manifest schema (``schema_version`` 1)::
+     crs:        {source, source_epsg, geographic: "EPSG:4326"}
+     grid:       {ncols, nrows, step_m: [east, north], measured_nodes, missing_nodes, first_node_projected,
+                  bounds_projected: {west, south, east, north}, quad_lonlat,
+-                 quad_lonlat_order: ["SW", "SE", "NE", "NW"], raster_orientation: "north-up", centre_lonlat}
++                 quad_lonlat_order: ["SW", "SE", "NE", "NW"], raster_orientation: "grid-north-up",
++                 grid_convergence_deg, grid_convergence_sense, raster_placement, centre_lonlat}
+     survey:     {live_time_s, detector_height_m}
+     relocation: null | {anchor_source: {easting, northing}, anchor_source_lonlat, anchor_target: {lat, lon},
+                  rotation_deg, rotation_sense: "clockwise", rotation_frame: "local_enu_true_north",
+@@ -25,16 +29,24 @@ Manifest schema (``schema_version`` 1)::
+     layers:     [raster | polygons], each with id, kind, title, quantity, unit
+                 (per-nuclide layers also carry nuclide, present, verdict_method, baseline_cps;
+                  per-nuclide polygon layers also carry noise_cps)
+-        raster:   geotiff {path, value_range: {min, max}, nodata: "NaN"},
+-                  overlay {path, quantity, color_scale} | null, quad_lonlat
++        raster:   geotiff {path, quantity, value_range: {min, max}, nodata: "NaN", value_offset,
++                           smoothed: false},
++                  overlay {path, quantity, smoothed, smoothing_sigma_m, value_offset, color_scale} | null,
++                  quad_lonlat
++                  The overlay PNG is coloured from ``color_scale`` applied to (overlay value - value_offset);
++                  to colour the GeoTIFF with the same scale, subtract ``geotiff.value_offset`` first (the result
++                  stays unsmoothed, so it looks noisier than the PNG). Per-nuclide layers: offset = baseline_cps.
+         polygons: geojson {path, level_property}, levels, levels_reached, styles [{level, rgba}]
+-    documents:  {name: path} of the other result files that exist (figures, reports)
++    documents:  {name: path} of the other result files that exist and are current: written at or after
++                ``produced_since`` (the run start, when the pipeline passes it), otherwise not older than the
++                input data; outputs of disabled features (KMZ, nuclide fits) are never listed
+ """
+ 
+ from __future__ import annotations
+ 
+ import json
+ import math
++import os
+ import zipfile
+ from dataclasses import dataclass, field
+ from pathlib import Path
+@@ -47,6 +59,8 @@ from . import __version__
+ from .colors import DOSE_SCALE, ColorScale, kml_color
+ from .config import Config
+ from .dataset import SurveyGrid
++from pyproj import Geod
++
+ from .geo import to_lonlat_transformer
+ from .maps import NuclideMap
+ from .overview import grid_extent
+@@ -86,6 +100,17 @@ def quad_lonlat(grid: SurveyGrid, crs: str) -> list[list[float]]:
+     return [[round(float(a), LONLAT_DECIMALS), round(float(b), LONLAT_DECIMALS)] for a, b in zip(lon, lat, strict=True)]
+ 
+ 
++def grid_convergence_deg(grid: SurveyGrid, crs: str) -> float:
++    """True bearing of grid north at the raster centre in degrees, clockwise positive (east of true north).
++
++    Computed numerically from the centre column of the raster, so it holds for any projected CRS."""
++    west, east, south, north = grid_extent(grid)
++    cx = (west + east) / 2
++    lon, lat = to_lonlat_transformer(crs).transform([cx, cx], [south, north])
++    azimuth, _, _ = Geod(ellps="WGS84").inv(float(lon[0]), float(lat[0]), float(lon[1]), float(lat[1]))
++    return round(float(azimuth), 6)
++
++
+ def value_range(values: np.ndarray) -> dict[str, float | None]:
+     finite = values[np.isfinite(values)]
+     if not finite.size:
+@@ -106,6 +131,10 @@ class RasterLayer:
+     scale: ColorScale
+     nuclide: str | None = None
+     extra: dict[str, Any] = field(default_factory=dict)
++    # Machine-readable relation between the GeoTIFF values and the colour scale (see the module docstring).
++    geotiff_quantity: str = ""
++    value_offset: float = 0.0
++    overlay_smoothing_sigma_m: float | None = None
+ 
+ 
+ @dataclass
+@@ -138,6 +167,7 @@ def dose_layers(isolines: dict[str, Any], levels: tuple[float, ...], dose: np.nd
+         overlay="dose_uSv_h.png" if png else None,
+         overlay_quantity="same values as the GeoTIFF",
+         scale=DOSE_SCALE,
++        geotiff_quantity="H*(10) dose rate, unsmoothed",
+     )
+     polygons = PolygonLayer(
+         id="isolines_total",
+@@ -170,6 +200,9 @@ def nuclide_layers(nmap: NuclideMap, document: dict[str, Any], png: bool):
+         scale=nmap.scale,
+         nuclide=nmap.name,
+         extra={**common, "baseline_cps": _r(nmap.baseline_cps, 4)},
++        geotiff_quantity="net count rate, continuum subtracted, unsmoothed, far-field baseline NOT subtracted",
++        value_offset=float(nmap.baseline_cps),
++        overlay_smoothing_sigma_m=float(nmap.smoothing_sigma_m),
+     )
+     polygons = PolygonLayer(
+         id=f"{nmap.name}_cps_contours",
+@@ -198,11 +231,27 @@ def _layer_json(layer: RasterLayer | PolygonLayer, quad: list[list[float]]) -> d
+         head["nuclide"] = layer.nuclide
+     head |= layer.extra
+     if isinstance(layer, RasterLayer):
++        offset = _r(layer.value_offset, 6) or 0.0
+         overlay = None
+         if layer.overlay is not None:
+-            overlay = {"path": layer.overlay, "quantity": layer.overlay_quantity, "color_scale": layer.scale.to_json()}
++            sigma = layer.overlay_smoothing_sigma_m
++            overlay = {
++                "path": layer.overlay,
++                "quantity": layer.overlay_quantity,
++                "smoothed": bool(sigma),
++                "smoothing_sigma_m": _r(sigma) if sigma else None,
++                "value_offset": offset,
++                "color_scale": layer.scale.to_json(),
++            }
+         return head | {
+-            "geotiff": {"path": layer.geotiff, "value_range": value_range(layer.values), "nodata": "NaN"},
++            "geotiff": {
++                "path": layer.geotiff,
++                "quantity": layer.geotiff_quantity or layer.quantity,
++                "value_range": value_range(layer.values),
++                "nodata": "NaN",
++                "value_offset": offset,
++                "smoothed": False,
++            },
+             "overlay": overlay,
+             "quad_lonlat": quad,
+         }
+@@ -220,7 +269,9 @@ def build_manifest(
+     layers: list[RasterLayer | PolygonLayer],
+     verdicts: dict[str, NuclideVerdict],
+     output_dir: Path,
++    produced_since: float | None = None,
+ ) -> dict[str, Any]:
++    """``produced_since``: POSIX time of the run start; documents written before it are left out as stale."""
+     crs = config.input.crs
+     west, east, south, north = grid_extent(grid)
+     quad = quad_lonlat(grid, crs)
+@@ -260,7 +311,10 @@ def build_manifest(
+             },
+             "quad_lonlat": quad,
+             "quad_lonlat_order": ["SW", "SE", "NE", "NW"],
+-            "raster_orientation": "north-up",
++            "raster_orientation": "grid-north-up",
++            "grid_convergence_deg": grid_convergence_deg(grid, crs),
++            "grid_convergence_sense": "true bearing of grid north (raster up), clockwise positive",
++            "raster_placement": "map raster corners onto quad_lonlat; do not assume the raster is true-north-up",
+             "centre_lonlat": [round(float(clon), LONLAT_DECIMALS), round(float(clat), LONLAT_DECIMALS)],
+         },
+         "survey": {
+@@ -273,16 +327,37 @@ def build_manifest(
+             for v in verdicts.values()
+         ],
+         "layers": [_layer_json(layer, quad) for layer in layers],
+-        "documents": {
+-            key: path
+-            for key, path in DOCUMENTS.items()
+-            if (output_dir / path).is_file()
+-            and (key != "kmz" or config.outputs.kmz)
+-            and (key != "nuclide_fits" or bool(config.nuclides))
+-        },
++        "documents": current_documents(config, output_dir, produced_since),
+     }
+ 
+ 
++def _input_mtime(config: Config) -> float:
++    """Latest modification time of the input files (0 when none can be read)."""
++    inp = config.input
++    paths = [inp.archive] if inp.archive is not None else [inp.resolve(n) for n in (inp.csv, inp.geotiff) if n]
++    times = [p.stat().st_mtime for p in paths if p is not None and p.is_file()]
++    return max(times, default=0.0)
++
++
++def current_documents(config: Config, output_dir: Path, produced_since: float | None = None) -> dict[str, str]:
++    """Documents of :data:`DOCUMENTS` that exist, belong to an enabled feature and are not stale.
++
++    Stale means written before ``produced_since`` (the run start) or, when that is not given, older than the input
++    data (left over from a run on other data)."""
++    since = produced_since if produced_since is not None else _input_mtime(config)
++    documents = {}
++    for key, path in DOCUMENTS.items():
++        file = output_dir / path
++        if not file.is_file():
++            continue
++        if (key == "kmz" and not config.outputs.kmz) or (key == "nuclide_fits" and not config.nuclides):
++            continue
++        if os.stat(file).st_mtime < since:
++            continue
++        documents[key] = path
++    return documents
++
++
+ # ---------------------------------------------------------------------------------------------------- KMZ
+ 
+ 
+@@ -331,7 +406,9 @@ def kml_document(layers: list[RasterLayer | PolygonLayer], quad: list[list[float
+         placemarks = []
+         for feature in layer.document["features"]:
+             level = feature["properties"][layer.level_property]
+-            index = layer.levels.index(level) if level in layer.levels else 0
++            if level not in layer.levels:
++                raise ValueError(f"layer {layer.id}: polygon level {level!r} is not one of the configured levels")
++            index = layer.levels.index(level)
+             style = _style_id(layer.id, index)
+             geometry = "".join(_polygon_kml(rings) for rings in feature["geometry"]["coordinates"])
+             placemarks.append(
+diff --git a/hotspots/isolines.py b/hotspots/isolines.py
+index 94ab153b334d54537cd840c84f7e45aafcb4d3e0..cdf95ec4a9068940252738c21b32be1d6b9c3156 100644
+--- a/hotspots/isolines.py
++++ b/hotspots/isolines.py
+@@ -47,6 +47,10 @@ def filled_polygons(easting: np.ndarray, northing: np.ndarray, dose: np.ndarray,
+ 
+     contourpy fills ``lower < z <= upper``, so the lower bound is moved just below the level to keep nodes that
+     equal it exactly, such as a plateau at the level or a maximum equal to it.
++
++    A node at or above the level that no kept polygon covers (a single node exactly at the level, or one isolated
++    by missing neighbours, whose contour ring is degenerate) gets a small square marker polygon instead, so every
++    reached level always has at least one polygon and consumers (GeoJSON, AR viewer) never lose it.
+     """
+     finite = np.isfinite(dose)
+     if not finite.any():
+@@ -64,9 +68,39 @@ def filled_polygons(easting: np.ndarray, northing: np.ndarray, dose: np.ndarray,
+         kept = [r for r in rings if len(r) >= 4 and abs(signed_area(r)) > MIN_RING_AREA_M2]
+         if kept and kept[0] is rings[0]:  # never promote a hole when the outer ring is degenerate
+             polygons.append(kept)
++    polygons.extend(_uncovered_node_squares(easting, northing, dose, level, polygons))
+     return polygons
+ 
+ 
++def _uncovered_node_squares(
++    easting: np.ndarray, northing: np.ndarray, dose: np.ndarray, level: float, polygons: list
++) -> list[list[np.ndarray]]:
++    """Square of half the grid step (centred on the node, CCW) for each node >= level outside every polygon."""
++    from matplotlib.path import Path as MplPath
++
++    rows, cols = np.nonzero(np.nan_to_num(dose, nan=-np.inf) >= level)
++    if rows.size == 0:
++        return []
++    nodes = np.column_stack([easting[cols], northing[rows]])
++    covered = np.zeros(len(nodes), dtype=bool)
++    for polygon in polygons:
++        tol = 1e-9 * max(1.0, float(np.abs(polygon[0]).max()))
++        inside = MplPath(polygon[0]).contains_points(nodes, radius=tol) | MplPath(polygon[0]).contains_points(
++            nodes, radius=-tol
++        )
++        for hole in polygon[1:]:
++            inside &= ~MplPath(hole).contains_points(nodes)
++        covered |= inside
++    de = float(np.min(np.abs(np.diff(easting)))) if len(easting) > 1 else 1.0
++    dn = float(np.min(np.abs(np.diff(northing)))) if len(northing) > 1 else 1.0
++    hx, hy = de / 4, dn / 4
++    squares = []
++    for x, y in nodes[~covered]:
++        ring = np.array([[x - hx, y - hy], [x + hx, y - hy], [x + hx, y + hy], [x - hx, y + hy], [x - hx, y - hy]])
++        squares.append([ring])
++    return squares
++
++
+ def nodes_at_or_above(values: np.ndarray, level: float) -> int:
+     """Number of measured nodes with a value at or above ``level`` (NaN nodes never count)."""
+     return int(np.count_nonzero(np.nan_to_num(values, nan=-np.inf) >= level))
+diff --git a/hotspots/maps.py b/hotspots/maps.py
+index fd092296421317f1728d1a45b986be1d0c06645d..9dc9b07a0c1798c054daf3d6dab734b4bf6277bc 100644
+--- a/hotspots/maps.py
++++ b/hotspots/maps.py
+@@ -78,7 +78,7 @@ class NuclideMap:
+ 
+     @property
+     def levels_reached(self) -> list[float]:
+-        return [r.level_usv_h for r in self.results if r.polygons]
++        return [level_value(r) for r in self.results if r.polygons]
+ 
+     @property
+     def max_excess_cps(self) -> float | None:
+@@ -101,6 +101,16 @@ class NuclideMap:
+         }
+ 
+ 
++def level_value(result: LevelResult) -> float:
++    """Contour level of ``result`` in the unit of the contoured field (here counts/s, :data:`UNIT`).
++
++    :class:`~hotspots.isolines.LevelResult` is shared with the dose isolines, so its field is named
++    ``level_usv_h``; for nuclide maps that field holds a net count rate in counts/s, not a dose rate.
++    Read it only through this helper so the cps meaning stays explicit in this module.
++    """
++    return result.level_usv_h
++
++
+ def _round(value: float | None, digits: int) -> float | None:
+     if value is None or not math.isfinite(value):
+         return None
+@@ -256,7 +266,7 @@ def nuclide_geojson(nmap: NuclideMap, source_crs: str) -> dict[str, Any]:
+         coordinates = [c for p in result.polygons if (c := polygon_to_lonlat(p, transformer)) is not None]
+         if not coordinates:
+             continue
+-        level = result.level_usv_h  # LevelResult is shared with the dose isolines; the value is in cps here
++        level = level_value(result)
+         features.append(
+             {
+                 "type": "Feature",
+diff --git a/hotspots/nuclide_report.py b/hotspots/nuclide_report.py
+index a0566e4a1b8d0d7ce33f2f44a6db554f19c4604f..30d052424fc684c2c341d6ae1b9d9659336e2ebb 100644
+--- a/hotspots/nuclide_report.py
++++ b/hotspots/nuclide_report.py
+@@ -133,6 +133,11 @@ def identify_peaks(
+     dominates; in the sum of all points they hide under the Compton continuum of strong sources. Candidate lines
+     are searched in the sum of all points; a candidate found present by its verdict is always listed (its
+     ``z`` is then the significance in the summary spectrum, which may be low for a local source).
++
++    A candidate whose verdict is absent is never listed, even when its group fits significantly: the summary fit
++    separates a natural line only from ``SUMMARY_SEPARATION_FWHM`` on, so a nearby natural line (Pb-214 295.2 keV
++    lies 0.8 keV from Ir-192 296.0 keV) can be absorbed into the candidate's peak. Without verdicts, significant
++    candidate peaks are listed.
+     """
+     rel = config.spectrum.fwhm_662_rel
+     edges = summary.edges_kev
+@@ -162,7 +167,10 @@ def identify_peaks(
+         if result is not None and result.z >= PEAK_MIN_Z:
+             peaks.append(IdentifiedPeak(label, lines, result.energy_kev, result.z, "background"))
+     for index, nuclide in enumerate(config.nuclides):
+-        present = verdicts is not None and nuclide.name in verdicts and verdicts[nuclide.name].present
++        verdict = verdicts.get(nuclide.name) if verdicts is not None else None
++        present = verdict is not None and verdict.present
++        if verdict is not None and not present:
++            continue  # an absent nuclide's "peak" may be an overlapping natural line; never label it identified
+         for group in line_groups(nuclide, rel):
+             result = fit(summary.total, group.lines_kev, group.fit_range_kev)
+             significant = result is not None and result.z >= PEAK_MIN_Z
+@@ -650,7 +658,8 @@ def nuclides_markdown(
+             "crs": config.input.crs,
+         }
+         if v.score is None:
+-            text = t["not_computed"]
++            failed_fit = d.get("failure") == "spectral_fit_failed"
++            text = t["spectral_fit_failed" if failed_fit else "not_computed"].format(**values)
+         elif d.get("auto_present"):
+             text = t["auto_present"].format(**values)
+         elif (d.get("map_z") or 0) < config.spectra.detection_z:
+diff --git a/hotspots/peakfit.py b/hotspots/peakfit.py
+index d265d9a0a1d910711a2ed250bc25d1d54a7d1b23..5aa5ca71a030e2f58ea6cb17d7bfaa0ffae30b45 100644
+--- a/hotspots/peakfit.py
++++ b/hotspots/peakfit.py
+@@ -10,10 +10,18 @@ Model of the spectrum in the fit range (per channel, integrated over the channel
+     y(E) = A * group(E; shift) + sum_k B_k * nuisance_k(E) + c0 + c1 x + c2 x^2,    x = (E - centre) / half-width
+ 
+ The quadratic continuum absorbs the curved Compton continuum of other sources (which a linear side-band continuum
+-does not); ``nuisance`` lines are other known lines inside the range that are well separated from the group. The
+-fit is linear in all amplitudes and weighted with the channel variances. The common energy shift of the group is
+-scanned within a fraction of the FWHM (the provided Cs-137 peak sits at 667 keV, not 661.7 keV) and the shift with
+-the largest ``A / sigma_A`` is kept. When the fit is worse than the counting statistics (reduced chi-square above
++does not). ``nuisance`` components are of two kinds:
++
++* natural background series (``NATURAL_LINES_KEV``): every series with a line inside the fit range is one
++  component with a free amplitude, *regardless of its distance to the group*, made of all its lines in the range
++  with their fixed relative intensities (e.g. Pb-214 295.2 + 351.9 keV together). A line close to the group is
++  thus pinned by its partner lines instead of being absorbed into ``A``; when it cannot be separated, the
++  covariance widens ``sigma_A`` instead of inflating ``A``;
++* other known lines (other candidate nuclides) inside the range that are well separated from the group.
++
++The fit is linear in all amplitudes and weighted with the channel variances. A common relative energy shift (gain
++error) of all lines is scanned within a fraction of the FWHM (the provided Cs-137 peak sits at 667 keV, not
++661.7 keV) and the shift with the lowest chi-square is kept. When the fit is worse than the counting statistics (reduced chi-square above
+ 1) the uncertainty of ``A`` is scaled by ``sqrt(chi2 / dof)``, so an imperfect continuum model widens the
+ uncertainty instead of creating a false peak.
+ """
+@@ -45,14 +53,34 @@ OWN_LINE_GUARD_FWHM = 1.5  # ... but stops this far before another line of the s
+ # Lines of the natural background (U-238 and Th-232 series, K-40) in keV. They cancel in a difference spectrum
+ # when the natural background is uniform; fitting them separately keeps the test valid when it is not.
+ NATURAL_LINES_KEV = {
+-    "Pb-212": (238.6,),
++    "Pb-212": (238.6, 300.1),
+     "Pb-214": (295.2, 351.9),
+     "Tl-208": (583.2, 2614.5),
+     "Bi-214": (609.3, 1120.3, 1238.1, 1764.5),
+     "Bi-212": (727.3,),
+-    "Ac-228": (911.2, 969.0),
++    "Ac-228": (338.3, 911.2, 969.0),
+     "K-40": (1460.8,),
+ }
++# Emission intensities (photons per decay, ENSDF/IAEA) of the natural lines; within a series they fix the relative
++# line amplitudes of its fit component (detector efficiency varies little across one fit range).
++NATURAL_INTENSITIES: dict[float, float] = {
++    238.6: 0.436,
++    300.1: 0.033,
++    295.2: 0.184,
++    351.9: 0.356,
++    583.2: 0.850,
++    2614.5: 0.998,
++    609.3: 0.455,
++    1120.3: 0.149,
++    1238.1: 0.058,
++    1764.5: 0.153,
++    727.3: 0.067,
++    338.3: 0.113,
++    911.2: 0.258,
++    969.0: 0.158,
++    1460.8: 0.107,
++}
++NATURAL_TAIL_FWHM = 2.0  # a series line this far outside the fit range still adds its tail to the component
+ 
+ 
+ # Relative emission intensities (branching ratios, ENSDF/IAEA) for multi-line candidate groups so blended NaI(Tl)
+@@ -171,6 +199,31 @@ def nuisance_lines(
+     return [float(np.mean(cluster)) for cluster in keep]
+ 
+ 
++def natural_components(
++    group: LineGroup, candidates: Sequence[float], fwhm_662_rel: float
++) -> list[tuple[tuple[float, ...], tuple[float, ...]]]:
++    """Natural series fitted as one fixed-ratio component each: ``(lines_kev, relative intensities)``.
++
++    A series is used when one of its lines from ``candidates`` lies inside the fit range (``NUISANCE_EDGE_FWHM``
++    from its edges), however close it is to the group; its lines just outside the range add their tails. Lines of
++    the group itself are left out (when a natural line is the fitted one).
++    """
++    low, high = group.fit_range_kev
++    allowed = {round(e, 1) for e in candidates} - {round(e, 1) for e in group.lines_kev}
++    out = []
++    for lines in NATURAL_LINES_KEV.values():
++        used = [e for e in lines if round(e, 1) in allowed]
++        width = [fwhm_kev(e, fwhm_662_rel) for e in used]
++        inside = [low + NUISANCE_EDGE_FWHM * w <= e <= high - NUISANCE_EDGE_FWHM * w for e, w in zip(used, width)]
++        if not any(inside):
++            continue
++        near = [
++            e for e, w in zip(used, width) if low - NATURAL_TAIL_FWHM * w <= e <= high + NATURAL_TAIL_FWHM * w
++        ]
++        out.append((tuple(near), tuple(NATURAL_INTENSITIES.get(round(e, 1), 1.0) for e in near)))
++    return out
++
++
+ def fit_group(
+     spectrum: np.ndarray,
+     variance: np.ndarray,
+@@ -190,8 +243,12 @@ def fit_group(
+     channel_edges = np.append(lo_edges, hi_edges[-1:]) if mask.any() else lo_edges
+     y = np.asarray(spectrum, dtype=float)[mask]
+     var = np.asarray(variance, dtype=float)[mask]
+-    nuisance = nuisance_lines(group, nuisance_kev, fwhm_662_rel, separation_fwhm)
+-    if y.size < 4 + len(nuisance) + 3:
++    natural_energies = {round(e, 1) for lines in NATURAL_LINES_KEV.values() for e in lines}
++    natural = natural_components(group, nuisance_kev, fwhm_662_rel)
++    other = [e for e in nuisance_kev if round(e, 1) not in natural_energies]
++    nuisance = nuisance_lines(group, other, fwhm_662_rel, separation_fwhm)
++    n_nuisance = len(nuisance) + len(natural)
++    if y.size < 4 + n_nuisance + 3:
+         return None
+     # A channel with zero expected counts still has a quantum of variance; this keeps the weights finite.
+     positive = var[var > 0]
+@@ -201,21 +258,27 @@ def fit_group(
+     centres = 0.5 * (channel_edges[:-1] + channel_edges[1:])
+     mid, half = 0.5 * (centres[0] + centres[-1]), 0.5 * (centres[-1] - centres[0])
+     x = (centres - mid) / half
+-    lines = [gaussian_counts(channel_edges, e, fwhm_kev(e, fwhm_662_rel)) for e in nuisance]
+ 
+-    def template(gain: float) -> np.ndarray:
++    def shape(lines_kev: Sequence[float], weights: Sequence[float], gain: float) -> np.ndarray:
+         total = np.zeros(y.size)
+-        for line, line_weight in zip(group.lines_kev, group.weights, strict=True):
++        for line, line_weight in zip(lines_kev, weights, strict=True):
+             total += line_weight * gaussian_counts(channel_edges, line * (1 + gain), fwhm_kev(line, fwhm_662_rel))
+         return total
+ 
++    def template(gain: float) -> np.ndarray:
++        return shape(group.lines_kev, group.weights, gain)
++
++    # Known lines follow the same calibration shift as the group.
++    def known(gain: float) -> list[np.ndarray]:
++        return [shape((e,), (1.0,), gain) for e in nuisance] + [shape(ls, ws, gain) for ls, ws in natural]
++
+     # Estimate calibration shift at MIN_ORDER first so a shifted peak (e.g. Cs-137 at 667 keV) does not force
+     # a needlessly high continuum polynomial order before the gain scan.
+     gains = np.linspace(-MAX_GAIN_SHIFT, MAX_GAIN_SHIFT, SHIFT_STEPS)
+-    base_fixed = [x**k for k in range(MIN_ORDER + 1)] + lines
++    poly_min = [x**k for k in range(MIN_ORDER + 1)]
+     best_gain, best_rss = 0.0, math.inf
+     for gain in gains:
+-        design = np.column_stack([template(float(gain)), *base_fixed]) * weight[:, None]
++        design = np.column_stack([template(float(gain)), *poly_min, *known(float(gain))]) * weight[:, None]
+         coef, *_ = np.linalg.lstsq(design, y * weight, rcond=None)
+         resid = y * weight - design @ coef
+         rss = float(resid @ resid)
+@@ -223,23 +286,27 @@ def fit_group(
+             best_rss, best_gain = rss, float(gain)
+ 
+     # Continuum order: lowest chi-square plus ORDER_PENALTY per parameter at the estimated shift.
+-    best_bic, fixed, order_used = math.inf, [], MIN_ORDER
++    best_bic, poly, order_used = math.inf, poly_min, MIN_ORDER
++    known_best = known(best_gain)
+     for order in range(MIN_ORDER, MAX_ORDER + 1):
+-        if y.size < order + 2 + len(lines) + 3:
++        if y.size < order + 2 + n_nuisance + 3:
+             break
+-        candidate = [x**k for k in range(order + 1)] + lines
+-        design = np.column_stack([template(best_gain), *candidate]) * weight[:, None]
++        candidate = [x**k for k in range(order + 1)]
++        design = np.column_stack([template(best_gain), *candidate, *known_best]) * weight[:, None]
+         coef, *_ = np.linalg.lstsq(design, y * weight, rcond=None)
+         resid = y * weight - design @ coef
+         bic = float(resid @ resid) + design.shape[1] * ORDER_PENALTY
+         if bic < best_bic:
+-            best_bic, fixed, order_used = bic, candidate, order
+-    n_params = 1 + len(fixed)
++            best_bic, poly, order_used = bic, candidate, order
++    n_params = 1 + len(poly) + n_nuisance
++
++    # Report the shift with the lowest chi-square (the best description of the data), not the most significant
++    # one, which would bias the area upwards.
+ 
+     best: PeakFit | None = None
+     for gain in gains:
+         shift = gain * group.energy_kev
+-        design = np.column_stack([template(float(gain)), *fixed])
++        design = np.column_stack([template(float(gain)), *poly, *known(float(gain))])
+         weighted = design * weight[:, None]
+         coef, *_ = np.linalg.lstsq(weighted, y * weight, rcond=None)
+         normal = weighted.T @ weighted
+@@ -263,6 +330,6 @@ def fit_group(
+             model=model,
+             continuum=model - design[:, 0] * coef[0],
+         )
+-        if best is None or fit.z > best.z:
++        if best is None or fit.chi2_dof < best.chi2_dof:
+             best = fit
+     return best
+diff --git a/hotspots/pipeline.py b/hotspots/pipeline.py
+index 62513ae536f987a83d0753c206cbb19782540a0d..66d1f709209345f3990e76c0855740e20ce264fa 100644
+--- a/hotspots/pipeline.py
++++ b/hotspots/pipeline.py
+@@ -26,6 +26,8 @@ from dataclasses import dataclass, field
+ from typing import Any
+ 
+ import numpy as np
++from pyproj import CRS
++from pyproj.exceptions import CRSError
+ 
+ from . import __version__
+ from .colors import DOSE_SCALE, write_overlay_png
+@@ -53,6 +55,24 @@ from .spectra import NetRate, nuclide_net_rate
+ from .verdicts import NuclideVerdict, compute_verdicts, spectral_reference
+ 
+ 
++def _check_raster_crs(raster: DoseRaster, crs: str) -> None:
++    """Fail when the GeoTIFF declares a different CRS than ``input.crs``: the CSV coordinates (and every output)
++    would then be georeferenced in the wrong system. Always an error, also with ``dose.source: csv``, because the
++    mismatch means ``input.crs`` itself may be wrong. A GeoTIFF without an EPSG code (none, or 32767 =
++    user-defined) is not checked."""
++    if raster.epsg is None or raster.epsg == 32767:
++        return
++    try:
++        tiff_crs = CRS.from_epsg(raster.epsg)
++    except CRSError as exc:
++        raise DatasetError(f"GeoTIFF declares an unknown CRS EPSG:{raster.epsg}") from exc
++    if not tiff_crs.equals(CRS.from_user_input(crs), ignore_axis_order=True):
++        raise DatasetError(
++            f"GeoTIFF CRS EPSG:{raster.epsg} differs from input.crs in config.yaml; "
++            f"set input.crs to EPSG:{raster.epsg} if the CSV uses the same coordinates"
++        )
++
++
+ @dataclass
+ class Context:
+     """Data shared between steps, loaded lazily so a step only reads what it needs."""
+@@ -91,6 +111,8 @@ class Context:
+                     if self.config.dose.source == "geotiff":
+                         raise
+                     self.log(f"warning: GeoTIFF not used, comparison with the CSV skipped: {exc}")
++            if self._raster is not None:
++                _check_raster_crs(self._raster, self.config.input.crs)
+         return self._raster
+ 
+     @property
+diff --git a/hotspots/text/nuclides_cs.yaml b/hotspots/text/nuclides_cs.yaml
+index b189ba9d8cc22ab6b727e72e87777cb26a3ff798..38175e4ad6675052018502d9dbd8889bd6e64ace 100644
+--- a/hotspots/text/nuclides_cs.yaml
++++ b/hotspots/text/nuclides_cs.yaml
+@@ -78,14 +78,19 @@ config_override: >-
+   Verdikt je nastavený ručně v konfiguraci (`present: {value}`). Automatické vyhodnocení by dalo:
+   {auto} (skóre {score}).
+ not_computed: "Automatické vyhodnocení nebylo možné (žádné platné body)."
++spectral_fit_failed: >-
++  Automatické vyhodnocení nebylo možné: spektrální fit selhal ve všech testovaných místech (nejlepší místo
++  E = {easting}, N = {northing}, mapa {map_z} σ). Bez spektrálního potvrzení se nuklid nehlásí jako přítomný.
+ group_line: "- skupina {lines} keV: fitovaná poloha {fitted} keV, čistá četnost {net} cps, {z} σ, χ²/dof {chi2}"
+ note: "Poznámka z konfigurace: {note}"
+ 
+ peaks_heading: "## Píky identifikované v sumárním spektru"
+ peaks_intro: >-
+   Linie přírodního pozadí hledáme ve spektru chladných bodů (v součtu všech bodů je překrývá Comptonovo
+-  kontinuum silných zdrojů), kandidáty v součtu všech bodů. Uvedeny jsou píky s významností aspoň {threshold} σ
+-  a všechny přítomné kandidáty (lokální zdroj může mít v součtu celé plochy významnost menší):
++  kontinuum silných zdrojů), kandidáty v součtu všech bodů. Uvedeny jsou píky pozadí s významností aspoň
++  {threshold} σ a všechny přítomné kandidáty (lokální zdroj může mít v součtu celé plochy významnost menší).
++  Kandidát s verdiktem „nepřítomen“ se neuvádí ani při významném fitu, protože jeho pík může být blízkou
++  přírodní linií (např. Pb-214 295,2 keV leží 0,8 keV od Ir-192 296,0 keV):
+ peak_background: "- {label}: {lines} keV (fit {fitted} keV, {z} σ ve spektru chladných bodů) – přírodní pozadí"
+ peak_candidate: "- {label}: {lines} keV (fit {fitted} keV, {z} σ) – kandidát, {verdict}"
+ 
+diff --git a/hotspots/verdicts.py b/hotspots/verdicts.py
+index 9e4a00e79783c7780082ca327e1e42d67c53f329..a08da422aae3bd1dbb8ba9271d85e864e6f868e6 100644
+--- a/hotspots/verdicts.py
++++ b/hotspots/verdicts.py
+@@ -8,21 +8,27 @@ Contract (used by the pipeline through ``Context.verdicts``):
+   ``present: auto`` gives ``method == "auto"`` and the detector decides.
+ * The detector always runs, also for configured nuclides, so ``score`` and ``details`` show what the automatic
+   verdict would have been (``details["auto_present"]``).
+-* ``score`` is the detection statistic in standard deviations (``None`` when it cannot be computed, e.g. no
+-  measured nodes); the automatic verdict is ``score >= spectra.detection_z``. ``details`` is a flat-ish
++* ``score`` is the detection statistic in standard deviations (``None`` when it cannot be computed:
++  ``details["failure"]`` is then ``"no_valid_nodes"`` when the map has no measured node, or
++  ``"spectral_fit_failed"`` when the spectral fit failed at every tested candidate); the automatic verdict is ``score >= spectra.detection_z``. ``details`` is a flat-ish
+   JSON-serialisable dict (no NaN or infinity) for nuclides.json.
+ * A verdict never suppresses a map: maps are written for every configured nuclide, with the verdict attached.
+ 
+-Detection method (:func:`detect`). A nuclide is reported present only when two largely independent kinds of
+-evidence agree at the same place, each at ``detection_z`` standard deviations or more:
++Detection method (:func:`detect`). A nuclide is reported present only when two kinds of evidence agree at the
++same place, each at ``detection_z`` standard deviations or more. The two tests are *not* statistically independent:
++both use the same measured counts in the same channels (the map sums the window channels, the spectral fit uses
++those channels too, only with a different background model). Requiring both therefore mainly rejects artefacts
++that fool one model but not the other (curved continuum, cross-talk, sum peaks); it is not a product of two
++independent false-alarm probabilities. The threshold is justified empirically instead (see below):
+ 
+ 1. **Map.** The net count rate map of the nuclide's windows is smoothed with a Gaussian of
+    ``spectra.detection_smoothing_sigma_m`` (a matched filter for a compact source). Its significance is the excess
+-   over the map median (the windows have a constant offset from the curved natural continuum, e.g. -1.15 cps for
+-   Ir-192, so the reference is the median, not zero) divided by the propagated counting uncertainty of the smoothed
++   over the map median (the windows have a constant offset from the curved natural continuum, e.g. about
++   -1.4 cps for Ir-192 on the task data, so the reference is the median, not zero) divided by the propagated counting uncertainty of the smoothed
+    value. Two corrections keep this honest: the uncertainty is scaled up when neighbouring nodes scatter more than
+    the counting statistics predict (over-dispersion), and a systematic term ``CROSSTALK_FRACTION`` times the
+-   excess of every other nuclide at that node is added in quadrature, because pile-up and sum peaks of a very
++   largest positive excess among the other nuclides at that node (the maximum, not the sum) is added in
++   quadrature, because pile-up and sum peaks of a very
+    strong source (Cs-137 662 + 662 keV lands in the Co-60 window) produce a small excess with a peak-like shape.
+ 2. **Spectrum.** At each of the strongest local maxima of the map, the spectra around it (weighted with the same
+    Gaussian) are summed and the scaled sum of the "cold" spectra (the ``spectra.cold_quantile`` lowest dose
+@@ -35,8 +41,10 @@ evidence agree at the same place, each at ``detection_z`` standard deviations or
+ 
+ The score of a candidate is the smaller of the two significances; the score of the nuclide is the best candidate.
+ Thresholds were checked on the provided data, on synthetic scenarios and on injected Co-57 and Ir-192 sources
+-(``docs/nuclides.md``): pure noise gives map maxima of about 3 to 4.5 standard deviations and spectral values up
+-to about 4 at those places, so requiring both to reach 5 leaves a margin.
++(``docs/nuclides.md``): in 50 pure-background realisations and 50 random scenarios the highest score of an
++absent nuclide was 3.95 and 4.39 standard deviations respectively (no false positives), so the threshold of 5
++leaves a margin. Because the two tests share their counts, this empirical noise check, not an independence
++argument, is what supports the threshold.
+ """
+ 
+ from __future__ import annotations
+@@ -229,7 +237,7 @@ def detect(
+     sigma_m = spectra.detection_smoothing_sigma_m
+     excess, sd, baseline = excess_map(grid, rate, sigma_m)
+     if not np.isfinite(excess).any():
+-        return None, {"detector": DETECTOR}
++        return None, {"detector": DETECTOR, "failure": "no_valid_nodes"}
+     crosstalk = np.zeros(grid.shape)
+     for other in (others or {}).values():
+         other_excess, _, _ = excess_map(grid, other, sigma_m)
+@@ -283,7 +291,10 @@ def detect(
+         "candidates_tested": tested,
+         "lines": best["lines"],
+     }
+-    return (_finite(score, 2) if math.isfinite(score) else None), details
++    if not math.isfinite(score):
++        details["failure"] = "spectral_fit_failed"
++        return None, details
++    return _finite(score, 2), details
+ 
+ 
+ def compute_verdicts(
+diff --git a/scripts/open_questions_report.py b/scripts/open_questions_report.py
+index 8b04f8f70d44208bdcdfd223a6e96ee777a985f0..fdbc9aae4df5a6b0090e7f28113fd12702a94fa4 100644
+--- a/scripts/open_questions_report.py
++++ b/scripts/open_questions_report.py
+@@ -378,7 +378,7 @@ def find_cs_hotspots(grid: Grid) -> list[tuple[int, int]]:
+         r, c = np.unravel_index(np.argmax(work), work.shape)
+         found.append((int(r), int(c)))
+         work[np.hypot(rows - r, cols - c) < 10] = -np.inf
+-    found.sort(key=lambda rc: rc[1])  # west first
++    found.sort(key=lambda rc: -cs[rc])  # strongest first (argmax already yields this; keep it explicit)
+     return found
+ 
+ 
+@@ -536,9 +536,12 @@ def section_sources(grid: Grid, tif: np.ndarray, data: dict) -> str:
+         peaks.append((csv[near].max(), tif[near].max()))
+ 
+     body = []
++    scores = []
+     for level in ISOLINE_LEVELS:
+         a, b = csv >= level, tif >= level
+         score = iou(a, b)
++        if not math.isnan(score):
++            scores.append(score)
+         body.append(
+             f"<tr><td>{fmt(level)}</td><td>{a.sum()}</td><td>{b.sum()}</td>"
+             f"<td>{'n/a' if math.isnan(score) else f'{score:.3f}'}</td></tr>"
+@@ -549,6 +552,18 @@ def section_sources(grid: Grid, tif: np.ndarray, data: dict) -> str:
+     )
+ 
+     peak_text = "; ".join(f"{fmt(a)} (CSV) vs {fmt(b)} (GeoTIFF)" for a, b in peaks)
++    peak_values = [v for pair in peaks for v in pair]
++    if all(v < 10 for v in peak_values):
++        peak_claim = "Both Cs-137 hotspots peak below 10 µSv/h"
++    elif all(v >= 10 for v in peak_values):
++        peak_claim = "Both Cs-137 hotspots peak above 10 µSv/h"
++    else:
++        peak_claim = "The Cs-137 hotspot peaks straddle 10 µSv/h"
++    if scores:
++        lo, hi = min(scores), max(scores)
++        iou_text = f"an IoU of {lo:.2f}" if f"{lo:.2f}" == f"{hi:.2f}" else f"an IoU of {lo:.2f} to {hi:.2f}"
++    else:
++        iou_text = "an undefined IoU (no level is reached)"
+     return f"""
+ <section id="q3">
+   <h2><span class="num">3</span>CSV and GeoTIFF are two noisy copies of the same field</h2>
+@@ -557,13 +572,13 @@ def section_sources(grid: Grid, tif: np.ndarray, data: dict) -> str:
+   Neither is a smoothed version of the other.</p>
+   {hist}
+   <h3>Where the choice changes the answer: the 10 µSv/h level</h3>
+-  <p>Both Cs-137 hotspots peak just below 10 µSv/h: {peak_text}. A different noise draw, or a hidden dataset
++  <p>{peak_claim}: {peak_text}. A different noise draw, or a hidden dataset
+   with slightly stronger sources, can add or remove two whole isoline islands.</p>
+   {profile}
+   <h3>Isoline areas from each source</h3>
+   <div class="table-wrap">{table}</div>
+   <p class="why"><b>Why it matters:</b> Level 1 is scored by IoU against the true isolines. Even our two inputs,
+-  which share the same underlying field, only reach an IoU of 0.91 to 0.96 with each other purely because of
++  which share the same underlying field, only reach {iou_text} with each other purely because of
+   noise. We should ask which field the
+   reference isolines come from (CSV, GeoTIFF, or the noise-free model) and whether light smoothing is
+   expected.</p>
+@@ -699,13 +714,13 @@ const tip = document.getElementById('tip');
+ const units = {dose: ['Dose rate', 'µSv/h'], rate: ['Count rate', 'cps'], band: ['Band excess', 'σ']};
+ document.querySelectorAll('svg.heat').forEach(svg => {
+   const key = svg.dataset.grid, cell = +svg.dataset.cell, grid = DATA[key];
+-  const n = grid.length, cursor = svg.querySelector('.heat-cursor');
++  const nrows = grid.length, ncols = grid[0].length, cursor = svg.querySelector('.heat-cursor');
+   svg.addEventListener('mousemove', ev => {
+-    const box = svg.getBoundingClientRect(), scale = box.width / (n * cell);
++    const box = svg.getBoundingClientRect(), scale = box.width / (ncols * cell);
+     const col = Math.floor((ev.clientX - box.left) / scale / cell);
+     const top = Math.floor((ev.clientY - box.top) / scale / cell);
+-    if (col < 0 || col >= n || top < 0 || top >= n) return;
+-    const row = n - 1 - top;
++    if (col < 0 || col >= ncols || top < 0 || top >= nrows) return;
++    const row = nrows - 1 - top;
+     cursor.setAttribute('x', col * cell); cursor.setAttribute('y', top * cell);
+     cursor.setAttribute('visibility', 'visible');
+     const [name, unit] = units[key];
+diff --git a/scripts/validation_scenarios.py b/scripts/validation_scenarios.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..be95a6463b5b738d303180d564b03a426b03f3dd
+--- /dev/null
++++ b/scripts/validation_scenarios.py
+@@ -0,0 +1,187 @@
++"""Regenerate the synthetic validation scenarios and run the nuclide verdicts on each.
++
++Usage (from the repository root)::
++
++    python scripts/validation_scenarios.py              # all 115 scenarios (provided + 10 + 5 stress + 50 + 50)
++    python scripts/validation_scenarios.py --quick      # provided + 10 scenario files + 5 stress (no bgx/rndx)
++    python scripts/validation_scenarios.py --only cs30 bgx0
++
++Scenario set (every scene has a fixed seed, so a run is deterministic):
++
++* ``provided``: the task dataset (``config.yaml`` input), no generation.
++* the 10 scene files in ``synthetic/scenarios/*.json``.
++* stress scenes ``cs3``, ``cs10``, ``cs30`` (only Cs-137 at 3x/10x/30x the replica strength),
++  ``cs10co`` (10x Cs-137 + 0.1x Co-60) and ``co10`` (only Co-60, 10x), built from the replica layout.
++* ``bgx0``..``bgx49``: background only, seeds 1000..1049.
++* ``rndx0``..``rndx49``: 3 random Cs-137/Co-60 sources (strength 0.2-1.5), seeds 2000..2049.
++
++The stress/bgx/rndx definitions are recreated here; the original ad-hoc definitions behind the
++numbers first written in docs/nuclides.md were not saved, so individual scores can differ slightly
++(see docs/nuclides.md, section "Reprodukovatelnost"). Datasets are generated into a temporary
++directory and deleted afterwards; ``results/`` is never touched.
++"""
++
++from __future__ import annotations
++
++import argparse
++import copy
++import json
++import sys
++import tempfile
++from dataclasses import dataclass
++from pathlib import Path
++
++import yaml
++
++REPO_ROOT = Path(__file__).resolve().parents[1]
++sys.path.insert(0, str(REPO_ROOT))
++
++from hotspots.config import parse_config  # noqa: E402
++from hotspots.dataset import load_survey  # noqa: E402
++from hotspots.verdicts import compute_verdicts  # noqa: E402
++
++SCENARIO_DIR = REPO_ROOT / "synthetic" / "scenarios"
++ORIGIN = {"e": 458128.0275, "n": 5549483.632}
++REPLICA_CS = [(458164.26, 5549514.25), (458189.35, 5549511.04)]
++REPLICA_CO = (458178.02, 5549533.56)
++N_RANDOM = 50
++
++
++@dataclass
++class Scenario:
++    name: str
++    truth: frozenset[str]
++    scene: dict | None  # None = the provided dataset
++
++
++def _replica(seed: int, cs: float, co: float) -> dict:
++    sources = [{"nuclide": "Cs-137", "e": e, "n": n, "strength": cs} for e, n in REPLICA_CS if cs > 0]
++    if co > 0:
++        sources.append({"nuclide": "Co-60", "e": REPLICA_CO[0], "n": REPLICA_CO[1], "strength": co})
++    return {"seed": seed, "origin": ORIGIN, "size_m": 100, "sources": sources}
++
++
++def _truth_of(scene: dict) -> frozenset[str]:
++    names = {s["nuclide"] for s in scene.get("sources", []) if s.get("strength", 1.0) > 0}
++    return frozenset(names)
++
++
++def build_scenarios() -> list[Scenario]:
++    out = [Scenario("provided", frozenset({"Cs-137", "Co-60"}), None)]
++    for path in sorted(SCENARIO_DIR.glob("*.json")):
++        raw = json.loads(path.read_text(encoding="utf-8"))
++        raw.pop("description", None)
++        truth = None if "random_sources" in raw else _truth_of(raw)
++        out.append(Scenario(path.stem, truth, raw))
++    stress = {
++        "cs3": (101, 3.0, 0.0),
++        "cs10": (102, 10.0, 0.0),
++        "cs30": (103, 30.0, 0.0),
++        "cs10co": (104, 10.0, 0.1),
++        "co10": (105, 0.0, 10.0),
++    }
++    for name, (seed, cs, co) in stress.items():
++        scene = _replica(seed, cs, co)
++        out.append(Scenario(name, _truth_of(scene), scene))
++    for i in range(N_RANDOM):
++        out.append(Scenario(f"bgx{i}", frozenset(), {"seed": 1000 + i, "origin": ORIGIN, "size_m": 100, "sources": []}))
++    for i in range(N_RANDOM):
++        scene = {
++            "seed": 2000 + i,
++            "origin": ORIGIN,
++            "size_m": 100,
++            "random_sources": {"count": 3, "nuclides": ["Cs-137", "Co-60"], "strength": [0.2, 1.5], "margin_m": 10},
++        }
++        out.append(Scenario(f"rndx{i}", None, scene))
++    return out
++
++
++def _config_raw() -> dict:
++    return yaml.safe_load((REPO_ROOT / "config.yaml").read_text(encoding="utf-8"))
++
++
++def run_one(scenario: Scenario, model, work: Path) -> tuple[frozenset[str], dict]:
++    from synthgen.generation import generate
++    from synthgen.scene import parse_scene
++
++    raw_cfg = _config_raw()
++    for n in raw_cfg.get("nuclides", []):
++        n["present"] = "auto"
++    if scenario.scene is None:
++        config = parse_config(raw_cfg, REPO_ROOT)
++        truth = scenario.truth
++    else:
++        scene = parse_scene(copy.deepcopy(scenario.scene), name=scenario.name)
++        truth = scenario.truth if scenario.truth is not None else frozenset(s.nuclide for s in scene.sources)
++        out = work / scenario.name
++        generate(scene, model, out, overwrite=True)
++        raw_cfg["input"] = {"csv": "Hackathon_data.csv", "geotiff": None, "crs": "EPSG:3045"}
++        raw_cfg.setdefault("dose", {})["source"] = "csv"
++        config = parse_config(raw_cfg, out)
++    grid = load_survey(config.input)
++    verdicts = compute_verdicts(grid, config, dose_usv_h=grid.dose_usv_h)
++    return truth, verdicts
++
++
++def _fmt(v) -> str:
++    d = v.details or {}
++    mz, sz = d.get("map_z"), d.get("spectral_z")
++    s = "n/a" if v.score is None else f"{v.score:.1f}"
++    extra = "" if mz is None else f" ({mz:.1f}/{'-' if sz is None else f'{sz:.1f}'})"
++    return f"{'P' if v.present else '-'} {s}{extra}"
++
++
++def main(argv: list[str] | None = None) -> int:
++    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
++    ap.add_argument("--quick", action="store_true", help="skip the 100 bgx/rndx grids")
++    ap.add_argument("--only", nargs="+", help="run only these scenario names")
++    ap.add_argument("--json", type=Path, help="also write the per-scenario results as JSON")
++    args = ap.parse_args(argv)
++
++    scenarios = build_scenarios()
++    if args.quick:
++        scenarios = [s for s in scenarios if not s.name.startswith(("bgx", "rndx"))]
++    if args.only:
++        scenarios = [s for s in scenarios if s.name in set(args.only)]
++
++    from synthgen.cli import DEFAULT_REFERENCE, _learn
++
++    model = _learn(DEFAULT_REFERENCE) if any(s.scene is not None for s in scenarios) else None
++    errors = 0
++    tests = 0
++    max_absent: dict[str, float] = {}
++    rows = []
++    with tempfile.TemporaryDirectory(prefix="validation_") as tmp:
++        for sc in scenarios:
++            truth, verdicts = run_one(sc, model, Path(tmp))
++            cells = []
++            for name, v in verdicts.items():
++                tests += 1
++                ok = v.present == (name in truth)
++                errors += not ok
++                if name not in truth and v.score is not None:
++                    max_absent[name] = max(max_absent.get(name, float("-inf")), v.score)
++                cells.append(_fmt(v) + ("" if ok else " !!"))
++            label = ", ".join(sorted(truth)) or "nothing"
++            print(f"{sc.name:16} | {label:15} | " + " | ".join(cells), flush=True)
++            rows.append(
++                {
++                    "scenario": sc.name,
++                    "truth": sorted(truth),
++                    "verdicts": {
++                        n: {"present": v.present, "score": v.score, "map_z": (v.details or {}).get("map_z"),
++                            "spectral_z": (v.details or {}).get("spectral_z")}
++                        for n, v in verdicts.items()
++                    },
++                }
++            )
++    print(f"\n{len(scenarios)} scenarios, {tests} verdicts, {errors} wrong")
++    for name, score in max_absent.items():
++        print(f"  highest score of an absent {name}: {score:.2f}")
++    if args.json:
++        args.json.write_text(json.dumps(rows, indent=1), encoding="utf-8")
++    return 1 if errors else 0
++
++
++if __name__ == "__main__":
++    raise SystemExit(main())
+diff --git a/tests/test_colors.py b/tests/test_colors.py
+index 2b3044dbafc5d3bba6399738b01bf5d4d8ed618f..ac15625319160d12417c7df0afb6379201a71672 100644
+--- a/tests/test_colors.py
++++ b/tests/test_colors.py
+@@ -46,6 +46,19 @@ def test_mpl_colormap_has_one_colour_per_bin():
+     assert cmap.N == len(DOSE_SCALE.bins) and norm.Ncmap == len(DOSE_SCALE.bins)
+ 
+ 
++def test_mpl_colours_reflect_the_overlay_alpha():
++    # The faint background bin (alpha 70) must look faint in the legend too, not solid green.
++    cmap, _ = DOSE_SCALE.mpl()
++    faint, strong = cmap.colors[0], cmap.colors[-1]
++    a = DOSE_SCALE.bins[0].rgba[3] / 255
++    assert faint == pytest.approx(tuple(a * c / 255 + 1 - a for c in DOSE_SCALE.bins[0].rgba[:3]) + (1.0,))
++    assert min(faint[:3]) > 0.6  # pale tint, close to white
++    assert min(strong[:3]) < 0.5
++    raw, _ = DOSE_SCALE.mpl(opaque=False)
++    assert raw.colors[0][3] == pytest.approx(a)
++    assert level_scale([2.0, 5.0], "cps", 0).mpl()[0].colors[0] == pytest.approx((1.0, 1.0, 1.0, 1.0))
++
++
+ def test_overlay_png_is_north_up_with_one_pixel_per_node(tmp_path):
+     values = np.full((3, 4), 0.1)
+     values[0, 0] = 50.0  # south-west node
+diff --git a/tests/test_config.py b/tests/test_config.py
+index f895f46ba110c47cfc22744d0425d402f5e9e970..e0a49862cebbf9f60edd907831bb08cc07848dfc 100644
+--- a/tests/test_config.py
++++ b/tests/test_config.py
+@@ -217,3 +217,18 @@ def test_repository_config_lists_all_candidates_with_auto_verdicts():
+     assert [n.name for n in cfg.nuclides] == ["Cs-137", "Co-60", "Co-57", "Ir-192"]
+     assert all(n.present is None for n in cfg.nuclides)
+     assert cfg.relocation is None
++
++
++@pytest.mark.parametrize("crs", ["EPSG:5513", "EPSG:2065"])
++def test_crs_with_south_west_axes_is_rejected(tmp_path, crs):
++    path = tmp_path / "c.yaml"
++    path.write_text(f"input: {{csv: a.csv, crs: '{crs}'}}\n")
++    with pytest.raises(ConfigError, match="east and north.*EPSG:5514"):
++        load_config(path)
++
++
++@pytest.mark.parametrize("crs", ["EPSG:5514", "EPSG:3045", "EPSG:32633"])
++def test_crs_with_east_north_axes_in_any_order_is_accepted(tmp_path, crs):
++    path = tmp_path / "c.yaml"
++    path.write_text(f"input: {{csv: a.csv, crs: '{crs}'}}\n")
++    assert load_config(path).input.crs == crs
+diff --git a/tests/test_export.py b/tests/test_export.py
+index 545a2e89ebc745caa4fc645d7e29ae0c00fe2e39..d13ad72053174fdbb6955c24808a2b17a55f9f2e 100644
+--- a/tests/test_export.py
++++ b/tests/test_export.py
+@@ -1,16 +1,18 @@
+ """End-to-end runs of the overview, maps and export steps on small synthetic surveys (no network)."""
+ 
+ import json
++import os
+ import zipfile
+ from xml.etree import ElementTree
+ 
+ import numpy as np
+ import pytest
+ import tifffile
+-from pyproj import Transformer
++from pyproj import Geod, Proj, Transformer
+ from survey_helpers import survey_frame
+ 
+ from hotspots.config import load_config
++from hotspots.export import current_documents, kml_document
+ from hotspots.pipeline import STEPS, run
+ 
+ KML = {"k": "http://www.opengis.net/kml/2.2", "gx": "http://www.google.com/kml/ext/2.2"}
+@@ -115,7 +117,16 @@ def test_manifest_quad_is_the_raster_extent(results):
+     assert b["west"] == pytest.approx(first[0] - 1.0) and b["east"] == pytest.approx(first[0] + 17.0)
+     assert grid["ncols"] == 9 and grid["nrows"] == 7 and grid["step_m"] == [2.0, 2.0]
+     assert grid["quad_lonlat_order"] == ["SW", "SE", "NE", "NW"]
+-    assert grid["raster_orientation"] == "north-up"
++    assert grid["raster_orientation"] == "grid-north-up"
++    # Grid north vs true north: the west edge of the quad points along grid north.
++    sw, nw = grid["quad_lonlat"][0], grid["quad_lonlat"][3]
++    azimuth, _, _ = Geod(ellps="WGS84").inv(sw[0], sw[1], nw[0], nw[1])
++    assert grid["grid_convergence_deg"] == pytest.approx(azimuth, abs=1e-3)
++    # pyproj reports the same meridian convergence with the opposite sign convention
++    centre = grid["centre_lonlat"]
++    expected = -Proj("EPSG:3045").get_factors(centre[0], centre[1]).meridian_convergence
++    assert grid["grid_convergence_deg"] == pytest.approx(expected, abs=1e-3)
++    assert grid["grid_convergence_deg"] != 0
+ 
+ 
+ def test_kmz_hrefs_resolve_and_overlays_use_the_quad(results):
+@@ -221,3 +232,44 @@ def test_nuclide_fits_excluded_when_no_nuclides_configured(tmp_path):
+     manifest = _strict((cfg.output_dir / "manifest.json").read_text())
+     assert stale.is_file()
+     assert "nuclide_fits" not in manifest["documents"]
++
++
++def test_raster_layers_state_offset_and_smoothing(results):
++    out, _ = results
++    manifest = _strict((out / "manifest.json").read_text())
++    layers = {layer["id"]: layer for layer in manifest["layers"]}
++    dose = layers["dose"]
++    assert dose["geotiff"]["value_offset"] == 0 and dose["geotiff"]["smoothed"] is False
++    assert dose["overlay"]["smoothed"] is False and dose["overlay"]["value_offset"] == 0
++    cs = layers["Cs-137_cps"]
++    assert "baseline NOT subtracted" in cs["geotiff"]["quantity"] and cs["geotiff"]["smoothed"] is False
++    assert cs["geotiff"]["value_offset"] == pytest.approx(cs["baseline_cps"], rel=1e-3)
++    assert cs["overlay"]["value_offset"] == cs["geotiff"]["value_offset"]
++    assert cs["overlay"]["smoothed"] is True and cs["overlay"]["smoothing_sigma_m"] > 0
++
++
++def test_unknown_polygon_level_raises(results):
++    from hotspots.colors import DOSE_SCALE
++    from hotspots.export import PolygonLayer
++
++    feature = {"properties": {"level": 7.0}, "geometry": {"coordinates": [[[[14, 50], [14.1, 50], [14, 50.1]]]]}}
++    layer = PolygonLayer("x", "x", "q", "u", "x.geojson", "level", [1.0, 2.0], {"features": [feature]}, DOSE_SCALE)
++    with pytest.raises(ValueError, match="not one of the configured levels"):
++        kml_document([layer], [[0, 0]] * 4, "t")
++
++
++def test_stale_documents_are_not_listed(tmp_path):
++    cfg = _setup(tmp_path)
++    run(cfg, log=lambda _: None)
++    out = cfg.output_dir
++    assert "overview" in _strict((out / "manifest.json").read_text())["documents"]
++    # rough.png older than the input data: left over from a run on other data
++    old = (tmp_path / "data.csv").stat().st_mtime - 100
++    os.utime(out / "rough.png", (old, old))
++    run(cfg, ["export"], log=lambda _: None)
++    documents = _strict((out / "manifest.json").read_text())["documents"]
++    assert "overview" not in documents and "isolines_figure" in documents
++    # with an explicit run start, everything written before it is stale
++    start = max((out / p).stat().st_mtime for p in documents.values()) + 1
++    assert current_documents(cfg, out, produced_since=start) == {}
++    assert "isolines_figure" in current_documents(cfg, out, produced_since=0.0)
+diff --git a/tests/test_isolines.py b/tests/test_isolines.py
+index 3c6289c16f58f02cad72190b6e6f4d0a53af011d..4954e23ea92832c0a1e533632c31b4c027c3e211 100644
+--- a/tests/test_isolines.py
++++ b/tests/test_isolines.py
+@@ -216,3 +216,32 @@ def test_plot_isolines_handles_all_unreached_levels(tmp_path):
+     out = tmp_path / "empty_levels.png"
+     plot_isolines(out, grid, dose, results, "EPSG:3045", smoothing_sigma_m=1.5)
+     assert out.read_bytes().startswith(b"\x89PNG\r\n\x1a\n")
++
++
++def test_single_node_at_level_still_gets_a_polygon_and_feature():
++    east, north, _ = bump_grid(size=11)
++    dose = np.full((11, 11), 0.1)
++    dose[5, 5] = 5.0  # exactly at the level, neighbours far below -> degenerate contour ring
++    dose[0, 0] = np.nan
++    (result,) = compute_isolines(east, north, dose, (5.0,))
++    assert result.reached and len(result.polygons) == 1
++    ring = result.polygons[0][0]
++    assert ring[:, 0].min() < east[5] < ring[:, 0].max()
++    assert ring[:, 1].min() < north[5] < ring[:, 1].max()
++    assert result.area_m2 == pytest.approx(0.25)
++    geojson = isolines_geojson([result], "EPSG:3045", {})
++    assert [f["properties"]["level_uSv_h"] for f in geojson["features"]] == [5.0]
++
++
++def test_node_isolated_by_missing_neighbours_gets_a_marker():
++    east, north, _ = bump_grid(size=11)
++    dose = np.full((11, 11), 0.1)
++    dose[4:7, 4:7] = np.nan
++    dose[5, 5] = 9.0
++    polygons = filled_polygons(east, north, dose, 5.0)
++    assert len(polygons) == 1
++
++
++def test_markers_not_added_for_nodes_inside_contoured_polygons():
++    east, north, dose = bump_grid()
++    assert len(filled_polygons(east, north, dose, 10.0)) == 1
+diff --git a/tests/test_maps.py b/tests/test_maps.py
+index 13f679bb1bde47afab58fa507b703f77705560fb..096ad409452cf1ce7dba25a6fc3fe11fe0c0849e 100644
+--- a/tests/test_maps.py
++++ b/tests/test_maps.py
+@@ -334,3 +334,10 @@ def test_combined_figure_suptitle_states_origin_and_markers(tmp_path, monkeypatc
+     assert "grey =" in lines[1] and "+ =" in lines[1]
+     assert titles[0].startswith("Cs-137: present (auto, score 264.0)\n")
+     assert titles[1].startswith("Co-60: absent (auto, score 3.0)\n")
++
++
++def test_level_value_reads_shared_level_field_as_cps():
++    from hotspots.maps import level_value
++
++    result = LevelResult(level_usv_h=3.5, polygons=[], nodes_at_or_above=0)
++    assert level_value(result) == 3.5
+diff --git a/tests/test_nuclide_report.py b/tests/test_nuclide_report.py
+index 622085b84ca990176cd60037ed0ba27b6e3fd4a9..fef90b648ed001aa85b00d3523cecea61510d1da 100644
+--- a/tests/test_nuclide_report.py
++++ b/tests/test_nuclide_report.py
+@@ -243,3 +243,35 @@ def test_all_zero_spectra_and_zero_dose_do_not_crash_or_flag_anomaly(tmp_path):
+     assert (tmp_path / "hot_cold.png").read_bytes().startswith(b"\x89PNG\r\n\x1a\n")
+     md = nuclides_markdown(cfg, verdicts, peaks, summary, anomaly, grid)
+     assert "0,5 h" not in md or "h měření" in md
++
++
++def test_absent_candidate_is_never_listed_as_identified_peak():
++    """A significant fit at an absent nuclide's line (e.g. natural Pb-214 295.2 keV under Ir-192 296.0 keV) must
++    not be reported as an identified candidate peak."""
++    cs_absent = dataclasses.replace(CS, present=False)
++    cfg = dataclasses.replace(BASE_CFG, nuclides=(cs_absent,))
++    grid = _toy_grid()
++    rates = {n.name: nuclide_net_rate(grid, n, cfg.spectrum) for n in cfg.nuclides}
++    verdicts = compute_verdicts(grid, cfg, rates)
++    ref = spectral_reference(grid, cfg.spectra, cfg.spectrum, cfg.nuclides)
++    summary = summary_spectra(grid, cfg, ref)
++    assert not verdicts["Cs-137"].present
++    assert "Cs-137" not in {p.label for p in identify_peaks(summary, cfg, verdicts)}
++    # Without verdicts the significant peak is still listed.
++    assert "Cs-137" in {p.label for p in identify_peaks(summary, cfg, None)}
++
++
++def test_markdown_says_spectral_fit_failed_instead_of_no_valid_points():
++    cfg = dataclasses.replace(BASE_CFG, nuclides=(CS,))
++    grid = _toy_grid()
++    rates = {n.name: nuclide_net_rate(grid, n, cfg.spectrum) for n in cfg.nuclides}
++    verdicts = compute_verdicts(grid, cfg, rates)
++    v = verdicts["Cs-137"]
++    failed = dataclasses.replace(
++        v, present=False, score=None, details={**v.details, "auto_present": False, "failure": "spectral_fit_failed"}
++    )
++    ref = spectral_reference(grid, cfg.spectra, cfg.spectrum, cfg.nuclides)
++    summary = summary_spectra(grid, cfg, ref)
++    md = nuclides_markdown(cfg, {"Cs-137": failed}, [], summary, None, grid)
++    assert "spektrální fit selhal" in md
++    assert "žádné platné body" not in md
+diff --git a/tests/test_overview.py b/tests/test_overview.py
+index e871f9d62796a237748300c7361173f0793b9c83..8fc5dc6d3699d8cceb6f80538697ebdba3eddfd7 100644
+--- a/tests/test_overview.py
++++ b/tests/test_overview.py
+@@ -131,8 +131,13 @@ def test_stepped_colorbar_uses_pointed_open_ends_for_dose_scale():
+     assert [t.get_text() for t in cbar_ax.get_yticklabels()] == ["0.2", "1", "2", "5", "10", "100"]
+     assert cbar_ax.get_ylim() == (0.0, 5.0)
+     assert len(cbar_ax.patches) == 2
+-    assert cbar_ax.patches[0].get_facecolor() == pytest.approx((*(c / 255 for c in DOSE_SCALE.bins[0].rgba[:3]), 1.0))
+-    assert cbar_ax.patches[1].get_facecolor() == pytest.approx((*(c / 255 for c in DOSE_SCALE.bins[-1].rgba[:3]), 1.0))
++
++    def over_white(rgba):  # what an overlay pixel of this colour looks like on white
++        a = rgba[3] / 255
++        return (*(a * c / 255 + 1 - a for c in rgba[:3]), 1.0)
++
++    assert cbar_ax.patches[0].get_facecolor() == pytest.approx(over_white(DOSE_SCALE.bins[0].rgba))
++    assert cbar_ax.patches[1].get_facecolor() == pytest.approx(over_white(DOSE_SCALE.bins[-1].rgba))
+ 
+     # ColorScale.mpl() remains unchanged (all 7 bins in the colormap).
+     cmap, norm = DOSE_SCALE.mpl()
+diff --git a/tests/test_peakfit.py b/tests/test_peakfit.py
+index 49ad93eec99d0a8743a8572daa267878c3f5f172..934c2a8b2ec1f83a43c4e417f3d3982fd77300de 100644
+--- a/tests/test_peakfit.py
++++ b/tests/test_peakfit.py
+@@ -8,7 +8,15 @@ import numpy as np
+ import pytest
+ 
+ from hotspots.config import EnergyWindow, NuclideConfig, parse_config
+-from hotspots.peakfit import LineGroup, fit_group, gaussian_counts, line_groups, nuisance_lines
++from hotspots.peakfit import (
++    NATURAL_LINES_KEV,
++    LineGroup,
++    fit_group,
++    gaussian_counts,
++    line_groups,
++    natural_components,
++    nuisance_lines,
++)
+ from hotspots.spectra import channel_edges_kev, fwhm_kev
+ 
+ SPECTRUM = parse_config({"input": {"csv": "a.csv"}}, Path(".")).spectrum
+@@ -143,3 +151,43 @@ def test_fit_group_returns_none_when_too_few_channels():
+     spectrum = np.full(1024, 100.0)
+     variance = np.full(1024, 600.0)
+     assert fit_group(spectrum, variance, EDGES, group, SPECTRUM.fwhm_662_rel) is None
++
++
++def _natural_known() -> list[float]:
++    return sorted(e for lines in NATURAL_LINES_KEV.values() for e in lines)
++
++
++def test_pb214_leftover_does_not_inflate_ir192_area():
++    # Real Ir-192 (4000 counts) plus 5000 counts of Pb-214 left over in a difference spectrum (non-uniform natural
++    # background). Pb-214 295.2 keV sits on Ir-192 296.0 keV; it must be fitted together with its 351.9 keV partner
++    # line instead of being added to the Ir-192 area.
++    rel = SPECTRUM.fwhm_662_rel
++    group = LineGroup((296.0, 308.5, 316.5), (203.0, 410.0))
++    ir = sum(
++        (4000.0 * w) * gaussian_counts(EDGES, e, fwhm_kev(e, rel)) for e, w in zip(group.lines_kev, group.weights)
++    )
++    pb_ratio = {295.2: 0.184, 351.9: 0.356}
++    total = sum(pb_ratio.values())
++    pb = sum((5000.0 * i / total) * gaussian_counts(EDGES, e, fwhm_kev(e, rel)) for e, i in pb_ratio.items())
++    continuum = 800.0 - 0.5 * (CENTRES - 300.0) + 0.002 * (CENTRES - 300.0) ** 2
++    spectrum = continuum + ir + pb
++    variance = 6.0 * np.clip(spectrum, 1.0, None)
++
++    with_bkg = fit_group(spectrum, variance, EDGES, group, rel, _natural_known())
++    assert with_bkg is not None
++    assert with_bkg.area == pytest.approx(4000.0, rel=0.1)
++    assert with_bkg.chi2_dof < 0.01
++
++    # Without Pb-214 the area is unchanged and no false Ir-192 appears from Pb-214 alone.
++    only_pb = continuum + pb
++    fit_pb = fit_group(only_pb, 6.0 * np.clip(only_pb, 1.0, None), EDGES, group, rel, _natural_known())
++    assert fit_pb is not None
++    assert abs(fit_pb.z) < 2.0
++
++
++def test_natural_components_keep_series_together_regardless_of_distance():
++    group = LineGroup((296.0, 308.5, 316.5), (203.0, 410.0))
++    comps = dict(natural_components(group, _natural_known(), SPECTRUM.fwhm_662_rel))
++    assert (295.2, 351.9) in comps  # Pb-214 both lines, although 295.2 is right on the Ir-192 group
++    assert (338.3,) in comps  # Ac-228
++    assert any(238.6 in lines and 300.1 in lines for lines in comps)  # Pb-212
+diff --git a/tests/test_pipeline.py b/tests/test_pipeline.py
+index 0ed6c302be6b23c92594e0ff907c1d874dad8123..cba62586afffe7a1e48a31d86f7f6f32c2a032af 100644
+--- a/tests/test_pipeline.py
++++ b/tests/test_pipeline.py
+@@ -328,3 +328,26 @@ def test_cli_empty_csv_exits_with_code_2_and_no_leaks(tmp_path, capsys):
+     assert main(["--config", str(cfg)]) == 2
+     err = capsys.readouterr().err
+     assert err.startswith("error: ") and "private" not in err
++
++
++@pytest.mark.parametrize("source", ["csv", "geotiff"])
++def test_geotiff_crs_different_from_input_crs_fails(tmp_path, capsys, source):
++    from survey_helpers import ORIGIN, survey_frame, write_geotiff
++
++    frame, dose = survey_frame(ncols=5, nrows=4, step=1.0)
++    frame.to_csv(tmp_path / "data.csv", index=False)
++    write_geotiff(tmp_path / "dose.tif", dose[::-1], ORIGIN, 1.0, epsg=32633)
++    (tmp_path / "c.yaml").write_text(f"input: {{csv: data.csv, geotiff: dose.tif}}\ndose: {{source: {source}}}\n")
++    assert main(["--config", str(tmp_path / "c.yaml")]) == 2
++    err = capsys.readouterr().err
++    assert "EPSG:32633 differs from input.crs" in err
++
++
++def test_geotiff_crs_matching_input_crs_passes(tmp_path):
++    from survey_helpers import ORIGIN, survey_frame, write_geotiff
++
++    frame, dose = survey_frame(ncols=5, nrows=4, step=1.0)
++    frame.to_csv(tmp_path / "data.csv", index=False)
++    write_geotiff(tmp_path / "dose.tif", dose[::-1], ORIGIN, 1.0, epsg=3045)
++    (tmp_path / "c.yaml").write_text("input: {csv: data.csv, geotiff: dose.tif, crs: 'EPSG:3045'}\n")
++    assert main(["--config", str(tmp_path / "c.yaml"), "--steps", "isolines"]) == 0
+diff --git a/tests/test_survey_dataset.py b/tests/test_survey_dataset.py
+index 41d23d638520310ee12418c830655c8acfd773e1..716f0e51b14bc0c1bf4eb89ed9511c47841ecbbd 100644
+--- a/tests/test_survey_dataset.py
++++ b/tests/test_survey_dataset.py
+@@ -6,7 +6,7 @@ import pytest
+ from survey_helpers import ORIGIN, survey_frame, write_geotiff
+ 
+ from hotspots.config import parse_config
+-from hotspots.dataset import DatasetError, grid_from_frame, load_dose_raster, load_survey
++from hotspots.dataset import DatasetError, DatasetWarning, grid_from_frame, load_dose_raster, load_survey
+ 
+ 
+ def test_grid_is_rebuilt_from_coordinates_in_any_row_order():
+@@ -41,12 +41,35 @@ def test_invalid_grids_are_rejected(mutate, message):
+ 
+ def test_error_messages_do_not_leak_values():
+     frame, _ = survey_frame(shuffle=False)
+-    frame.loc[0, "H10"] = np.nan
+-    with pytest.raises(DatasetError) as info:
++    frame["H10"] = np.nan
++    with pytest.raises(DatasetError, match="no complete data rows") as info:
+         grid_from_frame(frame)
+     assert "nan" not in str(info.value).lower()
+ 
+ 
++@pytest.mark.parametrize("column", ["X", "Y", "Z", "H10", "ch_3"])
++def test_row_with_blank_cell_becomes_missing_node(tmp_path, column):
++    frame, dose = survey_frame(ncols=6, nrows=4, step=2.0, shuffle=False)
++    frame = frame.astype({column: float})
++    frame.loc[9, column] = np.nan  # row 1, col 3
++    frame.to_csv(tmp_path / "data.csv", index=False)
++    csv = (tmp_path / "data.csv").read_text()
++    assert ",," in csv or ",\n" in csv  # a really blank cell in the file
++    with pytest.warns(DatasetWarning, match="1 of 24 rows"):
++        grid = load_survey(_config(tmp_path).input)
++    assert grid.shape == (4, 6) and grid.missing_nodes == 1 and not grid.valid[1, 3]
++    assert np.isnan(grid.dose_usv_h[1, 3]) and (grid.counts[1, 3] == 0).all()
++    np.testing.assert_allclose(grid.dose_usv_h[grid.valid], (dose * 1e6)[grid.valid])
++
++
++def test_infinite_value_row_is_dropped():
++    frame, _ = survey_frame(shuffle=False)
++    frame.loc[0, "H10"] = np.inf
++    with pytest.warns(DatasetWarning):
++        grid = grid_from_frame(frame)
++    assert grid.missing_nodes == 1
++
++
+ def _config(tmp_path, **inp):
+     return parse_config({"input": {"csv": "data.csv", "geotiff": "dose.tif", **inp}}, tmp_path)
+ 
+@@ -171,11 +194,30 @@ def test_missing_grid_lines_are_filled_in():
+ 
+ def test_too_sparse_points_are_rejected():
+     frame, _ = survey_frame(ncols=6, nrows=4, step=2.0, shuffle=False)
+-    stray = frame.iloc[:1].assign(X=frame["X"].max() + 0.002)  # 2 mm off: a 2 mm "step" would need 6000 lines
++    stray = frame.iloc[:1].assign(X=frame["X"].max() + 0.25)  # beyond snapping: a 0.25 m "step" needs 42 lines
+     with pytest.raises(DatasetError, match="sparse"):
+         grid_from_frame(pd.concat([frame, stray], ignore_index=True))
+ 
+ 
++@pytest.mark.parametrize("step, jitter", [(2.0, 0.002), (2.0, 0.02), (0.1, 0.002)])
++def test_slightly_off_grid_coordinates_are_snapped(step, jitter):
++    frame, dose = survey_frame(ncols=7, nrows=5, step=step, shuffle=False)
++    rng = np.random.default_rng(3)
++    frame["X"] += rng.uniform(-jitter, jitter, len(frame))
++    frame["Y"] += rng.uniform(-jitter, jitter, len(frame))
++    grid = grid_from_frame(frame.sample(frac=1, random_state=2))
++    assert grid.shape == (5, 7) and grid.missing_nodes == 0
++    assert grid.step_m == pytest.approx((step, step), abs=jitter)
++    np.testing.assert_allclose(grid.dose_usv_h, dose * 1e6)
++
++
++def test_off_grid_point_merging_into_neighbour_is_a_duplicate():
++    frame, _ = survey_frame(ncols=6, nrows=4, step=2.0, shuffle=False)
++    stray = frame.iloc[:1].assign(X=frame["X"].iloc[1] + 0.002)  # 2 mm from node (0, 1), which already exists
++    with pytest.raises(DatasetError, match="duplicate"):
++        grid_from_frame(pd.concat([frame, stray], ignore_index=True))
++
++
+ def test_fractional_counts_are_rejected_and_whole_floats_accepted():
+     frame, _ = survey_frame(shuffle=False)
+     as_float = frame.assign(ch_2=frame["ch_2"].astype(float))
+@@ -207,6 +249,24 @@ def test_corrupt_zip_archive_raises_dataset_error_without_leaking_details(tmp_pa
+     assert "private" not in str(info.value) and "secret" not in str(info.value)
+ 
+ 
++@pytest.mark.parametrize("stored", ["./data.csv", "././data.csv", "data.csv"])
++def test_zip_member_with_dot_slash_prefix_is_found(tmp_path, stored):
++    frame, _ = survey_frame()
++    with zipfile.ZipFile(tmp_path / "set.zip", "w") as archive:
++        archive.writestr(stored, frame.to_csv(index=False))
++    assert load_survey(_config(tmp_path, archive="set.zip", csv="./data.csv").input).shape == (4, 6)
++
++
++def test_zip_parent_path_is_not_stripped_to_a_bare_name(tmp_path):
++    frame, _ = survey_frame()
++    with zipfile.ZipFile(tmp_path / "set.zip", "w") as archive:
++        archive.writestr("data.csv", frame.to_csv(index=False))
++        archive.writestr("other/data.csv", frame.to_csv(index=False))
++    # "../data.csv" must not be treated as "data.csv" (old lstrip("./") did that).
++    with pytest.raises(DatasetError, match="not in the archive"):
++        load_survey(_config(tmp_path, archive="set.zip", csv="../data.csv").input)
++
++
+ def test_empty_csv_raises_dataset_error(tmp_path):
+     (tmp_path / "data.csv").write_text("")
+     cfg = _config(tmp_path).input
+diff --git a/tests/test_verdicts.py b/tests/test_verdicts.py
+index 69068a2aadc83b7ade6b5dc89385bf29a2131e90..b8bad8deebf1fb33e828602c4e74b5697935104e 100644
+--- a/tests/test_verdicts.py
++++ b/tests/test_verdicts.py
+@@ -150,4 +150,17 @@ def test_missing_nodes_and_all_missing_grid_are_handled():
+     empty = _make_grid([], shape=(6, 6), valid=np.zeros((6, 6), dtype=bool))
+     (none_v,) = compute_verdicts(empty, _cfg(CS)).values()
+     assert not none_v.present and none_v.score is None
++    assert none_v.details["failure"] == "no_valid_nodes"
+     json.dumps(none_v.details, allow_nan=False)
++
++
++def test_failed_spectral_fit_everywhere_gives_none_score_with_reason(monkeypatch):
++    import hotspots.verdicts as verdicts_module
++
++    grid = _make_grid([((12, 12), 40.0, _line_template((661.7,)))], seed=1)
++    monkeypatch.setattr(verdicts_module, "spectral_test", lambda *a, **k: (float("nan"), [None], 1.0))
++    (v,) = compute_verdicts(grid, _cfg(CS)).values()
++    assert v.score is None and not v.present
++    assert v.details["failure"] == "spectral_fit_failed"
++    assert v.details["map_z"] is not None
++    json.dumps(v.details, allow_nan=False)

@@ -1,0 +1,479 @@
+diff --git a/app/HotspotAR/CoreStub/Package.swift b/app/HotspotAR/CoreStub/Package.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..7b2cb6197393e21a3cab8d3dace550db10005b0f
+--- /dev/null
++++ b/app/HotspotAR/CoreStub/Package.swift
+@@ -0,0 +1,28 @@
++// swift-tools-version: 6.0
++//
++// TEMPORARY STUB of the HotspotCore package.
++//
++// The real package lives in `app/HotspotCore` and is developed in parallel.
++// This stub exists only so that the HotspotAR app can be built before the real
++// package is merged. After integration, DELETE this whole `CoreStub` folder and
++// point the local package reference in `HotspotAR.xcodeproj` to `../HotspotCore`
++// (see `app/HotspotAR/README.md`, section "Integrace s HotspotCore").
++//
++// The public type and method names intentionally match the planned HotspotCore
++// API so that integration is only a dependency swap. All app-side calls go
++// through `HotspotAR/Fusion/CoreBridge.swift`, which is the single place to adapt
++// if the real signatures differ.
++
++import PackageDescription
++
++let package = Package(
++    name: "HotspotCore",
++    platforms: [.iOS(.v17), .macOS(.v14)],
++    products: [
++        .library(name: "HotspotCore", targets: ["HotspotCore"])
++    ],
++    targets: [
++        .target(name: "HotspotCore"),
++        .testTarget(name: "HotspotCoreTests", dependencies: ["HotspotCore"])
++    ]
++)
+diff --git a/app/HotspotAR/CoreStub/Sources/HotspotCore/GeoAlignFilter.swift b/app/HotspotAR/CoreStub/Sources/HotspotCore/GeoAlignFilter.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..8458b447dedb4c26a533eb59b5c766d38d2d1f69
+--- /dev/null
++++ b/app/HotspotAR/CoreStub/Sources/HotspotCore/GeoAlignFilter.swift
+@@ -0,0 +1,285 @@
++// TEMPORARY STUB – replaced by the real `app/HotspotCore` package after integration.
++//
++// Minimal extended Kalman filter with state [theta, cE, cN]:
++// - theta: rotation of the AR planar frame relative to the map (map = R(theta) * q + t),
++// - c: the user's position in the map frame.
++// The real HotspotCore filter additionally estimates GPS and compass biases. This
++// stub keeps the same public entry points so the app can be developed against it.
++
++import Foundation
++
++public struct GeoAlignFilter: Sendable {
++    public struct Parameters: Sendable {
++        /// Fraction of walked distance added as position uncertainty (ARKit drift).
++        public var driftPerMetre = 0.015
++        /// Yaw random walk in rad / sqrt(s).
++        public var yawRandomWalk = 0.5 * Double.pi / 180 / sqrt(60)
++        /// Minimum GPS sigma in metres (multipath makes reported accuracy optimistic).
++        public var minGPSSigma = 3.0
++        /// Compass readings worse than this are ignored (degrees).
++        public var maxCompassAccuracyDeg = 25.0
++        /// Minimum compass sigma (degrees).
++        public var minCompassSigmaDeg = 10.0
++
++        public init() {}
++    }
++
++    public var parameters: Parameters
++    public private(set) var isInitialized = false
++
++    private var theta = 0.0
++    private var c = SIMD2<Double>.zero
++    /// Row-major 3x3 covariance of [theta, cE, cN].
++    private var p: [Double] = [Double.pi * Double.pi, 0, 0, 0, 1e6, 0, 0, 0, 1e6]
++    private var lastUserAR: SIMD2<Double>?
++    private var lastTimestamp: Double?
++    private var pendingCompassTheta: (theta: Double, sigma: Double)?
++
++    public init(parameters: Parameters = Parameters()) {
++        self.parameters = parameters
++    }
++
++    // MARK: Outputs
++
++    /// Current AR -> map transform. Meaningful only when `isInitialized`.
++    public var alignment: Alignment {
++        let u = lastUserAR ?? .zero
++        return Alignment(theta: theta, t: c - Alignment.rotate(u, by: theta))
++    }
++
++    /// 1-sigma position uncertainty of the user in metres (largest axis).
++    public var sigmaPos: Double {
++        let a = p[4], b = p[5], d = p[8]
++        let mean = (a + d) / 2
++        let diff = sqrt(max(0, (a - d) * (a - d) / 4 + b * b))
++        return sqrt(max(0, mean + diff))
++    }
++
++    /// 1-sigma rotation uncertainty in radians.
++    public var sigmaTheta: Double { sqrt(max(0, p[0])) }
++
++    // MARK: Inputs
++
++    /// Propagates the state with the latest ARKit pose (AR planar user position).
++    public mutating func predict(userAR: SIMD2<Double>, timestamp: Double) {
++        defer {
++            lastUserAR = userAR
++            lastTimestamp = timestamp
++        }
++        guard let previous = lastUserAR else { return }
++        let dq = userAR - previous
++        let dt = max(0, timestamp - (lastTimestamp ?? timestamp))
++        let rotated = Alignment.rotate(dq, by: theta)
++        c += rotated
++        // Jacobian F = [[1,0,0],[dc/dtheta, I]], dc/dtheta = R'(theta) dq = (-rot.y, rot.x)
++        let j = SIMD2(-rotated.y, rotated.x)
++        var f = identity3()
++        f[3] = j.x
++        f[6] = j.y
++        p = multiply(multiply(f, p), transpose(f))
++        let ds = simdLength(dq)
++        let q = parameters.driftPerMetre * ds
++        p[0] += parameters.yawRandomWalk * parameters.yawRandomWalk * dt
++        p[4] += q * q
++        p[8] += q * q
++    }
++
++    /// GPS fix already converted to the map frame (local metres).
++    public mutating func updateGPS(_ map: SIMD2<Double>, horizontalAccuracy: Double, timestamp: Double) {
++        guard horizontalAccuracy > 0 else { return }
++        let sigma = max(horizontalAccuracy, parameters.minGPSSigma)
++        if !isInitialized {
++            c = map
++            p = [p[0], 0, 0, 0, sigma * sigma, 0, 0, 0, sigma * sigma]
++            if let compass = pendingCompassTheta {
++                theta = compass.theta
++                p[0] = compass.sigma * compass.sigma
++            }
++            isInitialized = true
++            return
++        }
++        let h: [Double] = [0, 1, 0, 0, 0, 1]
++        update(h: h, innovation: map - c, r: sigma * sigma)
++    }
++
++    /// Compass reading. `deviceYawAR` is the yaw of the same device axis in the AR planar
++    /// frame, measured like an azimuth: atan2(f.x, f.y) of the planar axis vector f.
++    public mutating func updateCompass(trueHeadingDeg: Double, accuracyDeg: Double, deviceYawAR: Double) {
++        guard trueHeadingDeg >= 0, accuracyDeg >= 0, accuracyDeg <= parameters.maxCompassAccuracyDeg else { return }
++        let measured = wrapAngle(deviceYawAR - trueHeadingDeg * .pi / 180)
++        let sigma = max(accuracyDeg, parameters.minCompassSigmaDeg) * .pi / 180
++        guard isInitialized else {
++            pendingCompassTheta = (measured, sigma)
++            return
++        }
++        updateYaw(theta: measured, sigma: sigma)
++    }
++
++    /// A known point measured in AR (LiDAR tap). `userAR` is the user position at tap time.
++    public mutating func updateControlPoint(pointAR: SIMD2<Double>, userAR: SIMD2<Double>, map: SIMD2<Double>, sigma: Double) {
++        let offset = Alignment.rotate(pointAR - userAR, by: theta)
++        if !isInitialized {
++            c = map - offset
++            let spread = simdLength(pointAR - userAR) * sqrt(p[0])
++            let variance = sigma * sigma + spread * spread
++            p = [p[0], 0, 0, 0, variance, 0, 0, 0, variance]
++            lastUserAR = userAR
++            isInitialized = true
++            return
++        }
++        let predicted = c + offset
++        let dTheta = SIMD2(-offset.y, offset.x)
++        let h: [Double] = [dTheta.x, 1, 0, dTheta.y, 0, 1]
++        update(h: h, innovation: map - predicted, r: sigma * sigma)
++    }
++
++    /// Direct rotation measurement (distant target sighting or compass).
++    public mutating func updateYaw(theta measured: Double, sigma: Double) {
++        let innovation = wrapAngle(measured - theta)
++        let s = p[0] + sigma * sigma
++        guard s > 0 else { return }
++        let k = [p[0] / s, p[3] / s, p[6] / s]
++        theta = wrapAngle(theta + k[0] * innovation)
++        c += SIMD2(k[1], k[2]) * innovation
++        // P = (I - K H) P with H = [1, 0, 0]
++        let row0 = [p[0], p[1], p[2]]
++        for i in 0..<3 {
++            for j in 0..<3 { p[i * 3 + j] -= k[i] * row0[j] }
++        }
++        symmetrize()
++    }
++
++    /// ARKit session restarted: the AR frame is new, the user's map position is kept,
++    /// the rotation becomes unknown again.
++    public mutating func onSessionReset(userAR: SIMD2<Double>) {
++        lastUserAR = userAR
++        p[1] = 0; p[2] = 0; p[3] = 0; p[6] = 0
++        p[0] = Double.pi * Double.pi
++    }
++
++    // MARK: Linear algebra helpers
++
++    /// 2D measurement update. `h` is the 2x3 Jacobian in row-major order.
++    private mutating func update(h: [Double], innovation: SIMD2<Double>, r: Double) {
++        // S = H P H^T + R (2x2)
++        var hp = [Double](repeating: 0, count: 6)
++        for i in 0..<2 {
++            for j in 0..<3 {
++                var sum = 0.0
++                for k in 0..<3 { sum += h[i * 3 + k] * p[k * 3 + j] }
++                hp[i * 3 + j] = sum
++            }
++        }
++        var s = [0.0, 0, 0, 0]
++        for i in 0..<2 {
++            for j in 0..<2 {
++                var sum = 0.0
++                for k in 0..<3 { sum += hp[i * 3 + k] * h[j * 3 + k] }
++                s[i * 2 + j] = sum + (i == j ? r : 0)
++            }
++        }
++        let det = s[0] * s[3] - s[1] * s[2]
++        guard abs(det) > 1e-12 else { return }
++        let sInv = [s[3] / det, -s[1] / det, -s[2] / det, s[0] / det]
++        // K = P H^T S^-1 = (HP)^T S^-1 (3x2)
++        var k = [Double](repeating: 0, count: 6)
++        for i in 0..<3 {
++            for j in 0..<2 {
++                k[i * 2 + j] = hp[0 * 3 + i] * sInv[0 * 2 + j] + hp[1 * 3 + i] * sInv[1 * 2 + j]
++            }
++        }
++        theta = wrapAngle(theta + k[0] * innovation.x + k[1] * innovation.y)
++        c.x += k[2] * innovation.x + k[3] * innovation.y
++        c.y += k[4] * innovation.x + k[5] * innovation.y
++        // P = P - K H P
++        for i in 0..<3 {
++            for j in 0..<3 {
++                p[i * 3 + j] -= k[i * 2] * hp[j] + k[i * 2 + 1] * hp[3 + j]
++            }
++        }
++        symmetrize()
++    }
++
++    private mutating func symmetrize() {
++        for i in 0..<3 {
++            for j in (i + 1)..<3 {
++                let mean = (p[i * 3 + j] + p[j * 3 + i]) / 2
++                p[i * 3 + j] = mean
++                p[j * 3 + i] = mean
++            }
++            p[i * 3 + i] = max(p[i * 3 + i], 1e-12)
++        }
++    }
++
++    private func identity3() -> [Double] { [1, 0, 0, 0, 1, 0, 0, 0, 1] }
++
++    private func transpose(_ m: [Double]) -> [Double] {
++        [m[0], m[3], m[6], m[1], m[4], m[7], m[2], m[5], m[8]]
++    }
++
++    private func multiply(_ a: [Double], _ b: [Double]) -> [Double] {
++        var out = [Double](repeating: 0, count: 9)
++        for i in 0..<3 {
++            for j in 0..<3 {
++                var sum = 0.0
++                for k in 0..<3 { sum += a[i * 3 + k] * b[k * 3 + j] }
++                out[i * 3 + j] = sum
++            }
++        }
++        return out
++    }
++}
++
++/// Safety buffer around dangerous areas: r = k * sqrt(sigmaPos^2 + (d * sigmaTheta)^2).
++public enum SafetyMargin {
++    public static func radius(distance: Double, sigmaPos: Double, sigmaTheta: Double, k: Double = 2) -> Double {
++        let rotational = distance * sigmaTheta
++        return k * (sigmaPos * sigmaPos + rotational * rotational).squareRoot()
++    }
++}
++
++/// Smooths the displayed alignment so small filter corrections glide and large jumps fade.
++public struct RenderSmoother: Sendable {
++    /// Corrections larger than this (metres at the user) are applied at once with a crossfade.
++    public var jumpThreshold = 2.0
++    /// Time constant of the exponential approach in seconds.
++    public var timeConstant = 0.6
++    public private(set) var shown: Alignment?
++
++    public init() {}
++
++    public mutating func step(target: Alignment, userAR: SIMD2<Double>, dt: Double) -> (shown: Alignment, needsCrossfade: Bool) {
++        guard let current = shown else {
++            shown = target
++            return (target, true)
++        }
++        // Compare both transforms where it matters: at the user and 50 m ahead.
++        let probe = userAR + SIMD2(0, 50)
++        let jump = max(simdLength(current.map(fromAR: userAR) - target.map(fromAR: userAR)),
++                       simdLength(current.map(fromAR: probe) - target.map(fromAR: probe)))
++        if jump > jumpThreshold {
++            shown = target
++            return (target, true)
++        }
++        let alpha = timeConstant > 0 ? min(1, max(0, dt) / timeConstant) : 1
++        let theta = wrapAngle(current.theta + alpha * wrapAngle(target.theta - current.theta))
++        // Interpolate the user's map position, then rebuild t, so rotation pivots at the user.
++        let userMap = current.map(fromAR: userAR) + alpha * (target.map(fromAR: userAR) - current.map(fromAR: userAR))
++        let next = Alignment(theta: theta, t: userMap - Alignment.rotate(userAR, by: theta))
++        shown = next
++        return (next, false)
++    }
++}
++
++/// Rotation estimate from sighting a distant target through the crosshair.
++public enum YawSighting {
++    /// - Parameters:
++    ///   - userMap: user position in the map frame.
++    ///   - targetMap: target position in the map frame.
++    ///   - rayAR: horizontal sighting direction in the AR planar frame.
++    /// - Returns: theta such that R(theta) * rayAR points from the user to the target.
++    public static func theta(userMap: SIMD2<Double>, targetMap: SIMD2<Double>, rayAR: SIMD2<Double>) -> Double {
++        let d = targetMap - userMap
++        return wrapAngle(atan2(d.y, d.x) - atan2(rayAR.y, rayAR.x))
++    }
++}
+diff --git a/app/HotspotAR/CoreStub/Sources/HotspotCore/Geometry.swift b/app/HotspotAR/CoreStub/Sources/HotspotCore/Geometry.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..b8caa1512de5973537aacc05649cb019068a2f36
+--- /dev/null
++++ b/app/HotspotAR/CoreStub/Sources/HotspotCore/Geometry.swift
+@@ -0,0 +1,148 @@
++// TEMPORARY STUB – replaced by the real `app/HotspotCore` package after integration.
++//
++// Coordinate conventions shared by the whole app:
++// - Map frame: local metres east (E) and north (N) relative to the site origin
++//   (`SiteFrame`), always `Double`.
++// - AR planar frame: q = (x, -z) taken from an ARKit world position (gravity
++//   aligned world, y up). q is right-handed in the horizontal plane like E/N.
++// - Alignment: map = R(theta) * q + t, where R is a counter-clockwise rotation.
++
++import Foundation
++
++/// WGS84 -> UTM zone 33N (ETRS89 / UTM 33N, EPSG:3045 – ETRS89 and WGS84 are
++/// treated as identical at the metre level).
++public enum Projection {
++    public static let utmZone = 33
++
++    /// Converts geodetic latitude/longitude in degrees to UTM 33N easting/northing in metres.
++    public static func wgs84ToUTM33(latitude: Double, longitude: Double) -> SIMD2<Double> {
++        // Krüger series (as used by EPSG for Transverse Mercator), accurate to ~mm.
++        let a = 6_378_137.0
++        let f = 1.0 / 298.257_223_563
++        let k0 = 0.9996
++        let lon0 = Double(utmZone * 6 - 183) * .pi / 180
++        let falseEasting = 500_000.0
++
++        let n = f / (2 - f)
++        let n2 = n * n, n3 = n2 * n, n4 = n3 * n
++        let bigA = a / (1 + n) * (1 + n2 / 4 + n4 / 64)
++        let alpha1 = n / 2 - 2 * n2 / 3 + 5 * n3 / 16 + 41 * n4 / 180
++        let alpha2 = 13 * n2 / 48 - 3 * n3 / 5 + 557 * n4 / 1440
++        let alpha3 = 61 * n3 / 240 - 103 * n4 / 140
++        let alpha4 = 49_561 * n4 / 161_280
++
++        let phi = latitude * .pi / 180
++        let dLambda = longitude * .pi / 180 - lon0
++        let e = sqrt(f * (2 - f))
++        let t = sinh(atanh(sin(phi)) - e * atanh(e * sin(phi)))
++        let xiPrime = atan2(t, cos(dLambda))
++        let etaPrime = atanh(sin(dLambda) / sqrt(1 + t * t))
++
++        var xi = xiPrime
++        var eta = etaPrime
++        let alphas = [alpha1, alpha2, alpha3, alpha4]
++        for (index, alpha) in alphas.enumerated() {
++            let j = Double(2 * (index + 1))
++            xi += alpha * sin(j * xiPrime) * cosh(j * etaPrime)
++            eta += alpha * cos(j * xiPrime) * sinh(j * etaPrime)
++        }
++        return SIMD2(falseEasting + k0 * bigA * eta, k0 * bigA * xi)
++    }
++}
++
++/// Local site frame: metres east/north relative to a UTM origin.
++public struct SiteFrame: Sendable, Equatable, Codable {
++    public var originUTM: SIMD2<Double>
++
++    public init(originUTM: SIMD2<Double>) {
++        self.originUTM = originUTM
++    }
++
++    public func local(fromUTM utm: SIMD2<Double>) -> SIMD2<Double> { utm - originUTM }
++    public func utm(fromLocal local: SIMD2<Double>) -> SIMD2<Double> { local + originUTM }
++
++    public func local(latitude: Double, longitude: Double) -> SIMD2<Double> {
++        local(fromUTM: Projection.wgs84ToUTM33(latitude: latitude, longitude: longitude))
++    }
++}
++
++/// Conversion between ARKit world coordinates and the horizontal AR plane.
++public enum ARPlanar {
++    /// q = (x, -z)
++    public static func planar(_ world: SIMD3<Double>) -> SIMD2<Double> {
++        SIMD2(world.x, -world.z)
++    }
++
++    /// Inverse of `planar` with an explicit height `y`.
++    public static func world(_ q: SIMD2<Double>, y: Double) -> SIMD3<Double> {
++        SIMD3(q.x, y, -q.y)
++    }
++}
++
++/// Rigid 2D transform from the AR planar frame to the map frame: map = R(theta) * q + t.
++public struct Alignment: Sendable, Equatable, Codable {
++    /// Rotation in radians, counter-clockwise.
++    public var theta: Double
++    /// Translation in map metres.
++    public var t: SIMD2<Double>
++
++    public init(theta: Double, t: SIMD2<Double>) {
++        self.theta = theta
++        self.t = t
++    }
++
++    public static let identity = Alignment(theta: 0, t: .zero)
++
++    public static func rotate(_ v: SIMD2<Double>, by angle: Double) -> SIMD2<Double> {
++        let c = cos(angle), s = sin(angle)
++        return SIMD2(c * v.x - s * v.y, s * v.x + c * v.y)
++    }
++
++    public func map(fromAR q: SIMD2<Double>) -> SIMD2<Double> {
++        Alignment.rotate(q, by: theta) + t
++    }
++
++    public func ar(fromMap m: SIMD2<Double>) -> SIMD2<Double> {
++        Alignment.rotate(m - t, by: -theta)
++    }
++}
++
++/// Wraps an angle to (-pi, pi].
++public func wrapAngle(_ angle: Double) -> Double {
++    var a = angle.truncatingRemainder(dividingBy: 2 * .pi)
++    if a > .pi { a -= 2 * .pi }
++    if a <= -.pi { a += 2 * .pi }
++    return a
++}
++
++/// Least-squares 2D rigid fit (rotation + translation, no scale) of AR points onto map points.
++public enum RigidFit {
++    public struct Result: Sendable, Equatable {
++        public var alignment: Alignment
++        /// Per-pair residual distances in metres, same order as the input.
++        public var residuals: [Double]
++        public var rms: Double
++    }
++
++    public static func fit(ar: [SIMD2<Double>], map: [SIMD2<Double>]) -> Result? {
++        guard ar.count == map.count, ar.count >= 2 else { return nil }
++        let count = Double(ar.count)
++        let ca = ar.reduce(SIMD2<Double>.zero, +) / count
++        let cm = map.reduce(SIMD2<Double>.zero, +) / count
++        var sxx = 0.0, sxy = 0.0
++        for (p, m) in zip(ar, map) {
++            let a = p - ca, b = m - cm
++            sxx += a.x * b.x + a.y * b.y
++            sxy += a.x * b.y - a.y * b.x
++        }
++        let theta = atan2(sxy, sxx)
++        let t = cm - Alignment.rotate(ca, by: theta)
++        let alignment = Alignment(theta: theta, t: t)
++        let residuals = zip(ar, map).map { simdLength(alignment.map(fromAR: $0) - $1) }
++        let rms = sqrt(residuals.map { $0 * $0 }.reduce(0, +) / count)
++        return Result(alignment: alignment, residuals: residuals, rms: rms)
++    }
++}
++
++@inline(__always)
++func simdLength(_ v: SIMD2<Double>) -> Double { (v * v).sum().squareRoot() }

@@ -1,0 +1,185 @@
+{
+  "date": "2026-12-05",
+  "purpose": "Historical work snapshots; not application changes",
+  "worktrees": [
+    {
+      "branch": "main-local-audit",
+      "base_commit": "dc285c8f7293df4e91bcc65253802bc72a035cda",
+      "snapshot_tree": "6392bccb52cac822ac9d1eea4aae384a02b955dd",
+      "patch": "handoff/local-work-2026-12-05/worktrees/main-local-audit.patch",
+      "sha256": "401d6ddacbaf1ec64f0772293aace4bcc83b11572dbb9df49b7a7b47987ef648",
+      "files": [
+        "ISSUE_AUDIT.md"
+      ]
+    },
+    {
+      "branch": "finish-analysis-part",
+      "base_commit": "032b3e3dcd85653169bbe6aa26b112db1c0c712b",
+      "snapshot_tree": "f21eff30b253489a6e69a01afd142fd4c86dafd8",
+      "patch": "handoff/local-work-2026-12-05/worktrees/finish-analysis-part.patch",
+      "sha256": "1930c28a0ab5e207741c968d2cf44b8e17d090111e2e44569ca2909dd40b20fb",
+      "files": [
+        "README.md",
+        "hotspots/colors.py",
+        "hotspots/config.py",
+        "hotspots/dataset.py",
+        "hotspots/export.py",
+        "hotspots/isolines.py",
+        "hotspots/maps.py",
+        "hotspots/nuclide_report.py",
+        "hotspots/peakfit.py",
+        "hotspots/pipeline.py",
+        "hotspots/text/nuclides_cs.yaml",
+        "hotspots/verdicts.py",
+        "scripts/open_questions_report.py",
+        "scripts/validation_scenarios.py",
+        "tests/test_colors.py",
+        "tests/test_config.py",
+        "tests/test_export.py",
+        "tests/test_isolines.py",
+        "tests/test_maps.py",
+        "tests/test_nuclide_report.py",
+        "tests/test_overview.py",
+        "tests/test_peakfit.py",
+        "tests/test_pipeline.py",
+        "tests/test_survey_dataset.py",
+        "tests/test_verdicts.py"
+      ]
+    },
+    {
+      "branch": "feat/hotspot-ar-app",
+      "base_commit": "d5e0c6bac60d7fb744fc013b2b1f0ca6e7db8cd1",
+      "snapshot_tree": "09b4452566c3603b5213e2acec989c27f8694ca4",
+      "patch": "handoff/local-work-2026-12-05/worktrees/feat--hotspot-ar-app.patch",
+      "sha256": "22c55a9e3c75a9de92081bb5d071448c8f93900ff7ff4e113787f7f169e113a0",
+      "files": [
+        "app/HotspotAR/CoreStub/Package.swift",
+        "app/HotspotAR/CoreStub/Sources/HotspotCore/GeoAlignFilter.swift",
+        "app/HotspotAR/CoreStub/Sources/HotspotCore/Geometry.swift"
+      ]
+    },
+    {
+      "branch": "feat/hotspot-core",
+      "base_commit": "d5e0c6bac60d7fb744fc013b2b1f0ca6e7db8cd1",
+      "snapshot_tree": "1a90c3d7b0af13e34d6a58bc9870b84b1a1d5bbc",
+      "patch": "handoff/local-work-2026-12-05/worktrees/feat--hotspot-core.patch",
+      "sha256": "563026cd202d1b981e0cb5e49ea21326e7cc7ce56a941039e5e69cb9cf8d0ab1",
+      "files": [
+        ".gitignore",
+        "AI_USE.md",
+        "README.md",
+        "app/HotspotCore/API.md",
+        "app/HotspotCore/Package.swift",
+        "app/HotspotCore/README.md",
+        "app/HotspotCore/Sources/HotspotCore/GeoAlignFilter.swift",
+        "app/HotspotCore/Sources/HotspotCore/Geometry.swift",
+        "app/HotspotCore/Sources/HotspotCore/SiteData.swift",
+        "app/HotspotCore/Tests/HotspotCoreTests/FilterTests.swift",
+        "app/HotspotCore/Tests/HotspotCoreTests/GeometryTests.swift",
+        "app/HotspotCore/Tests/HotspotCoreTests/SiteDataTests.swift"
+      ]
+    },
+    {
+      "branch": "t3/ipad-synthetic-data-deploy",
+      "base_commit": "a14d30b0601f004d225dcf2ee7d3492453d1f078",
+      "snapshot_tree": "eff4a174bfab5ae38dbf3b4aeae5a572e4ba7d6f",
+      "patch": "handoff/local-work-2026-12-05/worktrees/t3--ipad-synthetic-data-deploy.patch",
+      "sha256": "c56bed61b6cc95ce5f0672cdc378d71e5b77dbbc6a6b17bd450a369f6b7b8432",
+      "files": [
+        "app/HotspotAR/App/FieldModel.swift",
+        "app/HotspotAR/tools/deploy-synthetic.sh",
+        "synthgen/arexport.py",
+        "synthgen/cli.py"
+      ]
+    },
+    {
+      "branch": "t3/multilayer-nuclide-import",
+      "base_commit": "a14d30b0601f004d225dcf2ee7d3492453d1f078",
+      "snapshot_tree": "00c7d7484153f97202912f5209e93583eeab681c",
+      "patch": "handoff/local-work-2026-12-05/worktrees/t3--multilayer-nuclide-import.patch",
+      "sha256": "0410195c759abff8e7ca14f2e9dcf4b2158d7cbca281933526c77e936f955ac5",
+      "files": [
+        "AI_USE.md",
+        "README.md",
+        "app/HotspotAR/App/FieldModel.swift",
+        "app/HotspotAR/App/FieldView.swift",
+        "app/HotspotAR/App/OverlayRenderer.swift",
+        "app/HotspotAR/README.md",
+        "app/HotspotAR/Support/Sources/HotspotSupport/FieldRecording.swift",
+        "app/HotspotAR/Support/Tests/HotspotSupportTests/SupportTests.swift",
+        "app/HotspotCore/API.md",
+        "app/HotspotCore/README.md",
+        "app/HotspotCore/Sources/HotspotCore/Geometry.swift",
+        "app/HotspotCore/Sources/HotspotCore/Layers.swift",
+        "app/HotspotCore/Sources/HotspotCore/Manifest.swift",
+        "app/HotspotCore/Sources/HotspotCore/SiteData.swift",
+        "app/HotspotCore/Tests/HotspotCoreTests/LayerTests.swift",
+        "app/HotspotCore/Tests/HotspotCoreTests/ManifestTests.swift"
+      ]
+    },
+    {
+      "branch": "t3/document-ipad-ar-app",
+      "base_commit": "fdce93e67aee1d4757e4ecf69fdb08ff28d65414",
+      "snapshot_tree": "af7ef764d50c80408da4838969dbb141a904b157",
+      "patch": "handoff/local-work-2026-12-05/worktrees/t3--document-ipad-ar-app.patch",
+      "sha256": "6c8d957f9b153b5e007174a1c18635318046280b4848000048642ef2047b6aa7",
+      "files": [
+        "AI_USE.md",
+        "README.md",
+        "app/HotspotAR/README.md"
+      ]
+    },
+    {
+      "branch": "t3/sensor-reset-jump-fixes",
+      "base_commit": "a14d30b0601f004d225dcf2ee7d3492453d1f078",
+      "snapshot_tree": "38cce4551a0d0d0d06eb49c2a6ea2bcabb092d6c",
+      "patch": "handoff/local-work-2026-12-05/worktrees/t3--sensor-reset-jump-fixes.patch",
+      "sha256": "199242e51aa58f6e3dec1fbee9a3a964782df3c056f484a1e6c0342130aed386",
+      "files": [
+        "app/HotspotAR/Support/Sources/HotspotSupport/CameraHeading.swift",
+        "app/HotspotAR/Support/Tests/HotspotSupportTests/CameraHeadingTests.swift",
+        "app/HotspotCore/Sources/HotspotCore/GeoAlignFilter.swift",
+        "app/HotspotCore/Sources/HotspotCore/SiteData.swift",
+        "app/HotspotCore/Tests/HotspotCoreTests/FilterTests.swift",
+        "app/HotspotCore/Tests/HotspotCoreTests/SiteDataTests.swift"
+      ]
+    }
+  ],
+  "local_commits": [
+    {
+      "commit": "fdce93e67aee1d4757e4ecf69fdb08ff28d65414",
+      "parents": [
+        "6fefa8a6874e1ca657e5ed19e28483bd136df0b9"
+      ],
+      "branches": [
+        "backup/pre-pull-7",
+        "feat/hotspot-ipad",
+        "t3/document-ipad-ar-app"
+      ],
+      "patch": "handoff/local-work-2026-12-05/commits/fdce93e67aee1d4757e4ecf69fdb08ff28d65414.patch",
+      "sha256": "232f67a09c0cb9da7e1c1b1ac7da90fdbfa4bde0d722bc0365c59c5ea8d0705d"
+    },
+    {
+      "commit": "741c6848e7f87a61903a46bedaa75d1547cb5d6e",
+      "parents": [
+        "fdce93e67aee1d4757e4ecf69fdb08ff28d65414"
+      ],
+      "branches": [
+        "backup/pre-pull-7"
+      ],
+      "patch": "handoff/local-work-2026-12-05/commits/741c6848e7f87a61903a46bedaa75d1547cb5d6e.patch",
+      "sha256": "7403df00a2dcb969f84ac3022fa00114202040a5bde7d782fcb85dc6be8f30ef"
+    },
+    {
+      "commit": "c9b68c5663302329030deb91999ce7643bd2731b",
+      "parents": [
+        "a14d30b0601f004d225dcf2ee7d3492453d1f078"
+      ],
+      "branches": [
+        "t3/fix-near-source-dose-dip"
+      ],
+      "patch": "handoff/local-work-2026-12-05/commits/c9b68c5663302329030deb91999ce7643bd2731b.patch",
+      "sha256": "d1d458ed9b28048f879158aa67db3ea79dc869431767326921e09a041da0a5bf"
+    }
+  ]
+}
