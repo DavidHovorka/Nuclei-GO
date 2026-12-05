@@ -29,6 +29,8 @@ private struct Segment {
     let truth: Alignment
     let taps: [Tap]
     var compassErrorDeg = 8.0
+    /// Added to every GPS fix: a non-zero value puts the user far from the loaded site.
+    var gpsOffset = EN(e: 0, n: 0)
 }
 
 private let poseCount = 300
@@ -51,7 +53,8 @@ private func records(_ segments: [Segment]) -> [FieldRecord] {
             let user = segment.truth.toAR(userMap(index))
             result.append(.sensor(.arPose(t: time, x: user.x, y: 1.4, z: -user.y, yaw: 0, tracking: "normal")))
             if index % 10 == 0 {
-                let position = Projection.latLon(frame.utm(userMap(index)))
+                let map = userMap(index)
+                let position = Projection.latLon(frame.utm(EN(e: map.e + segment.gpsOffset.e, n: map.n + segment.gpsOffset.n)))
                 result.append(.sensor(.gps(t: time, lat: position.lat, lon: position.lon, hAcc: 4)))
             }
             if index % 5 == 0 {
@@ -251,4 +254,28 @@ private let calibration = [
     for invalid in [[], ["a", "b"], ["a", "--interval", "-1"], ["a", "--check"], ["a", "--bogus"]] {
         #expect(throws: ReplayCommand.ParseError.self) { try ReplayCommand.parse(invalid) }
     }
+}
+
+@Test func correctlyPlacedSiteInitializesWithoutLag() throws {
+    let report = try replay([Segment(truth: firstTruth, taps: [])])
+    #expect(report.summary.initialized)
+    #expect(report.summary.smootherSnaps == ["initial": 1])
+    #expect(report.summary.maxSnapDistance == nil)
+    #expect(try #require(report.summary.maxSmootherLag) < 30)
+}
+
+@Test func siteFarFromGPSSnapsInsteadOfReportingLag() throws {
+    // Synthetic stand-in for a site package loaded tens of kilometres from where the iPad is.
+    let far = EN(e: 31_000, n: -31_500)
+    let report = try replay([Segment(truth: firstTruth, taps: []),
+                             Segment(truth: firstTruth, taps: [], gpsOffset: far)])
+    #expect(report.summary.segments == 2)
+    #expect(report.summary.smootherSnaps == ["initial": 2])
+    #expect(try #require(report.summary.maxSmootherLag) < 30)
+    let gpsRows = report.samples.filter { $0.event == "gps" }
+    #expect(gpsRows.allSatisfy { ($0.smootherLag ?? 0) < 30 })
+    let secondStart = try #require(report.samples.first { $0.segment == 2 && $0.snap == "initial" })
+    let east = try #require(secondStart.east)
+    let north = try #require(secondStart.north)
+    #expect(hypot(east, north) > 40_000)
 }
