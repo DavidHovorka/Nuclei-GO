@@ -15,6 +15,7 @@ Sections and the pipeline level that uses them:
 ``maps``                   per-nuclide net count rate maps (L3)
 ``stripping``              removal of Compton cross-talk between nuclide windows (L2, L3)
 ``view3d``                 DEM, orthophoto and embedded tabletop scene (L4)
+``controlpoints``          public control points around the survey area for the AR calibration (L5)
 ``relocation``             optional rigid move of all layers for the AR demonstration (L4, L5)
 ``outputs``                optional export formats
 """
@@ -156,6 +157,101 @@ def _view3d(raw: dict[str, Any], base_dir: Path) -> View3DConfig:
 
 
 @dataclass(frozen=True)
+class ControlPointsConfig:
+    """Public control points with known coordinates around the survey area (see :mod:`hotspots.controlpoints`).
+
+    Offline by default (``network: false`` skips the step, like the null URLs of ``view3d``); ``config.yaml`` turns
+    it on. A null URL disables that one source. Distances are in metres: ground points
+    are searched ``band_m`` beyond the area edge (up to ``fallback_max_m`` when the band has too few points) and
+    distant targets ``target_range_m`` from the area centre.
+    """
+
+    network: bool = False
+    bodova_pole_url: str | None = "https://ags.cuzk.gov.cz/arcgis/rest/services/BodovaPole/MapServer"
+    cadastral_areas_url: str | None = "https://ags.cuzk.gov.cz/arcgis/rest/services/RUIAN/MapServer/7"
+    vfk_url: str | None = "https://services.cuzk.gov.cz/vfk/stavy"
+    overpass_urls: tuple[str, ...] = (
+        "https://overpass-api.de/api/interpreter",
+        "https://overpass.private.coffee/api/interpreter",
+        "https://maps.mail.ru/osm/tools/overpass/api/interpreter",
+    )
+    orthophoto_url: str | None = "https://ags.cuzk.gov.cz/arcgis1/services/ORTOFOTO/MapServer/WMSServer"
+    orthophoto_layer: str = "0"
+    band_m: tuple[float, float] = (5.0, 40.0)
+    fallback_max_m: float = 100.0
+    target_range_m: tuple[float, float] = (500.0, 5000.0)
+    hotspot_uSv_h: float = 1.0
+    hotspot_clearance_m: float = 5.0
+    cadastre_quality_codes: tuple[int, ...] = (3, 4)
+    max_ground_points: int = 6
+    max_targets: int = 2
+    osm_sigma_m: float = 2.0
+    crop_size_m: float = 30.0
+    crop_pixels: int = 512
+    timeout_s: float = 30.0
+
+
+def _https(key: str, value: Any) -> str | None:
+    if value is not None and (not isinstance(value, str) or not value.startswith("https://")):
+        raise ConfigError(f"'{key}' must be an HTTPS URL or null")
+    return value
+
+
+def _band(key: str, value: Any) -> tuple[float, float]:
+    if not isinstance(value, list) or len(value) != 2:
+        raise ConfigError(f"'{key}' must be a list [near, far] in metres")
+    near, far = (_number(key, v) for v in value)
+    if near < 0 or far <= near:
+        raise ConfigError(f"'{key}' must satisfy 0 <= near < far")
+    return near, far
+
+
+def _controlpoints(raw: dict[str, Any]) -> ControlPointsConfig:
+    defaults = ControlPointsConfig()
+    values = _section(raw, "controlpoints", set(defaults.__dataclass_fields__))
+    key = "controlpoints"
+    options: dict[str, Any] = {}
+    options["network"] = _bool(f"{key}.network", values.get("network", defaults.network))
+    for name in ("bodova_pole_url", "cadastral_areas_url", "vfk_url", "orthophoto_url"):
+        options[name] = _https(f"{key}.{name}", values.get(name, getattr(defaults, name)))
+    urls = values.get("overpass_urls", list(defaults.overpass_urls))
+    if urls is None:
+        urls = []
+    if not isinstance(urls, list):
+        raise ConfigError(f"'{key}.overpass_urls' must be a list of HTTPS URLs")
+    options["overpass_urls"] = tuple(_https(f"{key}.overpass_urls", url) or "" for url in urls)
+    if not all(options["overpass_urls"]):
+        raise ConfigError(f"'{key}.overpass_urls' must be a list of HTTPS URLs")
+    options["orthophoto_layer"] = _name(
+        key, "orthophoto_layer", values.get("orthophoto_layer", defaults.orthophoto_layer), required=True
+    )
+    options["band_m"] = _band(f"{key}.band_m", values.get("band_m", list(defaults.band_m)))
+    options["target_range_m"] = _band(
+        f"{key}.target_range_m", values.get("target_range_m", list(defaults.target_range_m))
+    )
+    options["fallback_max_m"] = _positive(key, "fallback_max_m", values.get("fallback_max_m", defaults.fallback_max_m))
+    if options["fallback_max_m"] < options["band_m"][1]:
+        raise ConfigError(f"'{key}.fallback_max_m' must not be below the far edge of '{key}.band_m'")
+    for name in ("hotspot_uSv_h", "osm_sigma_m", "crop_size_m", "timeout_s"):
+        options[name] = _positive(key, name, values.get(name, getattr(defaults, name)))
+    options["hotspot_clearance_m"] = _positive(
+        key, "hotspot_clearance_m", values.get("hotspot_clearance_m", defaults.hotspot_clearance_m), True
+    )
+    codes = values.get("cadastre_quality_codes", list(defaults.cadastre_quality_codes))
+    if not isinstance(codes, list) or not all(
+        isinstance(c, int) and not isinstance(c, bool) and 3 <= c <= 8 for c in codes
+    ):
+        raise ConfigError(f"'{key}.cadastre_quality_codes' must be a list of quality codes between 3 and 8")
+    options["cadastre_quality_codes"] = tuple(sorted(set(codes)))
+    for name, low, high in (("max_ground_points", 0, 50), ("max_targets", 0, 5), ("crop_pixels", 64, 2048)):
+        value = values.get(name, getattr(defaults, name))
+        if isinstance(value, bool) or not isinstance(value, int) or not low <= value <= high:
+            raise ConfigError(f"'{key}.{name}' must be an integer between {low} and {high}")
+        options[name] = value
+    return ControlPointsConfig(**options)
+
+
+@dataclass(frozen=True)
 class SpectraConfig:
     """Level 2: summary spectra and the automatic verdict.
 
@@ -268,6 +364,7 @@ class Config:
     relocation: RelocationConfig | None = None
     outputs: OutputsConfig = OutputsConfig()
     view3d: View3DConfig = View3DConfig()
+    controlpoints: ControlPointsConfig = ControlPointsConfig()
 
     def nuclide(self, name: str) -> NuclideConfig:
         for nuclide in self.nuclides:
@@ -487,6 +584,7 @@ def _relocation(value: Any, crs: str) -> RelocationConfig | None:
 
 
 TOP_LEVEL = {
+    "controlpoints",
     "view3d",
     "input",
     "output_dir",
@@ -617,6 +715,7 @@ def parse_config(raw: Any, base_dir: Path) -> Config:
         relocation=_relocation(raw.get("relocation"), input_cfg.crs),
         outputs=outputs,
         view3d=_view3d(raw, base_dir),
+        controlpoints=_controlpoints(raw),
     )
 
 

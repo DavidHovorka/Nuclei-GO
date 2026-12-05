@@ -3,12 +3,15 @@ import Foundation
 public struct GroundRaster: Sendable {
     public let png: Data
     public let corners: [EN]
-    public init(png: Data, corners: [EN]) { self.png = png; self.corners = corners }
+    /// Path of the PNG relative to its results folder, when known, so sensor recordings can reference it.
+    public let path: String?
+    public init(png: Data, corners: [EN], path: String? = nil) { self.png = png; self.corners = corners; self.path = path }
 }
 
 public struct AnalysisPackage: Sendable {
     public let site: SitePackage
     public let layers: [DoseLayer]
+    public let controlPointDetails: [String: ControlPointDetail]
 }
 
 public enum AnalysisManifest {
@@ -21,6 +24,12 @@ public enum AnalysisManifest {
         let grid: Grid
         let relocation: Relocation?
         let layers: [Layer]
+        let site: String?
+        let control_points: ControlPoints?
+        struct ControlPoints: Decodable {
+            let geojson: String?
+            let images: [String: String]?
+        }
         struct CRS: Decodable { let geographic: String }
         struct Grid: Decodable {
             let centre_lonlat: [Double]
@@ -52,7 +61,7 @@ public enum AnalysisManifest {
     }
 
     public static func load(_ data: Data, site existingSite: SitePackage? = nil,
-                            read: (String) throws -> Data) throws -> AnalysisPackage {
+                            adjacentSite: Data? = nil, read: (String) throws -> Data) throws -> AnalysisPackage {
         guard data.count <= maximumBytes else { throw CoreError.invalidSitePackage }
         let manifest = try JSONDecoder().decode(Manifest.self, from: data)
         guard manifest.schema == "hotspots-results-manifest", manifest.schema_version == 1,
@@ -75,9 +84,8 @@ public enum AnalysisManifest {
             relocation = SitePackage.Relocation(dE: target.easting - pivot.easting,
                 dN: target.northing - pivot.northing, rotationDeg: gridRotation, pivot: pivot)
         }
-        let site = existingSite ?? SitePackage(origin: origin, relocation: relocation)
-        let frame = SiteFrame(origin: site.origin)
-        var bytes = data.count
+        var bytes = data.count + (adjacentSite?.count ?? 0)
+        guard bytes <= maximumBytes else { throw CoreError.invalidSitePackage }
         func resource(_ path: String) throws -> Data {
             let parts = path.split(separator: "/", omittingEmptySubsequences: false)
             guard !parts.isEmpty, parts.allSatisfy({ !$0.isEmpty && $0 != "." && $0 != ".." }),
@@ -87,6 +95,19 @@ public enum AnalysisManifest {
             guard bytes <= maximumBytes else { throw CoreError.invalidSitePackage }
             return content
         }
+        let importedSite: SitePackage?
+        if let path = manifest.site {
+            let content = try resource(path)
+            importedSite = try SitePackage.load(content)
+        } else {
+            importedSite = try adjacentSite.map { try SitePackage.load($0) }
+        }
+        let site = existingSite ?? importedSite ?? SitePackage(origin: origin, relocation: relocation)
+        let frame = SiteFrame(origin: site.origin)
+        let metadata: Data?
+        if let path = manifest.control_points?.geojson { metadata = try resource(path) }
+        else { metadata = nil }
+        let details = try ControlPointAssets.load(metadata: metadata, images: manifest.control_points?.images ?? [:], read: resource)
         var layers: [DoseLayer] = []
         let batch = UUID().uuidString
         for layer in manifest.layers {
@@ -119,14 +140,14 @@ public enum AnalysisManifest {
                 guard png.starts(with: [137, 80, 78, 71, 13, 10, 26, 10]) else { throw CoreError.invalidSitePackage }
                 layers.append(DoseLayer(id: layer.id, levelMicroSvPerHour: nil,
                     polygons: [[corners + [corners[0]]]], properties: metadata,
-                    raster: GroundRaster(png: png, corners: corners)))
+                    raster: GroundRaster(png: png, corners: corners, path: overlay.path)))
             default: throw CoreError.invalidSitePackage
             }
         }
         guard layers.reduce(0, { $0 + $1.polygons.flatMap { $0 }.reduce(0) { $0 + $1.count } }) <= GeoJSONLoader.maximumVertices else {
             throw CoreError.invalidGeoJSON
         }
-        return AnalysisPackage(site: site, layers: layers)
+        return AnalysisPackage(site: site, layers: layers, controlPointDetails: details)
     }
 
     private static func coordinate(_ pair: [Double]) throws -> UTM33 {
@@ -143,6 +164,6 @@ extension SitePackage {
         func place(_ point: EN) -> EN { destination.local(relocation?.apply(source.utm(point)) ?? source.utm(point)) }
         return DoseLayer(id: layer.id, levelMicroSvPerHour: layer.levelMicroSvPerHour,
             polygons: layer.polygons.map { $0.map { $0.map(place) } }, properties: layer.properties,
-            raster: layer.raster.map { GroundRaster(png: $0.png, corners: $0.corners.map(place)) })
+            raster: layer.raster.map { GroundRaster(png: $0.png, corners: $0.corners.map(place), path: $0.path) })
     }
 }

@@ -10,6 +10,17 @@ https://creativecommons.org/licenses/by-sa/4.0/
 Zdrojový kód projektu je zveřejněn samostatně pod licencí MIT v kořenovém
 souboru [LICENSE](../LICENSE).
 
+Data třetích stran
+------------------
+Soubory `control_points.geojson` a `site.json` (a necommitované výřezy
+`control_points/*.png`) obsahují:
+- data Českého úřadu zeměměřického a katastrálního (bodová pole, katastr,
+  ortofoto), © ČÚZK, licence CC BY 4.0
+  (https://creativecommons.org/licenses/by/4.0/),
+- data OpenStreetMap, © přispěvatelé OpenStreetMap, licence Open Database
+  License 1.0 (https://opendatacommons.org/licenses/odbl/1-0/).
+Pro tato data platí uvedené licence.
+
 Uvedení původních autorů (Attribution)
 --------------------------------------
 Původní zadání a simulovaný dataset úlohy 4 HackFJFI 2026:
