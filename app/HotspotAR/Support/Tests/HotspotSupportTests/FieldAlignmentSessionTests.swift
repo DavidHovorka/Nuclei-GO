@@ -208,3 +208,32 @@ private func normalPose(_ time: Double, east: Double = 0) -> FieldRecord {
                           worldID: previousWorld) == .ignored)
     #expect(session.sampledPointCount == 0)
 }
+
+/// Issue #35: a tap that disagrees with the earlier ones must not move the alignment, and undo recovers.
+@Test func inconsistentTapKeepsPreviousAlignmentUntilUndone() throws {
+    let origin = Projection.utm33(lat: 49, lon: 15)
+    func point(_ id: String, _ e: Double, _ n: Double) -> ControlPoint {
+        ControlPoint(id: id, utm: UTM33(easting: origin.easting + e, northing: origin.northing + n), sigma: 0.2, kind: .ground)
+    }
+    let site = SitePackage(origin: origin, controlPoints: [point("a", 0, 0), point("b", 25, 0), point("c", 10, 20)])
+    var session = FieldAlignmentSession(site: site)
+    func tap(_ time: Double, _ id: String, _ e: Double, _ n: Double) -> FieldAlignmentSession.Outcome {
+        session.apply(normalPose(time))
+        return session.apply(.sensor(.controlTap(t: time, pointId: id, x: e, y: 0, z: -n, range: nil)))
+    }
+    _ = tap(1, "a", 0, 0)
+    _ = tap(2, "b", 25, 0)
+    #expect(session.calibrationCheck?.decision == .accepted)
+    let before = session.filter.alignment
+    _ = tap(3, "c", 16, 12)
+    #expect(session.calibrationRejected)
+    #expect(session.calibrationCheck?.decision == .inconsistent)
+    #expect(abs(session.filter.alignment.theta - before.theta) < 1e-9)
+    #expect(abs(session.filter.alignment.t.e - before.t.e) < 1e-9)
+    try session.removeControlPoint("c")
+    #expect(!session.calibrationRejected)
+    #expect(session.filter.isInitialized)
+    _ = tap(4, "c", 10, 20)
+    #expect(session.calibrationCheck?.decision == .accepted)
+    #expect(session.sampledPointCount == 3)
+}
