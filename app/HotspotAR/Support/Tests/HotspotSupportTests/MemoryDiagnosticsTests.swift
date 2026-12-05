@@ -33,6 +33,7 @@ import Testing
     #expect(populated["rk_textures"] == "2")
     #expect(populated["rk_warning_meshes"] == "6")
     #expect(populated["rk_markers"] == "4")
+    #expect(!populated.keys.contains { $0.hasPrefix("count_") })
 
     let missing = MemoryFootprintEvent(trigger: .memoryWarning, memory: nil, counts: counts).fields
     #expect(missing["trigger"] == "memory_warning")
@@ -59,6 +60,23 @@ import Testing
     #expect(schedule.shouldRecord(at: 131) == true)
 }
 
+/// Every collection `FieldModel.memoryCollectionCounts()` logs, with large values so the size budget is pessimistic.
+private let productionCollectionCounts: [String: Int] = [
+    "ar_anchors": 4096,
+    "ar_plane_anchors": 4096,
+    "rk_scene_anchors": 4096,
+    "nearby_cache_entries": 4096,
+    "nearby_cache_candidates": 65_536,
+    "nearby_matches": 4096,
+    "control_point_details": 4096,
+    "control_point_png_bytes": 99_999_999,
+    "site_points": 4096,
+    "alignment_samples": 4096,
+    "pending_bearings": 4096,
+    "diagnostics_pending": 65_536,
+    "recording_bytes": 999_999_999
+]
+
 @Test func hourlyMemoryFootprintLogVolumeStaysWellWithinCap() throws {
     let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: directory) }
@@ -73,9 +91,11 @@ import Testing
         rkTextures: 8,
         rkWarningMeshes: 24,
         rkMarkers: 12,
-        thermalState: 2
+        thermalState: 2,
+        collections: productionCollectionCounts
     )
     let fields = MemoryFootprintEvent(trigger: .periodic, memory: usage, counts: counts).fields
+    #expect(fields.count >= productionCollectionCounts.count)
     // 120 samples = 1 hour at 30 s cadence.
     for _ in 0..<120 {
         log.record(MemoryFootprintEvent.eventName, fields)
@@ -88,12 +108,24 @@ import Testing
     let lines = text.split(separator: "\n")
     #expect(lines.count == 121)
     #expect(!text.contains("\"log_limit\""))
-    // 1 hour of memory_footprint samples should stay under 64 KiB (< 3.2% of the 2 MiB run cap).
-    #expect(data.count < 64 * 1024)
+    // 1 hour of memory_footprint samples with every collection count (about 0.9 kB per line, so about 105 KiB)
+    // must stay under 128 KiB, i.e. at most 6.25% of the 2 MiB run cap per hour of fieldwork.
+    #expect(data.count < 128 * 1024)
     let sampleLine = try #require(lines.last)
     let row = try #require(JSONSerialization.jsonObject(with: Data(sampleLine.utf8)) as? [String: Any])
     #expect(row["event"] as? String == "memory_footprint")
     let loggedFields = try #require(row["fields"] as? [String: String])
     #expect(loggedFields["phys_footprint_bytes"] == "512000000")
     #expect(loggedFields["rk_entities"] == "2500")
+    #expect(loggedFields["count_recording_bytes"] == "999999999")
+}
+
+@Test func collectionCountsAreLoggedWithAPrefix() {
+    let counts = MemoryFootprintCounts(layers: 1, rasters: 0, rasterPNGBytes: 0, rkEntities: 5, rkTextures: 0,
+                                       rkWarningMeshes: 0, rkMarkers: 2, thermalState: 0,
+                                       collections: ["ar_anchors": 12, "nearby_cache_entries": 3])
+    let fields = MemoryFootprintEvent(trigger: .periodic, memory: nil, counts: counts).fields
+    #expect(fields["count_ar_anchors"] == "12")
+    #expect(fields["count_nearby_cache_entries"] == "3")
+    #expect(fields["layers"] == "1")
 }

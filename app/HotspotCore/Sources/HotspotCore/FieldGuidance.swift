@@ -135,7 +135,9 @@ public struct MapFocusState: Sendable {
     }
 }
 
-/// A loaded site's effective origin must be near a fresh, reasonably accurate consumer GPS fix.
+/// A loaded site must be near a fresh, reasonably accurate consumer GPS fix: both its effective origin and its
+/// nearest ground control point. A site whose origin is close but whose every ground point is kilometres away is
+/// still unusable here, so the larger of the two distances is compared with the threshold.
 public enum SiteGPSProximity {
     public static let warningDistance = 2_000.0
     public static let maximumAccuracy = 50.0
@@ -144,13 +146,31 @@ public enum SiteGPSProximity {
     /// Returns distance rounded to 100 m for diagnostics, or nil when no warning is justified.
     /// Stale, future-dated, missing or inaccurate fixes must not accuse a site of being misplaced.
     public static func farDistance(site: SitePackage, fix: UTM33?, accuracy: Double?, age: Double?) -> Double? {
+        guard let distance = siteDistance(site: site, fix: fix, accuracy: accuracy, age: age),
+              distance > warningDistance else { return nil }
+        return (distance / 100).rounded() * 100
+    }
+
+    /// True or false from a usable fix; nil when the fix cannot decide, so the caller keeps its last verdict
+    /// instead of hiding the warning between GPS updates.
+    public static func isFar(site: SitePackage, fix: UTM33?, accuracy: Double?, age: Double?) -> Bool? {
+        guard let distance = siteDistance(site: site, fix: fix, accuracy: accuracy, age: age) else { return nil }
+        return distance > warningDistance
+    }
+
+    private static func siteDistance(site: SitePackage, fix: UTM33?, accuracy: Double?, age: Double?) -> Double? {
         guard let fix, let accuracy, let age,
               accuracy.isFinite, accuracy > 0, accuracy <= maximumAccuracy,
               age.isFinite, (0...maximumAge).contains(age) else { return nil }
-        let origin = site.relocation?.apply(site.origin) ?? site.origin
-        guard [origin.easting, origin.northing, fix.easting, fix.northing].allSatisfy(\.isFinite) else { return nil }
-        let distance = hypot(fix.easting - origin.easting, fix.northing - origin.northing)
-        guard distance.isFinite, distance > warningDistance else { return nil }
-        return (distance / 100).rounded() * 100
+        guard fix.easting.isFinite, fix.northing.isFinite else { return nil }
+        func distance(_ point: UTM33) -> Double? {
+            let placed: UTM33 = site.relocation?.apply(point) ?? point
+            let value: Double = hypot(fix.easting - placed.easting, fix.northing - placed.northing)
+            return value.isFinite ? value : nil
+        }
+        guard let originDistance = distance(site.origin) else { return nil }
+        let groundDistances: [Double] = site.controlPoints.filter { $0.kind == .ground }.compactMap { distance($0.utm) }
+        guard let nearestGround = groundDistances.min() else { return originDistance }
+        return max(originDistance, nearestGround)
     }
 }

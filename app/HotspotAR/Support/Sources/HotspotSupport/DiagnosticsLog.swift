@@ -8,6 +8,7 @@ public final class DiagnosticsLog: @unchecked Sendable {
     private let directory: URL?
     private let maximumBytes: Int
     private let maximumFiles: Int
+    private let rotateAtLimit: Bool
     private let queue = DispatchQueue(label: "HotspotAR.diagnostics", qos: .utility)
     private let fileNameFormatter = ISO8601DateFormatter()
     private let timestampFormatter: ISO8601DateFormatter = {
@@ -21,45 +22,63 @@ public final class DiagnosticsLog: @unchecked Sendable {
     private var bytes = 0
     private var runID = ""
     private var capped = false
+    private var segment = 0
+    private var runFields: [String: String] = [:]
+    /// Called synchronously on the recording thread with the bounded event, before it is written.
+    /// Lets the app react to diagnostic events (for example field media capture) without a second log.
+    private let observer: (@Sendable (String, [String: String]) -> Void)?
 
     public init(directory: URL?, maximumBytes: Int = DiagnosticsLog.maximumBytes,
-                maximumFiles: Int = DiagnosticsLog.maximumFiles) {
+                maximumFiles: Int = DiagnosticsLog.maximumFiles, rotateAtLimit: Bool = false,
+                observer: (@Sendable (String, [String: String]) -> Void)? = nil) {
         self.directory = directory
+        self.observer = observer
+        self.rotateAtLimit = rotateAtLimit
         self.maximumBytes = max(1024, maximumBytes)
         self.maximumFiles = max(1, maximumFiles)
     }
 
     public func startRun(event: String, fields: [String: String] = [:]) {
         enqueue {
-            try? self.handle?.close()
-            self.handle = nil
-            self.bytes = 0
-            self.capped = false
             self.runID = UUID().uuidString
-            guard let directory = self.directory else { return }
-            do {
-                try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-                var localDirectory = directory
-                var values = URLResourceValues()
-                values.isExcludedFromBackup = true
-                try localDirectory.setResourceValues(values)
-                let stamp = self.fileNameFormatter.string(from: Date()).replacingOccurrences(of: ":", with: "-")
-                let url = directory.appendingPathComponent("diag-\(stamp)-\(self.runID).jsonl")
-                var attributes: [FileAttributeKey: Any] = [:]
-                #if os(iOS)
-                attributes[.protectionKey] = FileProtectionType.completeUntilFirstUserAuthentication
-                #endif
-                guard FileManager.default.createFile(atPath: url.path, contents: nil, attributes: attributes) else { return }
-                self.handle = try FileHandle(forWritingTo: url)
-                let files = try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
-                    .filter { $0.lastPathComponent.hasPrefix("diag-") && $0.pathExtension == "jsonl" }
-                    .sorted { $0.lastPathComponent > $1.lastPathComponent }
-                for old in files.filter({ $0.lastPathComponent != url.lastPathComponent }).dropFirst(self.maximumFiles - 1) { try? FileManager.default.removeItem(at: old) }
-                self.write(event: event, fields: fields)
-            } catch {
-                try? self.handle?.close()
-                self.handle = nil
+            self.segment = 0
+            self.runFields = fields
+            self.openSegment(event: event, fields: fields)
+        }
+    }
+
+    /// Opens the next bounded file synchronously on the writer queue, retaining the logical run identity.
+    private func openSegment(event: String, fields: [String: String]) {
+        try? handle?.close()
+        handle = nil
+        bytes = 0
+        capped = false
+        guard let directory else { return }
+        do {
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            var localDirectory = directory
+            var values = URLResourceValues()
+            values.isExcludedFromBackup = true
+            try localDirectory.setResourceValues(values)
+            let stamp = fileNameFormatter.string(from: Date()).replacingOccurrences(of: ":", with: "-")
+            let suffix = String(format: "%06d", segment)
+            let url = directory.appendingPathComponent("diag-\(stamp)-\(runID)-\(suffix).jsonl")
+            var attributes: [FileAttributeKey: Any] = [:]
+            #if os(iOS)
+            attributes[.protectionKey] = FileProtectionType.completeUntilFirstUserAuthentication
+            #endif
+            guard FileManager.default.createFile(atPath: url.path, contents: nil, attributes: attributes) else { return }
+            handle = try FileHandle(forWritingTo: url)
+            let files = try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
+                .filter { $0.lastPathComponent.hasPrefix("diag-") && $0.pathExtension == "jsonl" }
+                .sorted { $0.lastPathComponent > $1.lastPathComponent }
+            for old in files.filter({ $0.lastPathComponent != url.lastPathComponent }).dropFirst(maximumFiles - 1) {
+                try? FileManager.default.removeItem(at: old)
             }
+            write(event: event, fields: fields, allowRotation: false)
+        } catch {
+            try? handle?.close()
+            handle = nil
         }
     }
 
@@ -68,7 +87,16 @@ public final class DiagnosticsLog: @unchecked Sendable {
         let limited = fields.sorted { $0.key < $1.key }.prefix(64).reduce(into: [String: String]()) { result, field in
             result[String(field.key.prefix(80))] = String(field.value.prefix(1024))
         }
-        enqueue { self.write(event: String(event.prefix(80)), fields: limited) }
+        let name = String(event.prefix(80))
+        observer?(name, limited)
+        enqueue { self.write(event: name, fields: limited) }
+    }
+
+    /// Lines waiting for the writer queue (bounded at 256), for memory diagnostics.
+    public var pendingCount: Int {
+        pendingLock.lock()
+        defer { pendingLock.unlock() }
+        return pending
     }
 
     /// Waits for already enqueued lines, for tests and orderly lifecycle transitions.
@@ -87,20 +115,36 @@ public final class DiagnosticsLog: @unchecked Sendable {
         }
     }
 
-    private func write(event: String, fields: [String: String]) {
+    private func write(event: String, fields: [String: String], allowRotation: Bool = true) {
         guard let handle, !capped else { return }
         let now = timestampFormatter.string(from: Date())
         let line: [String: Any] = ["timestamp": now, "run_id": runID,
                                    "event": event, "fields": fields]
         guard var data = try? JSONSerialization.data(withJSONObject: line, options: [.sortedKeys]) else { return }
         data.append(0x0A)
+        // With rotation, an event too large for even a fresh segment is dropped on its own: a short marker names it
+        // and the open segment stays usable, so later events and media links keep being written.
+        if rotateAtLimit, data.count > maximumBytes - 1024 {
+            guard event != "log_event_dropped" else { return }
+            write(event: "log_event_dropped", fields: ["event": event, "bytes": String(data.count)],
+                  allowRotation: allowRotation)
+            return
+        }
         if bytes + data.count > maximumBytes - 512 {
+            // A fresh segment that still cannot take the event (its header used the room) drops it, never caps.
+            if rotateAtLimit, !allowRotation { return }
             // Reserve enough room for one final marker so the collector can distinguish a capped run.
             capped = true
             let marker = "{\"timestamp\":\"\(now)\",\"run_id\":\"\(runID)\",\"event\":\"log_limit\",\"fields\":{}}\n"
             try? handle.write(contentsOf: Data(marker.utf8))
             try? handle.close()
             self.handle = nil
+            if rotateAtLimit, allowRotation {
+                segment += 1
+                openSegment(event: "log_continued", fields: runFields)
+                // At most one rotation per event, even if an oversized event cannot fit a fresh segment.
+                write(event: event, fields: fields, allowRotation: false)
+            }
             return
         }
         do {
