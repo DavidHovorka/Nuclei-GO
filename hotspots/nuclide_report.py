@@ -26,6 +26,9 @@ from matplotlib.figure import Figure
 from matplotlib.lines import Line2D
 from matplotlib.patches import Patch
 
+from .anomalies import MAP_Z as FEATURE_MAP_Z
+from .anomalies import PEAK_Z as FEATURE_PEAK_Z
+from .anomalies import SCAN_MAX_KEV, SCAN_MIN_KEV, SpectralFeature
 from .config import Config, NuclideConfig
 from .dataset import SurveyGrid
 from .peakfit import NATURAL_LINES_KEV, LineGroup, PeakFit, fit_group, line_groups
@@ -532,6 +535,7 @@ def nuclides_document(
     summary: SummarySpectra,
     anomaly: dict[str, Any] | None,
     tool_version: str,
+    features: list[SpectralFeature] | None = None,
 ) -> dict[str, Any]:
     return {
         "tool_version": tool_version,
@@ -574,6 +578,7 @@ def nuclides_document(
             for n in config.nuclides
         ],
         "dose_anomaly": _sanitize(anomaly),
+        "unexplained_features": None if features is None else [_sanitize(f.as_dict()) for f in features],
     }
 
 
@@ -605,6 +610,7 @@ def nuclides_markdown(
     summary: SummarySpectra,
     anomaly: dict[str, Any] | None,
     grid: SurveyGrid,
+    features: list[SpectralFeature] | None = None,
 ) -> str:
     t = _load_text()
     threshold = _fmt(config.spectra.detection_z, 1).removesuffix(",0")
@@ -741,4 +747,36 @@ def nuclides_markdown(
             signal = t["anomaly_signal_broad"]
         values["signal"] = signal.format(**values)
         out.append((t["anomaly"] if anomaly["anomalous"] else t["no_anomaly"]).format(**values))
+    if features is not None:
+        out += ["", t["features_heading"], ""]
+        out.append(
+            t["features_intro"].format(
+                low=_fmt(SCAN_MIN_KEV, 0),
+                high=_fmt(SCAN_MAX_KEV, 0),
+                map_z=_fmt(FEATURE_MAP_Z, 0),
+                peak_z=_fmt(FEATURE_PEAK_Z, 0),
+            )
+        )
+        out.append("")
+        for f in features:
+            shape = (
+                t["feature_linear"].format(length=_fmt(f.length_m, 0), width=_fmt(f.width_m, 0))
+                if f.linear
+                else t["feature_compact"].format(area=_fmt(f.area_m2, 0))
+            )
+            known = t["feature_known"].format(line=f.known_line) if f.known_line else t["feature_unknown"]
+            out.append(
+                t["feature"].format(
+                    energy=_fmt(f.energy_kev, 0),
+                    easting=_fmt(f.easting, 0),
+                    northing=_fmt(f.northing, 0),
+                    crs=config.input.crs,
+                    peak_z=_fmt(f.peak_z),
+                    excess=_fmt(f.excess_cps, 2),
+                    map_z=_fmt(f.map_z),
+                    shape=shape,
+                    known=known,
+                )
+            )
+        out += ["", t["features_advice"] if features else t["no_features"]]
     return "\n".join(out) + "\n"

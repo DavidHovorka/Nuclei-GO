@@ -17,6 +17,7 @@ Steps, in run order:
 ``overview``  L0: ``rough.png``, dose raster on a basemap
 ``isolines``  L1: ``isolines_total.geojson``, ``isolines_total.png`` and its summary
 ``spectra``   L2: ``summary_spectrum.png``, ``hot_vs_cold_spectra.png``, ``nuclide_fits.png``, ``nuclides.{md,json}``
+              (verdicts, dose anomaly and unexplained local peaks, :mod:`hotspots.anomalies`)
 ``maps``      L3: ``maps/<nuclide>_cps.{tif,geojson,png}`` for every configured nuclide, ``maps/nuclide_maps.png``
 ``export``    ``dose_uSv_h.{tif,png}``, ``results.kmz``, ``manifest.json`` for the AR viewer (runs ``isolines``,
               ``spectra`` and ``maps`` first when they were not selected; lists only documents of this run)
@@ -31,6 +32,7 @@ from typing import Any
 import numpy as np
 
 from . import __version__
+from .anomalies import find_features
 from .colors import DOSE_SCALE, write_overlay_png
 from .config import Config, NuclideConfig
 from .dataset import DatasetError, DoseRaster, SurveyGrid, load_dose_raster, load_survey
@@ -257,13 +259,15 @@ def step_spectra(ctx: Context) -> None:
     summary = summary_spectra(grid, cfg, reference, dose_usv_h=dose)
     peaks = identify_peaks(summary, cfg, verdicts)
     anomaly = dose_anomaly(grid, cfg, rates, dose_usv_h=dose)
+    present = {name for name, v in verdicts.items() if v.present}
+    features = find_features(grid, cfg, ctx.stripping, present)
 
     render_summary(out / "summary_spectrum.png", summary, peaks, cfg, verdicts)
     render_hot_cold(out / "hot_vs_cold_spectra.png", summary, cfg)
     if cfg.nuclides:
         render_fits(out / "nuclide_fits.png", fit_plots(grid, cfg, reference, verdicts))
-    write_json(out / "nuclides.json", nuclides_document(cfg, verdicts, peaks, summary, anomaly, __version__))
-    markdown = nuclides_markdown(cfg, verdicts, peaks, summary, anomaly, grid)
+    write_json(out / "nuclides.json", nuclides_document(cfg, verdicts, peaks, summary, anomaly, __version__, features))
+    markdown = nuclides_markdown(cfg, verdicts, peaks, summary, anomaly, grid, features)
     (out / "nuclides.md").write_text(markdown, encoding="utf-8")
 
     for v in verdicts.values():
@@ -271,6 +275,9 @@ def step_spectra(ctx: Context) -> None:
         ctx.log(f"spectra: {v.name}: {'present' if v.present else 'absent'} ({v.method}, score {score})")
     if anomaly and anomaly["anomalous"]:
         ctx.log("spectra: point-like dose maximum without a matching count rate increase (see nuclides.md)")
+    for f in features:
+        shape = "linear" if f.linear else "compact"
+        ctx.log(f"spectra: unexplained local peak at {f.energy_kev:.0f} keV ({shape}, {f.peak_z:.1f} sigma)")
     ctx.log(f"spectra: written nuclides.md, nuclides.json and figures ({len(peaks)} identified peaks)")
     ctx.done.add("spectra")
 
