@@ -149,7 +149,7 @@ final class FieldModel: ObservableObject {
         }
         preserveSiteOnImport = session.keepSite
         var kept: [FieldSession.ResultsFolder] = []
-        var failed: [String] = []
+        var failed = 0
         for folder in session.resultsFolders {
             do {
                 let site = self.site
@@ -157,13 +157,14 @@ final class FieldModel: ObservableObject {
                 try configure(site: opened.value.site, geoJSON: LayerImport.empty, append: true, imported: opened.value.layers)
                 controlPointDetails.merge(opened.value.controlPointDetails) { _, new in new }
                 kept.append(opened.folder)
-            } catch { failed.append(folder.name) }
+            } catch { failed += 1 }
         }
         resultsFolders = kept
         if kept != session.resultsFolders { saveSession() }
         status = "Restored the last imported site with \(layers.count) layers from \(kept.count) results folder(s). Calibrate before use."
-        if !failed.isEmpty {
-            self.error = "Cannot reopen results folder(s) \(failed.joined(separator: ", ")). Import them again."
+        if failed > 0 {
+            // Folder names can contain personal data, so the message only counts them.
+            self.error = "Cannot reopen \(failed) remembered results folder(s). Import them again."
         }
         return true
     }
