@@ -879,6 +879,7 @@ final class FieldModel: ObservableObject {
         accepted = true
         reason = "accepted"
         append(record)
+        updatePointResiduals()
         logAlignmentChange(from: previous, previousRMS: previousRMS, trigger: "bearing_sighting")
         status = "Bearing recorded. Sight another well-separated point, then verify independently."
         error = nil
@@ -1034,7 +1035,9 @@ final class FieldModel: ObservableObject {
                 case let .sensor(event):
                     shouldRefresh = self.accept(event, record: false) == .pose
                 case let .reset(time, clearCalibration): self.sessionReset(at: time, clearCalibration: clearCalibration)
-                case .yaw, .bearing: self.alignmentSession.apply(record)
+                case .bearing:
+                    if self.alignmentSession.apply(record) == .bearing { self.updatePointResiduals() }
+                case .yaw: self.alignmentSession.apply(record)
                 case .context: break
                 }
                 let deliveryTime = max(previous ?? time, time)
