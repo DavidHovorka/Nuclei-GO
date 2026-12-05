@@ -58,8 +58,19 @@ def snapshot(page):
     }""")
 
 
+def test_radiation_height_is_disabled_by_default(viewer):
+    page, _, _ = viewer
+    toggle = page.locator('#toggles [data-k="glass"]')
+    assert toggle.text_content() == "Radiation height"
+    assert toggle.get_attribute("aria-pressed") == "false"
+
+
 def test_terrain_changes_geometry_without_changing_radiation_values(viewer):
     page, _, _ = viewer
+    page.locator('#toggles [data-k="glass"]').click()
+    page.wait_for_function("document.querySelector('#toggles [data-k=glass]').ariaPressed === 'true'")
+    for _ in range(3):
+        page.evaluate("() => new Promise(requestAnimationFrame)")
     original = snapshot(page)
     assert original["scale"] == 1
     flat_surface = None
@@ -107,7 +118,7 @@ def test_terrain_changes_keep_disabled_peak_labels_hidden(viewer):
         assert page.locator('#toggles [data-k="peaks"]').get_attribute("aria-pressed") == "false"
         assert page.locator(".lbl-peak:visible").count() == 0
     page.locator('#toggles [data-k="peaks"]').click()
-    page.wait_for_function("!!document.querySelector('.lbl-peak')?.offsetWidth")
+    page.wait_for_function("!!document.querySelector('.lbl-peak .box')?.offsetWidth")
 
 
 def test_explore_layers_and_story_restore_terrain(viewer):
