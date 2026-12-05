@@ -220,7 +220,6 @@ def remove_islands(
     return out, int(drop_ids.size)
 
 
-MAX_CONFIRMED_ISLANDS = 50  # islands checked spectrally, strongest first; weaker ones are dropped
 MAX_PEAKS_PER_ISLAND = 5  # local maxima tested per island; one confirmed maximum keeps the island
 
 
@@ -233,9 +232,10 @@ def confirm_islands(
 ) -> tuple[np.ndarray, int]:
     """Lower every island of ``values >= level`` none of whose local maxima passes the spectral test ``confirm``.
 
-    Up to ``MAX_PEAKS_PER_ISLAND`` local maxima (strongest first, at least ``radius_px`` apart) are tested per
-    island, because a real source can share an island with a stripping residual next to a strong source, whose
-    higher maximum fails the test.
+    Every island is tested (there is no budget: an untested island is not evidence of absence). Up to
+    ``MAX_PEAKS_PER_ISLAND`` local maxima per island are tested, strongest first and more than ``radius_px`` apart
+    (a flat plateau counts once), because a real source can share an island with a stripping residual next to a
+    strong source, whose higher maximum fails the test.
     """
     above = np.nan_to_num(values, nan=-np.inf) >= level
     labels, count = label(above, structure=np.ones((3, 3), dtype=int))
@@ -246,16 +246,21 @@ def confirm_islands(
     local = above & (filled == maximum_filter(filled, size=size, mode="constant", cval=-np.inf))
     rows, cols = np.nonzero(local)
     order = np.argsort(-filled[rows, cols], kind="stable")
-    peaks: dict[int, list[tuple[int, int]]] = {}
+    peaks: dict[int, list[tuple[int, int]]] = {island: [] for island in range(1, count + 1)}
     for i in order:
-        island = int(labels[rows[i], cols[i]])
-        if len(peaks.setdefault(island, [])) < MAX_PEAKS_PER_ISLAND:
-            peaks[island].append((int(rows[i]), int(cols[i])))
-    strongest = sorted(peaks, key=lambda island: -filled[peaks[island][0]])
-    drop = [island for island in range(1, count + 1) if island not in peaks]
-    drop += strongest[MAX_CONFIRMED_ISLANDS:]
-    for island in strongest[:MAX_CONFIRMED_ISLANDS]:
-        zs = [confirm(node) for node in peaks[island]]
+        node = (int(rows[i]), int(cols[i]))
+        chosen = peaks[int(labels[node])]
+        if len(chosen) >= MAX_PEAKS_PER_ISLAND:
+            continue
+        if any(abs(node[0] - r) <= radius_px[0] and abs(node[1] - c) <= radius_px[1] for r, c in chosen):
+            continue  # same plateau or the shoulder of a maximum already chosen
+        chosen.append(node)
+    drop = []
+    for island, chosen in peaks.items():
+        if not chosen:  # its maximum lies within the window of a higher neighbouring island
+            flat = int(np.argmax(np.where(labels == island, filled, -np.inf)))
+            chosen.append(tuple(int(v) for v in np.unravel_index(flat, values.shape)))
+        zs = [confirm(node) for node in chosen]
         if not any(math.isfinite(z) and z >= min_z for z in zs):
             drop.append(island)
     if not drop:
