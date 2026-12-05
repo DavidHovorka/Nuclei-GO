@@ -7,7 +7,14 @@ from pyproj import Transformer
 
 from hotspots.dataset import SurveyGrid
 from hotspots.geo import signed_area
-from hotspots.isolines import LevelResult, compute_isolines, filled_polygons, isolines_geojson, plot_isolines
+from hotspots.isolines import (
+    LevelResult,
+    compute_isolines,
+    filled_polygons,
+    isolines_geojson,
+    nodes_at_or_above,
+    plot_isolines,
+)
 from hotspots.smoothing import smooth
 
 E0, N0 = 458128.0275, 5549483.632
@@ -146,6 +153,32 @@ def test_all_missing_field_reaches_nothing():
     axis = np.arange(4.0)
     (result,) = compute_isolines(axis, axis, np.full((4, 4), np.nan), (1.0,))
     assert not result.reached and result.polygons == []
+
+
+def test_nodes_at_or_above_matches_filled_polygons_on_edge_cases():
+    axis = np.arange(4.0)
+
+    # +inf is non-finite and masked out by filled_polygons, so it must not count.
+    inf_grid = np.zeros((4, 4), dtype=float)
+    inf_grid[1, 1] = np.inf
+    (inf_result,) = compute_isolines(axis, axis, inf_grid, (1.0,))
+    assert inf_result.nodes_at_or_above == 0
+    assert not inf_result.reached
+    assert inf_result.polygons == []
+
+    # float32 values must widen to float64 before comparing against a float64 level.
+    f32_grid = np.ones((4, 4), dtype=np.float32)
+    just_above = 1.0 + 1e-12
+    assert np.float32(just_above) == np.float32(1.0)
+    (f32_result,) = compute_isolines(axis, axis, f32_grid, (just_above,))
+    assert f32_result.nodes_at_or_above == 0
+    assert not f32_result.reached
+    assert f32_result.polygons == []
+
+    # NaN (and non-finite) nodes must never count even when level is -inf.
+    mixed = np.array([np.nan, -1.0, 0.0, np.inf, -np.inf])
+    assert nodes_at_or_above(mixed, -np.inf) == 2
+    assert nodes_at_or_above(np.full((4, 4), np.nan), -np.inf) == 0
 
 
 def test_isolines_geojson_polygon_count_matches_emitted_coordinates():

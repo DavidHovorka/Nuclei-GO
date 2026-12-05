@@ -2,7 +2,7 @@ import numpy as np
 import pytest
 from matplotlib.image import imread
 
-from hotspots.colors import DOSE_SCALE, kml_color, level_scale, write_overlay_png
+from hotspots.colors import DOSE_SCALE, ColorBin, ColorScale, kml_color, level_scale, write_overlay_png
 
 
 def test_dose_scale_is_fixed_and_contiguous():
@@ -63,3 +63,35 @@ def test_overlay_png_is_north_up_with_one_pixel_per_node(tmp_path):
 def test_kml_color_is_aabbggrr(rgba, kml):
     assert kml_color(rgba) == kml
     assert kml_color(rgba, 0x60)[:2] == "60"
+
+
+def test_bounded_below_scale_does_not_index_past_the_last_bin():
+    scale = ColorScale(
+        unit="u",
+        bins=(
+            ColorBin(0.0, 1.0, (0, 100, 0, 255), "0-1"),
+            ColorBin(1.0, 2.0, (200, 200, 0, 255), "1-2"),
+            ColorBin(2.0, None, (200, 0, 0, 255), ">= 2"),
+        ),
+    )
+    assert scale.breaks == [1.0, 2.0]
+    assert scale.color_of(5.0) == (200, 0, 0, 255)
+    assert scale.rgba(np.array([0.5, 1.5, 99.0])).tolist() == [[0, 100, 0, 255], [200, 200, 0, 255], [200, 0, 0, 255]]
+
+
+@pytest.mark.parametrize("value", [np.nan, np.inf, -np.inf])
+def test_color_of_non_finite_value_is_transparent(value):
+    assert DOSE_SCALE.color_of(value) == (0, 0, 0, 0)
+
+
+@pytest.mark.parametrize(
+    ("rgba", "alpha"),
+    [((256, 0, 0, 255), None), ((-1, 0, 0, 255), None), ((0.5, 0, 0, 255), None), ((0, 0, 0, 255), 300)],
+)
+def test_kml_color_rejects_out_of_range_channels(rgba, alpha):
+    with pytest.raises(ValueError, match="0..255"):
+        kml_color(rgba, alpha)
+
+
+def test_kml_color_accepts_numpy_integers():
+    assert kml_color(tuple(np.array([1, 2, 3, 16], dtype=np.uint8))) == "10030201"

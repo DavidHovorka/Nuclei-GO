@@ -143,3 +143,73 @@ def test_fit_group_returns_none_when_too_few_channels():
     spectrum = np.full(1024, 100.0)
     variance = np.full(1024, 600.0)
     assert fit_group(spectrum, variance, EDGES, group, SPECTRUM.fwhm_662_rel) is None
+
+
+def _cs137_spectrum(peak_kev: float = 667.0) -> tuple[np.ndarray, np.ndarray]:
+    continuum = 120.0 - 0.1 * (CENTRES - 650.0) + 2e-4 * (CENTRES - 650.0) ** 2
+    spectrum = continuum + 24000.0 * gaussian_counts(EDGES, peak_kev, fwhm_kev(661.7, SPECTRUM.fwhm_662_rel))
+    return spectrum, 6.0 * np.clip(spectrum, 1.0, None)
+
+
+@pytest.mark.parametrize("fwhm", [0.0, -1.0, float("nan"), float("inf")])
+def test_gaussian_counts_rejects_invalid_fwhm(fwhm):
+    with pytest.raises(ValueError, match="fwhm"):
+        gaussian_counts(EDGES, 661.7, fwhm)
+
+
+def test_nuisance_lines_ignore_lines_without_width():
+    group = LineGroup((122.1,), (0.0, 200.0))
+    assert nuisance_lines(group, [0.0, -5.0, 60.0], SPECTRUM.fwhm_662_rel) == [60.0]
+
+
+def test_nuisance_line_beyond_a_truncated_spectrum_is_not_fitted():
+    spectrum, variance = _cs137_spectrum()
+    n = 240  # the spectrum ends at 720 keV, inside the fit range
+    edges, spectrum, variance = EDGES[: n + 1], spectrum[:n], variance[:n]
+    group = LineGroup((661.7,), (510.0, 900.0))
+    with_line = fit_group(spectrum, variance, edges, group, SPECTRUM.fwhm_662_rel, [850.0])
+    without = fit_group(spectrum, variance, edges, group, SPECTRUM.fwhm_662_rel, [])
+    assert with_line is not None and without is not None
+    assert (with_line.area, with_line.sigma, with_line.chi2_dof) == (without.area, without.sigma, without.chi2_dof)
+
+
+@pytest.mark.parametrize("rel", [0.0, -0.07, float("nan")])
+def test_fit_group_returns_none_for_invalid_resolution(rel):
+    spectrum, variance = _cs137_spectrum()
+    assert fit_group(spectrum, variance, EDGES, LineGroup((661.7,), (510.0, 795.0)), rel) is None
+
+
+def test_fit_group_returns_none_for_a_line_at_zero_energy():
+    spectrum, variance = _cs137_spectrum()
+    group = LineGroup((0.0,), (0.0, 100.0))
+    assert fit_group(spectrum, variance, EDGES, group, SPECTRUM.fwhm_662_rel) is None
+
+
+@pytest.mark.parametrize("bad", ["spectrum", "variance"])
+def test_fit_group_returns_none_for_non_finite_input(bad):
+    spectrum, variance = _cs137_spectrum()
+    (spectrum if bad == "spectrum" else variance)[200] = np.nan  # 600 keV, inside the fit range
+    assert fit_group(spectrum, variance, EDGES, LineGroup((661.7,), (510.0, 795.0)), SPECTRUM.fwhm_662_rel) is None
+
+
+def test_fit_group_returns_none_when_the_range_has_no_channels():
+    spectrum, variance = _cs137_spectrum()
+    group = LineGroup((5000.0,), (4000.0, 6000.0))  # beyond the 3072 keV spectrum
+    assert fit_group(spectrum, variance, EDGES, group, SPECTRUM.fwhm_662_rel, [4500.0]) is None
+
+
+def test_collinear_nuisance_line_does_not_create_a_detection():
+    # A nuisance line 1e-12 keV from the group line makes the design matrix singular at zero shift: the area is
+    # not determined there, so no shift may report a finite, significant peak.
+    spectrum, variance = _cs137_spectrum(peak_kev=661.7)
+    group = LineGroup((661.7,), (510.0, 795.0))
+    fit = fit_group(spectrum, variance, EDGES, group, SPECTRUM.fwhm_662_rel, [661.7 + 1e-12], separation_fwhm=0.0)
+    assert fit is None or (np.isfinite(fit.sigma) and fit.sigma > 0 and fit.z < 1)
+
+
+def test_nuisance_lines_chain_near_coincident_lines():
+    # Each line closer than half a FWHM to the previous one joins its cluster (single linkage), so the fitted
+    # nuisance Gaussians stay at least half a FWHM apart.
+    group = LineGroup((351.9,), (267.0, 437.0))
+    merged = nuisance_lines(group, [295.2, 296.0, 308.5, 316.5], SPECTRUM.fwhm_662_rel, separation_fwhm=1.0)
+    assert merged == [pytest.approx(np.mean([295.2, 296.0, 308.5, 316.5]))]

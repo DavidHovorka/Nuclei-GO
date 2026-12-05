@@ -14,6 +14,7 @@ from hotspots.dataset import SurveyGrid
 from hotspots.isolines import LevelResult
 from hotspots.maps import (
     NuclideMap,
+    _nice_series,
     _verdict_text,
     auto_levels,
     compute_nuclide_map,
@@ -334,3 +335,86 @@ def test_combined_figure_suptitle_states_origin_and_markers(tmp_path, monkeypatc
     assert "grey =" in lines[1] and "+ =" in lines[1]
     assert titles[0].startswith("Cs-137: present (auto, score 264.0)\n")
     assert titles[1].startswith("Co-60: absent (auto, score 3.0)\n")
+
+
+@pytest.mark.parametrize(
+    ("noise", "top", "min_sigma"),
+    [
+        (0.0, 10.0, 5.0),
+        (-1.0, 10.0, 5.0),
+        (math.nan, 10.0, 5.0),
+        (math.inf, 10.0, 5.0),
+        (0.5, 10.0, 0.0),
+        (0.5, 10.0, -2.0),
+        (0.5, 10.0, math.nan),
+        (0.5, 10.0, math.inf),
+        (0.5, math.nan, 5.0),
+        (0.5, math.inf, 5.0),
+        (0.5, -math.inf, 5.0),
+        (1e200, 10.0, 1e200),  # start overflows to inf
+        (1e-200, 10.0, 1e-200),  # start underflows to 0.0
+    ],
+)
+def test_auto_levels_rejects_non_finite_and_invalid_inputs(noise, top, min_sigma):
+    assert auto_levels(noise, top, min_sigma) == []
+
+
+def test_nice_series_and_auto_levels_do_not_overflow_near_float_max():
+    assert _nice_series(1e308, 1.7e308, (1, 2, 5), 1) == [1e308]
+    assert _nice_series(1e308, 1.7e308, (1,), 1) == [1e308]
+    assert _nice_series(1.5e308, 1.7e308, (1, 2, 5), 1) == []
+    levels = auto_levels(5e307, 1.7e308, 2.0)
+    assert levels == [1e308]
+    assert all(math.isfinite(lv) for lv in levels)
+    assert auto_levels(1e308, 1.7e308, 1.5) == []
+
+
+def test_remove_islands_handles_nan_and_zero_sd_safely():
+    values = np.full((12, 12), -10.0)
+    sd = np.ones((12, 12))
+    values[1:4, 1:4] = 9.0
+    sd[1:4, 1:4] = np.nan  # NaN sd must not become +inf
+    values[1:4, 7:10] = 0.0
+    sd[1:4, 7:10] = 0.0  # sd == 0 with values <= 0 must not become +inf
+    values[7:10, 1:4] = 9.0
+    sd[7:10, 1:4] = 0.0  # sd == 0 with values > 0 is +inf significance
+
+    out, removed = remove_islands(values, sd, -1.0, 5.0, 5.0, (1.0, 1.0))
+    assert removed == 2
+    assert (out[1:4, 1:4] < -1.0).all()
+    assert (out[1:4, 7:10] < -1.0).all()
+    assert (out[7:10, 1:4] == 9.0).all()
+
+    out_manual, removed_manual = remove_islands(values, sd, -1.0, 5.0, -math.inf, (1.0, 1.0))
+    assert removed_manual == 0
+    assert (out_manual[1:4, 1:4] == 9.0).all()
+    assert (out_manual[1:4, 7:10] == 0.0).all()
+
+
+def test_manual_levels_keep_contours_with_nan_sd():
+    grid = _grid(nrows=20, ncols=20)
+    cps = np.zeros(grid.shape)
+    sd = np.full(grid.shape, np.nan)
+    cps[6:10, 6:10] = 4.0  # 16 m^2 >= min_polygon_area_m2
+    cps[1, 1] = 4.0  # 1 m^2 < min_polygon_area_m2
+    rate = NetRate(cps=cps, sigma_cps=sd)
+
+    cfg = _config(smoothing_sigma_m=0, levels_cps=[2.0], min_polygon_area_m2=5.0)
+    nmap = compute_nuclide_map(grid, cfg, NUCLIDE, rate, _verdict())
+    assert nmap.levels_source == "config"
+    assert nmap.islands_removed == 1
+    assert nmap.levels_reached == [2.0]
+    features = nuclide_geojson(nmap, "EPSG:3045")["features"]
+    assert len(features) == 1 and features[0]["properties"]["polygons"] == 1
+
+
+@pytest.mark.parametrize("levels_cps", [[-5.0, -1.0, 2.0], [0.0, 2.0]])
+def test_plot_nuclide_maps_handles_non_positive_manual_levels(tmp_path, levels_cps):
+    grid = _grid(nrows=12, ncols=12)
+    # The config rejects non-positive levels, so inject them directly to exercise the plot guard.
+    cfg = _config(smoothing_sigma_m=0, levels_cps=[2.0], min_polygon_area_m2=0)
+    nmap = compute_nuclide_map(grid, cfg, NUCLIDE, _rate(grid, 5.0, centre=(6.0, 6.0)), _verdict())
+    nmap = dataclasses.replace(nmap, levels=levels_cps)
+    out = tmp_path / "negative_levels.png"
+    plot_nuclide_maps(out, grid, [nmap])
+    assert out.read_bytes()[:8] == b"\x89PNG\r\n\x1a\n"

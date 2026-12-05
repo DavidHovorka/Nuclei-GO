@@ -141,6 +141,8 @@ def line_groups(nuclide: NuclideConfig, fwhm_662_rel: float) -> list[LineGroup]:
 
 def gaussian_counts(edges_kev: np.ndarray, energy_kev: float, fwhm: float) -> np.ndarray:
     """Fraction of a unit-area Gaussian line falling into each channel."""
+    if not (math.isfinite(fwhm) and fwhm > 0):
+        raise ValueError("fwhm must be a positive finite number")
     sigma = fwhm * FWHM_TO_SIGMA
     return ndtr((edges_kev[1:] - energy_kev) / sigma) - ndtr((edges_kev[:-1] - energy_kev) / sigma)
 
@@ -153,13 +155,16 @@ def nuisance_lines(
 ) -> list[float]:
     """Known lines in the fit range of ``group`` that are fitted with their own free amplitude.
 
-    Near-coincident nuisance lines (closer than half a FWHM) are merged to their mean energy so the
-    least-squares design matrix stays well-conditioned.
+    Near-coincident nuisance lines (each closer than half a FWHM to the previous one) are merged to their mean
+    energy so the least-squares design matrix stays well-conditioned. Lines without a positive width (at or
+    below 0 keV) are ignored.
     """
     low, high = group.fit_range_kev
     keep: list[list[float]] = []
     for energy in sorted(set(candidates)):
         width = fwhm_kev(energy, fwhm_662_rel)
+        if not width > 0:
+            continue
         inside = low + NUISANCE_EDGE_FWHM * width <= energy <= high - NUISANCE_EDGE_FWHM * width
         apart = all(abs(energy - line) > separation_fwhm * width for line in group.lines_kev)
         if not (inside and apart):
@@ -182,15 +187,27 @@ def fit_group(
 ) -> PeakFit | None:
     """Fit the area of ``group`` in ``spectrum`` (1-D counts per channel) with per-channel ``variance``.
 
-    Returns ``None`` when the fit range has too few channels for the model.
+    Returns ``None`` when the fit range has too few channels for the model, the inputs are not finite or the
+    detector resolution or a line energy is not positive.
     """
+    if not (math.isfinite(fwhm_662_rel) and fwhm_662_rel > 0):
+        return None
+    if not all(math.isfinite(e) and e > 0 for e in group.lines_kev):
+        return None
     mask = band_mask(edges_kev, *group.fit_range_kev)
+    if not mask.any():
+        return None
     lo_edges = edges_kev[:-1][mask]
     hi_edges = edges_kev[1:][mask]
-    channel_edges = np.append(lo_edges, hi_edges[-1:]) if mask.any() else lo_edges
+    channel_edges = np.append(lo_edges, hi_edges[-1:])
     y = np.asarray(spectrum, dtype=float)[mask]
     var = np.asarray(variance, dtype=float)[mask]
-    nuisance = nuisance_lines(group, nuisance_kev, fwhm_662_rel, separation_fwhm)
+    if not (np.isfinite(y).all() and np.isfinite(var).all()):
+        return None
+    # Nuisance lines must lie inside the spectrum too: a line beyond its last channel would get an all-zero column.
+    low, high = max(group.fit_range_kev[0], float(edges_kev[0])), min(group.fit_range_kev[1], float(edges_kev[-1]))
+    covered = group if (low, high) == group.fit_range_kev else LineGroup(group.lines_kev, (low, high), group.weights)
+    nuisance = nuisance_lines(covered, nuisance_kev, fwhm_662_rel, separation_fwhm)
     if y.size < 4 + len(nuisance) + 3:
         return None
     # A channel with zero expected counts still has a quantum of variance; this keeps the weights finite.
@@ -200,6 +217,8 @@ def fit_group(
 
     centres = 0.5 * (channel_edges[:-1] + channel_edges[1:])
     mid, half = 0.5 * (centres[0] + centres[-1]), 0.5 * (centres[-1] - centres[0])
+    if not half > 0:
+        return None
     x = (centres - mid) / half
     lines = [gaussian_counts(channel_edges, e, fwhm_kev(e, fwhm_662_rel)) for e in nuisance]
 
@@ -234,6 +253,8 @@ def fit_group(
         bic = float(resid @ resid) + design.shape[1] * ORDER_PENALTY
         if bic < best_bic:
             best_bic, fixed, order_used = bic, candidate, order
+    if not fixed:
+        return None
     n_params = 1 + len(fixed)
 
     best: PeakFit | None = None
@@ -241,16 +262,23 @@ def fit_group(
         shift = gain * group.energy_kev
         design = np.column_stack([template(float(gain)), *fixed])
         weighted = design * weight[:, None]
-        coef, *_ = np.linalg.lstsq(weighted, y * weight, rcond=None)
-        normal = weighted.T @ weighted
         try:
-            cov = np.linalg.inv(normal)
+            coef, *_ = np.linalg.lstsq(weighted, y * weight, rcond=None)
+            # Variance of A from the SVD of the weighted design matrix, not by inverting the normal matrix, which
+            # squares the condition number: an almost collinear column then gives a meaningless (even negative)
+            # variance instead of an error.
+            _, s, vt = np.linalg.svd(weighted, full_matrices=False)
         except np.linalg.LinAlgError:
             continue
+        if s[-1] <= np.finfo(float).eps * max(weighted.shape) * s[0]:
+            continue  # rank deficient: the area is not determined
+        var_a = float(np.sum((vt[:, 0] / s) ** 2))
         resid = (y - design @ coef) * weight
         dof = y.size - n_params
         chi2_dof = float(resid @ resid) / dof
-        sigma = math.sqrt(max(cov[0, 0], 0.0)) * max(1.0, math.sqrt(chi2_dof))
+        if not (math.isfinite(chi2_dof) and math.isfinite(var_a) and var_a > 0):
+            continue
+        sigma = math.sqrt(var_a) * max(1.0, math.sqrt(chi2_dof))
         model = design @ coef
         fit = PeakFit(
             energy_kev=group.energy_kev + float(shift),

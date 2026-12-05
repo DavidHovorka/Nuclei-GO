@@ -47,7 +47,8 @@ def _geokeys(epsg: int | None) -> list[int]:
     keys = [(KEY_MODEL_TYPE, MODEL_TYPE_PROJECTED), (KEY_RASTER_TYPE, RASTER_PIXEL_IS_AREA)]
     if epsg is not None:
         keys.append((KEY_PROJECTED_CRS, epsg))
-    keys.append((KEY_LINEAR_UNITS, LINEAR_UNIT_METRE))
+    else:
+        keys.append((KEY_LINEAR_UNITS, LINEAR_UNIT_METRE))
     header = [1, 1, 0, len(keys)]  # GeoTIFF 1.0, key revision 1.0
     return header + [v for key, value in keys for v in (key, 0, 1, value)]
 
@@ -67,8 +68,7 @@ def write_geotiff(
     step_e = float(np.diff(easting).mean()) if easting.size > 1 else 1.0
     step_n = float(np.diff(northing).mean()) if northing.size > 1 else 1.0
     data = values[::-1].astype(np.float32)  # north-up
-    if not math.isnan(nodata):
-        data[~np.isfinite(data)] = nodata
+    data[~np.isfinite(data)] = nodata
     west = float(easting[0]) - step_e / 2
     north = float(northing[-1]) + step_n / 2
     geokeys = _geokeys(crs_epsg(crs))

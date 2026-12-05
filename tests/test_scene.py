@@ -90,8 +90,8 @@ def test_random_sources_are_deterministic_and_inside_margin():
         ({"size_m": 1e-12, "step_m": 1e-12}, "at least 0.01"),
         ({"step_m": 1e-320}, "at least 0.01"),
         ({"origin": {"e": 10**400, "n": 1}}, "finite number"),
-        ({"origin": {"e": 1e9, "n": 5549483.632}, "size_m": 1, "step_m": 0.01}, "too fine"),
-        ({"origin": {"e": 10000000004.99, "n": 0}, "size_m": 9.95, "step_m": 9.95}, "too fine"),
+        ({"origin": {"e": 1e13, "n": 5549483.632}, "size_m": 1, "step_m": 0.01}, "too fine"),
+        ({"origin": {"e": 1e14 + 0.49, "n": 0}, "size_m": 9.95, "step_m": 9.95}, "too fine"),
         ({"random_sources": {"count": 1, "nuclides": ["Cs-137"], "strength": [0, float("inf")]}}, "strength"),
         ({"sources": [{"nuclide": "Cs-137", "lat": 100, "lon": 14}]}, "out of range"),
         ({"sources": [{"nuclide": "../../x", "x_m": 1, "y_m": 1}]}, "nuclide"),
@@ -103,6 +103,24 @@ def test_random_sources_are_deterministic_and_inside_margin():
         ({"random_sources": {"count": 1, "nuclides": ["Cs-137"], "margin_m": 60}}, "margin_m"),
         ({"random_sources": {"count": 1, "nuclides": ["Cs-137"], "strength": [2, 1]}}, "strength"),
         ({"size_m": 3000}, "allow_large"),
+        (
+            {
+                "origin": {"e": 1e300, "n": 0},
+                "size_m": 1e299,
+                "step_m": 1e299,
+                "sources": [{"nuclide": "Cs-137", "x_m": 1.7976931348623157e308, "y_m": 0}],
+            },
+            "position must be finite",
+        ),
+        (
+            {
+                "origin": {"e": 0, "n": 1e300},
+                "size_m": 1e299,
+                "step_m": 1e299,
+                "sources": [{"nuclide": "Cs-137", "x_m": 0, "y_m": 1.7976931348623157e308}],
+            },
+            "position must be finite",
+        ),
     ],
 )
 def test_invalid_scenes_are_rejected(overrides, message):
@@ -120,6 +138,28 @@ def test_load_scene_reports_invalid_json_without_content(tmp_path):
     with pytest.raises(ValueError, match=r"not valid JSON \(line 2\)") as info:
         load_scene(path)
     assert "oops" not in str(info.value)
+
+
+@pytest.mark.parametrize("constant", ["NaN", "Infinity", "-Infinity"])
+def test_load_scene_rejects_nonstandard_json_constants(tmp_path, constant):
+    path = tmp_path / "constant.json"
+    path.write_text(
+        f'{{"seed": 1, "origin": {{"e": 0, "n": 0}}, "size_m": 10, "description": {constant}}}',
+        encoding="utf-8",
+    )
+    with pytest.raises(SynthgenError, match=r"Scene file is not valid JSON\."):
+        load_scene(path)
+
+
+def test_load_scene_rejects_huge_digit_json_int(tmp_path):
+    path = tmp_path / "huge_int.json"
+    huge = "9" * 5000
+    path.write_text(
+        f'{{"seed": {huge}, "origin": {{"e": 0, "n": 0}}, "size_m": 10}}',
+        encoding="utf-8",
+    )
+    with pytest.raises(SynthgenError, match=r"Scene file is not valid JSON\."):
+        load_scene(path)
 
 
 def test_bundled_scenarios_are_valid():

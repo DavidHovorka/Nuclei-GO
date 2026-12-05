@@ -48,6 +48,7 @@ ANOMALY_RING_M = 3.0  # the dose maximum is compared with the nodes at about thi
 ANOMALY_DOSE_RATIO = 3.0  # dose falling by this factor within the ring while ...
 ANOMALY_CPS_CHANGE = 0.2  # ... the total count rate changes by less than this fraction ...
 ANOMALY_MAX_NET_RATIO = 1.8  # ... and the strongest nuclide's net rate does not peak by at least this factor
+ANOMALY_MIN_NET_CPS = 1.0  # (a net rate at or below this many cps at the maximum is too weak to explain it)
 
 # Categorical colours in fixed order (validated palette of the dataviz guidelines), one per configured nuclide.
 PALETTE = ("#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2", "#ec4647")
@@ -339,6 +340,8 @@ def fit_plots(
     grid: SurveyGrid, config: Config, reference: SpectralReference, verdicts: dict[str, NuclideVerdict]
 ) -> list[FitPlot]:
     """Data for the fit figure: the difference spectrum at each nuclide's best candidate and its peak fits."""
+    if not reference.cold.any():
+        return []
     plots = []
     sigma_m = config.spectra.detection_smoothing_sigma_m
     centres_all = 0.5 * (reference.edges_kev[:-1] + reference.edges_kev[1:])
@@ -352,6 +355,8 @@ def fit_plots(
             int(np.argmin(np.abs(grid.easting - details["easting"]))),
         )
         diff, variance, weight_sum = difference_spectrum(grid, reference, node, sigma_m)
+        if weight_sum <= 0:
+            continue
         _, fits, _ = spectral_test(grid, nuclide, reference, node, sigma_m)
         scale = 1.0 / (weight_sum * reference.live_time_s)
         groups = line_groups(nuclide, reference.fwhm_662_rel)
@@ -440,14 +445,16 @@ def dose_anomaly(
     """Compare the dose maximum with its surroundings: a point-like dose peak without a matching rise of the total
     count rate is reported, with the strongest net signal at that place and how broad that signal is."""
     dose_field = grid.dose_usv_h if dose_usv_h is None else dose_usv_h
-    dose = np.where(grid.valid, dose_field, np.nan)
+    dose = np.where(grid.valid & np.isfinite(dose_field), dose_field, np.nan)
     if not np.isfinite(dose).any():
         return None
     row, col = np.unravel_index(int(np.nanargmax(dose)), dose.shape)
     rows, cols = np.indices(grid.shape)
     east, north = grid.step_m
     dist = np.hypot((rows - row) * north, (cols - col) * east)
-    ring = grid.valid & (np.abs(dist - ANOMALY_RING_M) <= 0.5 * max(east, north))
+    # On a grid coarser than about twice the ring radius the tolerance would reach the maximum itself; it is never
+    # part of its own surroundings (no ring at all then means no comparison).
+    ring = np.isfinite(dose) & (dist > 0) & (np.abs(dist - ANOMALY_RING_M) <= 0.5 * max(east, north))
     if not ring.any():
         return None
     total = grid.counts.sum(axis=2) / config.spectrum.live_time_s
@@ -455,11 +462,15 @@ def dose_anomaly(
     cps_max, cps_ring = float(total[row, col]), float(np.median(total[ring]))
     strongest, best_rise, net_max, net_ring = None, -math.inf, 0.0, 0.0
     for name, rate in rates.items():
-        centre = float(np.nanmean(rate.cps[max(row - 1, 0) : row + 2, max(col - 1, 0) : col + 2]))
-        baseline = float(np.nanmedian(rate.cps))
-        around = float(np.nanmedian(rate.cps[ring]))
+        patch = rate.cps[max(row - 1, 0) : row + 2, max(col - 1, 0) : col + 2]
+        centre = float(np.nanmean(patch)) if np.isfinite(patch).any() else math.nan
+        baseline = float(np.nanmedian(rate.cps)) if np.isfinite(rate.cps).any() else math.nan
+        around = float(np.nanmedian(rate.cps[ring])) if np.isfinite(rate.cps[ring]).any() else math.nan
+        if not all(math.isfinite(x) for x in (centre, baseline, around)):
+            continue
         # The nuclide whose signal rises most from the ring to the maximum, in units of its noise.
-        noise = float(np.nanmedian(rate.sigma_cps[ring])) or 1.0
+        raw_noise = float(np.nanmedian(rate.sigma_cps[ring])) if np.isfinite(rate.sigma_cps[ring]).any() else math.nan
+        noise = raw_noise if (math.isfinite(raw_noise) and raw_noise > 0) else 1.0
         rise = (centre - around) / noise
         if strongest is None or rise > best_rise:
             strongest, best_rise, net_max, net_ring = name, rise, centre - baseline, around - baseline
@@ -467,7 +478,7 @@ def dose_anomaly(
     dose_ratio = dose_max / dose_ring if (dose_max > 0 and dose_ring > 0) else math.nan
     cps_change = abs(cps_max / cps_ring - 1) if cps_ring > 0 else math.nan
     net_ratio = net_max / net_ring if (net_max > 0 and net_ring > 0) else math.nan
-    spectral_peak = net_max > 1.0 and (net_ring <= 0 or net_ratio >= ANOMALY_MAX_NET_RATIO)
+    spectral_peak = net_max > ANOMALY_MIN_NET_CPS and (net_ring <= 0 or net_ratio >= ANOMALY_MAX_NET_RATIO)
     anomalous = bool(
         math.isfinite(dose_ratio)
         and math.isfinite(cps_change)
@@ -499,6 +510,18 @@ def _num(value: float | None, digits: int = 2) -> float | None:
     if value is None or not math.isfinite(value):
         return None
     return round(float(value), digits)
+
+
+def _sanitize(obj: Any) -> Any:
+    if isinstance(obj, float | np.floating):
+        return float(obj) if math.isfinite(obj) else None
+    if isinstance(obj, dict):
+        return {k: _sanitize(v) for k, v in obj.items()}
+    if isinstance(obj, list):
+        return [_sanitize(v) for v in obj]
+    if isinstance(obj, tuple):
+        return tuple(_sanitize(v) for v in obj)
+    return obj
 
 
 def nuclides_document(
@@ -538,17 +561,17 @@ def nuclides_document(
                 "name": n.name,
                 "present": verdicts[n.name].present,
                 "method": verdicts[n.name].method,
-                "score": verdicts[n.name].score,
+                "score": _sanitize(verdicts[n.name].score),
                 "lines_keV": list(n.lines_kev),
                 "windows_keV": [
                     {"peak": list(w.peak), "left": list(w.left), "right": list(w.right)} for w in n.windows
                 ],
                 "note": n.note,
-                "details": verdicts[n.name].details,
+                "details": _sanitize(verdicts[n.name].details),
             }
             for n in config.nuclides
         ],
-        "dose_anomaly": anomaly,
+        "dose_anomaly": _sanitize(anomaly),
     }
 
 
@@ -687,8 +710,9 @@ def nuclides_markdown(
         if p.kind == "background":
             out.append(t["peak_background"].format(**values))
         else:
-            verdict = verdicts[p.label]
-            out.append(t["peak_candidate"].format(verdict=t["present"] if verdict.present else t["absent"], **values))
+            verdict = verdicts.get(p.label)
+            verdict_text = (t["present"] if verdict.present else t["absent"]) if verdict is not None else t["missing"]
+            out.append(t["peak_candidate"].format(verdict=verdict_text, **values))
     if anomaly is not None:
         out += ["", t["anomaly_heading"], ""]
         values = {
@@ -705,5 +729,13 @@ def nuclides_markdown(
             "net_max": _fmt(anomaly["net_cps_max"], 1),
             "net_ring": _fmt(anomaly["net_cps_ring"], 1),
         }
+        # Why the spectra do not explain the maximum: no nuclide to compare, a weak signal, or a broad one.
+        if anomaly["strongest_nuclide"] is None:
+            signal = t["anomaly_signal_none"]
+        elif anomaly["net_cps_max"] <= ANOMALY_MIN_NET_CPS:
+            signal = t["anomaly_signal_weak"]
+        else:
+            signal = t["anomaly_signal_broad"]
+        values["signal"] = signal.format(**values)
         out.append((t["anomaly"] if anomaly["anomalous"] else t["no_anomaly"]).format(**values))
     return "\n".join(out) + "\n"

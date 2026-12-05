@@ -22,7 +22,7 @@ evidence agree at the same place, each at ``detection_z`` standard deviations or
    Ir-192, so the reference is the median, not zero) divided by the propagated counting uncertainty of the smoothed
    value. Two corrections keep this honest: the uncertainty is scaled up when neighbouring nodes scatter more than
    the counting statistics predict (over-dispersion), and a systematic term ``CROSSTALK_FRACTION`` times the
-   excess of every other nuclide at that node is added in quadrature, because pile-up and sum peaks of a very
+   largest excess of any other nuclide at that node is added in quadrature, because pile-up and sum peaks of a very
    strong source (Cs-137 662 + 662 keV lands in the Co-60 window) produce a small excess with a peak-like shape.
 2. **Spectrum.** At each of the strongest local maxima of the map, the spectra around it (weighted with the same
    Gaussian) are summed and the scaled sum of the "cold" spectra (the ``spectra.cold_quantile`` lowest dose
@@ -159,7 +159,16 @@ def _candidates(z: np.ndarray, radius_px: tuple[int, int]) -> list[tuple[int, in
     rows, cols = np.nonzero(peaks)
     order = np.argsort(-filled[rows, cols], kind="stable")
     found = [(int(rows[i]), int(cols[i])) for i in order]
-    return [p for i, p in enumerate(found[:MAX_CANDIDATES]) if i == 0 or z[p] >= CANDIDATE_MIN_Z]
+    selected: list[tuple[int, int]] = []
+    for p in found:
+        if selected and z[p] < CANDIDATE_MIN_Z:
+            break
+        if any(abs(p[0] - q[0]) <= radius_px[0] and abs(p[1] - q[1]) <= radius_px[1] for q in selected):
+            continue
+        selected.append(p)
+        if len(selected) >= MAX_CANDIDATES:
+            break
+    return selected
 
 
 def _weights(grid: SurveyGrid, node: tuple[int, int], sigma_m: float) -> tuple[np.ndarray, np.ndarray, float]:
@@ -178,13 +187,16 @@ def difference_spectrum(
     """Weighted sum of spectra around ``node`` minus the scaled cold reference, its variance and the weight sum."""
     weights, dist2, sigma = _weights(grid, node, sigma_m)
     used = weights > 0
-    spectra = grid.counts[used].astype(float)
-    w = weights[used]
     near = ref.cold & (dist2 > (COLD_EXCLUSION * WEIGHT_TRUNCATE * sigma) ** 2)
     if not near.any():  # tiny grids: fall back to every cold node except the candidate's own
         near = ref.cold & ~used
     if not near.any():
         near = ref.cold
+    if not used.any() or not near.any():
+        zeros = np.zeros(grid.n_channels, dtype=float)
+        return zeros, zeros.copy(), 0.0
+    spectra = grid.counts[used].astype(float)
+    w = weights[used]
     cold = grid.counts[near].sum(axis=0).astype(float)
     scale = float(w.sum()) / int(near.sum())
     diff = w @ spectra - scale * cold
@@ -196,9 +208,12 @@ def spectral_test(
     grid: SurveyGrid, nuclide: NuclideConfig, ref: SpectralReference, node: tuple[int, int], sigma_m: float
 ) -> tuple[float, list[PeakFit | None], float]:
     """Spectral significance of ``nuclide`` at ``node``, the fit of every line group and the weight sum."""
+    groups = line_groups(nuclide, ref.fwhm_662_rel)
     diff, variance, weight_sum = difference_spectrum(grid, ref, node, sigma_m)
+    if weight_sum <= 0:
+        return math.nan, [None] * len(groups), 0.0
     fits = []
-    for group in line_groups(nuclide, ref.fwhm_662_rel):
+    for group in groups:
         nuisance = [e for e in ref.known_lines_kev if e not in group.lines_kev]
         fits.append(fit_group(diff, variance, ref.edges_kev, group, ref.fwhm_662_rel, nuisance))
     usable = [f for f in fits if f is not None and f.sigma > 0]
@@ -260,7 +275,7 @@ def detect(
                     {
                         "lines_keV": list(group.lines_kev),
                         "fitted_keV": _finite(fit.energy_kev, 1) if fit else None,
-                        "net_cps": _finite(fit.area / per_point, 4) if fit else None,
+                        "net_cps": _finite(fit.area / per_point, 4) if fit and per_point > 0 else None,
                         "z": _finite(fit.z, 2) if fit else None,
                         "chi2_dof": _finite(fit.chi2_dof, 2) if fit else None,
                     }
