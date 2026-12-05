@@ -136,14 +136,14 @@ final class OverlayRenderer {
         let pending = layers.indices.filter { layers[$0].raster != nil && !loadedTextures.contains($0) }
         guard !pending.isEmpty else { return }
         let generation = textureGeneration
-        let layers = layers
+        let snapshot = layers
         let pivot = pivot
-        let count = layers.filter { $0.raster != nil }.count
+        let count = snapshot.filter { $0.raster != nil }.count
         textureTask = Task { [weak self] in
             for index in pending {
-                guard let raster = layers[index].raster else { continue }
+                guard let raster = snapshot[index].raster else { continue }
                 let entity = await GroundTexture.entity(raster, pivot: pivot,
-                    height: -0.02 + Float(index) / Float(max(1, layers.count)) * 0.01, rasterCount: count)
+                    height: -0.02 + Float(index) / Float(max(1, snapshot.count)) * 0.01, rasterCount: count)
                 guard let self, !Task.isCancelled, self.textureGeneration == generation else { return }
                 if let entity { self.entities[index].addChild(entity) }
                 self.loadedTextures.insert(index)
