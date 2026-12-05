@@ -42,6 +42,7 @@ final class NearbyControlPointService: ObservableObject {
     private var cache = NearbyCache()
     private var task: Task<Void, Never>?
     private var lastLocation: CLLocation?
+    private var suspended = false
     private let session: URLSession
 
     init() {
@@ -60,6 +61,7 @@ final class NearbyControlPointService: ObservableObject {
 
     /// Called for every location fix; decides between cache, waiting and a new query.
     func update(_ location: CLLocation) {
+        guard !suspended else { return }
         guard location.horizontalAccuracy > 0, abs(location.timestamp.timeIntervalSinceNow) < 15 else { return }
         lastLocation = location
         let here = GeoPoint(latitude: location.coordinate.latitude, longitude: location.coordinate.longitude)
@@ -72,11 +74,27 @@ final class NearbyControlPointService: ObservableObject {
 
     /// Manual refresh, still throttled to one query per 5 s.
     func refresh() {
-        guard enabled, let location = lastLocation else { return }
+        guard !suspended, enabled, let location = lastLocation else { return }
         let here = GeoPoint(latitude: location.coordinate.latitude, longitude: location.coordinate.longitude)
         run(cache.decision(position: here, accuracy: location.horizontalAccuracy, now: Date(), force: true),
             accuracy: location.horizontalAccuracy)
     }
+
+    deinit {
+        task?.cancel()
+        session.invalidateAndCancel()
+    }
+
+    /// Cancels an in-flight lookup while the app is inactive and ignores location fixes until `resume`.
+    /// The bounded in-memory `NearbyCache` is kept, so returning to the foreground does not re-query a covered area.
+    func suspend() {
+        suspended = true
+        task?.cancel()
+        task = nil
+        state = enabled ? .waitingForLocation : .disabled
+    }
+
+    func resume() { suspended = false }
 
     var statusText: String {
         let found = matches.isEmpty ? "No public control point within 50 m"

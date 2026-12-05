@@ -246,6 +246,7 @@ public struct NearbyCache: Sendable {
     public static let failureBackoff: TimeInterval = 60
     public static let maximumAccuracy = 30.0
     public static let maximumEntries = 16
+    public static let maximumCandidatesPerEntry = 512
 
     public struct Entry: Sendable {
         public let center: GeoPoint
@@ -304,7 +305,9 @@ public struct NearbyCache: Sendable {
     public mutating func markAttempt(at time: Date) { lastAttempt = time }
 
     public mutating func store(_ entry: Entry) {
-        entries.append(entry)
+        entries.removeAll { $0.center == entry.center }
+        entries.append(Entry(center: entry.center, radius: entry.radius, time: entry.time,
+                             candidates: Array(entry.candidates.prefix(Self.maximumCandidatesPerEntry)), complete: entry.complete))
         if entries.count > Self.maximumEntries { entries.removeFirst(entries.count - Self.maximumEntries) }
         lastFailure = entry.complete ? nil : entry.time
     }
