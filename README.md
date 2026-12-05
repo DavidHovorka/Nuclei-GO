@@ -369,6 +369,7 @@ Ověření postupu 5. 12. 2026: na macOS s Pythonem 3.14.5 byla vytvořena čist
 | `docs/` | Průzkum datasetu, dokumentace oken, detekce radionuklidů, generátoru a [rešerše orientace iPadu](docs/research/README.md) |
 | `docs/workflow.md` | Úplný společný postup od vstupních dat přes analýzu po import a kalibraci v AR |
 | `scripts/ipad_install.sh` | Sestaví zadaný commit (výchozí `origin/main`) v čisté kopii a nainstaluje ho do připojeného iPadu; podpis z ignorovaného `.ipad-install.env` |
+| `scripts/ipad_pull_diagnostics.sh` | Stáhne diagnostiku, senzorové záznamy, `BUILD.txt` a informace o iPadu do ignorované `.cache/ipad-diagnostics/`; obsahuje přesnou polohu, nikdy nepřikládat k issues ani PR ([návod](CONTRIBUTING.md#stažení-diagnostiky-po-testu-na-ipadu)) |
 | `scripts/make_field_test_site.py` | `site.json` s páskovým trojúhelníkem A, B, C pro test mimo skutečnou lokalitu |
 | `scripts/compare_ntk_sites.py` | Porovnání dvou kandidátních ploch před NTK podle bodů ČÚZK, katastru a OSM (stejný filtr OSM jako iPad), zápis do `synthetic/output/` |
 | `scripts/make_ntk_package.py`, `synthetic/scenarios/ntk_forecourt.json`, `synthetic/ntk_control_points.json` | Opakovatelný syntetický balíček pro iPad před NTK: scénář 1:1, zmražené skutečné body ČÚZK, analýza a označení „synthetic“ ([návod](docs/ntk-test.md)) |
