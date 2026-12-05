@@ -50,9 +50,10 @@ struct FieldView: View {
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { model.activate() } else { model.deactivate() }
         }
-        .fileImporter(isPresented: $importing, allowedContentTypes: [.json, .data, .plainText]) { result in
+        .fileImporter(isPresented: $importing, allowedContentTypes: importKind == .results ? [.folder, .json] : [.json, .data, .plainText], allowsMultipleSelection: importKind == .layer) { result in
             switch result {
-            case let .success(url): model.importFile(url, kind: importKind)
+            case let .success(urls):
+                for url in urls { model.importFile(url, kind: importKind) }
             case .failure: model.error = "Cannot open the selected file. Check file access and try again."
             }
         }
@@ -83,6 +84,7 @@ struct FieldView: View {
             Menu("Import") {
                 Button("Site / calibration JSON") { open(.site) }
                 Button("GeoJSON layer") { open(.layer) }
+                Button("Analysis results folder / manifest") { open(.results) }
                 Button("Sensor recording JSONL") { open(.replay) }
             }.disabled(model.recording || model.busy)
             Spacer()
@@ -133,14 +135,7 @@ struct FieldView: View {
     private var layers: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Layers").font(.headline)
-            ForEach(Array(model.layers.enumerated()), id: \.offset) { index, layer in
-                Toggle(isOn: Binding(get: { model.layerVisible(index) }, set: { _ in model.toggleLayer(index) })) {
-                    HStack {
-                        Circle().fill(Color(uiColor: OverlayRenderer.color(layer.levelMicroSvPerHour))).frame(width: 12, height: 12)
-                        Text(layer.levelMicroSvPerHour.map { "\(metric($0)) µSv/h" } ?? layer.id)
-                    }
-                }
-            }
+            LayerListView(model: model)
             Slider(value: $model.opacity, in: 0.1...1) { Text("Layer opacity") }
             Text("Cyan bands show estimated alignment uncertainty, not a verified exclusion zone.").font(.caption)
         }

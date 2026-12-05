@@ -1,5 +1,7 @@
 # Prohlášení o použití AI
 
+- **OpenAI Codex (GPT-6.1-sol), 5. 12. 2026: propojení analytických výsledků s AR.** Implementoval parser manifestu schématu 1 v `HotspotCore`, jednotné umístění dávkových a nuklidových vrstev a PNG rastrů, souhrnné limity, přidávací import více GeoJSON souborů i výsledkové složky, seskupené přepínače a vymazání kolekce. Využil již existující PNG a georeferencované rohy z Pythonu, doplnil drobné syntetické fixture vytvořené skutečnou pipeline a regresní testy. Vygeneroval a analyzoval i plný alternativní scénář `other_grid` a ověřil jeho načtení Swift parserem. Aktualizoval českou dokumentaci a provedl Python/Swift kontroly a nepodepsané sestavení iOS. Vzhled textur, oprávnění poskytovatelů Souborů a přesnost na fyzickém iPadu tím ověřeny nejsou. Nespouštěl další AI agenty.
+
 Přehled nástrojů umělé inteligence použitých při vývoji projektu a rozsahu jejich nasazení v souladu s pravidly ČVUT.
 
 ## Přehled použití AI
