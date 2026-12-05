@@ -42,7 +42,8 @@ struct FieldView: View {
                 }
                 .padding().background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16))
                 status
-                if !model.replayLoaded {
+                // Informs only: capture never waits for GPS (issue #80). Compact, so it never pushes the controls away.
+                if !model.replayLoaded && !model.isControlPointCalibrated {
                     GPSPreparationBanner(controller: model.location)
                         .frame(maxWidth: 480)
                         .frame(maxWidth: .infinity, alignment: .trailing)
@@ -197,7 +198,7 @@ struct FieldView: View {
             ForEach(entries, id: \.id) { entry in
                 if let point = points[entry.id] {
                     ControlPointCard(name: model.name(point.id), detail: model.controlPointDetails[point.id],
-                        residual: model.pointResiduals[point.id], distance: entry.distance,
+                        residual: model.pointResiduals[point.id], distance: model.displayDistance(entry),
                         recommended: selection.recommendedID == point.id, selected: model.selectedPoint == point.id,
                         origin: model.pointOrigin(point),
                         bearing: model.usesBearing(point), sighted: model.hasSighted(point.id),
@@ -230,6 +231,7 @@ struct FieldView: View {
 }
 
 /// Observes only location preparation, keeping the one-second countdown outside the scrollable controls.
+/// The banner only informs: point capture works without GPS, so it stays one compact line and never covers controls.
 private struct GPSPreparationBanner: View {
     @ObservedObject var controller: LocationController
     @Environment(\.openURL) private var openURL
@@ -238,23 +240,25 @@ private struct GPSPreparationBanner: View {
 
     var body: some View {
         if snapshot.phase != .inactive && snapshot.phase != .settled {
-            VStack(alignment: .leading, spacing: 8) {
-                Label(title, systemImage: symbol).font(.headline).monospacedDigit()
-                if case let .warmingUp(remaining) = snapshot.phase {
-                    ProgressView(value: GPSPreparation.duration - Double(remaining), total: GPSPreparation.duration)
-                        .tint(.orange)
-                        .accessibilityLabel("GPS warm-up progress")
-                        .accessibilityValue("\(remaining) seconds remaining")
-                }
+            HStack(spacing: 8) {
+                Label(title, systemImage: symbol)
+                    .font(.subheadline.weight(.semibold))
+                    .monospacedDigit()
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.8)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 if snapshot.phase == .denied || snapshot.phase == .reducedAccuracy {
                     Button("Nastavení") {
                         if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
-                    }.buttonStyle(.bordered)
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
                 }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding()
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 10))
+            .fixedSize(horizontal: false, vertical: true)
             .accessibilityElement(children: .contain)
         }
     }
@@ -262,11 +266,11 @@ private struct GPSPreparationBanner: View {
     private var title: String {
         switch snapshot.phase {
         case .inactive, .settled: return ""
-        case .waitingForPermission, .denied: return "Povol polohu"
-        case .reducedAccuracy: return "Zapni přesnou polohu"
-        case .waitingForFix: return "Vyjdi pod volnou oblohu"
-        case let .warmingUp(remaining): return "Počkej \(remaining) s"
-        case .poorAccuracy: return "Slabá GPS. Zaměř známé body."
+        case .waitingForPermission, .denied: return "Povol polohu. Body zaměříš i bez ní."
+        case .reducedAccuracy: return "Zapni přesnou polohu. Body zaměříš i bez ní."
+        case .waitingForFix: return "Čekám na GPS. Body zaměříš i bez ní."
+        case let .warmingUp(remaining): return "GPS se ustaluje (\(remaining) s). Body zaměříš hned."
+        case .poorAccuracy: return "GPS je slabá. Zaměř dva známé body kamerou."
         }
     }
 
