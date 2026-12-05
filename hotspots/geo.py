@@ -8,6 +8,8 @@ the source CRS (EPSG:3045 lists northing first).
 from __future__ import annotations
 
 import json
+import os
+import secrets
 from pathlib import Path
 from typing import Any
 
@@ -26,36 +28,64 @@ def signed_area(ring: np.ndarray) -> float:
     """Shoelace area; positive for counter-clockwise rings in an x-east, y-north system.
 
     Coordinates are taken relative to the first vertex: with raw UTM values (millions of metres) the products
-    cancel catastrophically and small rings get wrong areas, even the wrong sign.
+    cancel catastrophically and small rings get wrong areas, even the wrong sign. Fewer than three points have
+    no area.
     """
+    if len(ring) < 3:
+        return 0.0
     x, y = ring[:, 0] - ring[0, 0], ring[:, 1] - ring[0, 1]
     return 0.5 * float(np.dot(x, np.roll(y, -1)) - np.dot(y, np.roll(x, -1)))
 
 
 def close_ring(ring: np.ndarray) -> np.ndarray:
-    return ring if np.array_equal(ring[0], ring[-1]) else np.vstack([ring, ring[:1]])
+    if len(ring) == 0 or np.array_equal(ring[0], ring[-1]):
+        return ring
+    return np.vstack([ring, ring[:1]])
 
 
 def orient(ring: np.ndarray, counter_clockwise: bool) -> np.ndarray:
     return ring if (signed_area(ring) > 0) == counter_clockwise else ring[::-1]
 
 
+def _twice_area_units(coords: np.ndarray) -> int:
+    """Twice the shoelace area of rounded lon/lat coordinates, exactly, in units of ``10**-LONLAT_DECIMALS`` squared.
+
+    Longitudes are unwrapped first so a ring crossing the antimeridian keeps its winding. Python integers make
+    the zero test exact: a float shoelace leaves noise such as 1e-22 on a collinear sliver.
+    """
+    lon = np.unwrap(coords[:, 0], period=360.0)
+    scaled = np.rint(np.column_stack([lon, coords[:, 1]]) * 10**LONLAT_DECIMALS).astype(np.int64)
+    x, y = scaled[:, 0].astype(object), scaled[:, 1].astype(object)  # Python ints: the products exceed int64
+    return int(np.dot(x, np.roll(y, -1)) - np.dot(y, np.roll(x, -1)))
+
+
 def _lonlat_ring(ring: np.ndarray, transformer: Transformer, counter_clockwise: bool) -> list[list[float]] | None:
-    """Transform and round one ring; ``None`` when rounding collapses it to fewer than three distinct points."""
+    """Transform and round one ring; ``None`` when rounding collapses it to fewer than three distinct points or
+    to zero area, or when it lies outside the domain of the projection."""
+    if len(ring) < 3:
+        return None
     lon, lat = transformer.transform(ring[:, 0], ring[:, 1])
-    coords = np.round(np.column_stack([lon, lat]), LONLAT_DECIMALS)
+    coords = np.column_stack([lon, lat])
+    if not np.isfinite(coords).all():
+        return None
+    coords = np.round(coords, LONLAT_DECIMALS)
     keep = np.concatenate([[True], np.any(np.diff(coords, axis=0) != 0, axis=1)])
     coords = close_ring(coords[keep])
-    if len(coords) < 4 or signed_area(coords) == 0:
+    if len(coords) < 4:
         return None
-    return orient(coords, counter_clockwise).tolist()
+    area = _twice_area_units(coords)
+    if area == 0:
+        return None
+    return (coords if (area > 0) == counter_clockwise else coords[::-1]).tolist()
 
 
 def polygon_to_lonlat(rings: list[np.ndarray], transformer: Transformer) -> list[list[list[float]]] | None:
     """Convert one polygon (outer ring first, then holes) to RFC 7946 coordinates with the right-hand rule.
 
-    Holes that collapse after rounding are dropped; ``None`` means the outer ring itself collapsed.
+    Holes that collapse after rounding are dropped; ``None`` means the outer ring itself collapsed (or is missing).
     """
+    if not rings:
+        return None
     outer = _lonlat_ring(rings[0], transformer, counter_clockwise=True)
     if outer is None:
         return None
@@ -68,8 +98,17 @@ def feature_collection(features: list[dict[str, Any]], **members: Any) -> dict[s
 
 
 def write_json(path: Path, document: dict[str, Any]) -> None:
-    # allow_nan=False: NaN and Infinity are not valid JSON and break standard readers. Serializing before opening
-    # the file means a failure never leaves a truncated output behind.
+    """Write ``document`` atomically: readers see the old file or the complete new one, never a truncated one."""
+    # allow_nan=False: NaN and Infinity are not valid JSON and break standard readers.
     text = json.dumps(document, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(text + "\n", encoding="utf-8")
+    # A plain open() (not tempfile) so the file gets the usual umask permissions; the temporary file lies in the
+    # target directory so os.replace is a rename on the same file system.
+    temp = path.with_name(f".{path.name}.{os.getpid()}.{secrets.token_hex(4)}.tmp")
+    try:
+        with temp.open("x", encoding="utf-8") as handle:
+            handle.write(text + "\n")
+        os.replace(temp, path)
+    except BaseException:
+        temp.unlink(missing_ok=True)
+        raise

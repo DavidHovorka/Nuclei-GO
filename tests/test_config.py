@@ -217,3 +217,36 @@ def test_repository_config_lists_all_candidates_with_auto_verdicts():
     assert [n.name for n in cfg.nuclides] == ["Cs-137", "Co-60", "Co-57", "Ir-192"]
     assert all(n.present is None for n in cfg.nuclides)
     assert cfg.relocation is None
+
+
+@pytest.mark.parametrize("name", ["Cs-137\n", "Cs-١٣٧", "Cs-137 "])
+def test_nuclide_names_with_trailing_newline_or_unicode_digits_are_rejected(tmp_path, name):
+    with pytest.raises(ConfigError, match="look like"):
+        parse_config(_with(nuclides={name: CS}), tmp_path)
+
+
+def test_basemap_with_trailing_newline_is_rejected(tmp_path):
+    with pytest.raises(ConfigError, match="overview.basemap"):
+        parse_config(_with(overview={"basemap": "CUZK.Ortofoto\n"}), tmp_path)
+
+
+def test_huge_integer_is_a_config_error(tmp_path):
+    path = tmp_path / "config.yaml"
+    path.write_text("input: {csv: a.csv}\nspectrum: {live_time_s: 1" + "0" * 400 + "}\n")
+    with pytest.raises(ConfigError, match="spectrum.live_time_s"):
+        load_config(path)
+
+
+def test_non_utf8_file_is_a_config_error(tmp_path):
+    path = tmp_path / "config.yaml"
+    path.write_bytes(b"input: {csv: \xff\xfe.csv}\n")
+    with pytest.raises(ConfigError, match="not valid YAML"):
+        load_config(path)
+
+
+def test_anchor_source_outside_the_projection_domain_is_rejected(tmp_path):
+    raw = _with(
+        relocation={"anchor_source": {"easting": 1e10, "northing": 5e6}, "anchor_target": {"lat": 50, "lon": 14}}
+    )
+    with pytest.raises(ConfigError, match="outside the valid domain"):
+        parse_config(raw, tmp_path)
