@@ -173,3 +173,70 @@ private func doseLayer(_ level: Double, polygons: [[[EN]]], group: String = "dos
     let point = try #require(BoundaryWalls.labelPoint(plan))
     #expect(point == EN(e: 15, n: 0))
 }
+
+@Test func separateFeaturesAtTheSameLevelAllGetWalls() throws {
+    let west: [EN] = square(5)
+    let east: [EN] = square(5, east: 50)
+    let layers: [DoseLayer] = [
+        nuclideLayer("Cs-137", level: 100, polygons: [[west]]),
+        nuclideLayer("Cs-137", level: 100, polygons: [[east]]),
+        nuclideLayer("Cs-137", level: 10, polygons: [[square(80, east: -10, north: -10)]])
+    ]
+    let plan = try #require(BoundaryWalls.plans(layers).first)
+    #expect(plan.level == 100)
+    #expect(plan.polygons.count == 2)
+    #expect(plan.rings.count == 2)
+    #expect(BoundaryWalls.contains(EN(e: 2, n: 2), polygons: plan.polygons))
+    #expect(BoundaryWalls.contains(EN(e: 52, n: 2), polygons: plan.polygons))
+}
+
+@Test func toleranceStopsAtTheCapAndManySmallAreasFitTheBudget() {
+    // 4.9 m teeth along the south side survive every tolerance up to 4.8 m, so simplification reaches the 5 m cap.
+    // There the teeth vanish but the 8 m bump in the north side must stay; a 9.6 m step would flatten it.
+    var ring: [EN] = []
+    for step in 0...1998 { ring.append(EN(e: Double(step), n: step % 2 == 0 ? 0 : 4.9)) }
+    ring.append(EN(e: 1998, n: 100))
+    ring.append(EN(e: 999, n: 108))
+    ring.append(EN(e: 0, n: 100))
+    ring.append(ring[0])
+    let capped: [EN] = BoundaryWalls.simplified([[ring]], budget: 20)[0][0]
+    #expect(capped.count - 1 <= 20)
+    #expect(capped.contains(EN(e: 999, n: 108)))
+    var worst = 0.0
+    for point in ring {
+        worst = max(worst, BoundaryWalls.boundaryDistance(point, polygons: [[capped]]))
+    }
+    #expect(worst <= BoundaryWalls.maximumTolerance)
+    // 300 separate triangles (900 segments) cannot be simplified; the largest that fit 800 segments are kept.
+    let triangles: [[[EN]]] = (0..<300).map { index in
+        let east = Double(index) * 10
+        let size: Double = 1 + Double(index % 7)
+        return [[EN(e: east, n: 0), EN(e: east + size, n: 0), EN(e: east, n: size), EN(e: east, n: 0)]]
+    }
+    let fitted: [[[EN]]] = BoundaryWalls.simplified(triangles, budget: 800)
+    let segments: Int = fitted.reduce(0) { total, polygon in total + polygon.reduce(0) { $0 + $1.count - 1 } }
+    #expect(segments <= 800)
+    #expect(fitted.count == 266)
+    // Every triangle of size 2 m and more (257 of them) is kept; only some of the 1 m ones are dropped.
+    let sizes: [Double] = fitted.map { $0[0][1].e - $0[0][0].e }
+    #expect(sizes.filter { $0 >= 2 }.count == 257)
+}
+
+@Test func oversizedPolygonKeepsItsOuterRingWithinTheBudget() {
+    // An outer square with 30 detailed holes: the holes alone exceed the budget, so only the outer ring remains.
+    var polygon: [[EN]] = [square(1000)]
+    for index in 0..<30 {
+        let east = 10 + Double(index) * 30
+        var hole: [EN] = []
+        for step in 0..<40 {
+            let angle: Double = Double(step) / 40 * 2 * .pi
+            hole.append(EN(e: east + 10 + 9 * cos(angle), n: 500 + 9 * sin(angle)))
+        }
+        hole.append(hole[0])
+        polygon.append(hole)
+    }
+    let fitted: [[[EN]]] = BoundaryWalls.simplified([polygon], budget: 10)
+    #expect(fitted.count == 1)
+    #expect(fitted[0].count == 1)
+    #expect(fitted[0][0].count == 5)
+}
