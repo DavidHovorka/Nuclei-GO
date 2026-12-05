@@ -2,7 +2,9 @@ import Foundation
 import HotspotCore
 
 public enum FieldRecord: Codable, Sendable {
-    case context(version: Int, site: SitePackage, geoJSON: Data)
+    /// First line of every recording. `layers` holds analysis manifest layers and is omitted when there are none,
+    /// so recordings without them keep the original version 1 format and older readers ignore the extra key.
+    case context(version: Int, site: SitePackage, geoJSON: Data, layers: [RecordedLayer]? = nil)
     case sensor(SensorEvent)
     case reset(t: Double)
     case yaw(t: Double, theta: Double, sigma: Double)
@@ -37,11 +39,12 @@ public enum FieldRecording {
     public static func decode(_ data: Data) throws -> [FieldRecord] {
         guard data.count <= maximumBytes else { throw RecordingError.oversizedRecording }
         let records = try data.split(separator: 10).map { try JSONDecoder().decode(FieldRecord.self, from: Data($0)) }
-        guard let first = records.first, case let .context(version, site, geoJSON) = first, version == 1 else {
+        guard let first = records.first, case let .context(version, site, geoJSON, layers) = first, version == 1 else {
             throw RecordingError.invalidContext
         }
         _ = try SitePackage.load(JSONEncoder().encode(site))
-        _ = try GeoJSONLoader.loadIsolines(geoJSON, frame: SiteFrame(origin: site.origin))
+        let geoLayers = try GeoJSONLoader.loadIsolines(geoJSON, frame: SiteFrame(origin: site.origin))
+        try RecordedLayers.validate(layers ?? [], alongside: geoLayers)
         var previous = -Double.infinity
         for record in records.dropFirst() {
             guard let time = record.timestamp, time.isFinite, time >= 0 else {
