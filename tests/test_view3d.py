@@ -213,6 +213,7 @@ def test_html_is_embedded_and_escapes_config_text(config):
         {"timeout_s": 0},
         {"margin_m": -1},
         {"dem_url": "http://example.test"},
+        {"dsm_url": "http://example.test"},
         {"orthophoto_url": 7},
         {"geocode_url": "http://example.test"},
         {"unknown": True},
@@ -427,6 +428,8 @@ def test_viewer_hud_omits_verbose_explanatory_panels():
     html = (folder / "view3d.html").read_text()
     script = (folder / "view3d.js").read_text()
     assert 'id="notes"' not in html
+    assert 'id="right"' not in html
+    assert 'id="peaks"' not in html
     assert 'id="hint"' not in html
     assert 'id="kicker"' not in html
     assert 'id="storykeys"' not in html
@@ -442,6 +445,9 @@ def test_viewer_hud_omits_verbose_explanatory_panels():
     assert "· noise only" not in script
     assert "Below detection limit" in script
     assert "Click a hotspot to focus" in script
+    for decoration in ("textPlate", "scaleBarTexture", "northTexture"):  # nothing printed on the plinth
+        assert decoration not in script
+    assert 'id="credit"' in html
 
 
 def test_inline_library_is_offline_and_cdn_mode_is_pinned(config, monkeypatch):
@@ -468,6 +474,49 @@ def test_inline_library_is_offline_and_cdn_mode_is_pinned(config, monkeypatch):
     assert imports["three"] == "https://cdn.jsdelivr.net/npm/three@0.160.1/build/three.module.min.js"
     assert imports["three/addons/"] == "https://cdn.jsdelivr.net/npm/three@0.160.1/examples/jsm/"
     assert json.loads((config.output_dir / "view3d/scene.json").read_text())["library"]["mode"] == "cdn"
+
+
+def test_dsm_trees_are_detected_and_failure_is_nonfatal(config, monkeypatch):
+    options = replace(config.view3d, dem_url="https://example.test/dem", dsm_url="https://example.test/dsm")
+    config = replace(config, view3d=options)
+
+    def response(url, params, timeout):
+        bounds = tuple(map(float, params["bbox"].split(",")))
+        size = int(params["size"].split(",")[0])
+        values = np.broadcast_to(np.linspace(200.0, 215.0, size, dtype="float32")[:, None], (size, size)).copy()
+        if "dsm" in url:
+            values[size // 4 : 3 * size // 4, size // 4 : 3 * size // 4] += 12.0
+        with MemoryFile() as memory:
+            with memory.open(
+                driver="GTiff",
+                width=size,
+                height=size,
+                count=1,
+                dtype="float32",
+                crs="EPSG:3857",
+                transform=from_bounds(*bounds, size, size),
+            ) as dataset:
+                dataset.write(values, 1)
+            return memory.read()
+
+    monkeypatch.setattr("hotspots.view3d.download", response)
+    grid = load_survey(config.input)
+    build_viewer(config, grid, grid.dose_usv_h, [], lambda _: None)
+    trees = scene_data(config)["trees"]
+    assert len(trees) >= 1
+    x, z, h, r, rgb = trees[0]
+    assert h > 8.0 and r >= 1.9 and len(rgb) == 3
+
+    def fail_dsm(url, params, timeout):
+        if "dsm" in url:
+            raise OSError("dsm down")
+        return response(url, params, timeout)
+
+    messages = []
+    monkeypatch.setattr("hotspots.view3d.download", fail_dsm)
+    build_viewer(config, grid, grid.dose_usv_h, [], messages.append)
+    assert scene_data(config)["trees"] == []
+    assert any("DSM unavailable" in message for message in messages)
 
 
 def test_reverse_geocode_embeds_location_and_handles_failure(config, monkeypatch):
