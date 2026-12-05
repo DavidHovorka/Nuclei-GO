@@ -656,9 +656,9 @@ async function main() {
   const measured = survey.measured_nodes ?? doseQ.raw.filter(Number.isFinite).length;
   const relief = scene.terrain?.height_range_m;
   const coordsEl = $("coords");
-  const centre = survey.centre_lonlat;
-  if (Array.isArray(centre) && centre.length === 2 && centre.every(Number.isFinite)) {
-    const [lon, lat] = centre;
+  const centreLonLat = survey.centre_lonlat;
+  if (Array.isArray(centreLonLat) && centreLonLat.length === 2 && centreLonLat.every(Number.isFinite)) {
+    const [lon, lat] = centreLonLat;
     coordsEl.textContent = `${Math.abs(lat).toFixed(5)}° ${lat >= 0 ? "N" : "S"}, ${Math.abs(lon).toFixed(5)}° ${lon >= 0 ? "E" : "W"}`;
     coordsEl.classList.remove("hidden");
   }
