@@ -23,6 +23,7 @@
 		3A0000000000000000000101 /* MapView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3A0000000000000000000201 /* MapView.swift */; };
 		3A0000000000000000000102 /* OrthophotoMapView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3A0000000000000000000202 /* OrthophotoMapView.swift */; };
 		3A0000000000000000000103 /* MapContent.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3A0000000000000000000203 /* MapContent.swift */; };
+		3A0000000000000000000104 /* NearbyControlPointService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3A0000000000000000000204 /* NearbyControlPointService.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -42,6 +43,7 @@
 		3A0000000000000000000201 /* MapView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MapView.swift; sourceTree = "<group>"; };
 		3A0000000000000000000202 /* OrthophotoMapView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OrthophotoMapView.swift; sourceTree = "<group>"; };
 		3A0000000000000000000203 /* MapContent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MapContent.swift; sourceTree = "<group>"; };
+		3A0000000000000000000204 /* NearbyControlPointService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NearbyControlPointService.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -80,6 +82,7 @@
 				3A0000000000000000000201 /* MapView.swift */,
 				3A0000000000000000000202 /* OrthophotoMapView.swift */,
 				3A0000000000000000000203 /* MapContent.swift */,
+				3A0000000000000000000204 /* NearbyControlPointService.swift */,
                 C02200000000000000000002 /* ControlPointCard.swift */,
 				100000000000000000000045 /* Info.plist */,
 			);
@@ -186,6 +189,7 @@
 				3A0000000000000000000101 /* MapView.swift in Sources */,
 				3A0000000000000000000102 /* OrthophotoMapView.swift in Sources */,
 				3A0000000000000000000103 /* MapContent.swift in Sources */,
+				3A0000000000000000000104 /* NearbyControlPointService.swift in Sources */,
                 C02200000000000000000001 /* ControlPointCard.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
