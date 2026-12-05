@@ -4,7 +4,7 @@ Nuclei GO (v kódu dříve HotspotAR: cesty, cíl Xcode a bundle ID zůstávají
 
 **Od gama spekter k mapě hotspotů a jejich zobrazení v terénu na iPadu — pro přehlednou a bezpečnější orientaci v radiačně zatíženém prostředí.**
 
-Open-source řešení úlohy 4 (*„Ukažte mi hotspoty!“*) pro **HackFJFI 2026**.
+Open-source řešení úlohy 4 (*„Show me the hotspots!“*) pro **HackFJFI 2026**.
 
 Repozitář obsahuje:
 * **Analytickou pipeline v Pythonu** — konfigurovatelné zpracování dat z měření - výpočet izolinií a identifikace radionuklidů.
