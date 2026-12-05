@@ -206,8 +206,11 @@ print(json.dumps(data))
     return run
 
 
-def queued_commit(sha=OTHER_SHA):
-    return [{"number": 40, "body": f"<!-- ipad-build sha={sha} -->"}]
+def queued_commit(sha=OTHER_SHA, state=None):
+    request = {"number": 40, "body": f"<!-- ipad-build sha={sha} -->"}
+    if state:
+        request["state"] = state
+    return [request]
 
 
 @pytest.mark.parametrize(
@@ -253,3 +256,30 @@ def test_superseding_api_failure_fails_the_workflow(queue):
     result, calls = queue({"latest": queued_commit(SHA), "list_failure": True})
     assert result.returncode != 0
     assert not any(call[:2] == ["issue", "close"] for call in calls)
+
+
+@pytest.mark.parametrize(("state", "expected"), [("OPEN", True), ("open", True), ("CLOSED", False)])
+def test_open_request_for_older_commit_is_replaced_without_app_changes(queue, state, expected):
+    comparison = {"status": "ahead", "files": [{"filename": "results/a"}]}
+    result, calls = queue({"latest": queued_commit(state=state), "comparison": comparison, "open": [{"number": 40}]})
+    assert result.returncode == 0, result.stderr
+    assert any(call[:2] == ["issue", "create"] for call in calls) == expected
+    closed = [call[2] for call in calls if call[:2] == ["issue", "close"]]
+    assert closed == (["40"] if expected else [])
+
+
+def test_open_request_for_newer_commit_is_kept(queue):
+    comparison = {"status": "behind", "files": [{"filename": "results/a"}]}
+    result, calls = queue({"latest": queued_commit(state="OPEN"), "comparison": comparison})
+    assert result.returncode == 0, result.stderr
+    assert not any(call[:2] in (["issue", "create"], ["issue", "close"]) for call in calls)
+
+
+def test_workflow_script_is_valid_bash(tmp_path):
+    import yaml
+
+    workflow = yaml.safe_load((REPO_ROOT / ".github/workflows/ipad-build-queue.yml").read_text())
+    script = tmp_path / "queue.sh"
+    script.write_text(workflow["jobs"]["queue"]["steps"][0]["run"])
+    result = subprocess.run(["bash", "-n", str(script)], text=True, capture_output=True)
+    assert result.returncode == 0, result.stderr
