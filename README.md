@@ -1,12 +1,12 @@
 # Strážci měsíčního svitu
 
-Analytická pipeline pro radiační průzkum (hotová pro úrovně 0–3) a plánovaný nativní prohlížeč pro iPad pro HackFJFI 2026, úloha 4: **Ukažte mi hotspoty!**
+Analytická pipeline pro radiační průzkum (hotová pro úrovně 0–3) a nativní AR prohlížeč výsledků pro iPad pro HackFJFI 2026, úloha 4: **Ukažte mi hotspoty!**
 
 Cílem je převést simulovaná gama-spektrometrická měření na geografické mapy záření, určit, které z kandidátních radionuklidů jsou přítomny, a zobrazit výsledky ve 3D a v rozšířené realitě (AR) venku v terénu.
 
 ## Aktuální stav
 
-Repozitář obsahuje zadání, poskytnuté datasety, projektovou dokumentaci, generátor syntetických testovacích datasetů, analytickou pipeline v Pythonu, výpočetní jádro [`app/HotspotCore`](app/HotspotCore/README.md) a nativní aplikaci pro iPad [`app/HotspotAR`](app/HotspotAR/README.md). Analytická pipeline v `hotspots/` je **hotová pro úrovně 0 až 3 včetně exportů** (`results.kmz`, GeoTIFF, GeoJSON, PNG překryvy a `manifest.json` pro prohlížeč) a ověřená na poskytnutých i syntetických datech. Aplikace pro iPad zatím nenačítá `manifest.json` ani rastry z pipeline a její chování na fyzickém iPadu v terénu ještě nebylo ověřeno. Architektura a milníky níže popisují celkový plán; spustitelnou část popisují kapitoly [Spuštění analýzy](#spuštění-analýzy), [Syntetické testovací datasety](#syntetické-testovací-datasety) a [dokumentace aplikace](app/HotspotAR/README.md).
+Repozitář obsahuje zadání, poskytnuté datasety, projektovou dokumentaci, generátor syntetických testovacích datasetů, analytickou pipeline v Pythonu, výpočetní jádro [`app/HotspotCore`](app/HotspotCore/README.md) a nativní aplikaci pro iPad [`app/HotspotAR`](app/HotspotAR/README.md). Analytická pipeline v `hotspots/` je **hotová pro úrovně 0 až 3 včetně exportů** (`results.kmz`, GeoTIFF, GeoJSON, PNG překryvy a `manifest.json` pro prohlížeč) a ověřená na poskytnutých i syntetických datech. Aplikace načítá manifest, dávkové i nuklidové vrstvy a PNG rastry bez překompilování; nové importy mají seskupené přepínače a přidávají se ke kolekci. Chování nových vrstev na fyzickém iPadu v terénu ještě nebylo ověřeno. Architektura a milníky níže popisují celkový plán; spustitelnou část popisují kapitoly [Spuštění analýzy](#spuštění-analýzy), [Import analytických výsledků do iPadu](#import-analytických-výsledků-do-ipadu), [Syntetické testovací datasety](#syntetické-testovací-datasety) a [dokumentace aplikace](app/HotspotAR/README.md).
 
 - [Úplné zadání úlohy 4](assignments/4/ASSIGNMENT.md): závazné požadavky a bodování.
 - [Archiv s datasetem](assignments/4/Dataset.zip): poskytnutá simulovaná měření.
@@ -23,6 +23,34 @@ Repozitář obsahuje zadání, poskytnuté datasety, projektovou dokumentaci, ge
 Celá textová dokumentace repozitáře (README, `INFO.md`, `AI_USE.md`, `TASKS.md` a `assignments/*/ASSIGNMENT.md`) je v češtině. Původní anglické znění je v historii gitu. Binární podklady od organizátorů (`.pptx`, `.pdf`, `.docx`, `.zip`) a datové soubory zůstaly beze změny.
 
 Postup spuštění a testování nativní iPad aplikace je v [`app/HotspotAR/README.md`](app/HotspotAR/README.md).
+
+## Import analytických výsledků do iPadu
+
+**Aktuální implementace:** HotspotAR načítá `manifest.json`, dávkové i nuklidové polygony a georeferencované PNG rastry. Nové vrstvy zatím nebyly vizuálně ani přesností ověřeny na fyzickém iPadu.
+
+1. Spusťte `.venv/bin/python -m hotspots --config config.yaml --steps export` a ponechte `outputs.png_overlays: true`.
+2. Přeneste celou složku `results/`, včetně `maps/`, do Souborů na iPadu. Použijte **Clear all layers → Import → Analysis results folder / manifest** a vyberte složku. Výběr samotného manifestu funguje pouze tam, kde poskytovatel Souborů povolí číst jeho sourozence.
+3. Vrstvy mají vlastní přepínače, názvy, úrovně a jednotky: dávka `level_uSv_h` v µSv/h, nuklidy `level_cps` v counts/s. Prázdné nuklidové obrysy zůstávají v seznamu. **GeoJSON layer** umožňuje vybrat více souborů a přidává je místo nahrazování kolekce; dosavadní viditelnost se zachová.
+4. Pro druhý dataset vymažte vrstvy a vyberte jeho výsledkovou složku. Počátek se odvodí z `grid.centre_lonlat`, nové sestavení aplikace není potřeba. Kalibraci proveďte znovu. Import nového `site.json` záměrně mění lokalitu a vrstvy vymaže.
+
+### Jak import funguje a kde je kód
+
+- `app/HotspotCore/Sources/HotspotCore/AnalysisManifest.swift`: parser schématu 1 načítá `geojson.path` a `overlay.path`, kontroluje jednotky, úrovně, rohy a relativní odkazy. Manifest je atomický; neúspěšný import nesmaže předchozí kolekci. Více vybraných GeoJSON souborů se zpracovává jednotlivě a předchozí úspěšné importy zůstávají.
+- `app/HotspotCore/Sources/HotspotCore/LayerCollection.swift`: přidání vrstev a souhrnné limity kolekce. `app/HotspotAR/App/LayerImport.swift` navíc odmítá symlinky ven ze zvolené složky a kontroluje PNG.
+- `app/HotspotAR/App/LayerListView.swift`: seskupí úrovně každé vrstvy pod jeden přepínač a nabídne **Clear all layers**. `GroundTexture.swift` vytvoří texturovaný čtyřúhelník, který `OverlayRenderer` umístí stejným zarovnáním jako obrysy. PNG už exportuje Python, takže není potřeba druhý exporter ani samostatný soubor mezí: georeference je `quad_lonlat` v pořadí JZ–JV–SV–SZ a obraz je severem nahoru.
+- `scripts/generate_ar_fixtures.py`: skutečným `synthgen` a analytickým exportem obnoví dvě malé syntetické fixture ve `app/HotspotCore/Tests/HotspotCoreTests/Fixtures/`. Mají 12 × 8 m, krok 2 m a různé středy mřížky; neobsahují měřená data. Swift ověřuje oba manifesty, PNG, dávkové a nuklidové úrovně, společný přesun, přidávání i chybové vstupy. Python kontroluje kompatibilitu fixture s exportním kontraktem.
+
+**Jeden přesun:** všechny importy používají `SitePackage.Relocation` (`dE`, `dN`, `rotationDeg`, `pivot`, kladná rotace proti směru hodinových ručiček v projektované rovině) a společnou funkci `SitePackage.placed`. První manifest po vymazání odvodí přesun ze svého zdrojového a cílového bodu. Kladné stupně manifestu jsou po směru hodinových ručiček vůči skutečnému severu; převod zahrnuje změnu znaménka i rozdíl konvergence poledníků. Při přidávání do neprázdné kolekce nebo po výslovném importu lokality má dosavadní lokalita a přesun přednost, nevzniká druhá konfigurace. Pro vlastní kontrolní body nahrajte `site.json` a pak manifest. Změnu přesunu či datasetu začněte vymazáním vrstev.
+
+### Ověření jiného datasetu a omezení
+
+Obnova malých fixture: `.venv/bin/python -m scripts.generate_ar_fixtures`. Plný scénář `synthetic/scenarios/other_grid.json` byl také vygenerován, analyzován krokem `export` a jeho manifest načten Swift parserem: 81 × 121 bodů, 2 zdroje, jiná poloha, krok i pořadí řádků. Test: `HOTSPOT_SYNTHETIC_RESULTS="$PWD/synthetic/output/results" swift test --package-path app/HotspotCore`; bez této proměnné se pouze externí integrační test přeskočí. Obě drobné fixture se testují vždy. Postup opakování je v [dokumentaci aplikace](app/HotspotAR/README.md).
+
+Po integraci aktuálních kalibračních markerů z `main` prošlo 613 Python testů, 58 testů Core včetně plného syntetického manifestu a 29 testů Support. Prošly také `cmp AGENTS.md CLAUDE.md`, `ruff check .`, `ruff format --check .` a nepodepsané sestavení iOS pro zařízení. Bez externího syntetického adresáře se jeden z 58 testů Core záměrně přeskočí. Žádné z těchto ověření nenahrazuje terénní měření.
+
+- Podporováno je schéma manifestu 1, WGS 84 a okolí UTM 33N (6–24° východně, 0–84° severně). Limity jsou 32 MiB součtu souborů jednoho manifestu a uložených PNG, 64 položek manifestu, 256 vykreslovaných položek a celkem 4000 polygonových vrcholů. Vrcholy musejí být do 10 km od počátku. Neplatný nebo nadlimitní import se odmítne.
+- PNG má nejvýše 4096 × 4096 pixelů, vlastní průhlednost 0,6 a společný posuvník průhlednosti. Při `outputs.png_overlays: false` se načtou pouze polygony; GeoTIFF se přímo nedekóduje. Jde o rovinu země, ne 3D terén. Nuklidové rastry používají exportované barvy; nuklidové polygony zatím jednotnou fialovou a textové úrovně místo úplné RGBA legendy.
+- Analytické balíčky se neukládají do senzorového JSONL. Záznam s nimi je zablokovaný, aby přehrávání tiše neztratilo vrstvy. Pro záznam vymažte vrstvy a použijte GeoJSON. Importované vrstvy se automaticky neukládají mezi spuštěními; původní načítání dvojice ze složky `Documents` zůstává.
 
 ## Spuštění analýzy
 
@@ -142,6 +170,9 @@ Testy generují data jen do dočasných adresářů a poskytnutý dataset neměn
 | --- | --- |
 | `README.md` | Tato dokumentace projektu |
 | `app/HotspotCore/` | Samostatný Swift balíček pro projekci EPSG:3045, EKF zarovnání, rigidní fit a parsování GeoJSON / `site.json` |
+| `app/HotspotCore/Sources/HotspotCore/AnalysisManifest.swift`, `LayerCollection.swift` | Analytický manifest, společné umístění a limit celé kolekce |
+| `app/HotspotAR/App/LayerImport.swift`, `LayerListView.swift`, `GroundTexture.swift` | Import složky a více souborů, přepínače vrstev a rastr na zemi |
+| `scripts/generate_ar_fixtures.py`, `app/HotspotCore/Tests/HotspotCoreTests/Fixtures/` | Výroba a malé syntetické fixture skutečné pipeline pro Swift testy importu |
 | `app/HotspotAR/` | Nativní SwiftUI / ARKit / RealityKit aplikace pro iPad (`HotspotAR.xcodeproj`) a podpůrný balíček `Support` |
 | `config.yaml` | Výchozí konfigurace analytické pipeline pro poskytnutý dataset |
 | `hotspots/` | Analytická pipeline v Pythonu (úrovně 0–3, export KMZ a manifestu) |
