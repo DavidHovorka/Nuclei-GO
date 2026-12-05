@@ -446,8 +446,8 @@ enum FieldDiagnostics {
     static let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
     static let log = DiagnosticsLog(directory: documents?.appendingPathComponent("Diagnostics", isDirectory: true))
 
-    static func startRun(_ event: String) {
-        var fields = ["app_version": Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "unknown",
+    static func startRun(_ event: String, extra: [String: String] = [:]) {
+        var fields: [String: String] = ["app_version": Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "unknown",
                       "build": Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "unknown",
                       "thermal_state": String(ProcessInfo.processInfo.thermalState.rawValue)]
         // BUILD.txt is written by the deployment tooling. Bound reads and never echo it into UI or os.Logger.
@@ -458,6 +458,7 @@ enum FieldDiagnostics {
             let tokens = text.components(separatedBy: CharacterSet.alphanumerics.inverted)
             fields["commit"] = tokens.first { (7...40).contains($0.count) && $0.allSatisfy { $0.isHexDigit } } ?? "unknown"
         }
+        fields.merge(extra) { current, _ in current }
         log.startRun(event: event, fields: fields)
     }
 }
