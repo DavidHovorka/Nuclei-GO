@@ -1,6 +1,6 @@
 # Strážci měsíčního svitu
 
-Analytická pipeline pro radiační průzkum (hotová pro úrovně 0–3) a plánovaný nativní prohlížeč pro iPad pro HackFJFI 2026, úloha 4: **Ukažte mi hotspoty!**
+Analytická pipeline pro radiační průzkum (hotová pro úrovně 0–3) a nativní prohlížeč pro iPad pro HackFJFI 2026, úloha 4: **Ukažte mi hotspoty!**
 
 Cílem je převést simulovaná gama-spektrometrická měření na geografické mapy záření, určit, které z kandidátních radionuklidů jsou přítomny, a zobrazit výsledky ve 3D a v rozšířené realitě (AR) venku v terénu.
 
@@ -10,6 +10,7 @@ Repozitář obsahuje zadání, poskytnuté datasety, projektovou dokumentaci, ge
 
 - [Úplné zadání úlohy 4](assignments/4/ASSIGNMENT.md): závazné požadavky a bodování.
 - [Archiv s datasetem](assignments/4/Dataset.zip): poskytnutá simulovaná měření.
+- [Společný postup od dat po AR](docs/workflow.md): úplný návod pro nový dataset, jednotlivé kroky, kontrolu výstupů, skutečný import do aplikace a kalibraci na známých bodech.
 - [Průzkum datasetu](docs/dataset.md): struktura dat, ověřené vlastnosti a nalezené anomálie.
 - [Syntetické datasety](docs/synthetic-dataset.md): generátor vlastních testovacích dat se známou pravdou.
 - [Energetická okna radionuklidů](docs/windows.md): volba oken pro čisté četnosti a naměřené posuny, šum a přeslechy.
@@ -30,16 +31,20 @@ Potřebujete Python 3.12 nebo novější. Všechny příkazy spouštějte z koř
 
 ```bash
 python3 -m venv .venv
-source .venv/bin/activate          # Windows: .venv\Scripts\activate
+source .venv/bin/activate
 pip install -r requirements.txt
 python -m hotspots --config config.yaml
 ```
+
+Repozitář získáte příkazem `git clone https://github.com/HackFJFI-2026/strazci-mesicniho-svitu.git`, potom přejděte do `strazci-mesicniho-svitu`. Na Windows aktivujte prostředí příkazem `.venv\Scripts\activate` v `cmd.exe` a místo `.venv/bin/python` / `.venv/bin/pip` níže použijte `.venv\Scripts\python.exe` / `.venv\Scripts\pip.exe`. Pro plně offline vykreslení nastavte `overview.basemap: null`; balíčky je nejprve nutné nainstalovat.
 
 Pipeline čte poskytnutý dataset přímo z archivu `assignments/4/Dataset.zip`, není potřeba ho rozbalovat. Výstupy zapíše do složky `results/`:
 
 | Soubor | Úroveň | Obsah |
 | --- | --- | --- |
 | `results/rough.png` | 0 | rastr dávkového příkonu H*(10) nad leteckou podkladovou mapou (při nedostupné síti bez podkladu) |
+| `results/overview_geotiff.png` | 0 | samostatně vykreslený poskytnutý GeoTIFF nad mapou, nezávislý na `dose.source`; legenda µSv/h, měřítko, sever a CRS |
+| `results/overview_geotiff_uSv_h.tif` | 0 | hodnoty GeoTIFFu převedené ze Sv/h do µSv/h, sever nahoře, EPSG a středy pixelů na bodech mřížky; přímo pro QGIS |
 | `results/isolines_total.geojson` | 1 | polygony oblastí, kde H*(10) dosahuje alespoň dané úrovně; vlastnost `level_uSv_h`, WGS 84 (RFC 7946) |
 | `results/isolines_total_summary.json` | 1 | přehled úrovní: zda byla dosažena, plocha, počet polygonů; porovnání GeoTIFFu s CSV |
 | `results/isolines_total.png` | 1 | rastr dávkového příkonu H*(10) s vyznačenými izoliniemi |
@@ -63,9 +68,13 @@ Zkopírujte `config.yaml` a upravte sekci `input`. Dataset může být archiv ZI
 
 ### Úroveň 0: přehled dávkového příkonu nad mapou
 
-Krok `overview` vykreslí surové hodnoty H*(10) v původním projekčním systému (`input.crs`) nad podkladové dlaždice `contextily` (výchozí `CUZK.Ortofoto`, Ortofoto ČR od ČÚZK pod licencí CC BY 4.0). Barevná škála je pevná a navázaná na bezpečnostní prahy (0,2 / 1 / 2 / 5 / 10 / 100 µSv/h), takže stejná barva znamená stejný příkon v každém datasetu a nulová dávka nezpůsobí chybu logaritmické škály. Při `overview.basemap: null` nebo při selhání stahování (offline režim) se obrázek zapíše bez podkladové mapy a pipeline jen vypíše varování.
+Krok `overview` vykreslí surové hodnoty H*(10) v původním projekčním systému (`input.crs`) nad podkladové dlaždice `contextily` (výchozí `CUZK.Ortofoto`, Ortofoto ČR od ČÚZK pod licencí CC BY 4.0). Barevná škála je pevná a navázaná na bezpečnostní prahy (0,2 / 1 / 2 / 5 / 10 / 100 µSv/h), takže stejná barva znamená stejný příkon v každém datasetu a nulová dávka nezpůsobí chybu logaritmické škály. Při `overview.basemap: null` nebo při selhání stahování (offline režim) se obrázek zapíše bez podkladové mapy a pipeline vypíše informaci o vypnutí podkladu nebo varování při chybě.
 
 ![Přehled dávkového příkonu nad podkladovou mapou](results/rough.png)
+
+Při `overview.geotiff: true` (výchozí) a dostupném `input.geotiff` navíc vzniká **`overview_geotiff.png` přímo z hodnot `Complete_dose_map.tif` uvnitř poskytnutého ZIPu**, nikoli z CSV. `rough.png` nadále používá `dose.source` (výchozí CSV). GeoTIFF se validuje proti CRS a mřížce CSV, převede ze Sv/h do µSv/h a zobrazí se vlastní legendou, měřítkem v metrech, šipkou mřížkového severu a CRS a zdrojem v titulku. Oba přehledy mají stejnou pevnou barevnou škálu a podporují `overview.basemap: null`. `overview_geotiff_uSv_h.tif` je geografický export pro GIS (není původní soubor byte-for-byte; zachovává hodnoty v nových jednotkách a správně orientuje pixely). Chybějící pixely zůstávají průhledné / `NaN`. Při nepoužitelném GeoTIFFu a zdroji CSV se samostatný přehled vynechá s varováním; při zdroji GeoTIFF je chyba fatální. `overview.geotiff: false` doplňkový výstup vypne. Manifest odkazuje tyto dva soubory jen tehdy, když skutečně vznikly v aktuálním běhu, nikoli na zbytky předchozího běhu. KMZ nadále obsahuje analytický zdroj z `dose.source`, ne druhou kopii GeoTIFFu.
+
+![Poskytnutý GeoTIFF nad podkladovou mapou](results/overview_geotiff.png)
 
 ### Úroveň 1: izolinie dávkového příkonu
 
@@ -106,7 +115,8 @@ Pokud kroky `isolines`, `spectra` nebo `maps` nebyly vybrány, krok `export` je 
 ### Diagnostika datasetu
 
 ```bash
-python scripts/open_questions_report.py --csv <Hackathon_data.csv> --tif <Complete_dose_map.tif>
+.venv/bin/python -m zipfile -e assignments/4/Dataset.zip build/dataset
+.venv/bin/python scripts/open_questions_report.py --csv build/dataset/Hackathon_data.csv --tif build/dataset/Complete_dose_map.tif
 ```
 
 Příkaz vytvoří `build/open_questions.html`, přehled otevřených otázek k datasetu s grafy. Potřebuje rozbalený dataset.
@@ -136,6 +146,8 @@ Formát scén, připravené scénáře, ověření věrnosti a omezení popisuje
 
 Testy generují data jen do dočasných adresářů a poskytnutý dataset nemění. Stejné kontroly spouští GitHub Actions při každém push a pull requestu.
 
+Ověření postupu 5. 12. 2026: na macOS s Pythonem 3.14.5 byla vytvořena čistá lokální kopie zdrojů a nové `.venv` pouze z uvedených requirements. Ověřeny byly všechny analytické příkazy z README včetně diagnostiky po rozbalení ZIPu, generování všech deseti syntetických scénářů a jednotlivé i společný běh z [návodu](docs/workflow.md). `cmp AGENTS.md CLAUDE.md`, obě kontroly Ruff a **619 testů pytest** prošly; sedm nových testovacích případů pokrývá zdroj GeoTIFFu, anotace mapy, no-data, validaci přepínače a vynechání starých odkazů v manifestu. Dotčené přehledy a manifest byly regenerovány výchozí konfigurací s leteckým podkladem. Nezávislé analytické výsledky se neměnily; platformně odlišná komprese jejich binárních souborů není součástí změny. Fyzický import a přesnost AR se musí ověřit zvlášť na iPadu.
+
 ## Struktura repozitáře
 
 | Cesta | Obsah |
@@ -144,11 +156,15 @@ Testy generují data jen do dočasných adresářů a poskytnutý dataset neměn
 | `app/HotspotCore/` | Samostatný Swift balíček pro projekci EPSG:3045, EKF zarovnání, rigidní fit a parsování GeoJSON / `site.json` |
 | `app/HotspotAR/` | Nativní SwiftUI / ARKit / RealityKit aplikace pro iPad (`HotspotAR.xcodeproj`) a podpůrný balíček `Support` |
 | `config.yaml` | Výchozí konfigurace analytické pipeline pro poskytnutý dataset |
+| `requirements.txt`, `requirements-dev.txt`, `pyproject.toml` | Zafixované běhové a vývojové závislosti a konfigurace Ruff / pytest |
 | `hotspots/` | Analytická pipeline v Pythonu (úrovně 0–3, export KMZ a manifestu) |
-| `results/` | Vygenerované výsledky pro poskytnutý dataset (`rough.png`, izolinie, spektra, mapy, KMZ, `manifest.json`) |
+| `results/` | Verzované výsledky poskytnutého datasetu (CSV i GeoTIFF přehled, izolinie, spektra, mapy, KMZ, `manifest.json`); jiné datasety zapisujte mimo tuto složku |
 | `synthgen/`, `synthetic/` | Generátor syntetických testovacích datasetů a scénáře |
 | `tests/` | Automatické testy pipeline a generátoru (`pytest`) |
 | `docs/` | Průzkum datasetu, dokumentace oken, detekce radionuklidů, generátoru a [rešerše orientace iPadu](docs/research/README.md) |
+| `docs/workflow.md` | Úplný společný postup od vstupních dat přes analýzu po import a kalibraci v AR |
+| `scripts/open_questions_report.py` | Samostatný diagnostický HTML report poskytnutého datasetu |
+| `.github/workflows/` | CI kontroly Pythonu, shody instrukcí a iPad projektu |
 | `TASKS.md`, `INFO.md` | Shrnutí úloh a informace o akci |
 | `assignments/` | Zadání úloh od organizátorů, u úlohy 4 i dataset (`assignments/4/Dataset.zip`) |
 | `AI_USE.md` | Prohlášení o použití AI |
@@ -211,7 +227,7 @@ Kontrakt souborů je potřeba definovat dřív, než se analýza a vizualizace z
 
 - Standardní výstupy GeoJSON/GeoTIFF zůstávají vědeckými výstupy.
 - Verzovaný manifest (`results/manifest.json`) popisuje cesty k vrstvám a dokumentům, jednotky, souřadnicové systémy (CRS), geografický rozsah a rohy rastrů ve WGS 84, parametry mřížky, barevné škály RGBA, verdikty radionuklidů a případný přesun `relocation`. Energetická okna a podrobné výsledky detekce jsou uložené v `results/nuclides.json`.
-- Exportovaná složka nebo ZIP bude obsahovat manifest a odkazované soubory. Aplikace je načte za běhu, místo aby měla jeden dataset zabudovaný ve své binárce.
+- Exportovaná složka obsahuje manifest a odkazované soubory; automatické načtení tohoto balíčku v iPad aplikaci je zatím **plán, ne implementovaná funkce**. Současný import vyžaduje zvlášť `site.json` a jeden GeoJSON přes Apple Files, viz [společný postup](docs/workflow.md#5-import-do-ipadu).
 - Ke standardním výstupům mohou být přiloženy soubory specifické pro prohlížeč, ale musí z nich jít reprodukovatelně vygenerovat.
 - Analytické výsledky ponecháme v **původních souřadnicích**. Případný přesun pro demonstraci uložíme zvlášť v konfiguraci a použijeme ho jen při zobrazení.
 
