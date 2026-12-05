@@ -154,7 +154,7 @@ private struct Replayer {
             lastTime = max(lastTime ?? time, time)
         }
         // A check point must remain independent even when it was sighted before its ground check tap.
-        if case let .bearing(_, id, _) = record, options.checkPointIDs.contains(id) {
+        if case let .bearing(_, id, _, _, _) = record, options.checkPointIDs.contains(id) {
             ignored += 1
             return
         }
