@@ -536,6 +536,7 @@ async function main() {
       peakLabels.push({ o, el, lead: el.children[0], box: el.children[2], p, q });
       p.top = top; p.rgba = rgba;
     });
+    setVis(peakGroup, peakGroup.visible);
   }
   // Candidate box positions relative to the apex (box bottom centre), tried in order; the first free one wins.
   const CANDIDATES = [[0, -34], [0, -62], [74, -46], [-74, -46], [0, -92], [120, -60], [-120, -60], [150, -8], [-150, -8],
