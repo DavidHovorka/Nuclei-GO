@@ -494,9 +494,12 @@ final class FieldModel: ObservableObject {
         let user = alignmentSession.pose?.planar ?? ARPlanar(x: 0, y: 0)
         let oldPosition = previous.toMap(user)
         let newPosition = filter.alignment.toMap(user)
+        let deltaPosition: Double = hypot(newPosition.e - oldPosition.e, newPosition.n - oldPosition.n)
+        let deltaTheta: Double = filter.alignment.theta - previous.theta
+        let deltaHeadingDeg: Double = atan2(sin(deltaTheta), cos(deltaTheta)) * 180 / Double.pi
         FieldDiagnostics.log.record("alignment_update", ["trigger": trigger,
-            "delta_position_at_user_m": String(hypot(newPosition.e - oldPosition.e, newPosition.n - oldPosition.n)),
-            "delta_heading_deg": String(wrapped(filter.alignment.theta - previous.theta) * 180 / .pi),
+            "delta_position_at_user_m": String(deltaPosition),
+            "delta_heading_deg": String(deltaHeadingDeg),
             "old_residual_rms_m": previousRMS.map { String($0) } ?? "unavailable",
             "new_residual_rms_m": calibrationRMS.map { String($0) } ?? "unavailable",
             "control_point_locked": String(filter.isControlPointCalibrated)])
