@@ -98,15 +98,27 @@ def test_terrain_changes_geometry_without_changing_radiation_values(viewer):
     assert page.locator("#terrain-controls button").all_text_contents() == ["Flat", "Terrain"]
     assert page.locator('#terrain-controls [aria-pressed="true"]').count() == 1
     assert page.locator("#notes").count() == 0
+    assert page.locator("#right").count() == 0
     assert page.locator("#hint").count() == 0
     assert page.locator("#terrain-note").text_content() == ""
     assert page.locator("#legend .enc").count() == 0
-    assert page.locator("#peaks .pk-note").text_content() == "Click a hotspot to focus"
+    assert page.locator("#quantities .layer.open .pk-note").text_content() == "Click a hotspot to focus"
     assert "1 mSv" in page.locator("#ctx").text_content()
     attribution = page.evaluate("JSON.parse(document.getElementById('scene-data').textContent).attribution")
     assert page.locator("#credit").text_content() == (attribution or "")
     assert page.locator("#terrain-controls .seg button.on").count() == 1
-    assert page.locator("#peaks .pk .t").count() == page.locator("#peaks .pk").count() > 0
+    open_peaks = page.locator("#quantities .layer.open .pk")
+    assert open_peaks.count() > 0
+    assert page.locator("#quantities .layer.open .pk .t").count() == open_peaks.count()
+    # Clicking the active layer toggles its nested hotspots open and closed.
+    dose_btn = page.locator('#quantities [data-id="dose"]')
+    assert dose_btn.get_attribute("aria-expanded") == "true"
+    dose_btn.click()
+    assert dose_btn.get_attribute("aria-expanded") == "false"
+    assert page.locator("#quantities .layer.open").count() == 0
+    dose_btn.click()
+    assert dose_btn.get_attribute("aria-expanded") == "true"
+    assert page.locator("#quantities .layer.open .pk").count() == open_peaks.count()
     assert "°" in page.locator("#coords").text_content()
     toggle_ys = {round(b.bounding_box()["y"]) for b in page.locator("#toggles button").all()}
     assert len(toggle_ys) == 1

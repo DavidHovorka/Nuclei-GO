@@ -56,20 +56,38 @@ __LIBRARY_NOTICE__
   .ctx div { display: grid; grid-template-columns: 56px 1fr; gap: 10px; align-items: baseline; }
   .ctx b { font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--accent); text-align: right; white-space: nowrap; }
   .ctx span { color: var(--muted); font-size: 11.5px; line-height: 1.35; }
-  .section { padding: 12px 12px 10px; }
-  .section h2, #peaks h2, #attrib h2 { margin: 0 6px 8px; font-size: 12px; color: var(--faint); font-weight: 600; }
-  .q { width: 100%; display: grid; grid-template-columns: 12px 1fr auto; align-items: center; gap: 10px; text-align: left;
-    padding: 7px 9px; border-radius: 9px; border: 1px solid transparent; background: transparent; color: var(--text); cursor: pointer; }
-  .q:hover { background: rgba(255,255,255,0.05); }
-  .q.on { background: rgba(255,255,255,0.08); border-color: rgba(255,255,255,0.14); }
+  .section { padding: 12px 10px 10px; }
+  .section h2 { margin: 0 8px 8px; font-size: 12px; color: var(--faint); font-weight: 600; }
+  .layer { border-radius: 8px; border: 1px solid transparent; transition: background .15s, border-color .15s; }
+  .layer + .layer { margin-top: 2px; }
+  .layer.on { background: rgba(255,255,255,0.05); border-color: rgba(255,255,255,0.12); }
+  .q { width: 100%; display: grid; grid-template-columns: 12px 1fr auto auto; align-items: center; gap: 8px; text-align: left;
+    padding: 7px 8px; border-radius: 7px; border: 0; background: transparent; color: var(--text); cursor: pointer; }
+  .layer:not(.on) .q:hover { background: rgba(255,255,255,0.04); }
   .q .dot { width: 12px; height: 12px; border-radius: 4px; }
-  .q .nm { font-weight: 600; }
+  .q .nm { font-weight: 600; min-width: 0; }
   .q .sub { display: block; margin-top: 1px; font-weight: 400; color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
   .q.nd .nm { color: #b9bfc9; }
+  .q .chev { width: 12px; color: var(--faint); font-size: 12px; text-align: center; transition: transform .16s ease, color .16s ease; }
+  .q .chev.none { visibility: hidden; }
+  .layer.open .q .chev { transform: rotate(90deg); color: var(--text); }
   .chip { font-size: 9.5px; letter-spacing: 0.06em; font-weight: 700; padding: 2px 6px; border-radius: 4px; white-space: nowrap; }
   .chip.yes { color: #052214; background: var(--ok); }
   .chip.no { color: #a7b1c0; background: transparent; border: 1px solid #485263; }
   .chip.meas { color: #1d1605; background: var(--accent); }
+  .pk-list { display: none; margin: 0 6px 6px; padding: 6px 2px 2px; border-top: 1px solid var(--line); }
+  .layer.open .pk-list { display: block; }
+  .pk-note { color: var(--faint); font-size: 10.5px; margin: 4px 6px 2px; line-height: 1.35; }
+  .pk-head { display: flex; justify-content: space-between; align-items: baseline; margin: 0 6px 3px; }
+  .pk-head span { color: var(--faint); font-size: 10.5px; font-weight: 600; letter-spacing: 0.03em; }
+  .pk { display: grid; grid-template-columns: 20px 1fr auto; gap: 8px; align-items: start; width: 100%; padding: 5px 6px; border-radius: 6px; cursor: pointer;
+    background: transparent; border: 0; color: var(--text); text-align: left; }
+  .pk:hover { background: rgba(255,255,255,0.06); }
+  .ix { width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; font-size: 10.5px; font-weight: 750; color: #111; }
+  .pk .v { display: block; font-weight: 650; font-size: 13px; font-variant-numeric: tabular-nums; }
+  .pk .v small { color: var(--muted); font-size: 10.5px; font-weight: 500; }
+  .pk .s { display: block; color: var(--muted); font-size: 10.5px; font-variant-numeric: tabular-nums; }
+  .pk .t { font-size: 12px; font-weight: 650; color: var(--accent); font-variant-numeric: tabular-nums; white-space: nowrap; padding-top: 1px; }
   /* Two separate controls: an either/or terrain switch and independent layer checkboxes. */
   #togglebar { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); z-index: 5; width: max-content; max-width: calc(100vw - 440px);
     display: flex; align-items: stretch; gap: 10px; }
@@ -106,24 +124,6 @@ __LIBRARY_NOTICE__
   .verdict.yes { background: rgba(74, 222, 128, 0.12); color: #bbf7d0; border: 1px solid rgba(74,222,128,0.3); }
   .verdict.no { background: rgba(148, 163, 184, 0.10); color: #d1d5db; border: 1px dashed rgba(148,163,184,0.45); }
 
-  /* right column */
-  #right { position: fixed; right: 20px; top: 20px; width: 250px; display: flex; flex-direction: column; gap: 10px; z-index: 5; pointer-events: none; }
-  #right > * { pointer-events: auto; }
-  #peaks, #attrib { padding: 12px 10px; }
-  .pk-note { color: var(--faint); font-size: 11px; margin: 6px 6px 0; line-height: 1.4; }
-  .pk-head { display: flex; justify-content: space-between; align-items: baseline; margin: 0 6px 4px; }
-  .pk-head h2 { margin: 0 !important; }
-  .pk-head span { color: var(--faint); font-size: 11px; font-weight: 600; }
-  .pk { display: grid; grid-template-columns: 22px 1fr auto; gap: 10px; align-items: start; width: 100%; padding: 7px 6px; border-radius: 8px; cursor: pointer;
-    background: transparent; border: 0; color: var(--text); text-align: left; }
-  .pk:hover { background: rgba(255,255,255,0.06); }
-  .ix { width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; font-size: 11px; font-weight: 750; color: #111; }
-  .pk .v { display: block; font-weight: 650; font-size: 14px; font-variant-numeric: tabular-nums; }
-  .pk .v small { color: var(--muted); font-size: 11px; font-weight: 500; }
-  .pk .s { display: block; color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
-  .pk .t { font-size: 13px; font-weight: 650; color: var(--accent); font-variant-numeric: tabular-nums; white-space: nowrap; padding-top: 1px; }
-  .absent { color: var(--muted); font-size: 11.5px; margin: 8px 6px 0; padding-top: 8px; border-top: 1px solid var(--line); }
-
   /* Terrain controls describe ground elevation independently of the data surface. */
   #terrain-controls { display: flex; align-items: center; gap: 8px; padding: 4px; }
   #terrain-controls span { color: var(--faint); font-size: 10.5px; font-weight: 650; letter-spacing: 0.08em; text-transform: uppercase; margin-left: 8px; white-space: nowrap; }
@@ -138,8 +138,7 @@ __LIBRARY_NOTICE__
   #credit { position: fixed; right: 10px; bottom: 4px; z-index: 4; color: var(--faint); font-size: 10px; pointer-events: none; white-space: nowrap; }
   #credit:empty { display: none; }
   #terrain-note:empty { display: none; }
-  #ui { max-height: calc(100vh - 340px); overflow-y: auto; }
-  #peaks { overflow-y: auto; max-height: 45vh; }
+  #ui { max-height: calc(100vh - 210px); overflow-y: auto; scrollbar-width: thin; }
   #legend { max-height: 290px; overflow-y: auto; }
 
   /* story mode */
@@ -168,7 +167,7 @@ __LIBRARY_NOTICE__
   #storyside .s-nucl { display: grid; grid-template-columns: 10px 1fr auto; align-items: center; gap: 8px; padding: 4px 0; font-size: 12px; }
   #storyside .s-nucl .dot { width: 10px; height: 10px; border-radius: 3px; }
   #storyside .s-nucl.nd .nm { color: var(--muted); }
-  body.story #ui, body.story #right, body.story #legend, body.story #togglebar { display: none; }
+  body.story #ui, body.story #legend, body.story #togglebar { display: none; }
   body:not(.story) #story { display: none; }
   body.hud-off #storyside, body.hud-off #badge, body.hud-off #rail, body.hud-off #modes { opacity: 0; pointer-events: none; }
   body.hud-off.no-caption #caption { opacity: 0; pointer-events: none; }
@@ -234,16 +233,18 @@ __LIBRARY_NOTICE__
     #ui .section { padding: 5px; }
     #ui .section h2 { display: none; }
     #quantities { display: flex; gap: 2px; overflow-x: auto; scrollbar-width: none; }
-    .q { width: auto; flex: 0 0 auto; grid-template-columns: 10px auto; gap: 7px; padding: 6px 10px; }
+    .layer { flex: 0 0 auto; border: 0; }
+    .layer + .layer { margin-top: 0; }
+    .pk-list { display: none !important; }
+    .q { width: auto; grid-template-columns: 10px auto; gap: 7px; padding: 6px 10px; }
     .q .dot { width: 10px; height: 10px; }
-    .q .sub, .q .chip { display: none; }
+    .q .sub, .q .chip, .q .chev { display: none; }
     #legend { left: 10px; bottom: 72px; min-width: 0; max-width: 150px; max-height: 200px; padding: 8px 10px; }
     #togglebar { top: auto; left: 10px; right: 10px; bottom: 18px; transform: none; width: auto; max-width: none; max-height: none;
       gap: 6px; justify-content: flex-start; overflow-x: auto; scrollbar-width: none; }
     #credit { left: 10px; right: 10px; bottom: 3px; text-align: center; font-size: 9.5px; }
     #toggles { flex-wrap: nowrap; }
     #terrain-controls span { display: none; }
-    #right { display: none; }
   }
   @media (max-width: 600px) {
     #ui .title .coords { display: none; }
@@ -294,7 +295,6 @@ __LIBRARY_NOTICE__
 <p id="terrain-note" class="hidden" aria-live="polite"></p>
 <div id="credit"></div>
 <aside class="card" id="legend"></aside>
-<div id="right"><aside class="card" id="peaks"></aside></div>
 <div id="story">
   <aside id="storyside" class="card"></aside>
   <div id="story-bottom">

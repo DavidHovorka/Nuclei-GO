@@ -427,6 +427,8 @@ def test_viewer_hud_omits_verbose_explanatory_panels():
     html = (folder / "view3d.html").read_text()
     script = (folder / "view3d.js").read_text()
     assert 'id="notes"' not in html
+    assert 'id="right"' not in html
+    assert 'id="peaks"' not in html
     assert 'id="hint"' not in html
     assert 'id="kicker"' not in html
     assert 'id="storykeys"' not in html
