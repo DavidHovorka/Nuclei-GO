@@ -26,7 +26,8 @@ def is_nuclide_name(value: object) -> bool:
 
 def describe_nuclides(names) -> str:
     """List known candidate nuclides by name and count any others."""
-    known = [n for n in names if n in KNOWN_NUCLIDES]
-    others = len(list(names)) - len(known)
+    items = list(names)
+    known = [n for n in items if n in KNOWN_NUCLIDES]
+    others = len(items) - len(known)
     parts = known + ([f"{others} other nuclide(s)"] if others else [])
     return ", ".join(parts) if parts else "no nuclides"
