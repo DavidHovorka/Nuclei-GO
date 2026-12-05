@@ -154,6 +154,14 @@ def description_url(note: str) -> str | None:
     return match.group(0) if match else None
 
 
+GRID_CENTRE_DISTANCE_RE = re.compile(r",?\s*\d+(?:\.\d+)? m [NSEW]{1,3} of the grid centre,?")
+
+
+def note_without_grid_centre_distance(note: str) -> str:
+    """Remove directions measured from the original scenario centre after the package is translated."""
+    return re.sub(GRID_CENTRE_DISTANCE_RE, "", note).replace(",,", ",").strip()
+
+
 def write_control_points(package: Path, calibration: list[dict], check: dict, crops: Path = CROPS) -> int:
     """``control_points.geojson`` with notes, description sheet links and crops for the cards in the app.
 
@@ -172,7 +180,7 @@ def write_control_points(package: Path, calibration: list[dict], check: dict, cr
             shutil.copyfile(crops / path, package / path)
             image, copied = path, copied + 1
         lon, lat = to_lonlat.transform(east, north)
-        note = point.get("note") or ""
+        note = note_without_grid_centre_distance(point.get("note") or "")
         properties = {
             "id": point["id"],
             "kind": point["kind"],
