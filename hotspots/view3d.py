@@ -1,10 +1,20 @@
-"""Portable tabletop scene with embedded textures and projected, terrain-draped layers."""
+"""Portable tabletop scene with embedded textures and projected, terrain-draped layers.
+
+``build_viewer`` writes ``view3d/index.html``: one self-contained HTML file (scene contract ``schema_version`` 2,
+viewer JavaScript and, in ``library: inline`` mode, the vendored Three.js) plus the small ``view3d/scene.json``.
+
+Row order is explicit in the scene because two conventions meet here: ``heights`` keeps the version 1 layout
+(row 0 = SOUTH, ``heights_row_order: "south-to-north"``), while every value grid in ``grids`` is stored like the
+PNG overlays and GeoTIFFs (row 0 = NORTH, ``row_order: "north-to-south"``). The local frame is x = east,
+y = up, z = -north, with its origin at the centre of ``bounds_projected`` (survey extent plus the margin).
+"""
 
 from __future__ import annotations
 
 import base64
 import io
 import json
+import re
 from collections.abc import Callable
 from pathlib import Path
 from urllib.parse import urlencode
@@ -17,8 +27,9 @@ from rasterio.enums import Resampling
 from rasterio.io import MemoryFile
 from rasterio.transform import from_bounds
 from rasterio.warp import reproject, transform_bounds
+from scipy.ndimage import maximum_filter
 
-from .colors import DOSE_SCALE
+from .colors import DOSE_BREAKS_USV_H, DOSE_SCALE
 from .config import Config
 from .dataset import SurveyGrid
 from .geo import write_json
@@ -110,10 +121,39 @@ def _terrain_grid(dataset, bounds, config):
     return heights[::-1].astype(float)
 
 
+SCHEMA_VERSION = 2
+THREE_VERSION = "0.160.1"
+VENDOR = Path(__file__).with_name("vendor") / "three"
+# Import-map specifier -> vendored file. The addons import only the bare specifier "three".
+THREE_MODULES = {
+    "three": "three.module.min.js",
+    "three/addons/controls/OrbitControls.js": "addons/OrbitControls.js",
+    "three/addons/renderers/CSS2DRenderer.js": "addons/CSS2DRenderer.js",
+    "three/addons/geometries/RoundedBoxGeometry.js": "addons/RoundedBoxGeometry.js",
+    "three/addons/environments/RoomEnvironment.js": "addons/RoomEnvironment.js",
+}
+CDN = f"https://cdn.jsdelivr.net/npm/three@{THREE_VERSION}"
+JPEG_QUALITY = 85
+PEAK_RADIUS_M = 5.0  # local maxima closer than this to a higher one are the same hotspot
+PEAK_SMOOTHING_M = 1.0  # minimum Gaussian smoothing of the dose before peaks are searched
+PEAK_WINDOW_M = 2.0  # measured maximum and nuclide significance are read within this distance of a peak
+SIZE_TARGET_BYTES = 4 * 1024 * 1024
+SIZE_WARNING_BYTES = 8 * 1024 * 1024
+HEIGHTS_ROW_ORDER = "south-to-north"
+GRID_ROW_ORDER = "north-to-south"
+GRID_ENCODING = "f32-le-b64"
+
+
 def png_uri(rgba: np.ndarray) -> str:
     buffer = io.BytesIO()
     Image.fromarray(rgba.astype(np.uint8)).save(buffer, format="PNG")
     return "data:image/png;base64," + base64.b64encode(buffer.getvalue()).decode("ascii")
+
+
+def jpeg_uri(rgb: np.ndarray, quality: int = JPEG_QUALITY) -> str:
+    buffer = io.BytesIO()
+    Image.fromarray(np.clip(np.nan_to_num(rgb), 0, 255).astype(np.uint8)).save(buffer, format="JPEG", quality=quality)
+    return "data:image/jpeg;base64," + base64.b64encode(buffer.getvalue()).decode("ascii")
 
 
 def texture(config: Config, bounds: tuple, fallback: str, log: Callable) -> tuple[str, dict]:
@@ -159,7 +199,9 @@ def texture(config: Config, bounds: tuple, fallback: str, log: Callable) -> tupl
         ]
         if not np.isfinite(projected).all():
             raise ValueError("orthophoto does not cover the survey")
-        return png_uri(np.stack(projected, axis=-1)), {"source": "WMS orthophoto", "fallback": False}
+        image = np.stack(projected, axis=-1)
+        uri = jpeg_uri(image) if options.texture_format == "jpeg" else png_uri(image)
+        return uri, {"source": "WMS orthophoto", "fallback": False, "format": options.texture_format}
     except Exception as exc:
         log(f"warning: view3d: orthophoto unavailable ({type(exc).__name__}); using dose raster colours")
         return fallback, {"source": "dose raster fallback", "fallback": True}
@@ -208,6 +250,303 @@ def draped_ring(ring: np.ndarray, heights: np.ndarray, bounds: tuple) -> list:
     return drape(np.array(points), heights, bounds, 0.08).round(5).tolist()
 
 
+def encode_grid(values: np.ndarray, north_up: bool = False) -> str:
+    """Base64 of a float32 little-endian grid with row 0 = north (NaN = no data).
+
+    ``values`` uses the pipeline convention (row 0 = south) and is flipped, unless ``north_up`` is set.
+    """
+    rows = np.asarray(values, dtype=float)
+    if not north_up:
+        rows = rows[::-1]
+    return base64.b64encode(np.ascontiguousarray(rows, dtype="<f4").tobytes()).decode("ascii")
+
+
+def decode_grid(data: str, shape: tuple[int, int]) -> np.ndarray:
+    """Inverse of :func:`encode_grid` (rows stay north-first)."""
+    return np.frombuffer(base64.b64decode(data), dtype="<f4").astype(float).reshape(shape)
+
+
+def grid_stride(shape: tuple[int, int], max_nodes: int) -> int:
+    """Smallest integer stride whose pooled grid has at most ``max_nodes`` nodes."""
+    rows, cols = shape
+    stride = 1
+    while -(-rows // stride) * -(-cols // stride) > max_nodes:
+        stride += 1
+    return stride
+
+
+def pool_grid(north_up: np.ndarray, stride: int, how: str) -> np.ndarray:
+    """Block ``max`` or ``mean`` over ``stride`` x ``stride`` nodes, ignoring NaN; padded at the south/east edge."""
+    if stride == 1:
+        return np.asarray(north_up, dtype=float)
+    rows, cols = north_up.shape
+    padded = np.full((-(-rows // stride) * stride, -(-cols // stride) * stride), np.nan)
+    padded[:rows, :cols] = north_up
+    blocks = padded.reshape(padded.shape[0] // stride, stride, padded.shape[1] // stride, stride).swapaxes(1, 2)
+    blocks = blocks.reshape(*blocks.shape[:2], -1)
+    finite = np.isfinite(blocks)
+    count = finite.sum(axis=2)
+    if how == "max":
+        pooled = np.where(finite, blocks, -np.inf).max(axis=2)
+    else:
+        pooled = np.where(finite, blocks, 0.0).sum(axis=2) / np.maximum(count, 1)
+    return np.where(count > 0, pooled, np.nan)
+
+
+def _stats(values: np.ndarray) -> dict:
+    finite = values[np.isfinite(values)]
+    if not finite.size:
+        return {"min": None, "max": None, "p99": None}
+    return {
+        "min": round(float(finite.min()), 6),
+        "max": round(float(finite.max()), 6),
+        "p99": round(float(np.percentile(finite, 99)), 6),
+    }
+
+
+def _finite(value: float | None, digits: int = 4) -> float | None:
+    if value is None or not np.isfinite(value):
+        return None
+    return round(float(value), digits)
+
+
+def find_peaks(
+    values: np.ndarray, step_m: tuple[float, float], threshold: float, max_peaks: int, smoothing_m: float = 0.0
+) -> list[tuple[int, int, float]]:
+    """Hotspots as ``(row, col, measured value)``, highest first; rows use the pipeline order (row 0 south).
+
+    Local maxima of the field smoothed with ``smoothing_m`` (the same ``maximum_filter`` approach as the
+    verdict candidates) that reach ``threshold``; maxima within :data:`PEAK_RADIUS_M` of a higher one are dropped.
+    Each peak is then moved to the highest *measured* node within :data:`PEAK_WINDOW_M`, whose value it reports;
+    peaks are ranked by that measured value.
+    """
+    values = np.asarray(values, dtype=float)
+    if max_peaks <= 0 or not np.isfinite(values).any():
+        return []
+    field = smooth(values, smoothing_m, step_m) if smoothing_m > 0 else values
+    filled = np.where(np.isfinite(field), field, -np.inf)
+    radius = [max(1, round(PEAK_RADIUS_M / step)) for step in (step_m[1], step_m[0])]
+    window = [max(1, round(PEAK_WINDOW_M / step)) for step in (step_m[1], step_m[0])]
+    size = (2 * radius[0] + 1, 2 * radius[1] + 1)
+    local = filled == maximum_filter(filled, size=size, mode="constant", cval=-np.inf)
+    rows, cols = np.nonzero(local & (filled >= threshold))
+    order = np.argsort(-filled[rows, cols], kind="stable")
+    measured = np.where(np.isfinite(values), values, -np.inf)
+    peaks: list[tuple[int, int, float]] = []
+    for row, col in zip(rows[order], cols[order], strict=True):
+        if any(abs(row - r) <= radius[0] and abs(col - c) <= radius[1] for r, c, _ in peaks):
+            continue
+        r0, c0 = max(0, row - window[0]), max(0, col - window[1])
+        block = measured[r0 : row + window[0] + 1, c0 : col + window[1] + 1]
+        dr, dc = np.unravel_index(int(np.argmax(block)), block.shape)
+        peaks.append((int(r0 + dr), int(c0 + dc), float(block[dr, dc])))
+    peaks.sort(key=lambda peak: -peak[2])
+    return peaks[:max_peaks]
+
+
+def _window_max(values: np.ndarray, row: int, col: int, step_m: tuple[float, float]) -> float:
+    rows, cols = (max(1, round(PEAK_WINDOW_M / step)) for step in (step_m[1], step_m[0]))
+    block = values[max(0, row - rows) : row + rows + 1, max(0, col - cols) : col + cols + 1]
+    finite = block[np.isfinite(block)]
+    return float(finite.max()) if finite.size else float("nan")
+
+
+def peak_entries(
+    peaks: list[tuple[int, int, float]], grid: SurveyGrid, heights: np.ndarray, bounds: tuple, unit: str
+) -> list[dict]:
+    entries = []
+    for row, col, value in peaks:
+        east, north = float(grid.easting[col]), float(grid.northing[row])
+        local = drape(np.array([[east, north]]), heights, bounds)[0]
+        entries.append(
+            {
+                "rank": len(entries) + 1,
+                "easting": round(east, 3),
+                "northing": round(north, 3),
+                "row": int(grid.shape[0] - 1 - row),  # north-first row in ``grids``
+                "col": int(col),
+                "local": [round(float(v), 4) for v in local],
+                "value": round(value, 6),
+                "unit": unit,
+            }
+        )
+    return entries
+
+
+def dose_peaks(
+    config: Config, grid: SurveyGrid, dose: np.ndarray, maps: list[NuclideMap], heights: np.ndarray, bounds: tuple
+) -> list[dict]:
+    """Dose peaks with the detected nuclides that are significant there (``z >= spectra.detection_z``)."""
+    step = _grid_step(grid)
+    levels = [level for level in config.isolines.levels_usv_h if level > 0]
+    if levels:
+        threshold = min(levels)
+    else:  # no isoline levels: only the global maximum counts
+        threshold = float(np.nanmax(dose)) if np.isfinite(dose).any() else 0.0
+    sigma = max(config.dose.smoothing_sigma_m, PEAK_SMOOTHING_M)
+    found = find_peaks(dose, step, threshold, config.view3d.max_peaks, sigma)
+    entries = peak_entries(found, grid, heights, bounds, "uSv/h")
+    for entry, (row, col, _) in zip(entries, found, strict=True):
+        nuclides = []
+        for nmap in maps:
+            if not nmap.verdict.present or not nmap.noise_cps > 0:
+                continue
+            excess = _window_max(nmap.excess_cps, row, col, step)
+            z = excess / nmap.noise_cps
+            if np.isfinite(z) and z >= config.spectra.detection_z:
+                peak = nmap.max_excess_cps
+                share = excess / peak if peak and peak > 0 else None
+                nuclides.append(
+                    {
+                        "name": nmap.name,
+                        "excess_cps": round(excess, 4),
+                        "z": round(float(z), 2),
+                        "share_of_map_max": _finite(share, 4),
+                    }
+                )
+        entry["nuclides"] = sorted(nuclides, key=lambda n: -(n["share_of_map_max"] or 0))
+    return entries
+
+
+def _grid_step(grid: SurveyGrid) -> tuple[float, float]:
+    west, east, south, north = grid_extent(grid)
+    rows, cols = grid.shape
+    return (east - west) / cols, (north - south) / rows
+
+
+def scene_grids(
+    config: Config, grid: SurveyGrid, dose: np.ndarray, maps: list[NuclideMap], heights: np.ndarray, bounds: tuple
+) -> tuple[list[dict], int]:
+    """Value grids of the scene contract (north-first, pooled to ``view3d.max_grid_nodes``) and the stride used."""
+    west, east, south, north = grid_extent(grid)
+    step_e, step_n = _grid_step(grid)
+    stride = grid_stride(grid.shape, config.view3d.max_grid_nodes)
+    lines = {n.name: list(n.lines_kev) for n in config.nuclides}
+
+    def entry(values, how, **fields):
+        pooled = pool_grid(np.asarray(values, dtype=float)[::-1], stride, how)
+        rows, cols = pooled.shape
+        return (
+            fields
+            | {
+                "encoding": GRID_ENCODING,
+                "row_order": GRID_ROW_ORDER,
+                "shape": [rows, cols],
+                "stride": stride,
+                "pooling": how if stride > 1 else "none",
+                "bounds_projected": [west, north - rows * stride * step_n, west + cols * stride * step_e, north],
+                "data": encode_grid(pooled, north_up=True),
+            }
+            | _stats(pooled)
+        )
+
+    grids = [
+        entry(
+            dose,
+            "max",
+            id="dose",
+            name="Dose rate",
+            kind="dose",
+            layer=0,
+            quantity="ambient dose equivalent rate H*(10)",
+            unit="uSv/h",
+            smoothing_sigma_m=config.dose.smoothing_sigma_m,
+            scale=DOSE_SCALE.to_json(),
+        )
+    ]
+    for index, nmap in enumerate(maps):
+        verdict = nmap.verdict
+        nuclide_peaks = []
+        if verdict.present and nmap.levels:
+            found = find_peaks(nmap.excess_cps, (step_e, step_n), nmap.levels[0], config.view3d.max_peaks)
+            nuclide_peaks = peak_entries(found, grid, heights, bounds, "counts/s")
+        grids.append(
+            entry(
+                nmap.excess_cps,
+                "mean",
+                id=f"nuclide-{index}",
+                name=nmap.name,
+                kind="nuclide",
+                layer=index + 1,
+                quantity="net count rate above the far-field baseline (smoothed)",
+                unit="counts/s",
+                smoothing_sigma_m=nmap.smoothing_sigma_m,
+                scale=nmap.scale.to_json(),
+                verdict={
+                    "present": bool(verdict.present),
+                    "method": verdict.method,
+                    "score": _finite(verdict.score, 3),
+                    "threshold_z": config.spectra.detection_z,
+                    "lines_keV": lines.get(nmap.name, []),
+                    "baseline_cps": _finite(nmap.baseline_cps),
+                    "noise_cps": _finite(nmap.noise_cps),
+                    "levels": [float(level) for level in nmap.levels],
+                    "levels_reached": [float(level) for level in nmap.levels_reached],
+                    "levels_source": nmap.levels_source,
+                },
+                peaks=nuclide_peaks,
+            )
+        )
+    return grids, stride
+
+
+def dose_thresholds(config: Config) -> list[dict]:
+    """Reference dose levels with their meaning, for legends and captions."""
+    references = [
+        {
+            "value": DOSE_BREAKS_USV_H[0],
+            "unit": "uSv/h",
+            "kind": "background",
+            "meaning": "natural background is typically below this level",
+        }
+    ]
+    references += [
+        {"value": float(level), "unit": "uSv/h", "kind": "isoline", "meaning": "configured isoline level"}
+        for level in config.isolines.levels_usv_h
+    ]
+    return references
+
+
+def library_imports(mode: str) -> dict[str, str]:
+    """Import map for the viewer: vendored modules as ``data:`` URLs (inline) or pinned jsDelivr URLs (cdn)."""
+    if mode == "cdn":
+        return {"three": f"{CDN}/build/three.module.min.js", "three/addons/": f"{CDN}/examples/jsm/"}
+    return {
+        specifier: "data:text/javascript;base64," + base64.b64encode((VENDOR / file).read_bytes()).decode("ascii")
+        for specifier, file in THREE_MODULES.items()
+    }
+
+
+def library_notice(mode: str) -> str:
+    license_text = (VENDOR / "LICENSE").read_text(encoding="utf-8").strip()
+    where = "embedded below as data: URLs" if mode == "inline" else f"loaded from {CDN}"
+    return (
+        f"Three.js {THREE_VERSION} (https://threejs.org), {where}.\n"
+        f"{license_text}\n\n"
+        "Viewer code: MIT License, see LICENSE in the hotspots repository. Embedded survey results: CC BY-SA 4.0. "
+        "Terrain and imagery: see the attribution in the scene data."
+    ).replace("--", "-")
+
+
+def render_html(payload: dict, mode: str) -> str:
+    """Fill the template; every placeholder is replaced exactly once and inserted text is never re-scanned."""
+    folder = Path(__file__).parent
+    template = (folder / "view3d.html").read_text(encoding="utf-8")
+    script = (folder / "view3d.js").read_text(encoding="utf-8")
+    if "</script" in script.lower():
+        raise ValueError("viewer script must not contain a closing script tag")
+    serialized = json.dumps(payload, ensure_ascii=True, allow_nan=False, separators=(",", ":")).replace("<", "\\u003c")
+    import_map = json.dumps({"imports": library_imports(mode)}, separators=(",", ":"))
+    values = {
+        "__LIBRARY_NOTICE__": library_notice(mode),
+        "__IMPORT_MAP__": import_map,
+        "__VIEWER_JS__": script,
+        "__SCENE_DATA__": serialized,
+    }
+    pattern = re.compile("|".join(map(re.escape, values)))
+    return pattern.sub(lambda match: values[match.group(0)], template)
+
+
 def build_viewer(config: Config, grid: SurveyGrid, dose: np.ndarray, maps: list[NuclideMap], log=print) -> dict:
     west, east, south, north = grid_extent(grid)
     margin = config.view3d.margin_m
@@ -242,6 +581,7 @@ def build_viewer(config: Config, grid: SurveyGrid, dose: np.ndarray, maps: list[
     )
     contours = [
         {
+            "grid": "dose",
             "level": result.level_usv_h,
             "reached": result.reached,
             "color": list(DOSE_SCALE.color_of(result.level_usv_h)),
@@ -251,10 +591,11 @@ def build_viewer(config: Config, grid: SurveyGrid, dose: np.ndarray, maps: list[
     ]
     east_grid, north_grid = np.meshgrid(grid.easting, grid.northing)
     measured = np.column_stack((east_grid[grid.valid], north_grid[grid.valid]))
-    stride = max(1, int(np.ceil(len(measured) / 10000)))
-    layers = [{"name": "Dose rate", "unit": "µSv/h", "image": dose_image, "scale": DOSE_SCALE.to_json()}]
+    stride_points = max(1, int(np.ceil(len(measured) / 10000)))
+    layers = [{"id": "dose", "name": "Dose rate", "unit": "µSv/h", "image": dose_image, "scale": DOSE_SCALE.to_json()}]
     layers.extend(
         {
+            "id": f"nuclide-{index}",
             "name": nmap.name,
             "unit": "counts/s above baseline",
             "image": overlay(nmap.excess_cps, nmap.scale),
@@ -262,17 +603,37 @@ def build_viewer(config: Config, grid: SurveyGrid, dose: np.ndarray, maps: list[
             "baseline_cps": nmap.baseline_cps,
             "present": nmap.verdict.present,
         }
-        for nmap in maps
+        for index, nmap in enumerate(maps)
     )
+    grids, stride = scene_grids(config, grid, dose, maps, heights, bounds)
+    rows, cols = grid.shape
+    step_e, step_n = _grid_step(grid)
+    centre_e, centre_n = (bounds[0] + bounds[2]) / 2, (bounds[1] + bounds[3]) / 2
+    detector = grid.height_m[np.isfinite(grid.height_m)]
+    survey = {
+        "bounds_projected": [west, south, east, north],
+        "local_rect": [west - centre_e, centre_n - north, east - centre_e, centre_n - south],
+        "shape": [rows, cols],
+        "step_m": [step_e, step_n],
+        "measured_nodes": int(grid.valid.sum()),
+        "detector_height_m": _finite(float(np.median(detector)) if detector.size else None, 3),
+        "row_order": GRID_ROW_ORDER,
+        "margin_m": margin,
+    }
     metadata = {
-        "schema_version": 1,
+        "schema_version": SCHEMA_VERSION,
         "crs": config.input.crs,
         "bounds_projected": list(bounds),
         "terrain": dem_info | {"height_range_m": [float(heights.min()), float(heights.max())]},
         "texture": ortho_info,
         "attribution": config.view3d.attribution,
-        "point_stride": stride,
+        "point_stride": stride_points,
+        "grid_stride": stride,
         "isoline_levels_uSv_h": list(config.isolines.levels_usv_h),
+        "library": {"mode": config.view3d.library, "name": "three", "version": THREE_VERSION, "license": "MIT"},
+        "frame": {"x": "east", "y": "up", "z": "-north", "origin": "centre of bounds_projected", "unit": "m"},
+        "heights_row_order": HEIGHTS_ROW_ORDER,
+        "survey": survey,
     }
     payload = metadata | {
         "width": bounds[2] - bounds[0],
@@ -281,13 +642,24 @@ def build_viewer(config: Config, grid: SurveyGrid, dose: np.ndarray, maps: list[
         "orthophoto": ortho,
         "layers": layers,
         "contours": contours,
-        "points": drape(measured[::stride], heights, bounds, 0.15).round(5).tolist(),
+        "points": drape(measured[::stride_points], heights, bounds, 0.15).round(5).tolist(),
+        "grids": grids,
+        "peaks": dose_peaks(config, grid, dose, maps, heights, bounds),
+        "thresholds": dose_thresholds(config),
     }
-    template = Path(__file__).with_name("view3d.html").read_text(encoding="utf-8")
-    serialized = json.dumps(payload, ensure_ascii=True, allow_nan=False, separators=(",", ":")).replace("<", "\\u003c")
+    html = render_html(payload, config.view3d.library)
     folder = config.output_dir / "view3d"
     folder.mkdir(parents=True, exist_ok=True)
-    (folder / "index.html").write_text(template.replace("__SCENE_DATA__", serialized), encoding="utf-8")
+    (folder / "index.html").write_text(html, encoding="utf-8")
+    size = len(html.encode("utf-8"))
+    grid_bytes = sum(len(entry["data"]) for entry in grids)
+    metadata["sizes"] = {"html_bytes": size, "grids_bytes": grid_bytes, "orthophoto_bytes": len(ortho)}
+    metadata["peaks"] = len(payload["peaks"])
     write_json(folder / "scene.json", metadata)
-    log("view3d: written view3d/index.html and view3d/scene.json")
+    log(
+        f"view3d: written view3d/index.html ({size / 1e6:.2f} MB; grids {grid_bytes / 1e6:.2f} MB, "
+        f"stride {stride}; library {config.view3d.library}) and view3d/scene.json"
+    )
+    if size > SIZE_WARNING_BYTES:
+        log(f"warning: view3d: index.html is larger than {SIZE_WARNING_BYTES // 2**20} MiB; lower texture_size")
     return metadata
