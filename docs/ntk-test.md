@@ -119,6 +119,8 @@ Výstup musí být neexistující nebo prázdný podadresář ignorovaného `syn
      - **nezávislý kontrolní bod** `CHECK-PPBP-729272-1054` s historickou poznámkou „do not sample“. Předpona `CHECK-` nyní v aplikaci vynucuje nezávislost: tlačítko **Ověřit** pouze změří chybu, bod se nikdy nepoužije ke kalibraci ani pro směr.
    - **značku `TEST`** ve zvláštním seznamu `markers` přesně ve středu mřížky (testovací bod). Není to kontrolní bod: aplikace ji jen ukazuje. V AR je to 3 m vysoký purpurový sloupek s velkým nápisem **TEST**, na mapě purpurový špendlík s vlaječkou. Nejde vybrat, nenabízí se k zaměření, nevstupuje do kalibrace ani do směrového zaměření. Kontrolní body se s mřížkou nikdy neposouvají.
    
+   Vedle něj zapíše **`control_points.geojson`** se stejnými body, poznámkou, odkazem na místopis (`description_url`) a výřezem ortofota z commitnuté složky [`synthetic/ntk_crops/control_points/`](../synthetic/ntk_crops/control_points/), aby karty bodů v aplikaci ukázaly, kde značku hledat. Manifest na ně odkazuje klíčem `control_points` (`images`). Výřezy se do balíčku jen kopírují, stavba zůstává offline; obnoví je `python -m scripts.refresh_control_point_crops --ntk` (potřebuje síť).
+
    Skript odmítne soubor bodů, pokud:
    - má méně než dva kalibrační body,
    - se opakuje identifikátor nebo je kontrolní bod zároveň kalibrační,
