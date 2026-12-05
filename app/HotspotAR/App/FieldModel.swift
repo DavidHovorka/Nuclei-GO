@@ -1673,7 +1673,7 @@ extension FieldModel {
         let anchors = camera.anchorCounts()
         let nearbyCache = nearby.cacheCounts
         let pngBytes: Int = controlPointDetails.values.reduce(0) { $0 + ($1.png?.count ?? 0) }
-        return [
+        var counts: [String: Int] = [
             "ar_anchors": anchors.all,
             "ar_plane_anchors": anchors.planes,
             "rk_scene_anchors": camera.view.scene.anchors.count,
@@ -1688,6 +1688,8 @@ extension FieldModel {
             "diagnostics_pending": FieldDiagnostics.log.pendingCount,
             "recording_bytes": recordingBytes
         ]
+        counts.merge(FieldMediaCapture.shared.memoryCounts) { current, _ in current }
+        return counts
     }
 
     fileprivate func recordMemoryFootprint(trigger: MemoryFootprintEvent.Trigger) {
