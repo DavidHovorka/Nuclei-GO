@@ -49,7 +49,7 @@ final class MapNavigationTests: XCTestCase {
         XCTAssertEqual(MapNavigation.guidance(distance: 1250, azimuth: 45, heading: nil), "1.25 km, azimuth 45°")
         XCTAssertEqual(MapNavigation.guidance(distance: 5, azimuth: 45, heading: -1), "5.0 m, azimuth 45°")
         XCTAssertEqual(MapNavigation.guidance(distance: 0, azimuth: .nan, heading: 0), "0.0 m")
-        XCTAssertEqual(MapNavigation.distanceText(.nan), "—")
+        XCTAssertEqual(MapNavigation.distanceText(.nan), "n/a")
     }
 
     func testPointQualityThresholds() {
