@@ -109,26 +109,31 @@ def _round(value: float | None, digits: int) -> float | None:
 
 def _nice_series(start: float, top: float, mantissas: tuple[float, ...], decade_step: int) -> list[float]:
     """Values ``m * 10^k`` (``m`` in ``mantissas``, ``k`` a multiple of ``decade_step`` above the first) from the
-    first one at or above ``start`` up to ``top``; always at least one value."""
+    first one at or above ``start`` up to ``top``; always at least one value when representable."""
     exponent = math.floor(math.log10(start))
     values: list[float] = []
     k = exponent
-    while True:
+    while k <= 308:
         for m in mantissas:
             value = float(f"{m * 10.0**k:.6g}")
+            if not math.isfinite(value):
+                return values
             if value < start * (1 - 1e-9):
                 continue
             if values and value > top:
                 return values
             values.append(value)
         k += decade_step if values else 1
+    return values
 
 
 def auto_levels(noise: float, top: float, min_sigma: float) -> list[float]:
     """1-2-5 levels from ``min_sigma * noise`` to ``top`` (see the module docstring)."""
-    if not (math.isfinite(noise) and noise > 0):
+    if not (math.isfinite(noise) and noise > 0 and math.isfinite(min_sigma) and min_sigma > 0 and math.isfinite(top)):
         return []
     start = min_sigma * noise
+    if not (math.isfinite(start) and start > 0):
+        return []
     for mantissas, decade_step in (((1, 2, 5), 1), ((1, 3), 1), ((1,), 1), ((1,), 2)):
         levels = _nice_series(start, top, mantissas, decade_step)
         if len(levels) <= MAX_LEVELS:
@@ -183,7 +188,7 @@ def remove_islands(
     min_nodes = math.ceil(min_area_m2 / (step_m[0] * step_m[1]) - 1e-9)
     sizes = np.bincount(labels.ravel(), minlength=count + 1)
     with np.errstate(divide="ignore", invalid="ignore"):
-        z = np.where(above & (sd > 0), values / sd, np.where(above, np.inf, -np.inf))
+        z = np.where(above & (sd > 0), values / sd, np.where(above & (sd == 0) & (values > 0), np.inf, -np.inf))
     peak_z = np.full(count + 1, -np.inf)
     np.maximum.at(peak_z, labels.ravel(), z.ravel())
     drop_ids = np.flatnonzero((sizes < min_nodes) | (peak_z < min_sigma))
@@ -221,7 +226,7 @@ def compute_nuclide_map(
 
     contoured, islands = excess, 0
     if levels and (source == "auto" or config.maps.min_polygon_area_m2 > 0):
-        min_sigma = config.maps.auto_min_sigma if source == "auto" else 0.0
+        min_sigma = config.maps.auto_min_sigma if source == "auto" else -math.inf
         contoured, islands = remove_islands(
             excess, sd, levels[0], config.maps.min_polygon_area_m2, min_sigma, grid.step_m
         )
@@ -308,7 +313,7 @@ def plot_nuclide_maps(path: Path, grid: SurveyGrid, maps: list[NuclideMap]) -> N
     for ax, nmap in zip(axes, maps, strict=False):
         ax.set_facecolor("#f2f2f2")
         ax.imshow(np.isfinite(nmap.raw_cps), origin="lower", extent=extent, cmap="Greys", vmin=0, vmax=8, zorder=0)
-        if nmap.levels:  # sub-threshold structure in grey, so an empty map still shows its noise
+        if nmap.levels and nmap.levels[0] > 0:  # sub-threshold structure in grey, so an empty map still shows its noise
             ax.imshow(
                 np.where(nmap.contoured_cps < nmap.levels[0], nmap.excess_cps, np.nan),
                 origin="lower",
