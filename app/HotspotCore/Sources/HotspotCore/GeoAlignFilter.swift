@@ -289,6 +289,23 @@ public struct GeoAlignFilter: Sendable {
                     variance: max(1e-12, sigma * sigma), gate: .infinity)
     }
 
+    /// Observes atan2(target - user) - alignment yaw. Unlike a yaw pseudo-measurement, this keeps
+    /// position/heading correlations: independent bearings can refine position from a single AR standpoint.
+    /// Explicit sightings remain allowed after a ground fit locks out passive GPS and compass corrections.
+    @discardableResult
+    public mutating func updateBearing(target: EN, azimuthAR: Double, sigma: Double) -> Bool {
+        guard isInitialized, [target.e, target.n, azimuthAR, sigma].allSatisfy(\.isFinite),
+              sigma > 0, (sigma * sigma).isFinite else { return false }
+        let east = target.e - state[1]
+        let north = target.n - state[2]
+        let squaredRange = east * east + north * north
+        guard squaredRange.isFinite, squaredRange >= 1 else { return false }
+        let expected = wrapped(atan2(north, east) - state[0])
+        return correct(innovation: [wrapped(azimuthAR - expected)],
+                       rows: [[-1, north / squaredRange, -east / squaredRange, 0, 0, 0]],
+                       variance: max(1e-12, sigma * sigma), gate: config.compassGate)
+    }
+
     /// Starts a new AR session at `timestamp` (same clock as `predict`). Movement since the last tracked pose was
     /// not observed, so the kept position becomes as uncertain as the distance the user could have walked
     /// meanwhile; when that time is unknown the position is dropped and the next GPS fix sets it again.
