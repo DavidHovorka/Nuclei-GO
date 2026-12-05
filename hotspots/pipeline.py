@@ -20,6 +20,9 @@ Steps, in run order:
               (verdicts, dose anomaly and unexplained local peaks, :mod:`hotspots.anomalies`)
 ``maps``      L3: ``maps/<nuclide>_cps.{tif,geojson,png}`` for every configured nuclide, ``maps/nuclide_maps.png``
 ``view3d``    L4: embedded ``view3d/index.html`` tabletop scene and ``view3d/scene.json`` provenance
+``controlpoints`` L5: public control points (ČÚZK, cadastre, OSM): ``control_points.geojson``, ``site.json`` for the
+              iPad app and ``control_points/<id>.png`` orthophoto crops; needs the network (see
+              :mod:`hotspots.controlpoints`). Run alone, it adds its files to an existing ``manifest.json``
 ``export``    ``dose_uSv_h.{tif,png}``, ``results.kmz``, ``manifest.json`` for the AR viewer (runs ``isolines``,
               ``spectra`` and ``maps`` first when they were not selected; lists only documents of this run)
 """
@@ -37,8 +40,19 @@ from . import __version__
 from .anomalies import find_features
 from .colors import DOSE_SCALE, write_overlay_png
 from .config import Config, NuclideConfig
+from .controlpoints import build_control_points, grid_area
 from .dataset import DatasetError, DoseRaster, SurveyGrid, load_dose_raster, load_survey
-from .export import build_manifest, dose_layers, nuclide_layers, quad_lonlat, read_geojson, write_kmz
+from .export import (
+    DOCUMENT_STEPS,
+    DOCUMENTS,
+    build_manifest,
+    control_point_links,
+    dose_layers,
+    nuclide_layers,
+    quad_lonlat,
+    read_geojson,
+    write_kmz,
+)
 from .geo import write_json
 from .isolines import compute_isolines, isolines_geojson, plot_isolines
 from .maps import NuclideMap, compute_nuclide_map, nuclide_geojson, plot_nuclide_maps
@@ -374,6 +388,79 @@ def step_view3d(ctx: Context) -> None:
     ctx.done.add("view3d")
 
 
+def link_in_manifest(ctx: Context, step: str) -> bool:
+    """Add the documents of ``step`` to an existing ``manifest.json`` of the same grid (the step ran on its own).
+
+    The export step rebuilds the manifest from scratch, so this only matters when ``export`` does not run after
+    ``step``. A manifest of another grid (a reused output directory) is left alone.
+    """
+    path = ctx.config.output_dir / "manifest.json"
+    if not path.is_file():
+        return False
+    manifest = read_geojson(path)
+    bounds = manifest.get("grid", {}).get("bounds_projected", {})
+    area = grid_area(ctx.grid)
+    if any(abs(float(bounds.get(k, np.nan)) - getattr(area, k)) > 1e-3 for k in ("west", "south", "east", "north")):
+        ctx.log(f"warning: {step}: manifest.json belongs to another grid; not linked")
+        return False
+    documents = manifest.setdefault("documents", {})
+    for key, document in DOCUMENTS.items():
+        if DOCUMENT_STEPS[key] == step:
+            documents.pop(key, None)
+            if (ctx.config.output_dir / document).is_file():
+                documents[key] = document
+    if step == "controlpoints":
+        for key in ("site", "control_points"):
+            manifest.pop(key, None)
+        manifest.update(control_point_links(ctx.config.output_dir))
+    write_json(path, manifest)
+    return True
+
+
+def remove_stale_control_points(ctx: Context) -> bool:
+    """Remove the control point outputs of an earlier run that do not fit this run; True when removed.
+
+    The app reads a ``site.json`` next to ``manifest.json`` even when the manifest does not link it, and its
+    ``relocation: null`` would replace the relocation of the manifest. Outputs are stale with a relocation (the
+    control points stay at the surveyed site) or when ``site.json`` belongs to another grid. Only a ``site.json``
+    next to ``control_points.geojson`` was written by this step; a hand-made ``site.json`` alone is kept.
+    """
+    out = ctx.config.output_dir
+    site = out / "site.json"
+    if not (out / "control_points.geojson").is_file():
+        return False
+    stale = ctx.config.relocation is not None
+    if not stale and site.is_file():
+        east, north = grid_area(ctx.grid).centre
+        try:
+            origin = read_geojson(site)["origin"]
+            stale = abs(float(origin["easting"]) - east) > 1e-3 or abs(float(origin["northing"]) - north) > 1e-3
+        except (OSError, ValueError, KeyError, TypeError):
+            stale = True
+    if not stale:
+        return False
+    site.unlink(missing_ok=True)
+    (out / "control_points.geojson").unlink()
+    for crop in (out / "control_points").glob("*.png"):
+        crop.unlink()
+    ctx.log(
+        "warning: controlpoints: removed site.json and control points of an earlier run (relocation or another grid)"
+    )
+    return True
+
+
+def step_controlpoints(ctx: Context) -> None:
+    summary = build_control_points(ctx.config, ctx.grid, ctx.dose, ctx.log)
+    if summary is None:
+        if remove_stale_control_points(ctx) and link_in_manifest(ctx, "controlpoints"):
+            ctx.log("controlpoints: removed the links from manifest.json")
+        return
+    ctx.summary["controlpoints"] = summary
+    ctx.done.add("controlpoints")
+    if link_in_manifest(ctx, "controlpoints"):
+        ctx.log("controlpoints: linked in manifest.json")
+
+
 def step_export(ctx: Context) -> None:
     """Dose raster, KMZ and manifest. Runs the isolines, spectra and maps steps first when not already run; the
     overview is not run implicitly (it may download basemap tiles), so it is listed only when it ran too."""
@@ -412,6 +499,7 @@ STEPS: dict[str, Callable[[Context], None]] = {
     "spectra": step_spectra,
     "maps": step_maps,
     "view3d": step_view3d,
+    "controlpoints": step_controlpoints,
     "export": step_export,  # must stay last: the manifest lists the files of the other steps
 }
 
