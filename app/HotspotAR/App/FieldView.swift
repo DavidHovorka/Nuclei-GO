@@ -10,6 +10,15 @@ struct FieldView: View {
     @State private var importing = false
     @State private var showingControls = true
     @State private var showingMap = false
+    // Expansion state lives here, not in FieldModel, so 10 Hz sensor updates and opening the map never reset it.
+    @State private var showingLayers = false
+    @State private var showingSettings = false
+    @State private var showingOtherPoints = false
+    @State private var showingTargets = false
+    @State private var otherPointLimit = FieldView.otherPointPage
+
+    /// Far points are shown in pages so a site with hundreds of points does not build hundreds of cards at once.
+    private static let otherPointPage = 20
 
     var body: some View {
         ZStack {
@@ -41,10 +50,10 @@ struct FieldView: View {
                     ScrollView {
                         VStack(alignment: .leading, spacing: 16) {
                             status
-                            imports
                             calibration
                             layers
                             recording
+                            setup
                             Text("Research prototype. Never use this overlay or its estimated margin to decide where it is safe to walk.")
                                 .font(.footnote).foregroundStyle(.secondary)
                         }.padding()
@@ -80,12 +89,7 @@ struct FieldView: View {
             }
             Text(model.status).font(.subheadline)
             Text("Tracking: \(model.tracking) · \(model.locationStatus)").font(.caption)
-            Label(model.quality, systemImage: model.uncertainty < 1 ? "scope" : "exclamationmark.triangle")
-                .foregroundStyle(model.uncertainty < 1 ? Color.green : Color.orange)
-            Text("Position σ: \(metric(model.sigmaPosition)) m · Yaw σ: \(metric(model.sigmaDegrees))°")
-                .font(.caption).monospacedDigit()
-            Text("Estimated 2σ margin at farthest boundary: \(metric(model.uncertainty)) m")
-                .font(.caption).monospacedDigit()
+            FieldTelemetryView(model: model, telemetry: model.telemetry)
         }
     }
 
@@ -108,48 +112,129 @@ struct FieldView: View {
             if let site = model.site, !site.controlPoints.isEmpty {
                 // One button per point: a menu Picker closes on every 10 Hz model update, so points could not be switched.
                 let blocked = model.busy || model.replayLoaded || model.tracking != "normal"
-                if model.groundPoints.count >= 2 {
-                    // Field test away from the surveyed site: move the whole site so the first ground point is here.
-                    Button("Place site here (stand on \(model.groundPoints[0].id), aim at \(model.groundPoints[1].id))") {
-                        model.placeSiteHere()
-                    }
-                    .buttonStyle(.bordered)
-                    .disabled(blocked || model.recording)
+                let selection = model.pointSelection
+                Text("Ground points within \(Int(NearbySelection.displayRadius)) m")
+                    .font(.subheadline.weight(.semibold))
+                Label(gpsGuidance(selection), systemImage: selection.quality == .usable ? "location" : "location.slash")
+                    .font(.caption)
+                    .foregroundStyle(selection.quality == .usable ? Color.secondary : Color.orange)
+                if selection.nearby.isEmpty {
+                    Text(selection.quality == .usable
+                         ? "No unsampled ground point is within \(Int(NearbySelection.displayRadius)) m. Walk to one shown on the map, or choose a point you can identify below."
+                         : "Choose a point you can identify on the ground from the list below.")
+                        .font(.caption)
                 }
-                LazyVStack(alignment: .leading, spacing: 8) {
-                    ForEach(model.groundPoints, id: \.id) { point in
-                        ControlPointCard(point: point, detail: model.controlPointDetails[point.id],
-                            residual: model.pointResiduals[point.id], distance: model.distanceToPoint(point),
-                            sampling: model.busy && model.selectedPoint == point.id,
-                            sampleDisabled: blocked,
-                            excludeDisabled: blocked || model.recording || model.sampledPoints.count < 3,
-                            sample: {
+                pointCards(selection.nearby, selection: selection, blocked: blocked)
+                if !selection.retained.isEmpty {
+                    Text("Sampled and excluded points").font(.subheadline.weight(.semibold))
+                    Text("Shown at any distance so their residuals stay visible.").font(.caption).foregroundStyle(.secondary)
+                    pointCards(selection.retained, selection: selection, blocked: blocked)
+                }
+                if !selection.other.isEmpty {
+                    DisclosureGroup(isExpanded: $showingOtherPoints) {
+                        Text(selection.quality == .usable
+                             ? "Farther than \(Int(NearbySelection.displayRadius)) m by GPS, so they are not offered first. Sampling needs the crosshair on the physical mark within 8 m."
+                             : "GPS cannot confirm which points are near. You can still sample a point when you have found its physical mark.")
+                            .font(.caption).foregroundStyle(.secondary)
+                        pointCards(Array(selection.other.prefix(otherPointLimit)), selection: selection, blocked: blocked)
+                        if selection.other.count > otherPointLimit {
+                            Button("Show \(min(Self.otherPointPage, selection.other.count - otherPointLimit)) more of \(selection.other.count - otherPointLimit)") {
+                                otherPointLimit += Self.otherPointPage
+                            }
+                            .buttonStyle(.bordered)
+                        }
+                    } label: {
+                        sectionLabel(selection.quality == .usable ? "Farther points" : "All unsampled points",
+                                     summary: "\(selection.other.count) for manual selection")
+                    }
+                }
+                if !model.targets.isEmpty {
+                    DisclosureGroup(isExpanded: $showingTargets) {
+                        Text("Fixes the heading from a landmark over 30 m away. Not a ground sample.").font(.caption)
+                        ForEach(model.targets, id: \.id) { point in
+                            Button("Sight \(point.id)") {
                                 model.selectedPoint = point.id
-                                model.calibrateGround()
-                            }, exclude: { model.excludePoint(point.id) })
-                        Divider()
+                                model.sightTarget()
+                            }
+                            .buttonStyle(.bordered)
+                            .disabled(blocked)
+                        }
+                    } label: {
+                        sectionLabel("Distant sight targets", summary: "\(model.targets.count) available")
                     }
-                }
-                ForEach(model.targets, id: \.id) { point in
-                    Button("Sight distant target \(point.id)") {
-                        model.selectedPoint = point.id
-                        model.sightTarget()
-                    }
-                    .buttonStyle(.bordered)
-                    .disabled(blocked)
                 }
             }
-            Text("Keep the crosshair on a known ground point. Use two well-separated points, then verify on a third. Distant targets must be over 30 m away.")
+            Text("Keep the crosshair on a known ground point. Use two well-separated points, then verify on a third.")
                 .font(.caption).foregroundStyle(.secondary)
         }
     }
 
     private var layers: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Layers").font(.headline)
+        let groups = LayerListView.groups(model.layers)
+        let visible = groups.filter { $0.contains { model.layerVisible($0) } }.count
+        return DisclosureGroup(isExpanded: $showingLayers) {
             LayerListView(model: model)
             Slider(value: $model.opacity, in: 0.1...1) { Text("Layer opacity") }
             Text("Cyan bands show estimated alignment uncertainty, not a verified exclusion zone.").font(.caption)
+        } label: {
+            sectionLabel("Layers", summary: groups.isEmpty ? "none loaded" : "\(visible) of \(groups.count) shown")
+        }
+    }
+
+    private var setup: some View {
+        DisclosureGroup(isExpanded: $showingSettings) {
+            imports
+            if model.groundPoints.count >= 2 {
+                // Field test away from the surveyed site: move the whole site so the first ground point is here.
+                Button("Place site here (stand on \(model.groundPoints[0].id), aim at \(model.groundPoints[1].id))") {
+                    model.placeSiteHere()
+                }
+                .buttonStyle(.bordered)
+                .disabled(model.replayLoaded || model.busy || model.recording || model.tracking != "normal")
+            }
+        } label: {
+            sectionLabel("Data and setup", summary: "Import, restart live mode, place site")
+        }
+    }
+
+    /// Header of a collapsible section: the title plus a one-line summary that stays readable while collapsed.
+    private func sectionLabel(_ title: String, summary: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title).font(.headline)
+            Text(summary).font(.caption).foregroundStyle(.secondary)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private func gpsGuidance(_ selection: CalibrationSelection) -> String {
+        let accuracy = selection.accuracy.map { " GPS reports ±\(Int($0)) m." } ?? ""
+        switch selection.quality {
+        case .usable: return "Nearest first by GPS. Confirm the physical mark before sampling." + accuracy
+        case .missing: return "No GPS position yet, so distances are unknown."
+        case .stale: return "Last GPS position is over \(Int(CalibrationSelection.maximumFixAge)) s old, so distances may be wrong." + accuracy
+        case .inaccurate: return "GPS is too imprecise to tell which points are near." + accuracy
+        }
+    }
+
+    private func pointCards(_ entries: [CalibrationSelection.Entry], selection: CalibrationSelection, blocked: Bool) -> some View {
+        let points = Dictionary(model.groundPoints.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        return LazyVStack(alignment: .leading, spacing: 8) {
+            ForEach(entries, id: \.id) { entry in
+                if let point = points[entry.id] {
+                    ControlPointCard(point: point, detail: model.controlPointDetails[point.id],
+                        residual: model.pointResiduals[point.id], distance: entry.distance,
+                        distanceReliable: selection.quality == .usable,
+                        origin: model.pointOrigin(point),
+                        sampling: model.busy && model.selectedPoint == point.id,
+                        sampleDisabled: blocked,
+                        excludeDisabled: blocked || model.recording || model.sampledPoints.count < 3,
+                        sample: {
+                            model.selectedPoint = point.id
+                            model.calibrateGround()
+                        }, exclude: { model.excludePoint(point.id) })
+                    Divider()
+                }
+            }
         }
     }
 
@@ -164,7 +249,25 @@ struct FieldView: View {
     }
 
     private func open(_ kind: ImportKind) { importKind = kind; importing = true }
-    private func metric(_ value: Double) -> String { value.isFinite ? String(format: "%.2f", value) : "—" }
+}
+
+/// Observes `FieldTelemetry`, the only part of the panel that changes with every AR frame.
+private struct FieldTelemetryView: View {
+    @ObservedObject var model: FieldModel
+    @ObservedObject var telemetry: FieldTelemetry
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Label(model.quality, systemImage: telemetry.uncertainty < 1 ? "scope" : "exclamationmark.triangle")
+                .foregroundStyle(telemetry.uncertainty < 1 ? Color.green : Color.orange)
+            Text("Position σ \(metric(telemetry.sigmaPosition)) m, heading σ \(metric(telemetry.sigmaDegrees))°")
+                .font(.caption).monospacedDigit()
+            Text("2σ margin at the layer extent: \(metric(telemetry.uncertainty)) m")
+                .font(.caption).monospacedDigit()
+        }
+    }
+
+    private func metric(_ value: Double) -> String { value.isFinite ? String(format: "%.1f", value) : "—" }
 }
 
 /// Observes only location preparation, keeping the one-second countdown outside the scrollable controls.

@@ -1,0 +1,13 @@
+{
+  "description": "SYNTHETIC / NOT MEASURED AT NTK: software test data for AR on the paved forecourt at NTK entrance NTK 1 (park side, Technicka pedestrian zone, Prague 6 - Dejvice). No radioactive sources exist there. Grid centre = park candidate centre of scripts/compare_ntk_sites.py; full scale, no relocation.",
+  "seed": 20261205,
+  "origin": {"e": 456366.335, "n": 5550301.806},
+  "size_m": 36,
+  "step_m": 1,
+  "sources": [
+    {"nuclide": "Cs-137", "x_m": 9, "y_m": 24, "strength": 0.25},
+    {"nuclide": "Co-60", "x_m": 27, "y_m": 21, "strength": 0.25},
+    {"nuclide": "Ir-192", "x_m": 20, "y_m": 8, "strength": 0.5},
+    {"nuclide": "Co-57", "x_m": 6, "y_m": 9, "strength": 1.0}
+  ]
+}
