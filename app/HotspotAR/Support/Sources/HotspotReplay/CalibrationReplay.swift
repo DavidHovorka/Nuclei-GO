@@ -3,7 +3,7 @@ import HotspotCore
 import HotspotSupport
 
 public struct ReplayOptions: Sendable {
-    /// Ground points whose taps are withheld from the filter and only used to measure the error at that point.
+    /// Points whose ground taps and bearings are withheld from the filter. Ground taps measure independent error.
     public var checkPointIDs: Set<String>
     /// Minimum time between two time-series rows produced by AR poses; other events always produce a row.
     public var sampleInterval: Double
@@ -150,6 +150,11 @@ private struct Replayer {
         if time.isFinite {
             firstTime = min(firstTime ?? time, time)
             lastTime = max(lastTime ?? time, time)
+        }
+        // A check point must remain independent even when it was sighted before its ground check tap.
+        if case let .bearing(_, id, _) = record, options.checkPointIDs.contains(id) {
+            ignored += 1
+            return
         }
         if case let .sensor(.controlTap(_, id, x, _, z, range)) = record {
             let tap = ARPlanar(arX: x, arZ: z)
