@@ -183,6 +183,8 @@ final class FieldModel: ObservableObject {
 
     func activate() {
         isActive = true
+        renderer?.resume()
+        nearby.resume()
         guard !replayLoaded else { return }
         camera.start(reset: needsReset)
         needsReset = false
@@ -191,6 +193,8 @@ final class FieldModel: ObservableObject {
 
     func deactivate() {
         isActive = false
+        renderer?.suspend()
+        nearby.suspend()
         replayTask?.cancel()
         replaying = false
         calibrationTask?.cancel()
