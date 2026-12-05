@@ -176,6 +176,9 @@ public struct GeoAlignFilter: Sendable {
     public mutating func updateCompass(trueHeadingDeg: Double, accuracyDeg: Double, deviceYawAR: Double) -> Bool {
         guard [trueHeadingDeg, accuracyDeg, deviceYawAR].allSatisfy(\.isFinite),
               (0...360).contains(trueHeadingDeg), (0...Self.maximumCompassAccuracyDegrees).contains(accuracyDeg) else { return false }
+        // Once two or more known ground points fix the rotation, the compass is ignored: its indoor and
+        // near-metal errors are systematic rather than random and would slowly rotate the calibrated map.
+        if hasYaw, controlPairs.count >= 2 { return false }
         let thetaMeasurement = wrapped((config.gridConvergenceDeg - trueHeadingDeg) * .pi / 180 - deviceYawAR)
         let variance = pow(max(1, accuracyDeg) * .pi / 180, 2)
         if !hasYaw {
