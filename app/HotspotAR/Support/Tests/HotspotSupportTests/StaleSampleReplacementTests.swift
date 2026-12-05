@@ -104,9 +104,11 @@ private func errorAtUser(_ alignment: Alignment) -> Double {
     #expect(session.oldestSampleWalkedMetres == 0)
 
     // Undo of a replaced point forgets its replacement info too.
+    // A single remaining sample cannot be refitted, so the last fit stays frozen (issue #72).
     try session.removeControlPoint("B")
     #expect(session.lastReplacement == nil)
-    #expect(!session.filter.isControlPointCalibrated)
+    #expect(session.filter.isControlPointCalibrated)
+    #expect(session.isAlignmentFrozen)
 
     session.apply(.reset(t: 101))
     #expect(session.walkedDistance == 0)
