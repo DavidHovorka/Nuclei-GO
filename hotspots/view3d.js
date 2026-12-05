@@ -50,12 +50,6 @@ function decodeF32(b64) {
   return out;
 }
 
-function decodeU8(b64) {
-  const bin = atob(b64), out = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
-  return out;
-}
-
 function gaussian(src, nr, nc, sigma) {
   if (!(sigma > 0.25)) return Float32Array.from(src);
   const r = Math.ceil(sigma * 3), k = [];
@@ -255,37 +249,44 @@ async function main() {
   const overlayMat = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.6, depthWrite: false, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
   const overlay = new THREE.Mesh(terrainGeo, overlayMat);
   overlay.renderOrder = 2; diorama.add(overlay);
-  // 3D tree canopy & surface structures raised above bare earth (from DSM - DEM)
-  let canopyMesh = null, canopyMat = null;
-  if (scene.canopy?.data && Array.isArray(scene.canopy.shape) && scene.canopy.max_m > 0) {
-    const [CR, CC] = scene.canopy.shape;
-    const rawC = decodeU8(scene.canopy.data), maxC = scene.canopy.max_m;
-    const cAt = (r, c) => (rawC[r * CC + c] / 255) * maxC;
-    const cPos = [], cUv = [], cIdx = [];
-    for (let r = 0; r < CR; r++) for (let c = 0; c < CC; c++) {
-      const x = (c / (CC - 1) - 0.5) * W, z = (0.5 - r / (CR - 1)) * D;
-      const ch = cAt(r, c);
-      cPos.push(x, terrainY(x, z) + (ch > 0.05 ? ch : -0.06), z);
-      cUv.push(c / (CC - 1), r / (CR - 1));
-    }
-    for (let r = 0; r < CR - 1; r++) for (let c = 0; c < CC - 1; c++) {
-      const k = r * CC + c;
-      const h00 = cAt(r, c), h10 = cAt(r, c + 1), h01 = cAt(r + 1, c), h11 = cAt(r + 1, c + 1);
-      if (h00 > 0.35 || h10 > 0.35 || h01 > 0.35) cIdx.push(k, k + 1, k + CC);
-      if (h10 > 0.35 || h11 > 0.35 || h01 > 0.35) cIdx.push(k + 1, k + CC + 1, k + CC);
-    }
-    if (cIdx.length) {
-      const cGeo = new THREE.BufferGeometry();
-      cGeo.setAttribute("position", new THREE.Float32BufferAttribute(cPos, 3));
-      cGeo.setAttribute("uv", new THREE.Float32BufferAttribute(cUv, 2));
-      cGeo.setIndex(cIdx); cGeo.computeVertexNormals();
-      attachToTerrain(cGeo);
-      canopyMat = new THREE.MeshStandardMaterial({ map: orthoTex, color: orthoTex ? 0xf3f6f2 : 0x52614f, roughness: 0.96, metalness: 0, envMapIntensity: 0.25 });
-      canopyMesh = new THREE.Mesh(cGeo, canopyMat);
-      canopyMesh.name = "canopy";
-      canopyMesh.castShadow = !LITE; canopyMesh.receiveShadow = true;
-      diorama.add(canopyMesh);
-    }
+  // Realistic 3D branching trees placed at detected DSM positions with sampled orthophoto foliage colours.
+  const treeDefs = Array.isArray(scene.trees) ? scene.trees : [];
+  let treeGroup = null, updateTrees = () => {};
+  if (treeDefs.length) {
+    const trunkGeo = buildTreeTrunkGeometry();
+    const crownGeo = buildTreeCrownGeometry();
+    const foliageTex = makeFoliageTexture();
+    const trunkMat = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.94, metalness: 0, envMapIntensity: 0.2 });
+    const crownMat = new THREE.MeshStandardMaterial({ color: 0xffffff, map: foliageTex, bumpMap: foliageTex, bumpScale: 0.35, vertexColors: true, roughness: 0.92, metalness: 0, envMapIntensity: 0.22 });
+    const trunks = new THREE.InstancedMesh(trunkGeo, trunkMat, treeDefs.length);
+    const crowns = new THREE.InstancedMesh(crownGeo, crownMat, treeDefs.length);
+    trunks.castShadow = !LITE; trunks.receiveShadow = true;
+    crowns.castShadow = !LITE; crowns.receiveShadow = true;
+    const colTmp = new THREE.Color();
+    treeDefs.forEach((t, i) => {
+      const rgb = Array.isArray(t[4]) && t[4].length >= 3 ? t[4] : [92, 114, 78];
+      colTmp.setRGB(rgb[0] / 255, rgb[1] / 255, rgb[2] / 255, THREE.SRGBColorSpace);
+      crowns.setColorAt(i, colTmp);
+    });
+    if (crowns.instanceColor) crowns.instanceColor.needsUpdate = true;
+    treeGroup = new THREE.Group(); treeGroup.name = "trees";
+    treeGroup.add(trunks, crowns);
+    diorama.add(treeGroup);
+    const dummy = new THREE.Object3D();
+    updateTrees = () => {
+      treeDefs.forEach(([x, z, h, r], i) => {
+        const cr = Math.max(r, h * 0.34);
+        dummy.position.set(x, terrainY(x, z), z);
+        dummy.rotation.set(Math.sin(i * 4.7) * 0.035, (i * 2.399963) % (Math.PI * 2), Math.cos(i * 6.3) * 0.035);
+        dummy.scale.set(cr, h, cr);
+        dummy.updateMatrix();
+        trunks.setMatrixAt(i, dummy.matrix);
+        crowns.setMatrixAt(i, dummy.matrix);
+      });
+      trunks.instanceMatrix.needsUpdate = true;
+      crowns.instanceMatrix.needsUpdate = true;
+    };
+    updateTrees();
   }
   await Promise.all(quantities.map(async q => { q.tex = q.layer.image ? await loadTex(q.layer.image) : null; }));
   // Dose bins below the lowest isoline are context, not findings: they stay on the ground map, but faint.
@@ -626,7 +627,7 @@ async function main() {
   }
 
   // ---------------------------------------------------------------- UI
-  const ui = { mode: null, q: doseQ, ortho: true, trees: !!canopyMesh, glass: false, iso: true, drape: true, peaks: true, points: false, spin: false };
+  const ui = { mode: null, q: doseQ, ortho: true, trees: !!treeGroup, glass: false, iso: true, drape: true, peaks: true, points: false, spin: false };
   let userHold = false, idleTimer = 0;
   function userActed() {
     userHold = true; controls.autoRotate = false; clearTimeout(idleTimer);
@@ -685,7 +686,7 @@ async function main() {
       if (hasPeaks) b.setAttribute("aria-expanded", String(open));
     }
   }
-  const toggleDefs = [["glass", "Radiation height"], ["iso", "Isolines"], ["drape", "Ground map"], ["peaks", "Peaks"], ["points", "Points"], ...(canopyMesh ? [["trees", "Trees"]] : []), ["ortho", "Orthophoto"], ["spin", "Turntable"]];
+  const toggleDefs = [["glass", "Radiation height"], ["iso", "Isolines"], ["drape", "Ground map"], ["peaks", "Peaks"], ["points", "Points"], ...(treeGroup ? [["trees", "Trees"]] : []), ["ortho", "Orthophoto"], ["spin", "Turntable"]];
   for (const [k, label] of toggleDefs) {
     const b = document.createElement("button"); b.className = "tg"; b.textContent = label; b.dataset.k = k;
     b.onclick = () => { ui[k] = !ui[k]; if (k === "spin") userHold = false; renderPanels(); };
@@ -737,6 +738,7 @@ async function main() {
       geometry.computeVertexNormals(); geometry.computeBoundingSphere();
     }
     for (const o of isoLabels) o.position.y = terrainY(o.position.x, o.position.z) + 0.8;
+    updateTrees();
     domeKey = "";
     buildAxis(ui.q); buildPeaks(ui.q); buildND(ui.q);
     renderPanels();
@@ -778,8 +780,7 @@ async function main() {
     $("terrain-note").textContent = terrainMsg;
     $("terrain-note").classList.toggle("hidden", !terrainMsg);
     terrainMat.map = ui.ortho ? orthoTex : null; terrainMat.color.set(ui.ortho && orthoTex ? 0xffffff : 0x6c7564); terrainMat.needsUpdate = true;
-    if (canopyMat) { canopyMat.map = ui.ortho ? orthoTex : null; canopyMat.color.set(ui.ortho && orthoTex ? 0xf3f6f2 : 0x52614f); canopyMat.needsUpdate = true; }
-    if (canopyMesh) canopyMesh.visible = !!ui.trees;
+    if (treeGroup) treeGroup.visible = !!ui.trees;
     const enc = q.show3d
       ? ""
       : `No 3D surface: ${q.present ? "values stay below the lowest map level." : "the nuclide was not detected."}`;
@@ -946,7 +947,7 @@ async function main() {
     }
     if (peakGroup.visible !== !!v.peaks) setVis(peakGroup, !!v.peaks);
     setVis(ndGroup, !!v.nd);
-    if (canopyMesh) canopyMesh.visible = ui.mode === "story" ? true : !!ui.trees;
+    if (treeGroup) treeGroup.visible = ui.mode === "story" ? true : !!ui.trees;
     points.visible = v.pointsAlpha > 0.003;
     pointMat.uniforms.uAlpha.value = v.pointsAlpha;
     pointMat.uniforms.uSweep.value = v.sweep == null ? 1e9 : lerp(sx0 - span * 0.05, sx1 + span * 0.08, v.sweep);
@@ -1090,6 +1091,125 @@ async function main() {
       renderAt(t) { story.playing = false; story.t = clamp(t, 0, STORY_LEN - 1e-3); if (ui.mode !== "story") setMode("story", { paused: true }); renderStory(story.t); declutter(); renderer.render(world, camera); labelRenderer.render(world, camera); declutter(); labelRenderer.render(world, camera); } },
   };
 
+}
+
+// ---------------------------------------------------------------- procedural 3D tree geometry
+function mergeNonIndexed(parts, withUv = false) {
+  let total = 0;
+  for (const g of parts) total += g.getAttribute("position").count;
+  const pos = new Float32Array(total * 3), norm = new Float32Array(total * 3), col = new Float32Array(total * 3);
+  const uv = withUv ? new Float32Array(total * 2) : null;
+  let off = 0, uvOff = 0;
+  for (const g of parts) {
+    const p = g.getAttribute("position"), n = g.getAttribute("normal"), c = g.getAttribute("color");
+    pos.set(p.array, off); norm.set(n.array, off); col.set(c.array, off);
+    if (uv) { uv.set(g.getAttribute("uv").array, uvOff); uvOff += p.count * 2; }
+    off += p.count * 3;
+    g.dispose();
+  }
+  const out = new THREE.BufferGeometry();
+  out.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+  out.setAttribute("normal", new THREE.BufferAttribute(norm, 3));
+  out.setAttribute("color", new THREE.BufferAttribute(col, 3));
+  if (uv) out.setAttribute("uv", new THREE.BufferAttribute(uv, 2));
+  return out;
+}
+
+function makeFoliageTexture() {
+  const [c, g] = canvas(256, 256);
+  g.fillStyle = "#c8cfc4"; g.fillRect(0, 0, 256, 256);
+  let seed = 42; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  for (let i = 0; i < 1800; i++) {
+    const x = rnd() * 256, y = rnd() * 256, rx = 3 + rnd() * 6, ry = 2 + rnd() * 4, ang = rnd() * Math.PI;
+    const tone = Math.round(145 + rnd() * 105);
+    g.fillStyle = `rgba(${tone - 8},${tone + 4},${tone - 14},0.55)`;
+    for (const ox of [-256, 0, 256]) for (const oy of [-256, 0, 256]) {
+      if (x + ox < -12 || x + ox > 268 || y + oy < -12 || y + oy > 268) continue;
+      g.beginPath(); g.ellipse(x + ox, y + oy, rx, ry, ang, 0, Math.PI * 2); g.fill();
+    }
+  }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(2, 2);
+  return t;
+}
+
+function buildTreeTrunkGeometry() {
+  const parts = [];
+  const addLimb = (rTop, rBot, len, tx, ty, tz, rx, ry, rz, shade) => {
+    const raw = new THREE.CylinderGeometry(rTop, rBot, len, 8, 1, false);
+    raw.translate(0, len / 2, 0);
+    raw.rotateX(rx); raw.rotateZ(rz); raw.rotateY(ry);
+    raw.translate(tx, ty, tz);
+    raw.computeVertexNormals();
+    const g = raw.toNonIndexed(); raw.dispose();
+    const p = g.getAttribute("position"), cols = new Float32Array(p.count * 3);
+    for (let i = 0; i < p.count; i++) {
+      const k = shade * (0.76 + 0.34 * clamp01(p.getY(i) / 0.65));
+      cols[3 * i] = 0.28 * k; cols[3 * i + 1] = 0.21 * k; cols[3 * i + 2] = 0.16 * k;
+    }
+    g.setAttribute("color", new THREE.BufferAttribute(cols, 3));
+    parts.push(g);
+  };
+  // Main trunk with slight root flare
+  addLimb(0.058, 0.095, 0.14, 0, -0.02, 0, 0, 0, 0, 0.85);
+  addLimb(0.028, 0.058, 0.44, 0, 0.11, 0, 0.025, 0, -0.02, 1.0);
+  // Four primary limbs fanning into the crown
+  addLimb(0.013, 0.028, 0.36, 0, 0.34, 0, 0.68, 0.3, 0, 0.95);
+  addLimb(0.013, 0.026, 0.34, 0, 0.38, 0, 0.64, 1.9, 0, 0.95);
+  addLimb(0.012, 0.025, 0.32, 0, 0.41, 0, 0.70, 3.55, 0, 0.92);
+  addLimb(0.011, 0.024, 0.30, 0, 0.44, 0, 0.60, 5.1, 0, 0.92);
+  return mergeNonIndexed(parts);
+}
+
+function buildTreeCrownGeometry() {
+  // 15 overlapping smooth-shaded organic foliage clusters forming a natural broad deciduous canopy.
+  const lobes = [
+    [ 0.56, 0.53,  0.14, 0.46, 0.22, 0.44],
+    [-0.54, 0.55,  0.22, 0.46, 0.21, 0.42],
+    [ 0.10, 0.52, -0.54, 0.44, 0.22, 0.44],
+    [-0.24, 0.56, -0.48, 0.42, 0.21, 0.42],
+    [ 0.36, 0.57, -0.36, 0.41, 0.20, 0.40],
+    [-0.14, 0.51,  0.52, 0.44, 0.21, 0.42],
+    [ 0.36, 0.71,  0.30, 0.43, 0.22, 0.41],
+    [-0.38, 0.73,  0.04, 0.44, 0.23, 0.42],
+    [ 0.28, 0.74, -0.28, 0.40, 0.21, 0.39],
+    [-0.18, 0.70, -0.34, 0.40, 0.21, 0.39],
+    [ 0.02, 0.67,  0.02, 0.48, 0.24, 0.48],
+    [ 0.16, 0.85,  0.12, 0.36, 0.18, 0.35],
+    [-0.20, 0.83,  0.16, 0.35, 0.17, 0.34],
+    [ 0.04, 0.87, -0.18, 0.34, 0.17, 0.33],
+    [-0.04, 0.92,  0.02, 0.28, 0.14, 0.28],
+  ];
+  const parts = [];
+  lobes.forEach(([cx, cy, cz, rx, ry, rz], li) => {
+    const raw = new THREE.SphereGeometry(1, 12, 9);
+    const p0 = raw.getAttribute("position");
+    for (let i = 0; i < p0.count; i++) {
+      const ux = p0.getX(i), uy = p0.getY(i), uz = p0.getZ(i);
+      const n1 = Math.sin(ux * 3.7 + li * 1.7) * Math.cos(uy * 4.1 + li) * Math.sin(uz * 3.5 - li * 0.9);
+      const n2 = Math.cos((ux + uz) * 6.5 + li * 2.3) * Math.sin((uy - ux) * 6.1);
+      const bump = 1.0 + 0.12 * n1 + 0.06 * n2;
+      p0.setXYZ(i, cx + ux * rx * bump, cy + uy * ry * bump, cz + uz * rz * bump);
+    }
+    // Compute smooth normals on the indexed sphere BEFORE converting to non-indexed.
+    raw.computeVertexNormals();
+    const g = raw.toNonIndexed(); raw.dispose();
+    const p = g.getAttribute("position"), n = g.getAttribute("normal");
+    const cols = new Float32Array(p.count * 3);
+    for (let i = 0; i < p.count; i++) {
+      const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
+      const ny = n.getY(i);
+      const radial = Math.hypot(x, (y - 0.67) * 1.5, z);
+      const ao = clamp(0.46 + 0.46 * clamp01(radial / 0.92) + 0.26 * Math.max(ny, -0.45), 0.40, 1.18);
+      const sun = Math.max(0, ny) * 0.04;
+      cols[3 * i] = ao + sun;
+      cols[3 * i + 1] = ao + sun * 0.6;
+      cols[3 * i + 2] = ao - sun * 0.5;
+    }
+    g.setAttribute("color", new THREE.BufferAttribute(cols, 3));
+    parts.push(g);
+  });
+  return mergeNonIndexed(parts, true);
 }
 
 // ---------------------------------------------------------------- procedural textures

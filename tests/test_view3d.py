@@ -476,7 +476,7 @@ def test_inline_library_is_offline_and_cdn_mode_is_pinned(config, monkeypatch):
     assert json.loads((config.output_dir / "view3d/scene.json").read_text())["library"]["mode"] == "cdn"
 
 
-def test_dsm_canopy_is_encoded_and_failure_is_nonfatal(config, monkeypatch):
+def test_dsm_trees_are_detected_and_failure_is_nonfatal(config, monkeypatch):
     options = replace(config.view3d, dem_url="https://example.test/dem", dsm_url="https://example.test/dsm")
     config = replace(config, view3d=options)
 
@@ -502,12 +502,10 @@ def test_dsm_canopy_is_encoded_and_failure_is_nonfatal(config, monkeypatch):
     monkeypatch.setattr("hotspots.view3d.download", response)
     grid = load_survey(config.input)
     build_viewer(config, grid, grid.dose_usv_h, [], lambda _: None)
-    canopy_data = scene_data(config)["canopy"]
-    assert canopy_data["encoding"] == "u8-b64"
-    assert canopy_data["max_m"] > 8.0
-    raw = np.frombuffer(base64.b64decode(canopy_data["data"]), dtype=np.uint8)
-    assert raw.size == canopy_data["shape"][0] * canopy_data["shape"][1]
-    assert raw.max() == 255 and raw.min() == 0
+    trees = scene_data(config)["trees"]
+    assert len(trees) >= 1
+    x, z, h, r, rgb = trees[0]
+    assert h > 8.0 and r >= 1.9 and len(rgb) == 3
 
     def fail_dsm(url, params, timeout):
         if "dsm" in url:
@@ -517,7 +515,7 @@ def test_dsm_canopy_is_encoded_and_failure_is_nonfatal(config, monkeypatch):
     messages = []
     monkeypatch.setattr("hotspots.view3d.download", fail_dsm)
     build_viewer(config, grid, grid.dose_usv_h, [], messages.append)
-    assert scene_data(config)["canopy"] is None
+    assert scene_data(config)["trees"] == []
     assert any("DSM unavailable" in message for message in messages)
 
 
