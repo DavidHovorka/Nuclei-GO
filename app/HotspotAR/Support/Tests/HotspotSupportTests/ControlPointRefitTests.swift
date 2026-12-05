@@ -1,0 +1,63 @@
+import XCTest
+import HotspotCore
+@testable import HotspotSupport
+
+final class ControlPointRefitTests: XCTestCase {
+    private func sampledSession() -> FieldAlignmentSession {
+        let origin = UTM33(easting: 500000, northing: 5500000)
+        let points = [("A", 0.0, 0.0), ("B", 10.0, 0.0), ("C", 0.0, 10.0)].map { id, east, north in
+            ControlPoint(id: id, utm: UTM33(easting: origin.easting + east, northing: origin.northing + north),
+                         sigma: 0.1, kind: .ground)
+        }
+        var session = FieldAlignmentSession(site: SitePackage(origin: origin, controlPoints: points))
+        session.apply(.sensor(.arPose(t: 1, x: 0, y: 1.5, z: 0, yaw: 0, tracking: "normal")))
+        session.apply(.sensor(.controlTap(t: 1, pointId: "A", x: 0, y: 0, z: 0)))
+        session.apply(.sensor(.controlTap(t: 1, pointId: "B", x: 10, y: 0, z: 0)))
+        return session
+    }
+
+    func testThirdPointRefreshesEarlierResidualsAndFlagsBeyondThreeSigma() throws {
+        var session = sampledSession()
+        XCTAssertFalse(session.controlPointResiduals.values.contains { $0.suspicious })
+        let previous = try XCTUnwrap(session.controlPointResiduals["A"]).metres
+        session.apply(.sensor(.controlTap(t: 1, pointId: "C", x: 0, y: 0, z: -14)))
+        XCTAssertGreaterThan(try XCTUnwrap(session.controlPointResiduals["A"]).metres, previous + 0.3)
+        XCTAssertTrue(try XCTUnwrap(session.controlPointResiduals["C"]).suspicious)
+        for result in session.controlPointResiduals.values {
+            XCTAssertEqual(result.suspicious, result.metres > 0.3)
+        }
+    }
+
+    func testExcludeRefitsWithoutRejectedPointAndResamplingIncludesItAgain() throws {
+        var session = sampledSession()
+        session.apply(.sensor(.controlTap(t: 1, pointId: "C", x: 0, y: 0, z: -14)))
+        try session.excludeControlPoint("C")
+        XCTAssertEqual(session.sampledPointCount, 2)
+        XCTAssertEqual(session.excludedPointIDs, ["C"])
+        XCTAssertEqual(session.filter.alignment.theta, 0, accuracy: 1e-10)
+        XCTAssertEqual(session.filter.alignment.t.e, 0, accuracy: 1e-10)
+        XCTAssertEqual(session.filter.alignment.t.n, 0, accuracy: 1e-10)
+        XCTAssertEqual(try XCTUnwrap(session.controlPointResiduals["A"]).metres, 0, accuracy: 1e-10)
+        XCTAssertTrue(try XCTUnwrap(session.controlPointResiduals["C"]).excluded)
+        XCTAssertFalse(try XCTUnwrap(session.controlPointResiduals["C"]).suspicious)
+        XCTAssertThrowsError(try session.excludeControlPoint("A"))
+        XCTAssertEqual(session.excludedPointIDs, ["C"])
+        session.apply(.sensor(.controlTap(t: 1, pointId: "C", x: 0, y: 0, z: -10)))
+        XCTAssertEqual(session.sampledPointCount, 3)
+        XCTAssertTrue(session.excludedPointIDs.isEmpty)
+        XCTAssertFalse(session.controlPointResiduals.values.contains { $0.suspicious })
+        session.apply(.reset(t: 2))
+        XCTAssertTrue(session.controlPointResiduals.isEmpty)
+        XCTAssertTrue(session.excludedPointIDs.isEmpty)
+    }
+
+    func testUnknownOrUntrackedExclusionCannotChangeFit() {
+        var session = sampledSession()
+        let before = session.filter.alignment
+        XCTAssertThrowsError(try session.excludeControlPoint("unknown"))
+        session.invalidatePose()
+        XCTAssertThrowsError(try session.excludeControlPoint("A"))
+        XCTAssertEqual(session.filter.alignment.t, before.t)
+        XCTAssertEqual(session.filter.alignment.theta, before.theta)
+    }
+}
