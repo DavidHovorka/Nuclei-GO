@@ -371,7 +371,8 @@ final class FieldModel: ObservableObject {
         let allPoints = transformed.flatMap { $0.polygons.flatMap { $0.flatMap { $0 } } }
         guard allPoints.allSatisfy({ hypot($0.e, $0.n) < 10000 }) else { throw RecordingError.invalidContext }
         let combinedGeoJSON = append ? try LayerImport.merged(rawGeoJSON, geoJSON) : geoJSON
-        let previousVisibility = layers.indices.filter { !layerVisible($0) }
+        let previousVisible = Set(layers.indices.filter { layerVisible($0) })
+        let previousCount = layers.count
         self.site = site
         pointNames = ControlPointNames(points: site.controlPoints)
         for point in site.controlPoints {
@@ -387,7 +388,12 @@ final class FieldModel: ObservableObject {
         resetFilter()
         selectedPoint = site.controlPoints.first?.id ?? ""
         renderer?.load(transformed)
-        if append { for index in previousVisibility { renderer?.toggle(index) } }
+        if append, let renderer {
+            // Earlier layers keep their visibility; added layers start in the default state (nuclides off).
+            let added = Set(NuclideLayers.defaultVisible(transformed).filter { $0 >= previousCount })
+            renderer.visibleLayers = previousVisible.union(added)
+        }
+        logNuclideLayers(transformed)
         let markerFrame = SiteFrame(origin: site.relocation?.apply(site.origin) ?? site.origin)
         renderer?.loadMarkers(markerPoints(for: site, frame: markerFrame, relocation: site.relocation))
     }
@@ -1101,6 +1107,32 @@ final class FieldModel: ObservableObject {
     /// Card details (source, description sheet) for a point added from a nearby registry; kept in memory only.
     func rememberDetail(_ detail: ControlPointDetail, for identifier: String) {
         controlPointDetails[identifier] = detail
+    }
+
+    /// Which nuclide layers were loaded and drawn, without coordinates.
+    private func logNuclideLayers(_ layers: [DoseLayer]) {
+        let legend: [NuclideLayers.LegendEntry] = NuclideLayers.legend(layers)
+        guard !legend.isEmpty else { return }
+        for entry in legend {
+            let members: [DoseLayer] = entry.layerIndices.map { layers[$0] }
+            let rasters: Int = members.filter { $0.raster != nil }.count
+            let recolored: Int = members.filter { NuclideLayers.rasterRecolor($0) != nil }.count
+            let polygons: Int = members.filter { $0.raster == nil }.reduce(0) { $0 + $1.polygons.count }
+            FieldDiagnostics.log.record("nuclide_layer", [
+                "nuclide": entry.nuclide, "found": String(entry.found), "contour_polygons": String(polygons),
+                "levels": String(entry.levels.count), "rasters": String(rasters), "rasters_recolored": String(recolored),
+                "visible": String(entry.layerIndices.contains { layerVisible($0) })])
+        }
+        let labels: Int = NuclideLayers.labels(layers).count
+        FieldDiagnostics.log.record("nuclide_layers", ["nuclides": String(legend.count), "labels": String(labels)])
+    }
+
+    /// Switches all layers of one nuclide (raster and contours) together and logs it.
+    func setNuclideVisible(_ entry: NuclideLayers.LegendEntry, _ visible: Bool) {
+        guard let renderer else { return }
+        for index in entry.layerIndices where renderer.visibleLayers.contains(index) != visible { renderer.toggle(index) }
+        objectWillChange.send()
+        FieldDiagnostics.log.record("nuclide_layer_visibility", ["nuclide": entry.nuclide, "visible": String(visible)])
     }
 
     func layerVisible(_ index: Int) -> Bool { renderer?.visibleLayers.contains(index) ?? false }
