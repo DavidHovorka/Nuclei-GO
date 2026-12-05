@@ -12,6 +12,7 @@ on:
   workflow_dispatch:
 
 permissions:
+  actions: read
   contents: read
   issues: write
 
@@ -27,14 +28,14 @@ jobs:
     if: >-
       github.event_name == 'workflow_dispatch' ||
       (github.event.workflow_run.conclusion == 'success' &&
-       github.event.workflow_run.event == 'push')
+       github.event.workflow_run.event == 'push' &&
+       github.event.workflow_run.head_branch == 'main')
     steps:
       - name: Open build request
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
           FORCE: ${{ github.event_name == 'workflow_dispatch' }}
           ASSIGNEE: ${{ vars.IPAD_BUILD_ASSIGNEE }}
         run: |
@@ -42,35 +43,65 @@ jobs:
           gh label create ipad-build --color 1d76db --description "Commit waiting for installation on the iPad" --force
           gh label create ipad-build-failed --color d93f0b --description "iPad installation failed; remove to retry" --force
 
+          # Concurrency can replace a pending run and CI can finish out of order.
+          # Always choose the newest successful main push, rather than the trigger SHA.
+          if [ "$FORCE" = true ]; then
+            SHA=$(gh api "repos/$GH_REPO/commits/main" --jq '.sha')
+          else
+            SHA=$(gh api "repos/$GH_REPO/actions/workflows/ipad-checks.yml/runs?branch=main&event=push&status=success&per_page=1" --jq '.workflow_runs[0].head_sha // empty')
+          fi
+          [[ "$SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "No eligible main commit"; exit 1; }
+
+          supersede() {
+            local numbers n
+            numbers=$(gh api --paginate "repos/$GH_REPO/issues?labels=ipad-build&state=open&per_page=100" --jq '.[] | select(has("pull_request") | not) | .number')
+            for n in $numbers; do
+              if [ "$n" -lt "$new" ]; then
+                gh issue close "$n" --reason "not planned" --comment "Superseded by build #$new."
+              fi
+            done
+          }
+
           # The newest request, open or closed, marks the last queued commit.
-          last=$(gh issue list --label ipad-build --state all --limit 1 --json body \
-            --jq '.[0].body // "" | capture("ipad-build sha=(?<s>[0-9a-f]{40})").s // ""')
+          latest=$(gh issue list --label ipad-build --state all --limit 1 --json number,body)
+          last=$(jq -r '.[0].body // "" | capture("^<!-- ipad-build sha=(?<s>[0-9a-f]{40}) -->").s // ""' <<<"$latest")
           if [ "$last" = "$SHA" ]; then
+            new=$(jq -r '.[0].number' <<<"$latest")
+            supersede
             echo "Commit $SHA is already queued"
             exit 0
           fi
 
-          if [ "$FORCE" != true ] && [ -n "$last" ]; then
-            if files=$(gh api "repos/$GH_REPO/compare/$last...$SHA" --jq '.files[].filename'); then
-              if ! grep -q '^app/' <<<"$files"; then
-                echo "No app/ changes since $last; nothing to install"
+          baseline=$last
+          if [ -z "$baseline" ] && [ "$FORCE" != true ]; then
+            baseline=$(gh api "repos/$GH_REPO/commits/$SHA" --jq '.parents[0].sha // empty')
+          fi
+          if [ -n "$baseline" ]; then
+            if comparison=$(gh api "repos/$GH_REPO/compare/$baseline...$SHA" --jq '[.status, (.files | length | tostring), (any(.files[]; (.filename | startswith("app/")) or ((.previous_filename // "") | startswith("app/"))) | tostring)] | join(" ")'); then
+              read -r relation count app_changed <<<"$comparison"
+              if [ -n "$last" ] && [ "$relation" = behind ]; then
+                echo "A newer commit is already queued"
+                exit 0
+              fi
+              # The compare API returns at most 300 files. A full page cannot
+              # prove there were no app changes, including renames out of app/.
+              if [ "$FORCE" != true ] && [ "$relation" != diverged ] && [ "$count" -lt 300 ] && [ "$app_changed" = false ]; then
+                echo "No app/ changes; nothing to install"
                 exit 0
               fi
             else
-              echo "Compare with $last failed; queueing anyway"
+              echo "Comparison failed; queueing conservatively"
             fi
           fi
 
           short=${SHA:0:7}
-          subject=$(gh api "repos/$GH_REPO/commits/$SHA" --jq '.commit.message | split("\n")[0]')
           body=$(cat <<EOF
           <!-- ipad-build sha=$SHA -->
-          Na \`main\` jsou změny aplikace, které prošly CI. Nainstalujte je do iPadu.
+          Install this queued main commit on the iPad.
 
           - Commit: $SHA
-          - Zpráva: $subject
 
-          Mac s iPadem: \`scripts/ipad_build_watch.sh --once\` (nebo běžící \`scripts/ipad_build_watch.sh\`). Postup: \`docs/ipad-build-queue.md\`.
+          On the Mac: \`scripts/ipad_build_watch.sh --once\`. See \`docs/ipad-build-queue.md\`.
           EOF
           )
           args=(--title "iPad build: $short" --label ipad-build --body "$body")
@@ -82,8 +113,4 @@ jobs:
 
           # Older open requests are superseded by the newest commit.
           new=${url##*/}
-          for n in $(gh issue list --label ipad-build --state open --limit 50 --json number --jq '.[].number'); do
-            if [ "$n" != "$new" ]; then
-              gh issue close "$n" --reason "not planned" --comment "Nahrazeno novějším buildem #$new."
-            fi
-          done
+          supersede
