@@ -12,14 +12,22 @@ souboru [LICENSE](../LICENSE).
 
 Data třetích stran
 ------------------
-Soubory `control_points.geojson` a `site.json` (a necommitované výřezy
-`control_points/*.png`) obsahují:
+Soubory `control_points.geojson`, `site.json` a výřezy `control_points/*.png`
+obsahují:
 - data Českého úřadu zeměměřického a katastrálního (bodová pole, katastr,
   ortofoto), © ČÚZK, licence CC BY 4.0
   (https://creativecommons.org/licenses/by/4.0/),
 - data OpenStreetMap, © přispěvatelé OpenStreetMap, licence Open Database
   License 1.0 (https://opendatacommons.org/licenses/odbl/1-0/).
 Pro tato data platí uvedené licence.
+
+Výškový model terénu a ortofoto ve 3D scéně (`view3d/scene.json` a textury,
+na které odkazuje) pocházejí z dat ČÚZK, © ČÚZK, licence CC BY 4.0.
+
+Podkladové ortofoto v souborech `rough.png` a `overview_geotiff.png` pochází
+z Ortofota ČR, © ČÚZK, licence CC BY 4.0
+(https://creativecommons.org/licenses/by/4.0/). Ortofoto je převedeno do
+souřadnicového systému měření a překryto dávkovou mapou.
 
 Uvedení původních autorů (Attribution)
 --------------------------------------
