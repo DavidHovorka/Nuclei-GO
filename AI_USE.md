@@ -10,7 +10,7 @@ Při vývoji projektu jsme používali nástroje umělé inteligence v souladu s
 
 Všechny nástroje pracovaly přímo nad repozitářem, některé úlohy řešilo souběžně více agentů.
 
-Pro návrh uživatelského rozhraní používá Claude Code skill pro frontend design (`fr-design`). Skill dává agentovi zásady pro vizuální návrh, typografii a rozvržení, aby rozhraní nepůsobilo jako šablona.
+Pro návrh uživatelského rozhraní používá Claude Code skill pro frontend design `fr-design`, který je přímo v repozitáři ([`.claude/skills/fr-design/SKILL.md`](.claude/skills/fr-design/SKILL.md), licence Apache 2.0). Skill dává agentovi zásady pro vizuální návrh, typografii a rozvržení, aby rozhraní nepůsobilo jako šablona.
 
 ## K čemu jsme AI používali
 
