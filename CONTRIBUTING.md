@@ -32,6 +32,8 @@ Skript sestaví zadaný commit v čisté kopii, nainstaluje ho, zapíše `Docume
 
 Automaticky: změny `app/` na `main` se po úspěšném CI zařadí jako issue `ipad-build` a Mac s iPadem je nainstaluje přes `scripts/ipad_build_watch.sh`, viz [docs/ipad-build-queue.md](docs/ipad-build-queue.md).
 
+Úkoly pro další AI agenty zadává koordinátor jako issues se štítkem `agent-task`, odděleně od instalací do iPadu, viz [docs/agent-task-queue.md](docs/agent-task-queue.md).
+
 ## Stažení diagnostiky po testu na iPadu
 
 Na Macu se spárovaným iPadem a Xcode spusť z kořene repozitáře:
