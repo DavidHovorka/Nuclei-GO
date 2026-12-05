@@ -44,6 +44,7 @@ overview:
 view3d:
   dem_path: null
   dem_url: https://ags.cuzk.gov.cz/arcgis2/rest/services/dmr5g/ImageServer
+  dsm_url: https://ags.cuzk.gov.cz/arcgis2/rest/services/dmp/ImageServer
   orthophoto_url: https://ags.cuzk.gov.cz/arcgis1/services/ORTOFOTO/MapServer/WMSServer
   geocode_url: https://nominatim.openstreetmap.org/reverse
   orthophoto_layer: "0"

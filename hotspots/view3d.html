@@ -42,6 +42,8 @@ __LIBRARY_NOTICE__
 
   /* left column */
   #ui { position: fixed; left: 20px; top: 20px; width: 290px; display: flex; flex-direction: column; gap: 10px; z-index: 5; }
+  /* right column: unified Map layers + expandable Hotspots */
+  #layers { position: fixed; right: 20px; top: 20px; width: 290px; max-height: calc(100vh - 104px); overflow-y: auto; scrollbar-width: thin; z-index: 5; }
   .title { padding: 14px 18px 12px; }
   .kicker { font-size: 11.5px; color: var(--accent); font-weight: 650; letter-spacing: 0.02em; }
   h1 { margin: 0 0 4px; font-size: 20px; font-weight: 650; letter-spacing: -0.01em; }
@@ -167,7 +169,7 @@ __LIBRARY_NOTICE__
   #storyside .s-nucl { display: grid; grid-template-columns: 10px 1fr auto; align-items: center; gap: 8px; padding: 4px 0; font-size: 12px; }
   #storyside .s-nucl .dot { width: 10px; height: 10px; border-radius: 3px; }
   #storyside .s-nucl.nd .nm { color: var(--muted); }
-  body.story #ui, body.story #legend, body.story #togglebar { display: none; }
+  body.story #ui, body.story #layers, body.story #legend, body.story #togglebar { display: none; }
   body:not(.story) #story { display: none; }
   body.hud-off #storyside, body.hud-off #badge, body.hud-off #rail, body.hud-off #modes { opacity: 0; pointer-events: none; }
   body.hud-off.no-caption #caption { opacity: 0; pointer-events: none; }
@@ -230,8 +232,8 @@ __LIBRARY_NOTICE__
     .stat { margin-top: 6px; padding-top: 6px; }
     .stat b { font-size: 22px; }
     .ctx { margin-top: 6px; gap: 3px; }
-    #ui .section { padding: 5px; }
-    #ui .section h2 { display: none; }
+    #layers { left: 10px; right: 10px; top: auto; bottom: 72px; width: auto; max-width: none; max-height: none; overflow: visible; padding: 5px; }
+    #layers h2 { display: none; }
     #quantities { display: flex; gap: 2px; overflow-x: auto; scrollbar-width: none; }
     .layer { flex: 0 0 auto; border: 0; }
     .layer + .layer { margin-top: 0; }
@@ -239,7 +241,7 @@ __LIBRARY_NOTICE__
     .q { width: auto; grid-template-columns: 10px auto; gap: 7px; padding: 6px 10px; }
     .q .dot { width: 10px; height: 10px; }
     .q .sub, .q .chip, .q .chev { display: none; }
-    #legend { left: 10px; bottom: 72px; min-width: 0; max-width: 150px; max-height: 200px; padding: 8px 10px; }
+    #legend { left: 10px; bottom: 124px; min-width: 0; max-width: 150px; max-height: 180px; padding: 8px 10px; }
     #togglebar { top: auto; left: 10px; right: 10px; bottom: 18px; transform: none; width: auto; max-width: none; max-height: none;
       gap: 6px; justify-content: flex-start; overflow-x: auto; scrollbar-width: none; }
     #credit { left: 10px; right: 10px; bottom: 3px; text-align: center; font-size: 9.5px; }
@@ -278,11 +280,11 @@ __LIBRARY_NOTICE__
     <div class="stat"><b id="statv">–</b><span id="statl"></span></div>
     <div class="ctx hidden" id="ctx"></div>
   </header>
-  <section class="card section">
-    <h2 id="qhead">Map layers</h2>
-    <div id="quantities"></div>
-  </section>
 </div>
+<aside id="layers" class="card section" aria-label="Map layers">
+  <h2 id="qhead">Map layers</h2>
+  <div id="quantities"></div>
+</aside>
 <section id="togglebar" aria-label="Map display">
   <div id="terrain-controls" class="card" role="group" aria-label="Map terrain">
     <span>Map terrain</span>
