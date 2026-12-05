@@ -16,7 +16,7 @@ public struct MapPoint: Equatable, Identifiable, Sendable {
     public let sigma: Double
     public let isTarget: Bool
     public let note: String?
-    /// Added on the orthophoto in this app, so it may be deleted again.
+    /// Added in this app (picked on the orthophoto or taken from a nearby registry), so it may be deleted again.
     public let picked: Bool
 }
 
@@ -43,7 +43,8 @@ public struct SurveyMapContent: Equatable, Sendable {
         points = site.controlPoints.compactMap { point in
             guard let position = geographic(site.shownPosition(of: point)) else { return nil }
             return MapPoint(id: point.id, position: position, sigma: point.sigma, isTarget: point.kind == .distantTarget,
-                            note: point.note, picked: point.note == SitePackage.pickedPointNote)
+                            note: point.note, picked: point.note == SitePackage.pickedPointNote
+                                || point.note?.hasPrefix(SitePackage.registryNotePrefix) == true)
         }
         // Layers in FieldModel are already placed in the frame of the relocated origin.
         let frame = SiteFrame(origin: site.relocation?.apply(site.origin) ?? site.origin)
