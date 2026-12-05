@@ -64,6 +64,32 @@ private let triangle = ["a": EN(e: 0, n: 0), "b": EN(e: 25, n: 0), "c": EN(e: 10
     #expect(!check.isUsable)
 }
 
+/// Issue #35: a tape layout at home is precise despite being shorter than the old 4 m cutoff.
+@Test func preciseTwoMetreBaselineIsAccepted() {
+    for baseline in [2.0, 2.2] {
+        // Live ground sampling retains a 0.1 m floor even when the surveyed points have sigma 0.03 m.
+        for sigma in [0.03, 0.1] {
+            let map = ["a": EN(e: 0, n: 0), "b": EN(e: baseline, n: 0)]
+            let check = CalibrationCheck.evaluate(samples(map, sigma: sigma))
+            #expect(check.decision == .accepted)
+            #expect(!check.geometryWeak)
+            #expect(check.geometryHeadingSigmaDeg <= CalibrationCheck.weakHeadingSigmaDeg)
+        }
+    }
+}
+
+@Test func shortOSMBaselineStillCannotCalibrate() {
+    let check = CalibrationCheck.evaluate(samples(["a": EN(e: 0, n: 0), "b": EN(e: 2, n: 0)], sigma: 3))
+    #expect(check.decision == .poorGeometry)
+    #expect(!check.isUsable)
+}
+
+@Test func preciseCoincidentPointsStillCannotCalibrate() {
+    let check = CalibrationCheck.evaluate(samples(["a": EN(e: 0, n: 0), "b": EN(e: 0, n: 0)], sigma: 0.03))
+    #expect(check.decision == .poorGeometry)
+    #expect(!check.isUsable)
+}
+
 @Test func nearCollinearPointsAreFlaggedAndCannotNameSuspect() {
     let line = ["a": EN(e: 0, n: 0), "b": EN(e: 15, n: 0.3), "c": EN(e: 30, n: 0)]
     let clean = CalibrationCheck.evaluate(samples(line))

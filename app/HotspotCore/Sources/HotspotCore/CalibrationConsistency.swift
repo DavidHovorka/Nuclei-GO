@@ -57,7 +57,8 @@ public struct CalibrationCheck: Equatable, Sendable {
 
     public var isUsable: Bool { decision == .accepted || decision == .insufficient }
 
-    /// Shortest baseline that can fix the rotation.
+    /// Below this baseline, require the stronger `weakHeadingSigmaDeg` geometry threshold.
+    /// Precisely measured short layouts can constrain rotation better than widely spaced OSM points.
     public static let minimumBaselineM = 4.0
     /// Geometry-only sanity limit. Consistent sets up to 20 degrees are applied and locked, even with weak
     /// geometry (issue #99). The former 5 degree gate is advisory through `geometryWeak`; fit sigma cannot reject.
@@ -110,7 +111,8 @@ public struct CalibrationCheck: Equatable, Sendable {
         let worst = max(fit.residuals.max() ?? 0, leaveOneOut.values.max() ?? 0)
         let inconsistent = chi > limit && worst > minimumInconsistencyM
         let decision: Decision
-        if span < minimumBaselineM || !(geometrySigma <= maximumHeadingSigmaDeg) {
+        let shortBaselineIsWeak = span < minimumBaselineM && !(geometrySigma <= weakHeadingSigmaDeg)
+        if shortBaselineIsWeak || !(geometrySigma <= maximumHeadingSigmaDeg) {
             decision = .poorGeometry
         } else if inconsistent {
             decision = .inconsistent
