@@ -105,6 +105,17 @@ def test_fractional_steps_and_origins_are_accepted(step, origin):
     np.testing.assert_allclose(grid.dose_usv_h, dose * 1e6)
 
 
+def test_sub_tolerance_rounding_in_opposite_directions_is_accepted():
+    frame, dose = survey_frame(ncols=5, nrows=3, step=1.0, shuffle=False)
+    jitter = {0: 0.0, 1: 0.0004, 2: -0.0004, 3: 0.0004, 4: -0.0004}
+    column = np.rint(frame["X"] - ORIGIN[0]).astype(int)
+    frame["X"] = frame["X"] + column.map(jitter)
+    grid = grid_from_frame(frame)
+    assert grid.shape == (3, 5)
+    assert grid.step_m[0] == pytest.approx(1.0, abs=1e-3)
+    np.testing.assert_allclose(grid.dose_usv_h, dose * 1e6)
+
+
 def test_non_numeric_values_are_rejected_without_echoing_them():
     frame, _ = survey_frame(shuffle=False)
     frame["X"] = frame["X"].astype(object)
