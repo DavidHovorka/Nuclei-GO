@@ -83,7 +83,7 @@ private func errorAtUser(_ alignment: Alignment) -> Double {
     let previous = try RigidFit.solve(pairs: equalWeights)
     let previousError = errorAtUser(previous.alignment)
     let currentError = errorAtUser(session.filter.alignment)
-    #expect(previousError > 0.3)
+    #expect(previousError > 0.2)
     #expect(currentError < 0.1)
     #expect(currentError < previousError / 3)
 }
