@@ -253,6 +253,7 @@ Ověření postupu 5. 12. 2026: na macOS s Pythonem 3.14.5 byla vytvořena čist
 | `assignments/` | Zadání úloh od organizátorů, u úlohy 4 i dataset (`assignments/4/Dataset.zip`) |
 | `AI_USE.md` | Prohlášení o použití AI |
 | `AGENTS.md`, `CLAUDE.md` | Pokyny pro AI agenty (oba soubory musí být shodné) |
+| `.claude/skills/fr-design/` | Skill pro frontend design, přes který jde veškerý návrh rozhraní (licence Apache 2.0, [`LICENSE.txt`](.claude/skills/fr-design/LICENSE.txt)) |
 | `LICENSE` | Licence MIT (kód); pro odvozené výsledky a dokumentaci platí CC BY-SA 4.0 ([`results/LICENSE`](results/LICENSE), [`docs/LICENSE`](docs/LICENSE)) |
 
 ## Rozsah a výstupy
