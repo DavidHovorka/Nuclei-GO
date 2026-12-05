@@ -73,7 +73,8 @@ Po integraci aktuálních kalibračních markerů z `main` prošlo 613 Python te
 
 - Podporováno je schéma manifestu 1, WGS 84 a okolí UTM 33N (6–24° východně, 0–84° severně). Limity jsou 32 MiB součtu souborů jednoho manifestu a uložených PNG, 64 položek manifestu, 256 vykreslovaných položek a celkem 4000 polygonových vrcholů. Vrcholy musejí být do 10 km od počátku. Neplatný nebo nadlimitní import se odmítne.
 - PNG má nejvýše 4096 × 4096 pixelů, vlastní průhlednost 0,6 a společný posuvník průhlednosti. Při `outputs.png_overlays: false` se načtou pouze polygony; GeoTIFF se přímo nedekóduje. Jde o rovinu země, ne 3D terén. Nuklidové rastry používají exportované barvy; nuklidové polygony zatím jednotnou fialovou a textové úrovně místo úplné RGBA legendy.
-- Analytické balíčky se neukládají do senzorového JSONL. Záznam s nimi je zablokovaný, aby přehrávání tiše neztratilo vrstvy. Pro záznam vymažte vrstvy a použijte GeoJSON. Importované vrstvy se automaticky neukládají mezi spuštěními; původní načítání dvojice ze složky `Documents` zůstává.
+- Senzorový záznam (JSONL) nese i vrstvy z manifestu: polygony přímo v kontextu záznamu, PNG rastry jen odkazem (cesta ve složce výsledků a SHA-256). Při přehrání se rastr načte ze zapamatované složky výsledků, jen pokud se soubor nezměnil; jinak se vynechá s varováním. Staré záznamy bez vrstev se dál přehrají.
+- Aplikace si pamatuje poslední importovanou lokalitu, GeoJSON vrstvy a složky výsledků (security-scoped bookmark) a při spuštění je znovu načte. Teprve bez zapamatovaného stavu zkusí dvojici `site.json` + `isolines.geojson` ze složky `Documents` a nakonec syntetické demo. Podrobnosti v [dokumentaci aplikace](app/HotspotAR/README.md#zapamatování-dat-mezi-spuštěními).
 
 ## Spuštění analýzy
 

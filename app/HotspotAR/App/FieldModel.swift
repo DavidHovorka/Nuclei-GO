@@ -35,6 +35,12 @@ final class FieldModel: ObservableObject {
     /// Imported layers before relocation, in the frame of `site.origin`, so the site can be placed elsewhere later.
     private var sourceLayers: [DoseLayer] = []
     private var lastFix: (utm: UTM33, accuracy: Double, time: Double)?
+    /// Results folders behind the current analysis layers, remembered for the next launch and for replay rasters.
+    private var resultsFolders: [FieldSession.ResultsFolder] = []
+    private static var sessionURL: URL? {
+        try? FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
+            .appendingPathComponent("field-session.json")
+    }
 
     @Published private(set) var site: SitePackage?
     @Published private(set) var layers: [DoseLayer] = []
@@ -108,6 +114,7 @@ final class FieldModel: ObservableObject {
     }
 
     private func loadFromDocuments() -> Bool {
+        if restoreSession() { return true }
         guard let directory = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else { return false }
         let siteURL = directory.appendingPathComponent("site.json")
         let layerURL = directory.appendingPathComponent("isolines.geojson")
@@ -124,6 +131,50 @@ final class FieldModel: ObservableObject {
         } catch {
             self.error = "Cannot load saved site data. Using the bundled synthetic demo."
             return false
+        }
+    }
+
+    /// Reloads the last imported site, GeoJSON layers and results folders. Folders that cannot be reopened are
+    /// dropped from the remembered session and reported, so the user can import them again.
+    private func restoreSession() -> Bool {
+        guard let url = Self.sessionURL, FileManager.default.fileExists(atPath: url.path) else { return false }
+        let session: FieldSession
+        do {
+            session = try FieldSession.decode(Data(contentsOf: url))
+            try configure(site: session.site, geoJSON: session.geoJSON)
+            controlPointDetails = [:]
+        } catch {
+            self.error = "Cannot reload the remembered site. Import the site or results folder again."
+            return false
+        }
+        preserveSiteOnImport = session.keepSite
+        var kept: [FieldSession.ResultsFolder] = []
+        var failed = 0
+        for folder in session.resultsFolders {
+            do {
+                let site = self.site
+                let opened = try LayerImport.open(folder) { try LayerImport.results($0, site: site) }
+                try configure(site: opened.value.site, geoJSON: LayerImport.empty, append: true, imported: opened.value.layers)
+                controlPointDetails.merge(opened.value.controlPointDetails) { _, new in new }
+                kept.append(opened.folder)
+            } catch { failed += 1 }
+        }
+        resultsFolders = kept
+        if kept != session.resultsFolders { saveSession() }
+        status = "Restored the last imported site with \(layers.count) layers from \(kept.count) results folder(s). Calibrate before use."
+        if failed > 0 {
+            // Folder names can contain personal data, so the message only counts them.
+            self.error = "Cannot reopen \(failed) remembered results folder(s). Import them again."
+        }
+        return true
+    }
+
+    /// Remembers the current site, GeoJSON layers and results folders for the next launch.
+    private func saveSession() {
+        guard let site, let url = Self.sessionURL else { return }
+        let session = FieldSession(site: site, keepSite: preserveSiteOnImport, geoJSON: rawGeoJSON, resultsFolders: resultsFolders)
+        do { try session.encoded().write(to: url, options: .atomic) } catch {
+            self.error = "Cannot remember the imported data for the next launch. Check available storage."
         }
     }
 
@@ -200,11 +251,18 @@ final class FieldModel: ObservableObject {
         do {
             if kind == .results {
                 guard !replayLoaded else { throw RecordingError.invalidContext }
-                let package = try LayerImport.results(url, site: preserveSiteOnImport || !layers.isEmpty ? site : nil)
                 let appending = !layers.isEmpty
+                let package = try LayerImport.results(url, site: preserveSiteOnImport || appending ? site : nil)
                 try configure(site: package.site, geoJSON: LayerImport.empty, append: appending, imported: package.layers)
                 controlPointDetails = appending ? controlPointDetails.merging(package.controlPointDetails) { _, new in new } : package.controlPointDetails
+                if !appending { resultsFolders = [] }
                 status = "Analysis layers added. Clear layers before changing dataset or relocation."
+                if let folder = LayerImport.bookmark(url) {
+                    resultsFolders = Array((resultsFolders + [folder]).suffix(FieldSession.maximumResultsFolders))
+                } else {
+                    status += " This folder cannot be reopened at the next launch."
+                }
+                saveSession()
                 camera.start(reset: true)
                 return
             }
@@ -218,10 +276,13 @@ final class FieldModel: ObservableObject {
                 try configure(site: newSite, geoJSON: Data("{\"type\":\"FeatureCollection\",\"features\":[]}".utf8))
                 controlPointDetails = [:]
                 preserveSiteOnImport = true
+                resultsFolders = []
+                saveSession()
                 status = "Site loaded. Import a GeoJSON layer next; previous layers were cleared."
             } else {
                 guard let site else { throw RecordingError.invalidContext }
                 try configure(site: site, geoJSON: LayerImport.tagged(data, title: url.deletingPathExtension().lastPathComponent), append: true)
+                saveSession()
                 status = "Loaded \(layers.count) layers. Calibrate using known control points."
             }
             camera.start(reset: true)
@@ -314,12 +375,17 @@ final class FieldModel: ObservableObject {
     func resetLive() {
         replayTask?.cancel()
         calibrationTask?.cancel()
+        let leavingReplay = replayLoaded
         replaying = false
         replayLoaded = false
+        // Replay replaced the layers with the recording's; go back to the remembered imports when there are any.
+        let restored = leavingReplay && restoreSession()
         resetFilter()
         camera.start(reset: true)
         location.start()
-        status = "Live mode restarted. Recalibrate heading and verify control points."
+        status = restored
+            ? "Live mode restarted with the remembered site and layers. Recalibrate heading and verify control points."
+            : "Live mode restarted. Recalibrate heading and verify control points."
     }
 
     private func sessionReset(at time: Double) {
@@ -402,6 +468,7 @@ final class FieldModel: ObservableObject {
             let placed = try site.placed(anchor: anchor, toward: toward, at: fix.utm, bearingDeg: bearing)
             try configure(site: placed, geoJSON: rawGeoJSON, imported: sourceLayers)
             preserveSiteOnImport = true
+            saveSession()
             camera.start(reset: true)
             status = String(format: "Site placed: %@ at your GPS position (±%.0f m), %@ toward bearing %.0f°. Now sample %@ and %@ on the tape.",
                             anchor, fix.accuracy, toward, (bearing + 360).truncatingRemainder(dividingBy: 360), anchor, toward)
@@ -418,6 +485,7 @@ final class FieldModel: ObservableObject {
         try configure(site: edited, geoJSON: rawGeoJSON, imported: sourceLayers)
         if edited.controlPoints.contains(where: { $0.id == selected }) { selectedPoint = selected }
         preserveSiteOnImport = true
+        saveSession()
         camera.start(reset: true)
         status = "Control points edited. Calibration restarted: sample the ground points again."
     }
@@ -431,22 +499,23 @@ final class FieldModel: ObservableObject {
         sourceLayers = []
         rawGeoJSON = LayerImport.empty
         preserveSiteOnImport = false
+        resultsFolders = []
         renderer?.load([])
+        saveSession()
         status = "Layers cleared. Import another dataset without rebuilding."
     }
 
     func startRecording() {
-        guard !layers.contains(where: { $0.properties["analysis_manifest"] == "true" }) else {
-            error = "Analysis layers are not embedded in sensor recordings. Clear them and import GeoJSON to record."
-            return
-        }
         guard !recording, !replayLoaded, !busy, let site, pose != nil, tracking == "normal" else {
             error = "Start live tracking before recording."; return
         }
         do {
             let directory = try FileManager.default.url(for: .documentDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
             let url = directory.appendingPathComponent("sensors-\(UUID().uuidString).jsonl")
-            let context = try FieldRecording.line(.context(version: 1, site: site, geoJSON: rawGeoJSON))
+            let manifest = RecordedLayers.make(from: sourceLayers.filter { $0.properties["analysis_manifest"] == "true" })
+            let context = try FieldRecording.line(.context(version: 1, site: site, geoJSON: rawGeoJSON,
+                                                           layers: manifest.layers.isEmpty ? nil : manifest.layers))
+            guard context.count <= FieldRecording.maximumBytes else { throw RecordingError.oversizedRecording }
             try context.write(to: url, options: .atomic)
             file = try FileHandle(forWritingTo: url)
             try file?.seekToEnd()
@@ -457,6 +526,12 @@ final class FieldModel: ObservableObject {
             resetFilter()
             camera.start(reset: true)
             status = "Recording from a fresh calibration. Logs contain location; share only deliberately."
+            if manifest.layers.contains(where: { $0.raster != nil }) {
+                status += " Rasters are stored by reference: replay needs the same results folder imported."
+            }
+            if !manifest.omittedRasters.isEmpty {
+                status += " Rasters without a file reference are not recorded: \(manifest.omittedRasters.joined(separator: ", "))."
+            }
             exportURL = url
         } catch { self.error = "Cannot start recording. Check available storage and try again."; stopRecording() }
     }
@@ -485,8 +560,9 @@ final class FieldModel: ObservableObject {
 
     private func startReplay(_ data: Data) throws {
         let records = try FieldRecording.decode(data)
-        guard let first = records.first, case let .context(_, site, geoJSON) = first else { throw RecordingError.invalidContext }
-        try configure(site: site, geoJSON: geoJSON)
+        guard let first = records.first, case let .context(_, site, geoJSON, recorded) = first else { throw RecordingError.invalidContext }
+        let restored = try RecordedLayers.contextLayers(site: site, geoJSON: geoJSON, layers: recorded, png: rasterResolver())
+        try configure(site: site, geoJSON: geoJSON, imported: restored.layers)
         controlPointDetails = [:]
         replayTask?.cancel()
         camera.pause()
@@ -495,6 +571,10 @@ final class FieldModel: ObservableObject {
         replaying = true
         hideOverlay()
         status = "REPLAY — camera and location input stopped"
+        if !restored.missingRasters.isEmpty {
+            error = "Replay without rasters that are not in a remembered results folder or changed since recording: "
+                + restored.missingRasters.joined(separator: ", ") + ". Import the same results folder before replaying to see them."
+        }
         replayTask = Task { [weak self] in
             guard let self else { return }
             var previous: Double?
@@ -518,6 +598,22 @@ final class FieldModel: ObservableObject {
             }
             self.replaying = false
             self.status = "Replay complete — still offline. Tap Live / restart to resume sensors."
+        }
+    }
+}
+
+extension FieldModel {
+    /// Looks up a recorded raster in the remembered results folders and accepts only the identical file.
+    fileprivate func rasterResolver() -> (RecordedLayer.RasterReference) -> Data? {
+        let folders = resultsFolders
+        return { reference in
+            for folder in folders {
+                guard let png = try? LayerImport.open(folder, { try LayerImport.file(reference.path, inResults: $0) }).value else {
+                    continue
+                }
+                if reference.matches(png) { return png }
+            }
+            return nil
         }
     }
 }

@@ -1,5 +1,6 @@
 import Foundation
 import HotspotCore
+import HotspotSupport
 import UIKit
 
 enum LayerImport {
@@ -22,6 +23,46 @@ enum LayerImport {
             }
         }
         return package
+    }
+
+    /// Reads a file referenced by a manifest (for example a raster PNG) from a results folder or manifest URL.
+    static func file(_ path: String, inResults url: URL) throws -> Data {
+        guard RecordedLayers.isSafeRelativePath(path) else { throw CoreError.invalidSitePackage }
+        let folder = try resultsFolder(url)
+        return try read(folder.appendingPathComponent(path), in: folder)
+    }
+
+    /// Bookmark for a results folder or manifest picked in Files; call it while the URL is accessible.
+    static func bookmark(_ url: URL) -> FieldSession.ResultsFolder? {
+        guard let data = try? url.bookmarkData(options: .minimalBookmark, includingResourceValuesForKeys: nil, relativeTo: nil) else {
+            return nil
+        }
+        return FieldSession.ResultsFolder(bookmark: data, name: url.lastPathComponent)
+    }
+
+    /// Resolves a remembered results folder, runs `body` while it is accessible and returns a refreshed bookmark
+    /// when the stored one went stale.
+    static func open<T>(_ folder: FieldSession.ResultsFolder, _ body: (URL) throws -> T) throws -> (value: T, folder: FieldSession.ResultsFolder) {
+        var stale = false
+        let url = try URL(resolvingBookmarkData: folder.bookmark, options: [], relativeTo: nil, bookmarkDataIsStale: &stale)
+        let access = url.startAccessingSecurityScopedResource()
+        defer { if access { url.stopAccessingSecurityScopedResource() } }
+        let value = try body(url)
+        return (value, stale ? bookmark(url) ?? folder : folder)
+    }
+
+    private static func resultsFolder(_ url: URL) throws -> URL {
+        let isDirectory = try url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory == true
+        return (isDirectory ? url : url.deletingLastPathComponent()).resolvingSymlinksInPath()
+    }
+
+    private static func read(_ file: URL, in folder: URL) throws -> Data {
+        let resolved = file.resolvingSymlinksInPath()
+        guard resolved.path.hasPrefix(folder.path + "/"),
+              try resolved.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0 <= AnalysisManifest.maximumBytes else {
+            throw CoreError.invalidSitePackage
+        }
+        return try Data(contentsOf: resolved)
     }
 
     static func merged(_ first: Data, _ second: Data) throws -> Data {

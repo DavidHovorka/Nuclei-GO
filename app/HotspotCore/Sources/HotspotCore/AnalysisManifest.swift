@@ -3,7 +3,9 @@ import Foundation
 public struct GroundRaster: Sendable {
     public let png: Data
     public let corners: [EN]
-    public init(png: Data, corners: [EN]) { self.png = png; self.corners = corners }
+    /// Path of the PNG relative to its results folder, when known, so sensor recordings can reference it.
+    public let path: String?
+    public init(png: Data, corners: [EN], path: String? = nil) { self.png = png; self.corners = corners; self.path = path }
 }
 
 public struct AnalysisPackage: Sendable {
@@ -138,7 +140,7 @@ public enum AnalysisManifest {
                 guard png.starts(with: [137, 80, 78, 71, 13, 10, 26, 10]) else { throw CoreError.invalidSitePackage }
                 layers.append(DoseLayer(id: layer.id, levelMicroSvPerHour: nil,
                     polygons: [[corners + [corners[0]]]], properties: metadata,
-                    raster: GroundRaster(png: png, corners: corners)))
+                    raster: GroundRaster(png: png, corners: corners, path: overlay.path)))
             default: throw CoreError.invalidSitePackage
             }
         }
@@ -162,6 +164,6 @@ extension SitePackage {
         func place(_ point: EN) -> EN { destination.local(relocation?.apply(source.utm(point)) ?? source.utm(point)) }
         return DoseLayer(id: layer.id, levelMicroSvPerHour: layer.levelMicroSvPerHour,
             polygons: layer.polygons.map { $0.map { $0.map(place) } }, properties: layer.properties,
-            raster: layer.raster.map { GroundRaster(png: $0.png, corners: $0.corners.map(place)) })
+            raster: layer.raster.map { GroundRaster(png: $0.png, corners: $0.corners.map(place), path: $0.path) })
     }
 }

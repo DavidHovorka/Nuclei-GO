@@ -1,6 +1,6 @@
 import Foundation
 
-enum PolygonValidation {
+public enum PolygonValidation {
     private enum Location { case inside, outside, boundary }
 
     private struct Edge {
@@ -8,7 +8,7 @@ enum PolygonValidation {
         let end: EN
     }
 
-    static func validate(_ polygons: [[[EN]]]) throws {
+    public static func validate(_ polygons: [[[EN]]]) throws {
         guard !polygons.isEmpty else { throw CoreError.invalidGeoJSON }
         let normalized = try polygons.map { polygon in
             guard !polygon.isEmpty else { throw CoreError.invalidGeoJSON }

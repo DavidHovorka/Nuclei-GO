@@ -65,6 +65,8 @@ final class AnalysisManifestTests: XCTestCase {
         let layer = try XCTUnwrap(package.layers.first { $0.raster != nil })
         let placed = site.placed(layer)
         XCTAssertEqual(placed.polygons[0][0][0], placed.raster!.corners[0])
+        XCTAssertEqual(layer.raster?.path, "dose_uSv_h.png")
+        XCTAssertEqual(placed.raster?.path, layer.raster?.path)
         let before = layer.raster!.corners[0]
         let after = placed.raster!.corners[0]
         XCTAssertEqual(after.e, -before.n, accuracy: 0.00001)
