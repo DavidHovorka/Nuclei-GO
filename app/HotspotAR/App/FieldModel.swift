@@ -1129,15 +1129,19 @@ extension FieldModel {
         memoryTask?.cancel()
         memoryTask = Task { @MainActor [weak self] in
             while !Task.isCancelled {
-                guard let self else { return }
-                let now = ProcessInfo.processInfo.systemUptime
-                if self.memorySchedule.shouldRecord(at: now) {
-                    self.recordMemoryFootprint(trigger: .periodic)
-                }
-                let delay = self.memorySchedule.nextDelay(at: now)
+                // Keep the owner weak across sleep so teardown can cancel this task in deinit.
+                guard let delay = self?.sampleMemoryIfNeeded() else { return }
                 do { try await Task.sleep(for: .seconds(delay)) } catch { return }
             }
         }
+    }
+
+    private func sampleMemoryIfNeeded() -> TimeInterval {
+        let now = ProcessInfo.processInfo.systemUptime
+        if memorySchedule.shouldRecord(at: now) {
+            recordMemoryFootprint(trigger: .periodic)
+        }
+        return memorySchedule.nextDelay(at: now)
     }
 
     fileprivate func stopMemorySampling() {
