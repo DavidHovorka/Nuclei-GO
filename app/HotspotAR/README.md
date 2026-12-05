@@ -324,7 +324,7 @@ xcodebuild -project app/HotspotAR/HotspotAR.xcodeproj -scheme HotspotAR -configu
 xcodebuild -project app/HotspotAR/HotspotAR.xcodeproj -scheme HotspotAR -configuration Debug -destination 'generic/platform=iOS' -derivedDataPath .cache/HotspotAR-ios CODE_SIGNING_ALLOWED=NO build
 ```
 
-Workflow `.github/workflows/ipad-checks.yml` spouští oba Swift balíčky a nepodepsaná sestavení pro iOS Simulator i zařízení na macOS. Kontroluje také shodu verze sestavené aplikace s `MARKETING_VERSION`. Aktuální verze je 0.1.31 (2); podepisovací tým si každý vývojář nastavuje lokálně v Xcode. CI neověřuje vzhled ani přesnost na fyzickém zařízení.
+Workflow `.github/workflows/ipad-checks.yml` spouští oba Swift balíčky a nepodepsaná sestavení pro iOS Simulator i zařízení na macOS. Kontroluje také shodu verze sestavené aplikace s `MARKETING_VERSION`. Aktuální verze je 0.1.25 (2); podepisovací tým si každý vývojář nastavuje lokálně v Xcode. CI neověřuje vzhled ani přesnost na fyzickém zařízení.
 
 **Omezení aktuální verze:**
 - Aplikace používá lokální aproximaci roviny země z ARKit raycastu; **neobsahuje** 3D model terénu (DMR) ani stolní (tabletop) náhled; ortofoto je jen v 2D mapě (**Map**), ne v AR. Dávkový a nuklidový rastr už načítá jako PNG, ne jako výškový terén. Volitelné výřezy ortofota jsou součástí karet kontrolních bodů.
@@ -462,6 +462,6 @@ Namiřte křížek na skutečnou značku kontrolního bodu a klepněte na **Ově
 
 Pro porotu uložte první ověření po kalibraci a druhé po chůzi a návratu ke stejné značce, bez mezilehlé kalibrace. Uveďte obě chyby a délky chůze, ne pouze reziduum kalibračního fitu. Karta ukazuje poslední tři výsledky bodu, běh uchovává nejvýše dvacet. Reset AR, nový běh nebo změna lokality historii vymaže.
 
-Každé přijaté ověření zapíše `check_point_verification` do lokálního `Documents/Diagnostics` JSONL: id, chybu, délku chůze, zdroj a σ záchytu, počet kalibračních bodů, verzi aplikace a dostupnou geometrii, bez surových souřadnic. Zapnutý **Záznam senzorů** ukládá zemní zachycení pro opakovatelný výpočet; tento samostatný soubor obsahuje citlivé polohy. `hotspot-replay` automaticky rozpozná `CHECK-` a zahrne jeho chyby do stávajícího souhrnu **Independent error RMS**, společně s případnými leave-one-out hodnotami. Konkrétní řádky role `check` odliší měření před chůzí a po ní.
+Každé přijaté ověření zapíše `check_point_verification` do lokálního `Documents/Diagnostics` JSONL: id, chybu, délku chůze, zdroj, celkovou σ měření (`sigma_m`) a případnou samostatnou σ záchytu (`capture_sigma_m`), počet kalibračních bodů, verzi aplikace a dostupnou geometrii, bez surových souřadnic. Zapnutý **Záznam senzorů** ukládá zemní zachycení pro opakovatelný výpočet; tento samostatný soubor obsahuje citlivé polohy. `hotspot-replay` automaticky rozpozná `CHECK-` a zahrne jeho chyby do stávajícího souhrnu **Independent error RMS**, společně s případnými leave-one-out hodnotami. Konkrétní řádky role `check` odliší měření před chůzí a po ní.
 
 Podrobný postup pro NTK je v [návodu k terénnímu testu](../../docs/ntk-test.md#9-nezávislá-chyba-pro-porotu). Měření na fyzickém iPadu je nutné; tato změna zatím na zařízení ověřena nebyla.
