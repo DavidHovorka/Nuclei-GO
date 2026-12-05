@@ -98,7 +98,12 @@ public enum BoundaryWalls {
         let matching: Int? = chosen.flatMap { wanted in ranked.last { level(layers[$0]) == wanted } }
         guard let selected = matching ?? ranked.last else { return nil }
         let layer: DoseLayer = layers[selected]
-        let polygons: [[[EN]]] = layer.polygons.filter { ($0.first?.count ?? 0) >= 4 }
+        // A level can come from several features (separate areas); the wall and the warning cover all of them.
+        let selectedLevel: Double? = level(layer)
+        let members: [Int] = ranked.filter { level(layers[$0]) == selectedLevel }
+        let polygons: [[[EN]]] = members.flatMap { index in
+            layers[index].polygons.filter { ($0.first?.count ?? 0) >= 4 }
+        }
         let rings: [[[EN]]] = simplified(polygons)
         let name: String? = NuclideLayers.nuclide(layer)
         let unit: String = layer.properties["unit"] ?? (name == nil ? "µSv/h" : "counts/s")
@@ -120,17 +125,54 @@ public enum BoundaryWalls {
         "\(String(format: "%g", value)) \(unit)"
     }
 
-    /// Simplifies every ring with one tolerance, doubled until the wall has at most `maximumSegments` segments.
+    /// Simplifies every ring with one tolerance, doubled (up to `maximumTolerance`) until the wall has at most
+    /// `budget` segments. If even the largest tolerance cannot reach the budget (for example many tiny areas), the
+    /// largest polygons that fit are kept (a polygon with too many holes keeps only its outer ring) and the rest are
+    /// left out of the mesh; the inside warning still uses all original polygons.
     public static func simplified(_ polygons: [[[EN]]], budget: Int = maximumSegments) -> [[[EN]]] {
         var current: Double = tolerance
         while true {
             let result: [[[EN]]] = polygons.map { polygon in polygon.map { simplify(ring: $0, tolerance: current) } }
-            let segments: Int = result.reduce(0) { total, polygon in
-                total + polygon.reduce(0) { $0 + max(0, $1.count - 1) }
-            }
-            if segments <= budget || current >= maximumTolerance { return result }
-            current *= 2
+            if segmentCount(result) <= budget { return result }
+            if current >= maximumTolerance { return largest(result, budget: budget) }
+            current = min(current * 2, maximumTolerance)
         }
+    }
+
+    private static func segmentCount(_ polygons: [[[EN]]]) -> Int {
+        polygons.reduce(0) { total, polygon in total + polygon.reduce(0) { $0 + max(0, $1.count - 1) } }
+    }
+
+    /// The largest polygons (by outer-ring area) whose segments fit the budget, in their original order.
+    private static func largest(_ polygons: [[[EN]]], budget: Int) -> [[[EN]]] {
+        let areas: [Double] = polygons.map { polygon in abs(signedArea(polygon.first ?? [])) }
+        let order: [Int] = polygons.indices.sorted { areas[$0] > areas[$1] }
+        var kept: Set<Int> = []
+        var used = 0
+        var outerOnly: Set<Int> = []
+        for index in order {
+            let cost: Int = segmentCount([polygons[index]])
+            if used + cost <= budget {
+                kept.insert(index)
+                used += cost
+                continue
+            }
+            // Too many holes: the outer ring alone still marks the area.
+            let outerCost: Int = segmentCount([Array(polygons[index].prefix(1))])
+            guard outerCost > 0, used + outerCost <= budget else { continue }
+            kept.insert(index)
+            outerOnly.insert(index)
+            used += outerCost
+        }
+        return polygons.indices.filter { kept.contains($0) }.map { index in
+            outerOnly.contains(index) ? Array(polygons[index].prefix(1)) : polygons[index]
+        }
+    }
+
+    private static func signedArea(_ ring: [EN]) -> Double {
+        var sum = 0.0
+        for (start, end) in zip(ring, ring.dropFirst()) { sum += start.e * end.n - end.e * start.n }
+        return sum / 2
     }
 
     /// Douglas–Peucker on a closed ring. The result is closed (first point repeated last). Rings that would collapse
