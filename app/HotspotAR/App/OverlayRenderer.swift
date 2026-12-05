@@ -18,6 +18,9 @@ final class OverlayRenderer {
     /// Shared meshes reused by every ground-point marker pole and base.
     private let markerPoleMesh = MeshResource.generateBox(size: SIMD3<Float>(0.04, 0.9, 0.04))
     private let markerBaseMesh = MeshResource.generateBox(size: SIMD3<Float>(0.3, 0.01, 0.3))
+    /// Shown-only site markers (TEST) stand three times as tall as a control point, so they read from afar.
+    private let siteMarkerPoleMesh = MeshResource.generateBox(size: SIMD3<Float>(0.08, 3, 0.08))
+    private let siteMarkerBaseMesh = MeshResource.generateBox(size: SIMD3<Float>(0.6, 0.01, 0.6))
     private let warningMaterial: UnlitMaterial = {
         var material = UnlitMaterial(color: UIColor.systemCyan.withAlphaComponent(0.12))
         material.faceCulling = .none
@@ -55,6 +58,8 @@ final class OverlayRenderer {
         /// Human label drawn above the marker ("Survey mark A"); `id` stays the key.
         let label: String
         let map: EN
+        /// A shown-only site marker (TEST): taller pole in its own colour, never recoloured as sampled/recommended.
+        var isSiteMarker = false
     }
 
     init(view: ARView) {
@@ -294,6 +299,10 @@ final class OverlayRenderer {
         lastRecommendedID = nil
         lastCalibrated = nil
         for marker in markers {
+            if marker.isSiteMarker {
+                markerRoot.addChild(siteMarkerEntity(marker))
+                continue
+            }
             let holder = Entity()
             holder.position = SIMD3(Float(marker.map.e), 0, -Float(marker.map.n))
             let pole = ModelEntity(mesh: markerPoleMesh, materials: [UnlitMaterial(color: .systemOrange)])
@@ -311,7 +320,29 @@ final class OverlayRenderer {
             markerVisuals[marker.id] = [pole, base]
             markerPositions[marker.id] = marker.map
         }
-        FieldDiagnostics.log.record("ar_marker_load", ["count": String(markers.count), "visibility": "all_ground_points"])
+        let siteMarkers = markers.filter(\.isSiteMarker).count
+        FieldDiagnostics.log.record("ar_marker_load", ["count": String(markers.count - siteMarkers),
+                                                       "site_markers": String(siteMarkers),
+                                                       "visibility": "all_ground_points"])
+    }
+
+    /// A 3 m magenta pole with a large label; it only marks a place and is not tracked as a control point.
+    private func siteMarkerEntity(_ marker: Marker) -> Entity {
+        let holder = Entity()
+        holder.position = SIMD3(Float(marker.map.e), 0, -Float(marker.map.n))
+        let material = UnlitMaterial(color: .systemPink)
+        let pole = ModelEntity(mesh: siteMarkerPoleMesh, materials: [material])
+        pole.position = SIMD3(0, 1.5, 0)
+        let base = ModelEntity(mesh: siteMarkerBaseMesh, materials: [material])
+        base.position = SIMD3(0, 0.005, 0)
+        let text = MeshResource.generateText(marker.label, extrusionDepth: 0.004, font: .boldSystemFont(ofSize: 0.3))
+        let label = ModelEntity(mesh: text, materials: [material])
+        label.position = SIMD3(0.1, 3.1, 0)
+        label.components.set(BillboardComponent())
+        holder.addChild(pole)
+        holder.addChild(base)
+        holder.addChild(label)
+        return holder
     }
 
     /// Every ground point is shown, regardless of capture range. GPS/compass placement is dimmed until calibrated.
