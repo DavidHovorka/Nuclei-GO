@@ -71,6 +71,26 @@ final class OverlayRenderer {
         return .systemYellow
     }
 
+    static func uiColor(_ color: LayerColor, alpha: CGFloat? = nil) -> UIColor {
+        let channels: [CGFloat] = [color.r, color.g, color.b].map { CGFloat($0) / 255 }
+        let opacity: CGFloat = alpha ?? CGFloat(color.a) / 255
+        return UIColor(red: channels[0], green: channels[1], blue: channels[2], alpha: opacity)
+    }
+
+    /// Outline colour of a layer: the nuclide shade of its level, otherwise the dose colour.
+    static func outlineColor(_ layer: DoseLayer) -> UIColor {
+        guard let shade = NuclideLayers.contourColor(layer) else { return color(layer.levelMicroSvPerHour) }
+        return uiColor(shade, alpha: 1)
+    }
+
+    /// Fill colour of a layer: nuclide fills are lighter than dose fills, so overlapping contours stay readable.
+    static func fillColor(_ layer: DoseLayer) -> UIColor {
+        guard let shade = NuclideLayers.contourColor(layer) else {
+            return color(layer.levelMicroSvPerHour).withAlphaComponent(0.3)
+        }
+        return uiColor(shade, alpha: 0.22)
+    }
+
     func load(_ layers: [DoseLayer]) {
         // Re-applying the same collection keeps the existing entities, textures and layer visibility.
         guard self.layers != layers else { return }
@@ -78,7 +98,7 @@ final class OverlayRenderer {
         self.layers = layers
         loadedTextures.removeAll()
         attachedTextures.removeAll()
-        visibleLayers = Set(layers.indices)
+        visibleLayers = NuclideLayers.defaultVisible(layers)
         pivot = layers.first?.polygons.first?.first?.first ?? EN(e: 0, n: 0)
         // Dropping every reference releases the old meshes, materials and textures together with their entities.
         root.children.removeAll()
@@ -88,7 +108,7 @@ final class OverlayRenderer {
         warningBands.removeAll()
         for (index, layer) in layers.enumerated() {
             let entity = Entity()
-            let outlineMaterial = UnlitMaterial(color: Self.color(layer.levelMicroSvPerHour))
+            let outlineMaterial = UnlitMaterial(color: Self.outlineColor(layer))
             for polygon in layer.raster == nil ? layer.polygons : [] {
                 let vertices = OverlayGeometry.triangles(rings: polygon)
                 if !vertices.isEmpty {
@@ -98,7 +118,7 @@ final class OverlayRenderer {
                     descriptor.normals = MeshBuffers.Normals(Array(repeating: SIMD3<Float>(0, 1, 0), count: vertices.count))
                     descriptor.primitives = .triangles(vertices.indices.map { UInt32($0) })
                     if let mesh = try? MeshResource.generate(from: [descriptor]) {
-                        var material = UnlitMaterial(color: Self.color(layer.levelMicroSvPerHour).withAlphaComponent(0.3))
+                        var material = UnlitMaterial(color: Self.fillColor(layer))
                         material.faceCulling = .none
                         entity.addChild(ModelEntity(mesh: mesh, materials: [material]))
                     }
@@ -112,6 +132,7 @@ final class OverlayRenderer {
             root.addChild(entity)
             entities.append(entity)
         }
+        addNuclideLabels(layers)
         warning = Entity()
         warningBands = layers.map { WarningBand(rings: $0.polygons.flatMap { $0 }) }
         warningEntities = warningBands.map { _ in
@@ -126,6 +147,28 @@ final class OverlayRenderer {
         root.isEnabled = false
         startTextures()
     }
+
+    /// One short label with the nuclide name above the largest polygon of its highest contour level. It is a child of
+    /// that layer's entity, so it follows the nuclide toggle and the layer opacity.
+    private func addNuclideLabels(_ layers: [DoseLayer]) {
+        let labels: [NuclideLayers.Label] = NuclideLayers.labels(layers)
+        for label in labels where entities.indices.contains(label.layerIndex) {
+            let mesh = MeshResource.generateText(label.nuclide, extrusionDepth: 0.004, font: .boldSystemFont(ofSize: 0.3))
+            let color: UIColor = Self.uiColor(NuclidePalette.base(label.nuclide), alpha: 1)
+            let text = ModelEntity(mesh: mesh, materials: [UnlitMaterial(color: color)])
+            let center: SIMD3<Float> = mesh.bounds.center
+            text.position = SIMD3(-center.x, 0, 0)
+            let holder = Entity()
+            holder.position = SIMD3(Float(label.position.e - pivot.e), 1.2, -Float(label.position.n - pivot.n))
+            holder.components.set(BillboardComponent())
+            holder.addChild(text)
+            entities[label.layerIndex].addChild(holder)
+        }
+        labelCount = labels.count
+    }
+
+    /// Number of nuclide labels placed by the last `load`, for diagnostics.
+    private(set) var labelCount = 0
 
     deinit { textureTask?.cancel() }
 
@@ -159,8 +202,10 @@ final class OverlayRenderer {
         textureTask = Task { [weak self] in
             for index in pending {
                 guard let raster = snapshot[index].raster else { continue }
+                let recolor: RasterRecolor? = NuclideLayers.rasterRecolor(snapshot[index])
                 let entity = await GroundTexture.entity(raster, pivot: pivot,
-                    height: -0.02 + Float(index) / Float(max(1, snapshot.count)) * 0.01, rasterCount: count)
+                    height: -0.02 + Float(index) / Float(max(1, snapshot.count)) * 0.01, rasterCount: count,
+                    recolor: recolor)
                 guard let self, !Task.isCancelled, self.textureGeneration == generation else { return }
                 if let entity {
                     self.entities[index].addChild(entity)

@@ -112,6 +112,19 @@ Bez proměnné prostředí se pouze tento volitelný integrační test přeskoč
 - Standardní GeoJSON `FeatureCollection` v **RFC 7946** (pořadí souřadnic `[lon, lat]`, nikoli `[lat, lon]`), geometrie `Polygon` nebo `MultiPolygon`.
 - Volitelná číselná nezáporná vlastnost `level_uSv_h` určuje barvu vrstvy (žlutá < 10, oranžová ≥ 10, červená ≥ 100 µSv/h; bez hodnoty fialová) a popisek v legendě.
 
+### Vrstvy radionuklidů
+
+Z `manifest.json` se nuklidové vrstvy (`nuclide`, jednotka `counts/s`) importují spolu s dávkou. Rastr i obrysy jednoho nuklidu mají v sekci **Vrstvy** společný přepínač pod nadpisem **Radionuklidy**. Po importu je dávka zapnutá a nuklidy vypnuté.
+
+- **Barvy:** každý nuklid má vlastní odstín z palety Okabe-Ito, bezpečné pro běžné poruchy barvocitu. Cs-137 je modrý, Co-60 růžovofialový, Co-57 modrozelený, Ir-192 světle modrý a ostatní nuklidy šedé. Žádný z nich není žlutý, oranžový ani červený, takže se neplete s dávkovými izoliniemi. Úrovně obrysu jsou odstíny téže barvy, od světlého (nejnižší úroveň) po plnou barvu (nejvyšší).
+- **Rastry:** PNG z pipeline je obarvené podle `overlay.color_scale` v manifestu. Aplikace podle těchto binů přebarví každý pixel na odstín nuklidu (průhledné biny zůstanou průhledné, ostatní dostanou odstíny vzestupně jako úrovně obrysu), takže rastr a obrysy mají stejné barvy. Bez `color_scale` se PNG zobrazí v původních barvách.
+- **Legenda:** řádek nuklidu ukazuje barvu, pruh odstínů úrovní a rozsah úrovní v counts/s (například „200–500 counts/s“).
+- **Nenalezeno:** nuklid s `present: false` nebo s prázdnými obrysy je v seznamu označený „nenalezeno“, ne jako chyba. Přepínač má, když má co kreslit: obrys, nebo rastr nuklidu, který analýza neoznačila jako nepřítomný. Rastr a obrysy jednoho nuklidu se spojí i ve starších záznamech, které měly skupinu po vrstvách manifestu.
+- **Popisek v AR:** nad největším polygonem nejvyšší úrovně každého nuklidu (v jeho těžišti, nebo na jeho obrysu, když těžiště leží mimo polygon či v díře) je ve výšce 1,2 m krátký popisek s názvem nuklidu v jeho barvě. Zapíná a vypíná se s nuklidem.
+- **Diagnostika:** po importu se pro každý nuklid zapíše `nuclide_layer` (nalezen, počet polygonů obrysu, úrovní, rastrů a přebarvených rastrů, viditelnost) a souhrn `nuclide_layers` (počet nuklidů a popisků), bez souřadnic. Přepnutí zapisuje `nuclide_layer_visibility`.
+
+Logika je v `HotspotCore/NuclideLayers.swift` (paleta, přebarvení, legenda, výběr popisků; testy `NuclideLayersTests.swift`) a v `Support/.../RasterImageDecoder.swift` (přebarvení dekódovaného obrazu; test `RasterRecolorTests.swift`). Aplikace ji napojuje v `OverlayRenderer.swift`, `GroundTexture.swift`, `LayerListView.swift` a `FieldModel.swift`. Na fyzickém iPadu zatím neověřeno.
+
 ## Ovládací panel v AR
 
 Při spuštění je ovládání skryté. Kamera ukazuje názvy bodů a jejich značky, krátký pokyn, upozornění na prototyp a případně syntetická data. **Ovládání** otevře karty bodů a sbalené sekce **Vrstvy**, **Vzdálené cíle** a **Data a nastavení**. Podrobné stavy, tracking, GPS, přesnosti a rezerva 2σ se zapisují do souboru, v AR nejsou ani v rozbalovacím detailu. Červená ikona záznamu zůstává viditelná i při skrytém ovládání.
@@ -125,6 +138,14 @@ Tlačítko **Reset** v sekci **Body** vymaže všechny zaměřené i vyřazené 
 σ polohy, σ natočení a rezerva zůstávají ve `FieldTelemetry` a v rendereru, ale nesleduje je žádná textová telemetrie v UI. Výpočet rezervy z obálky hranic (`BoundaryEnvelope`) se nemění. Podrobnosti se zapisují nejvýše jednou za sekundu do `Diagnostics`.
 
 ## Kalibrace v terénu
+
+Po zachycení alespoň dvou zemních bodů ukazuje panel **Body** krátký stav **Geometrie dobrá / slabá / nedostatečná**. Hodnocení používá úhlovou nejistotu geometrie z existujícího `CalibrationCheck`, nikoli reziduum fitu. Dobrá geometrie vyžaduje σ natočení ≤ 0,5° a modelovou vodorovnou chybu v 50 m ≤ 1 m; slabá vyžaduje ≤ 2° a ≤ 3 m, jinak je nedostatečná. Modelová chyba je `50 × σ_natočení_v_radiánech + největší_σ_vzorku`; σ vzorku už zahrnuje případné zhoršení vzdáleným raycastem. Jde o orientační ukazatel rozložení a nejistoty bodů, ne o změřenou přesnost ani kovarianci filtru. Základna pod 4 m je vždy nedostatečná. Téměř kolineární body sníží hodnocení o jeden stupeň, nejvýše na nedostatečné, protože znesnadňují určení chybného bodu. Panel pak radí **Body jsou v řadě. Zaměř bod dál a mimo řadu.**, jinak při slabé či nedostatečné geometrii **Zaměř bod dál od ostatních.** Výsledek nemění přijetí kalibrace ani váhy filtru.
+
+Událost `calibration_check` v místním `Documents/Diagnostics` JSONL obsahuje `geometry_quality` (`good`, `weak`, `insufficient`), `geometry_working_distance_m`, `geometry_predicted_horizontal_error_m` a `maximum_point_sigma_m` vedle stávajících `baseline_m`, `geometry_heading_sigma_deg`, `fit_heading_sigma_deg` a `near_collinear`. Nedostupná čísla jsou `unavailable`. Po resetu nebo odebrání vzorku pod dva body ukazatel zmizí; samotná směrová zaměření jej nezobrazí.
+
+Ukazatel zatím nebyl ověřen na fyzickém iPadu. Při ověření otevřete **Ovládání → Body**: před druhým zemním vzorkem musí chybět, po druhém se objevit, po vrácení vzorku pod dva nebo resetu zmizet. Porovnejte krátkou a dlouhou základnu s podobnými σ a tři body v řadě proti trojúhelníku; body v řadě musí dostat horší třídu a vlastní nápovědu. V místním JSONL zkontrolujte třídu a odhad v 50 m, potom ověřte skutečnou odchylku na nezávislém bodu. Přijatá kalibrace s σ natočení 8,2° musí být označena jako nedostatečná.
+
+Omezení fúze, přesný význam resetů a postup nezávislé kontroly při chůzi popisuje [fúze polohy a ověření v terénu](../../docs/research/fuze-polohy-gps-arkit.md). Výzkumné simulace nepředstavují měření této aplikace na iPadu.
 
 Pokud je GPS k dispozici, vyplatí se před zaměřením pod volnou oblohou na 20 sekund zastavit. GPS panel je jen informační, má jeden krátký řádek a nikdy neblokuje ovládání: ukazuje **GPS se ustaluje (N s). Body zaměříš hned.**, bez fixu **Čekám na GPS. Body zaměříš i bez ní.**, při chybě oprávnění **Povol polohu…** nebo **Zapni přesnou polohu…** s tlačítkem **Nastavení** a při slabém signálu **GPS je slabá. Zaměř dva známé body kamerou.** Po dokončení přípravy nebo po kalibraci dvěma body zmizí. Čekání neodstraní systematickou chybu GPS a nezaručuje přesnost. Přesnost GPS a fáze přípravy se ukládají do diagnostiky.
 
@@ -144,7 +165,24 @@ Každý pokus zapisuje `bearing_sighting` do místních `Documents/Diagnostics` 
 
 **Inicializace směru ze směrů bez kompasu:** pokud kompas hlásí nepoužitelnou nejistotu (> 25°), tlačítko **Zamiř** funguje i bez inicializovaného filtru (stačí normální sledování). Aplikace ukládá směry z jednoho stanoviště (`BearingInitializer` v `HotspotCore`) a jakmile má alespoň **2 dobře rozložené směry s GPS** jako slabým odhadem polohy (nebo alespoň **3 dobře rozložené směry bez GPS**), vyřeší natočení i polohu a inicializuje EKF včetně korelované kovariance. Špatnou geometrii (úhlové rozpětí směrů pod 25°, výsledná nejistota natočení nad 15° nebo polohy nad 50 m, případně degenerace na nebezpečné kružnici) odmítne bez inicializace; při odlehlém směru a dostatečné shodě ostatních směrů odlehlý bod vyřadí (lze jej pak znovu zaměřit), jinak čeká na další směr nebo reset. V AR se stav zobrazuje jen krátkým pokynem v řádku nápovědy (např. *Kompas je nepřesný. Zamiř 2–3 vzdálené body.*, *Zamiř ještě 1 bod z jiného směru.*, *Malý úhel směrů. Zamiř bod bokem.* nebo *Směry nesedí. Zamiř další bod nebo resetuj.*). Každý pokus zapisuje událost `bearing_initialization` do místní diagnostiky bez souřadnic (stav, počty směrů, inliery/outliery, úhlové rozpětí, σ, χ²). Samotná inicializace ze směrů nezapíná zámek zemního fitu; po inicializaci lze přidat další směry nebo provést zemní kalibraci. Změna nebyla ověřena na fyzickém iPadu.
 
-**Šero:** méně obrazových detailů může zhoršit detekci vodorovných rovin i vizuální tracking ARKit. Směrové zaměření nepotřebuje nalezenou rovinu, ale vyžaduje normální tracking. Při omezeném sledování aplikace ukazuje **Namiř na zem**, blokuje zaměření a skryje překryv; pro obnovu pomalu prohlédněte osvětlenou texturovanou zem. Důvod omezení zapisuje `ar_tracking`. Změna nebyla ověřena na fyzickém iPadu za šera.
+**Šero:** méně obrazových detailů může zhoršit detekci vodorovných rovin i vizuální tracking ARKit. Směrové zaměření nepotřebuje nalezenou rovinu, ale vyžaduje normální tracking. Při omezeném sledování aplikace blokuje zaměření, skryje překryv a ukáže krátkou hlášku podle důvodu z ARKit (viz **Hlášky při omezeném sledování** níže); pro obnovu pomalu prohlédněte osvětlenou texturovanou zem. Důvod omezení zapisuje `ar_tracking`. Změna nebyla ověřena na fyzickém iPadu za šera.
+
+### Hlášky při omezeném sledování
+
+Když AR sledování není normální, zaměření zůstává zakázané a aplikace řekne proč a co udělat. Hláška je v horním panelu i při skrytém ovládání (s oranžovým trojúhelníkem) a v sekci **Body** nad kartami místo běžného pokynu, takže zakázaná tlačítka mají viditelný důvod. Výběr hlášky je v `Support/Sources/HotspotSupport/TrackingGuidance.swift` (testy `TrackingGuidanceTests.swift`):
+
+| Stav ARKit | Hláška |
+| --- | --- |
+| omezeno, málo detailů (`insufficientFeatures`, typicky tma) | Málo detailů. Posviť na zem a pomalu pohni iPadem. |
+| omezeno, rychlý pohyb (`excessiveMotion`) | Moc rychlý pohyb. Pohybuj iPadem pomaleji. |
+| omezeno, inicializace (`initializing`) | AR se spouští. Pomalu pohni iPadem nad zemí. |
+| omezeno, relokalizace (`relocalizing`) | AR hledá polohu. Namiř na místo před přerušením. |
+| omezeno, jiný nebo neznámý důvod (i v přehrávaném záznamu) | Sledování je omezené. Pomalu pohni iPadem nad zemí. |
+| nedostupné | AR zatím nesleduje. Namiř na zem a chvíli počkej. |
+
+Událost `ar_tracking` má navíc `reason_code` (kód z tabulky) a `shown_text` (zobrazená hláška).
+
+**Vzdálená lokalita:** varování „Načtená lokalita je daleko od vaší polohy.“ je v horním panelu i při skrytém ovládání a nezávisí na stavu sledování. Lokalita je daleko, když je od čerstvého fixu GPS (do 3 s, přesnost do 50 m) dál než 2 km její počátek **nebo nejbližší zemní kontrolní bod**. Dřív se porovnával jen počátek, takže lokalita s počátkem pod 2 km, ale se všemi body dál, varování nedostala. Fix, který rozhodnout nemůže (starší než 3 s mezi aktualizacemi GPS nebo nepřesný), nechá poslední verdikt, takže varování mezi fixy nebliká.
 
 Omezení fúze, přesný význam resetů a postup nezávislé kontroly při chůzi popisuje [fúze polohy a ověření v terénu](../../docs/research/fuze-polohy-gps-arkit.md). Výzkumné simulace nepředstavují měření této aplikace na iPadu.
 
@@ -264,7 +302,7 @@ Testovatelná logika je v `Support/Sources/HotspotSupport/RasterTextureBudget.sw
 
 V sekci **Body**, hned nad kartami bodů, je přepínač **LiDAR při zaměření (do 5 m)**. Na iPadu s podporou `sceneDepth` (`ARWorldTrackingConfiguration.supportsFrameSemantics(.sceneDepth)`) je ve výchozím stavu **zapnutý**, protože ve tmě je LiDAR jediný zdroj, který měří bez světla. Výchozí hodnota se jen registruje (`UserDefaults.register`), takže volba, kterou uživatel jednou změnil, se pamatuje a nepřepíše; logika je v `CaptureDepthPreference` (HotspotSupport) a má testy. Na zařízení bez LiDARu (a v simulátoru) je přepínač zakázaný s větou „Toto zařízení nemá LiDAR.“ Úvodní událost běhu (`app_launch`, `ar_reset`) zapisuje `capture_depth_enabled` a `capture_depth_supported`. Paměť během zaměření sleduje událost `memory_footprint`. Na iPadu Pro s podporou `sceneDepth` dočasně zapne hloubku pouze při zaměření zemního bodu; při dokončení, chybě, zrušení, přerušení kamery, odchodu do pozadí i novém běhu ji vypne. Přepnutí konfigurace neresetuje tracking ani anchory. Směrová zaměření a průběžný odhad podlahy se nemění. Na nepodporovaném zařízení a v simulátoru se použijí původní roviny.
 
-Každý ze sedmi pokusů mapuje zaměřovač přes inverzní transformaci zobrazení aktuálního snímku do hloubkové mapy. Použije medián z okolí 5 × 5 pixelů, pouze s vysokou confidence (alespoň 18 z 25 pixelů). Odmítne hloubkový skok větší než 8 cm nebo 3 % mediánu, podle toho, co je větší, například na hraně sloupu. Bod musí být pod kamerou, do vzdálenosti 5 m a tracking musí být `normal`. Jinak pokus pokračuje původním raycastem na vodorovné roviny. Kontrola rozptylu sedmi vzorků a model nejistoty zůstávají stejné. LiDAR může zachytit i jiný povrch než zem, proto vždy miřte na skutečnou značku a výsledek ověřte nezávislým bodem.
+Každý ze sedmi pokusů mapuje zaměřovač přes inverzní transformaci zobrazení aktuálního snímku do hloubkové mapy. Použije medián z okolí 5 × 5 pixelů, pouze s vysokou confidence (alespoň 18 z 25 pixelů). Odmítne hloubkový skok větší než 8 cm nebo 3 % mediánu, podle toho, co je větší, například na hraně sloupu. Bod musí být pod kamerou, do vzdálenosti 5 m a tracking musí být `normal`. Jinak se vzorek vezme z raycastu na vodorovné roviny. Celý pokus ale používá jen jeden zdroj, viz [Robustní zaměření kamerou](#robustní-zaměření-kamerou). LiDAR může zachytit i jiný povrch než zem, proto vždy miřte na skutečnou značku a výsledek ověřte nezávislým bodem.
 
 **Experiment zatím nebyl otestován na fyzickém iPadu.** Aktivní LiDAR nepotřebuje světlo pro měření hloubky, ale ARKit stále potřebuje vizuální tracking. Baterka pomáhá kameře sledovat texturu země, nikoli samotnému LiDARu. V úplné tmě nemusí být tracking `normal` a zaměření pak není dostupné. Funkce neslibuje geodetickou přesnost.
 
@@ -286,11 +324,11 @@ xcodebuild -project app/HotspotAR/HotspotAR.xcodeproj -scheme HotspotAR -configu
 xcodebuild -project app/HotspotAR/HotspotAR.xcodeproj -scheme HotspotAR -configuration Debug -destination 'generic/platform=iOS' -derivedDataPath .cache/HotspotAR-ios CODE_SIGNING_ALLOWED=NO build
 ```
 
-Workflow `.github/workflows/ipad-checks.yml` spouští oba Swift balíčky a nepodepsaná sestavení pro iOS Simulator i zařízení na macOS. Kontroluje také shodu verze sestavené aplikace s `MARKETING_VERSION`. Aktuální verze je 0.1.24 (2); podepisovací tým si každý vývojář nastavuje lokálně v Xcode. CI neověřuje vzhled ani přesnost na fyzickém zařízení.
+Workflow `.github/workflows/ipad-checks.yml` spouští oba Swift balíčky a nepodepsaná sestavení pro iOS Simulator i zařízení na macOS. Kontroluje také shodu verze sestavené aplikace s `MARKETING_VERSION`. Aktuální verze je 0.1.25 (2); podepisovací tým si každý vývojář nastavuje lokálně v Xcode. CI neověřuje vzhled ani přesnost na fyzickém zařízení.
 
 **Omezení aktuální verze:**
 - Aplikace používá lokální aproximaci roviny země z ARKit raycastu; **neobsahuje** 3D model terénu (DMR) ani stolní (tabletop) náhled; ortofoto je jen v 2D mapě (**Map**), ne v AR. Dávkový a nuklidový rastr už načítá jako PNG, ne jako výškový terén. Volitelné výřezy ortofota jsou součástí karet kontrolních bodů.
-- Analytický import podporuje jen schéma manifestu 1 a okolí UTM 33N (6–24° východně, 0–84° severně); rozsah vrstvy musí zůstat do 10 km od počátku. Nuklidové polygony mají fialovou barvu a textové úrovně; úplná RGBA legenda zatím není implementovaná. Mezi spuštěními se obnoví pouze lokalita s referenčními body. Vrstvy a karty ze složek výsledků je nutné znovu importovat; kalibrace se neukládá.
+- Analytický import podporuje jen schéma manifestu 1 a okolí UTM 33N (6–24° východně, 0–84° severně); rozsah vrstvy musí zůstat do 10 km od počátku. Mapa s ortofotem kreslí nuklidové obrysy zatím jednotně fialově; barvy podle nuklidu a legenda platí pro AR a seznam vrstev. Mezi spuštěními se obnoví pouze lokalita s referenčními body. Vrstvy a karty ze složek výsledků je nutné znovu importovat; kalibrace se neukládá.
 - Kód `HotspotCore` a `HotspotAR` nevychází z odstraněného `prototype/`.
 - Dne 5. 12. kolem 00:14 Europe/Prague bylo ověřeno podepsané sestavení, instalace aktualizace bez odinstalování a úspěšné spuštění na fyzickém iPadu Pro 11″ (3. generace). Po instalaci zůstaly všechny tři senzorové záznamy zachovány. Kontrola vzhledu AR člověkem na zařízení, chůze s touto verzí a absolutní přesnost proti nezávislým bodům zatím ověřeny nejsou.
 - Nový záznam z 00:03 obsahuje kompas s nahlášenou nejistotou přibližně 36°. Filtr podle stávajícího limitu 25° správně odmítne azimut a bez kontrolních bodů se neinicializuje; aplikace nyní tento důvod zobrazuje. Limit nebyl uvolněn kvůli demonstraci.
@@ -302,7 +340,7 @@ Izolinie na mapě zachovávají vnitřní otvory polygonů. Navigace nepoužív�
 
 ## Místní diagnostika terénního testu
 
-Od verze 0.1.9 běží diagnostika automaticky, nezávisle na tlačítku **Záznam senzorů**. Každé spuštění a reset AR založí soubor `Documents/Diagnostics/diag-<UTC čas>-<UUID>.jsonl`. Soubory mají nejvýše 2 MiB, uchovává se posledních 20 a nepřidávají se do zálohy iCloudu. Po dosažení limitu se zapíše `log_limit` a zápis pro tento běh skončí. Plný nebo nedostupný disk zápis vypne bez pádu aplikace. Fronta má nejvýše 256 čekajících událostí, při zahlcení další zahodí.
+Od verze 0.1.9 běží diagnostika automaticky, nezávisle na tlačítku **Záznam senzorů**. Každé spuštění a reset AR založí soubor `Documents/Diagnostics/diag-<UTC čas>-<UUID>-<část>.jsonl`. Soubory mají nejvýše 2 MiB, uchovává se posledních 20 a nepřidávají se do zálohy iCloudu. Po dosažení limitu se zapíše `log_limit` a zápis pokračuje v další části s událostí `log_continued`, stejným `run_id` a metadaty běhu. Vazby mezi spouštěcí událostí a uloženým médiem tak zůstávají dostupné i při dlouhém běhu; stále platí limit 20 souborů. Plný nebo nedostupný disk zápis vypne bez pádu aplikace. Fronta má nejvýše 256 čekajících událostí, při zahlcení další zahodí.
 
 Každý řádek je objekt JSON s klíči `timestamp` (ISO 8601 UTC s milisekundami), `run_id` (UUID běhu), `event` (druh události) a `fields` (slovník textových hodnot, čísla v jednotkách uvedených v názvu klíče). Události zahrnují `app_launch` / `ar_reset` s verzí a obsahem `Documents/BUILD.txt`, je-li dostupný, `status`, `quality`, `user_error`, `capture_attempt`, `capture_raycast`, `capture_result`, `calibration_residual`, `calibration_result`, `alignment`, `overlay`, `gnss`, `heading`, `ar_tracking`, `world_mapping`, `gps_preparation`, `point_details`, `point_metadata`, `point_distance`, `map_center`, `thermal_state` a `memory_warning`. Zdroje zaměření jsou `depth`, `plane_existing`, `plane_infinite` a `plane_estimated`; rekonstrukce sítě se nepoužívá. Experimentální LiDAR přidává `capture_depth_sample` pro jednotlivé pokusy a `capture_depth_result` pro celé zaměření, spojené přes `capture_id`. Obsahují zdroj (`depth` či `plane`, při nulovém počtu pokusů `none`), podíl platných pixelů, průměrnou úroveň confidence (0 až 2), axiální hloubku `depth_distance_m` a důvod přechodu na roviny. Souhrn uvádí průměry přes pokusy a dostupné hloubky; nezapisují se do něj souřadnice ani obsah hloubkových map. Zarovnání a rezerva se ukládají nejvýše jednou za sekundu, změny stavu při změně.
 
@@ -334,8 +372,11 @@ Pro vyhodnocení spotřeby paměti v terénu (issue #19) zapisuje aplikace do `D
 - `thermal_state`: aktuální `ProcessInfo.ThermalState.rawValue` (0 = nominal, 1 = fair, 2 = serious, 3 = critical) pro odlišení teplotního omezení od růstu paměti.
 - `layers`, `rasters`, `raster_png_bytes`: počet načtených vrstev, rastrů a celková velikost držených komprimovaných PNG dat v bajtech.
 - `rk_entities`, `rk_textures`, `rk_warning_meshes`, `rk_markers`: levně počítané počty entit v RealityKit scéně, připojených textur rastrů, aktivních meshí výstražného pásu a 3D značek kontrolních bodů.
+- `count_*`: velikosti kolekcí, které by mohly během běhu růst, aby šel růst paměti přiřadit: `count_ar_anchors` a `count_ar_plane_anchors` (kotvy ARKit, z toho vodorovné roviny), `count_rk_scene_anchors`, `count_nearby_cache_entries`, `count_nearby_cache_candidates` a `count_nearby_matches` (cache veřejných bodů), `count_control_point_details` a `count_control_point_png_bytes` (karty bodů s výřezy), `count_site_points`, `count_alignment_samples` (všechny uložené vzorky zaměření včetně vyřazených, které zůstávají kvůli vrácení), `count_pending_bearings`, `count_diagnostics_pending` (řádky čekající na zápis) a `count_recording_bytes`.
 
-Jeden řádek `memory_footprint` zabere zhruba 390 bajtů, tedy přibližně **47 KiB za hodinu** (120 vzorků/h, asi 2,2 % z limitu 2 MiB na běh). Při zavření 2D mapy (`OrthophotoMapView.dismantleUIView`) se uvolní překryvy, anotace i sledování polohy v `MKMapView`.
+**Rozbor běhu 0.1.21 (14 min za tmy, 119 → 401 MiB, bez zaměření):** v kódu aplikace jsme nenašli kolekci, která by bez zaměření rostla. Diagnostický log i jeho fronta jsou omezené (2 MiB na soubor, nejvýš 256 čekajících řádků), záznam senzorů se zapisuje jen při nahrávání a do souboru, cache veřejných bodů má pevný počet oblastí i kandidátů, vzorky zaměření a směry vznikají jen při zaměření a textury rastrů mají pevný rozpočet. Hlavním podezřelým je proto vnitřní stav ARKit a RealityKit (sledování, mapa světa, roviny) při dlouhém neúspěšném sledování za tmy. Nová pole `count_*` to při dalším běhu potvrdí nebo vyvrátí.
+
+Jeden řádek `memory_footprint` i s poli `count_*` zabere zhruba 0,9 kB, tedy přibližně **105 KiB za hodinu** (120 vzorků/h, asi 5 % z limitu 2 MiB na soubor; test hlídá strop 128 KiB za hodinu). Při zavření 2D mapy (`OrthophotoMapView.dismantleUIView`) se uvolní překryvy, anotace i sledování polohy v `MKMapView`.
 
 ### Terénní ověření oprav běhu 0.1.8
 
@@ -346,7 +387,26 @@ Na fyzickém iPadu tyto opravy zatím nejsou ověřené:
 3. Importujte vrstvy, zaměřte dva body a spusťte záznam. Klepněte na **Nový běh**. Vrstvy, značky zaměřených bodů a kalibrace musí zmizet, záznam se ukončí. V Souborech ověřte zachování předchozího JSONL.
 4. Zopakujte **Nový běh** během probíhajícího zaměření a po přehrání JSONL. Staré vzorky se nesmějí po chvíli vrátit. Ukončete a znovu spusťte aplikaci: obnoví se jen referenční body, ne staré vrstvy nebo kalibrace.
 
-Zaměření používá vodorovné roviny ARKit: nejprve pozorovanou geometrii, potom prodloužení rozpoznané roviny a nakonec odhad roviny. Nepoužívá syrovou hloubku LiDAR ani rekonstrukční mesh. Limit 15 m nezaručuje detekci ani přesnost na této vzdálenosti. Pro spolehlivější měření země zůstaňte do 5 m. Pro vzdálenější známý bod použijte **Zamiř** podle pravidel výše.
+Zaměření používá vodorovné roviny ARKit: nejprve pozorovanou geometrii, potom prodloužení rozpoznané roviny a nakonec odhad roviny; se zapnutou volbou **LiDAR při zaměření** má přednost hloubka LiDAR. Nepoužívá rekonstrukční mesh. Limit 15 m nezaručuje detekci ani přesnost na této vzdálenosti. Pro spolehlivější měření země zůstaňte do 5 m. Pro vzdálenější známý bod použijte **Zamiř** podle pravidel výše.
+
+## Robustní zaměření kamerou
+
+Terénní test ve tmě ukázal dvě slabiny: zásahy prodloužené roviny (`plane_infinite`) pod malým úhlem kolísaly o metry a v jednom pokusu se střídaly zdroje `plane_existing` a `plane_infinite`, takže vzorky nesouhlasily. Zaměření proto od této verze:
+
+- **Používá v jednom pokusu jen jeden zdroj.** Každý ze sedmi vzorků zkusí všechny zdroje; pokus pak vezme nejlepší zdroj, který má aspoň pět vzorků, v pořadí: hloubka LiDAR (`depth`, jen se zapnutou volbou), pozorovaná geometrie roviny (`plane_existing`), prodloužená rovina (`plane_infinite`), odhad roviny (`plane_estimated`). Vzorky jiného zdroje se do mediánu nemíchají.
+- **Odmítá ploché a vzdálené zásahy prodloužené nebo odhadnuté roviny:** úhel mezi paprskem a zemí musí být aspoň 20° a vzdálenost nejvýš 6 m (`CaptureGeometry`). Když kvůli tomu pokus nemá dost vzorků, karta ukáže „Přibliž se a namiř víc dolů.“ Pozorovaná geometrie a LiDAR mají dál obecný limit 15 m.
+- **Skládá nejistotu měření** (`CaptureSigma`): katalogová σ bodu zůstává (nejméně 10 cm) a kombinuje se se složkou zaměření, kterou tvoří chyba zdroje (LiDAR 3 cm, pozorovaná rovina 5 cm, prodloužená rovina 5 cm + 3 % vzdálenosti, odhad roviny 10 cm + 3 % vzdálenosti), dosavadní přirážka za vzdálenost nad 8 m a pozorovaný rozptyl vzorků (RMS odchylek od mediánu). Sedm vzorků z jednoho stanoviště je silně korelovaných, proto se rozptyl **nedělí** √7. Složka zaměření se ukládá do záznamu (`captureSigma` u `controlTap`) a fit i přehrávání ji používají; starší záznamy bez ní mají původní σ.
+- **Zamiř:** když směr nejde použít, protože zarovnání ještě není inicializované a směry samy nestačí, karta ukáže „Nejdřív zaměř jeden bod kamerou.“ Každý `capture_attempt`, který skončí jako směrové zaměření, má vlastní `capture_result` se zdrojem `bearing`.
+
+Diagnostika `capture_result` nově obsahuje `source` (zvolený zdroj), `sources_seen`, `incidence_deg` (medián úhlu dopadu zvoleného zdroje), `capture_sigma_m`, `catalog_sigma_m` a `sigma_m` (nejistota použitá ve fitu). `capture_raycast` zapisuje zdroje každého vzorku a `grazing_rejected`.
+
+**Netestováno na fyzickém iPadu.** Postup ověření:
+
+1. Za šera nebo pod lampou zaměřte značku z 3 až 4 m s telefonem asi ve výšce pasu: pokus se má přijmout a `capture_result` má mít jediný `source`.
+2. Zaměřte stejnou značku z 8 až 10 m bez pozorované roviny pod ní: má se objevit „Přibliž se a namiř víc dolů.“, nikoli zásah s metrovou chybou.
+3. Zapněte **LiDAR při zaměření** a zaměřte znovu z 3 m: `source` má být `depth`.
+4. U bodu OSM (σ 3 m) zkontrolujte v logu, že `sigma_m` je o něco větší než `catalog_sigma_m`.
+5. Jako první akci po spuštění klepněte na **Zamiř**: buď se uloží směr pro inicializaci, nebo karta ukáže krátkou větu; v logu nesmí chybět `capture_result`.
 
 ### Opakované zaměření bodu po chůzi (oprava driftu)
 
@@ -358,7 +418,7 @@ Vizuálně-inerciální odometrie ARKit se při chůzi posouvá, typicky o 1 až
 - Vrácení vzorku, vyřazení bodu i přepočet po odmítnutém vzorku sestaví filtr znovu se stejným stárnutím vzorků. Reset AR nebo kalibrace stárnutí vynuluje.
 - Doporučený postup po delší chůzi: znovu zaměřte **dva blízké, prostorově oddělené body**. Zarovnání u vás se pak opírá hlavně o ně. Výsledek ověřte na nezávislém bodě.
 
-Událost `alignment_update` po zaměření obsahuje `replaced_sample` (`true`, pokud zaměření nahradilo starší vzorek stejného bodu), `replaced_point_id`, `replaced_shift_m` (vodorovný posun mezi starým a novým zaměřením v AR, tj. lokálně opravený drift), `replaced_walked_m` (chůze od pořízení nahrazeného vzorku) a `oldest_sample_walked_m` (chůze od nejstaršího použitého vzorku). Hodnota `unavailable` znamená, že údaj nebyl k dispozici.
+Událost `alignment_update` po zaměření obsahuje `replaced_sample` (`true`, pokud zaměření nahradilo starší vzorek stejného bodu), `replaced_point_id`, `replaced_shift_m` (vodorovný posun mezi starým a novým zaměřením v AR, tj. lokálně opravený drift), `replaced_walked_m` (chůze od pořízení nahrazeného vzorku) a `oldest_sample_walked_m` (chůze od nejstaršího vzorku, který zarovnání skutečně používá; odmítnuté nové zaměření ho nemění, protože filtr dál používá starší vzorek, a bez kontrolního fitu je hodnota `unavailable`). Hodnota `unavailable` znamená, že údaj nebyl k dispozici.
 
 Ověření na fyzickém iPadu: zaměřte tři body blízko sebe, ujděte asi 50 m a vraťte se. Pokud se značky posunuly, znovu zaměřte dva z bodů a zkontrolujte, že se značky u vás vrátily na skutečné značky a že třetí, starý bod není v kartě označen jako podezřelý jen kvůli driftu. V diagnostice ověřte `replaced_sample` = `true` a rozumné `replaced_shift_m`. Změna nebyla ověřena na fyzickém iPadu.
 
@@ -408,3 +468,16 @@ Ověření na fyzickém iPadu (zatím neprovedeno):
 Po kalibraci se v existujícím řádku nápovědy objeví „Zaměř znovu blízký bod.“, když modelovaná polohová nejistota u iPadu dosáhne 0,5 m, od posledního přijatého zaměření zemního bodu ujdete 30 m nebo se obnoví omezené či ztracené sledování. Výzva nic neblokuje a přijaté zaměření vynuluje vzdálenost od kontroly i příznak obnovení sledování. Vzdálenost se počítá z vodorovných AR posunů v rámci jednoho světa, bez přemosťování výpadků. Mezera mezi polohami delší než 1 s nebo posun rychlejší než 5 m/s se nezapočítá ani při stavu `normal` a vyvolá připomínku kontroly. Jde o modelový odhad, skutečnou přesnost ověřte nezávislým bodem.
 
 Směrová zaměření s kombinovanou úhlovou směrodatnou odchylkou nad 2° jsou v kartě označena „Uložen hrubý směr“. Váhy filtru zůstávají stejné. Místní diagnostika ukládá třídu směru, samostatné důvody odmítnutí, u zachycení počet vzorků a největší 3D odchylku od souřadnicového mediánu. Událost `control_checkpoint` zaznamená před přepočtem chybu vůči známému bodu, pokud už existuje kalibrace, a pozorovanou celkovou vzdálenost i vzdálenost od poslední kontroly. Tyto nové metriky neobsahují souřadnice. Výpadky sledování znamenají nepozorovanou vzdálenost, která se do součtu nezapočítá.
+
+
+## Nezávislé ověření kontrolního bodu
+
+Body s id začínajícím `CHECK-` mají na kartě tlačítko **Ověřit**. Nikdy nevstupují do kalibračního fitu, kontroly konzistence ani směrového zaměření, včetně přehrávání starších záznamů. Nejprve zaměřte alespoň dva dobře rozložené kalibrační body. Bez přijaté a uzamčené kalibrace karta ukáže **Nejdřív zkalibruj dvěma body.**
+
+Namiřte křížek na skutečnou značku kontrolního bodu a klepněte na **Ověřit**. Použije se běžný stabilní zemní záchyt s aktuálním nastavením LiDARu. Výsledek například **Kontrolní bod: 0,42 m** je vodorovná odchylka od katalogové polohy pod aktuálním zarovnáním. Karta přidá délku chůze od posledního přijatého kalibračního vzorku a dostupnou základnu. Ověření zarovnání neopravuje a nevynuluje délku chůze. Po neúspěšném záchytu dojděte blíž a opakujte ověření.
+
+Pro porotu uložte první ověření po kalibraci a druhé po chůzi a návratu ke stejné značce, bez mezilehlé kalibrace. Uveďte obě chyby a délky chůze, ne pouze reziduum kalibračního fitu. Karta ukazuje poslední tři výsledky bodu, běh uchovává nejvýše dvacet. Reset AR, nový běh nebo změna lokality historii vymaže.
+
+Každé přijaté ověření zapíše `check_point_verification` do lokálního `Documents/Diagnostics` JSONL: id, chybu, délku chůze, zdroj, celkovou σ měření (`sigma_m`) a případnou samostatnou σ záchytu (`capture_sigma_m`), počet kalibračních bodů, verzi aplikace a dostupnou geometrii, bez surových souřadnic. Zapnutý **Záznam senzorů** ukládá zemní zachycení pro opakovatelný výpočet; tento samostatný soubor obsahuje citlivé polohy. `hotspot-replay` automaticky rozpozná `CHECK-` a zahrne jeho chyby do stávajícího souhrnu **Independent error RMS**, společně s případnými leave-one-out hodnotami. Konkrétní řádky role `check` odliší měření před chůzí a po ní.
+
+Podrobný postup pro NTK je v [návodu k terénnímu testu](../../docs/ntk-test.md#9-nezávislá-chyba-pro-porotu). Měření na fyzickém iPadu je nutné; tato změna zatím na zařízení ověřena nebyla.
