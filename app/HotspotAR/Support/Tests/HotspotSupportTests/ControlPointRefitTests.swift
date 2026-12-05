@@ -61,3 +61,65 @@ final class ControlPointRefitTests: XCTestCase {
         XCTAssertEqual(session.filter.alignment.theta, before.theta)
     }
 }
+
+final class ControlPointUndoAndRangeTests: XCTestCase {
+    private let origin = UTM33(easting: 500000, northing: 5500000)
+
+    private func session() -> FieldAlignmentSession {
+        let points = [("A", 0.0, 0.0), ("B", 10.0, 0.0), ("C", 0.0, 10.0)].map { id, east, north in
+            ControlPoint(id: id, utm: UTM33(easting: origin.easting + east, northing: origin.northing + north),
+                         sigma: 0.1, kind: .ground)
+        }
+        var session = FieldAlignmentSession(site: SitePackage(origin: origin, controlPoints: points))
+        session.apply(.sensor(.arPose(t: 1, x: 0, y: 1.5, z: 0, yaw: 0, tracking: "normal")))
+        return session
+    }
+
+    func testUndoForgetsOneSampleAndRefitsFromTheRest() throws {
+        var session = session()
+        session.apply(.sensor(.controlTap(t: 1, pointId: "A", x: 0, y: 0, z: 0)))
+        session.apply(.sensor(.controlTap(t: 1, pointId: "B", x: 10, y: 0, z: 0)))
+        session.apply(.sensor(.controlTap(t: 1, pointId: "C", x: 0, y: 0, z: -14)))
+        try session.removeControlPoint("C")
+        XCTAssertNil(session.controlPointResiduals["C"])
+        XCTAssertEqual(session.sampledPointCount, 2)
+        XCTAssertEqual(session.filter.alignment.theta, 0, accuracy: 1e-10)
+        XCTAssertEqual(try XCTUnwrap(session.controlPointResiduals["A"]).metres, 0, accuracy: 1e-10)
+        // Undo of an excluded point clears the exclusion too.
+        session.apply(.sensor(.controlTap(t: 1, pointId: "C", x: 0, y: 0, z: -14)))
+        try session.excludeControlPoint("C")
+        try session.removeControlPoint("C")
+        XCTAssertTrue(session.excludedPointIDs.isEmpty)
+        XCTAssertThrowsError(try session.removeControlPoint("C"))
+        try session.removeControlPoint("B")
+        try session.removeControlPoint("A")
+        XCTAssertTrue(session.controlPointResiduals.isEmpty)
+    }
+
+    func testFarSampleCountsLessThanCloseSample() throws {
+        func residualOfA(range: Double?) throws -> Double {
+            var session = session()
+            session.apply(.sensor(.controlTap(t: 1, pointId: "A", x: 0, y: 0, z: 0)))
+            session.apply(.sensor(.controlTap(t: 1, pointId: "B", x: 10, y: 0, z: 0)))
+            session.apply(.sensor(.controlTap(t: 1, pointId: "C", x: 0, y: 0, z: -14, range: range)))
+            return try XCTUnwrap(session.controlPointResiduals["A"]).metres
+        }
+        let unweighted = try residualOfA(range: nil)
+        XCTAssertEqual(try residualOfA(range: 5), unweighted, accuracy: 1e-12)
+        XCTAssertLessThan(try residualOfA(range: 15), unweighted)
+    }
+
+    func testRangeRoundTripsAndOldTapsStillDecode() throws {
+        let line = try FieldRecording.line(.sensor(.controlTap(t: 1, pointId: "A", x: 0, y: 0, z: 0, range: 12)))
+        guard case let .sensor(.controlTap(_, _, _, _, _, range)) = try JSONDecoder().decode(FieldRecord.self, from: line) else {
+            return XCTFail("Unexpected record")
+        }
+        XCTAssertEqual(range, 12)
+        let old = try FieldRecording.line(.sensor(.controlTap(t: 1, pointId: "A", x: 0, y: 0, z: 0)))
+        XCTAssertFalse(String(decoding: old, as: UTF8.self).contains("range"))
+        guard case let .sensor(.controlTap(_, _, _, _, _, missing)) = try JSONDecoder().decode(FieldRecord.self, from: old) else {
+            return XCTFail("Unexpected record")
+        }
+        XCTAssertNil(missing)
+    }
+}
