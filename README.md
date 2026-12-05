@@ -11,14 +11,14 @@ Repozitář obsahuje:
 
 ## Co předkládáme porotě
 
-| Úroveň | Řešení a ověřitelný výstup |
-| --- | --- |
-| 0: hrubý přehled | Georeferencovaný dávkový rastr nad mapou: [rough.png](results/rough.png). |
-| 1: izolinie | [GeoJSON](results/isolines_total.geojson), [obrázek](results/isolines_total.png) a [číselný souhrn](results/isolines_total_summary.json). Úrovně 1 a 10 µSv/h jsou dosažené, 100 µSv/h není. |
-| 2: radionuklidy | [Sumární spektrum](results/summary_spectrum.png), automatické verdikty a zdůvodnění v [nuclides.md](results/nuclides.md). |
-| 3: rozložení nuklidů | [Mapy čistých četností](results/maps/nuclide_maps.png), GeoTIFF, GeoJSON a PNG pro každého kandidáta v [results/maps/](results/maps/). |
-| 4: stolní 3D | Vlastní prohlížeč s terénem DMR5G, ortofotem ČÚZK a přepínáním dávky a nuklidů. [Postup vytvoření a ovládání](docs/prohlizec-3d.md). Stolní 3D model ukazuje úvod [prezentačního videa](https://github.com/DavidHovorka/strazci-mesicniho-svitu/releases/download/hotspot-ar-video-pr137/hotspot-ar-presentation-1080p.mp4) (34 s). |
-| 5: AR v terénu | HotspotAR načítá nové výsledky bez sestavení, kalibruje polohu na známých bodech a zobrazuje rastry, izolinie a nuklidové stěny. Nezávislá kontrola před NTK dosáhla chyby **0,40 m**, podmínky a omezení níže. Kalibrace, kontrolní bod a svislé stěny radionuklidů v AR jsou v [prezentačním videu](https://github.com/DavidHovorka/strazci-mesicniho-svitu/releases/download/hotspot-ar-video-pr137/hotspot-ar-presentation-1080p.mp4) (34 s, MP4 ve [vydání](https://github.com/DavidHovorka/strazci-mesicniho-svitu/releases/tag/hotspot-ar-video-pr137)). |
+| Úroveň | Řešení a stav | Hlavní výstupy |
+| --- | --- | --- |
+| **0.&nbsp;Hrubý&nbsp;přehled** | Georeferencovaný dávkový rastr nad mapovým podkladem. | [rough.png](results/rough.png) |
+| **1.&nbsp;Izolinie** | Dosaženy hladiny **1** a **10 µSv/h**. | [GeoJSON](results/isolines_total.geojson) · [Mapa](results/isolines_total.png) · [Souhrn](results/isolines_total_summary.json) |
+| **2.&nbsp;Radionuklidy** | Automatická identifikace kandidátů a výpočet skóre. | [Spektrum](results/summary_spectrum.png) · [Verdikty](results/nuclides.md) |
+| **3.&nbsp;Rozložení&nbsp;nuklidů** | Mapy čistých četností pro každý kandidátní nuklid. | [Přehled](results/maps/nuclide_maps.png) · [Vrstvy (TIF/JSON/PNG)](results/maps/) |
+| **4.&nbsp;Stolní&nbsp;3D** | Webový prohlížeč s terénem DMR5G, ortofotem ČÚZK a přepínáním vrstev. | [Návod](docs/prohlizec-3d.md) · [Ukázka ve videu (úvod)](https://github.com/DavidHovorka/strazci-mesicniho-svitu/releases/download/hotspot-ar-video-pr137/hotspot-ar-presentation-1080p.mp4) |
+| **5.&nbsp;AR&nbsp;v&nbsp;terénu** | **HotspotAR** s importem bez rekompilace, kalibrací (chyba **0,40 m**) a 3D stěnami. | [Prezentační video (34 s)](https://github.com/DavidHovorka/strazci-mesicniho-svitu/releases/download/hotspot-ar-video-pr137/hotspot-ar-presentation-1080p.mp4) · [GitHub Release](https://github.com/DavidHovorka/strazci-mesicniho-svitu/releases/tag/hotspot-ar-video-pr137) |
 
 ![Aktuální hotspoty: dávkový příkon s izoliniemi a čisté četnosti detekovaných Cs-137 a Co-60](docs/img/hotspots.png)
 
@@ -78,7 +78,7 @@ Vygenerované `results/view3d/index.html` otevřete přímo v prohlížeči. Obs
 
 ![Stolní 3D model průzkumu: reliéf s ortofotem, dávkové pole na terénu, izolinie a hotspoty se svislými popisky; vodorovná 3D plocha je vypnutá](docs/img/tabletop-3d.png)
 
-Snímek vznikl z aktuálního `results/view3d/index.html` (`?shot=hero`, 1600×1000 px, bez volitelné 3D plochy hodnot).
+Snímek vznikl z aktuálního `results/view3d/index.html`
 
 ## Import analytických výsledků do iPadu
 
