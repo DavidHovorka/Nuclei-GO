@@ -8,7 +8,7 @@ struct FieldView: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var importKind = ImportKind.site
     @State private var importing = false
-    @State private var showingControls = true
+    @State private var showingControls = false
     @State private var showingMap = false
     // Expansion state lives here, not in FieldModel, so 10 Hz sensor updates and opening the map never reset it.
     @State private var showingLayers = false
@@ -32,15 +32,21 @@ struct FieldView: View {
                 .allowsHitTesting(false)
             VStack {
                 HStack {
-                    Label(model.replayLoaded ? "OFFLINE REPLAY" : "Hotspot AR", systemImage: model.replayLoaded ? "play.rectangle" : "viewfinder")
+                    Label(model.replayLoaded ? "Přehrávání" : "Hotspot AR", systemImage: model.replayLoaded ? "play.rectangle" : "viewfinder")
                         .font(.headline)
                     Spacer()
-                    Button { showingMap = true } label: { Label("Map", systemImage: "map") }
+                    if model.recording {
+                        Image(systemName: "record.circle.fill").foregroundStyle(.red).accessibilityLabel("Probíhá záznam")
+                    }
+                    Button { showingMap = true } label: { Label("Mapa", systemImage: "map") }
                         .buttonStyle(.bordered)
-                    Button(showingControls ? "Hide controls" : "Show controls") { showingControls.toggle() }
-                        .buttonStyle(.bordered)
+                    Button { showingControls.toggle() } label: {
+                        Label("Ovládání", systemImage: showingControls ? "slider.horizontal.3" : "slider.horizontal.below.rectangle")
+                    }
+                    .buttonStyle(.bordered)
                 }
                 .padding().background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16))
+                status
                 if !model.replayLoaded {
                     GPSPreparationBanner(controller: model.location)
                         .frame(maxWidth: 480)
@@ -50,13 +56,10 @@ struct FieldView: View {
                 if showingControls {
                     ScrollView {
                         VStack(alignment: .leading, spacing: 16) {
-                            status
                             calibration
                             layers
                             recording
                             setup
-                            Text("Research prototype. Never use this overlay or its estimated margin to decide where it is safe to walk.")
-                                .font(.footnote).foregroundStyle(.secondary)
                         }.padding()
                     }
                     .frame(maxWidth: 480, maxHeight: 470)
@@ -76,22 +79,27 @@ struct FieldView: View {
             case .failure: model.error = "Cannot open the selected file. Check file access and try again."
             }
         }
-        .alert("Cannot complete action", isPresented: Binding(get: { model.error != nil }, set: { if !$0 { model.error = nil } })) {
+        .alert("Akci nelze dokončit", isPresented: Binding(get: { model.error != nil }, set: { if !$0 { model.error = nil } })) {
             Button("OK", role: .cancel) { model.error = nil }
-        } message: { Text(model.error ?? "") }
+        } message: { Text(model.visibleError) }
         .fullScreenCover(isPresented: $showingMap) { MapView(model: model, nearby: model.nearby) }
     }
 
     private var status: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 4) {
             if model.demo && !model.replayLoaded {
-                Label("SYNTHETIC DEMO — not measured data", systemImage: "exclamationmark.triangle.fill")
-                    .foregroundStyle(.orange).font(.headline)
+                Label("Syntetická ukázka", systemImage: "exclamationmark.triangle.fill")
+                    .foregroundStyle(.orange).font(.subheadline.weight(.semibold))
             }
-            Text(model.status).font(.subheadline)
-            Text("Tracking: \(model.tracking) · \(model.locationStatus)").font(.caption)
-            FieldTelemetryView(model: model, telemetry: model.telemetry)
+            if let guidance = model.scanGuidance {
+                Text(guidance).font(.subheadline.weight(.semibold))
+            }
+            Text("Prototyp. Bezpečnost ověř dozimetrem.")
+                .font(.caption)
         }
+        .padding(8)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10))
+        .frame(maxWidth: .infinity, alignment: .trailing)
     }
 
     private var imports: some View {
@@ -103,72 +111,59 @@ struct FieldView: View {
                 Button("Sensor recording JSONL") { open(.replay) }
             }.disabled(model.recording || model.busy)
             Spacer()
-            Button("New run") { model.resetLive() }
+            Button("Nový běh") { model.resetLive() }
         }.buttonStyle(.bordered)
     }
 
     private var calibration: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text("Calibration").font(.headline)
+                Text("Body").font(.headline)
                 Spacer()
                 // Always visible, so a bad sample or a confused state can be cleared without hunting for it.
                 Button(role: .destructive) { confirmingReset = true } label: {
-                    Label("Reset calibration", systemImage: "arrow.counterclockwise")
+                    Label("Reset", systemImage: "arrow.counterclockwise")
                 }
                 .buttonStyle(.bordered)
                 .disabled(model.busy || model.replayLoaded)
-                .confirmationDialog("Reset calibration?", isPresented: $confirmingReset, titleVisibility: .visible) {
-                    Button("Clear \(model.pointResiduals.count) sample(s) and restart", role: .destructive) { model.resetCalibration() }
-                    Button("Cancel", role: .cancel) {}
+                .confirmationDialog("Smazat zaměření?", isPresented: $confirmingReset, titleVisibility: .visible) {
+                    Button("Smazat a začít znovu", role: .destructive) { model.resetCalibration() }
+                    Button("Zrušit", role: .cancel) {}
                 } message: {
-                    Text("All sampled and excluded points are cleared and alignment starts again from GPS and compass. The site and layers stay loaded.")
+                    Text("Zaměření se smažou. Lokalita a vrstvy zůstanou.")
                 }
             }
             if let site = model.site, !site.controlPoints.isEmpty {
                 // One button per point: a menu Picker closes on every 10 Hz model update, so points could not be switched.
                 let blocked = model.busy || model.replayLoaded || model.tracking != "normal"
                 let selection = model.pointSelection
-                Text("Ground points within \(Int(NearbySelection.displayRadius)) m")
-                    .font(.subheadline.weight(.semibold))
-                Label(gpsGuidance(selection), systemImage: selection.quality == .usable ? "location" : "location.slash")
-                    .font(.caption)
-                    .foregroundStyle(selection.quality == .usable ? Color.secondary : Color.orange)
-                if selection.nearby.isEmpty {
-                    Text(selection.quality == .usable
-                         ? "No unsampled ground point is within \(Int(NearbySelection.displayRadius)) m. Walk to one shown on the map, or choose a point you can identify below."
-                         : "Choose a point you can identify on the ground from the list below.")
+                if selection.nearby.isEmpty && selection.retained.isEmpty {
+                    Text(selection.quality == .usable ? "Vyber bod na mapě" : "Vyber známý bod")
                         .font(.caption)
                 }
                 pointCards(selection.nearby, selection: selection, blocked: blocked)
                 if !selection.retained.isEmpty {
-                    Text("Sampled and excluded points").font(.subheadline.weight(.semibold))
-                    Text("Shown at any distance so their residuals stay visible.").font(.caption).foregroundStyle(.secondary)
+                    Text("Zaměřené body").font(.subheadline.weight(.semibold))
                     pointCards(selection.retained, selection: selection, blocked: blocked)
                 }
                 if !selection.other.isEmpty {
                     DisclosureGroup(isExpanded: $showingOtherPoints) {
-                        Text(selection.quality == .usable
-                             ? "Farther than \(Int(NearbySelection.displayRadius)) m, so they are not offered first. Walk to a point and sample it from within ~\(Int(GroundSampling.recommendedRange)) m (at most \(Int(GroundSampling.maximumRange)) m)."
-                             : "GPS cannot confirm which points are near. You can still sample a point when you have found its physical mark.")
-                            .font(.caption).foregroundStyle(.secondary)
                         pointCards(Array(selection.other.prefix(otherPointLimit)), selection: selection, blocked: blocked)
                         if selection.other.count > otherPointLimit {
-                            Button("Show \(min(Self.otherPointPage, selection.other.count - otherPointLimit)) more of \(selection.other.count - otherPointLimit)") {
+                            Button("Další body") {
                                 otherPointLimit += Self.otherPointPage
                             }
                             .buttonStyle(.bordered)
                         }
                     } label: {
-                        sectionLabel(selection.quality == .usable ? "Farther points" : "All unsampled points",
-                                     summary: "\(selection.other.count) for manual selection")
+                        Text(selection.quality == .usable ? "Další body" : "Všechny body").font(.headline)
                     }
                 }
                 if !model.targets.isEmpty {
                     DisclosureGroup(isExpanded: $showingTargets) {
-                        Text("Fixes the heading from a landmark over 30 m away. Not a ground sample.").font(.caption)
+                        Text("Zamiř na cíl vzdálený přes 30 m").font(.caption)
                         ForEach(model.targets, id: \.id) { point in
-                            Button("Sight \(model.name(point.id))") {
+                            Button("Zaměř \(model.name(point.id))") {
                                 model.selectedPoint = point.id
                                 model.sightTarget()
                             }
@@ -176,24 +171,20 @@ struct FieldView: View {
                             .disabled(blocked)
                         }
                     } label: {
-                        sectionLabel("Distant sight targets", summary: "\(model.targets.count) available")
+                        Text("Vzdálené cíle").font(.headline)
                     }
                 }
             }
-            Text("Keep the crosshair on a known ground point. Use two well-separated points, then verify on a third.")
-                .font(.caption).foregroundStyle(.secondary)
         }
     }
 
     private var layers: some View {
-        let groups = LayerListView.groups(model.layers)
-        let visible = groups.filter { $0.contains { model.layerVisible($0) } }.count
-        return DisclosureGroup(isExpanded: $showingLayers) {
+        DisclosureGroup(isExpanded: $showingLayers) {
             LayerListView(model: model)
             Slider(value: $model.opacity, in: 0.1...1) { Text("Layer opacity") }
-            Text("Cyan bands show estimated alignment uncertainty, not a verified exclusion zone.").font(.caption)
+            Text("Pás je odhad nejistoty").font(.caption)
         } label: {
-            sectionLabel("Layers", summary: groups.isEmpty ? "none loaded" : "\(visible) of \(groups.count) shown")
+            Text("Vrstvy").font(.headline)
         }
     }
 
@@ -202,33 +193,16 @@ struct FieldView: View {
             imports
             if model.groundPoints.count >= 2 {
                 // Field test away from the surveyed site: move the whole site so the first ground point is here.
-                Button("Place site here (stand on \(model.name(model.groundPoints[0].id)), aim at \(model.name(model.groundPoints[1].id)))") {
+                Button("Přesunout lokalitu sem") {
                     model.placeSiteHere()
                 }
                 .buttonStyle(.bordered)
                 .disabled(model.replayLoaded || model.busy || model.recording || model.tracking != "normal")
+                Text("Stůj na \(model.name(model.groundPoints[0].id)), namiř na \(model.name(model.groundPoints[1].id))")
+                    .font(.caption)
             }
         } label: {
-            sectionLabel("Data and setup", summary: "Import, restart live mode, place site")
-        }
-    }
-
-    /// Header of a collapsible section: the title plus a one-line summary that stays readable while collapsed.
-    private func sectionLabel(_ title: String, summary: String) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(title).font(.headline)
-            Text(summary).font(.caption).foregroundStyle(.secondary)
-        }
-        .accessibilityElement(children: .combine)
-    }
-
-    private func gpsGuidance(_ selection: CalibrationSelection) -> String {
-        let accuracy = selection.accuracy.map { " GPS reports ±\(Int($0)) m." } ?? ""
-        switch selection.quality {
-        case .usable: return "Nearest first by GPS. Confirm the physical mark before sampling." + accuracy
-        case .missing: return "No GPS position yet, so distances are unknown."
-        case .stale: return "Last GPS position is over \(Int(CalibrationSelection.maximumFixAge)) s old, so distances may be wrong." + accuracy
-        case .inaccurate: return "GPS is too imprecise to tell which points are near." + accuracy
+            Text("Data a nastavení").font(.headline)
         }
     }
 
@@ -237,9 +211,8 @@ struct FieldView: View {
         return LazyVStack(alignment: .leading, spacing: 8) {
             ForEach(entries, id: \.id) { entry in
                 if let point = points[entry.id] {
-                    ControlPointCard(point: point, name: model.name(point.id), detail: model.controlPointDetails[point.id],
+                    ControlPointCard(name: model.name(point.id), detail: model.controlPointDetails[point.id],
                         residual: model.pointResiduals[point.id], distance: entry.distance,
-                        distanceReliable: selection.quality == .usable,
                         origin: model.pointOrigin(point),
                         sampling: model.busy && model.selectedPoint == point.id,
                         sampleDisabled: blocked,
@@ -257,34 +230,15 @@ struct FieldView: View {
 
     private var recording: some View {
         HStack {
-            Button(model.recording ? "Stop recording" : "Record sensors") {
+            Button(model.recording ? "Zastavit záznam" : "Záznam senzorů") {
                 if model.recording { model.stopRecording() } else { model.startRecording() }
             }.disabled(model.replayLoaded || model.busy)
             if model.recording { Image(systemName: "record.circle.fill").foregroundStyle(.red).accessibilityLabel("Recording") }
-            if let url = model.exportURL, !model.recording { ShareLink("Export recording", item: url) }
+            if let url = model.exportURL, !model.recording { ShareLink("Sdílet záznam", item: url) }
         }.buttonStyle(.bordered)
     }
 
     private func open(_ kind: ImportKind) { importKind = kind; importing = true }
-}
-
-/// Observes `FieldTelemetry`, the only part of the panel that changes with every AR frame.
-private struct FieldTelemetryView: View {
-    @ObservedObject var model: FieldModel
-    @ObservedObject var telemetry: FieldTelemetry
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Label(model.quality, systemImage: telemetry.uncertainty < 1 ? "scope" : "exclamationmark.triangle")
-                .foregroundStyle(telemetry.uncertainty < 1 ? Color.green : Color.orange)
-            Text("Position σ \(metric(telemetry.sigmaPosition)) m, heading σ \(metric(telemetry.sigmaDegrees))°")
-                .font(.caption).monospacedDigit()
-            Text("2σ margin at the layer extent: \(metric(telemetry.uncertainty)) m")
-                .font(.caption).monospacedDigit()
-        }
-    }
-
-    private func metric(_ value: Double) -> String { value.isFinite ? String(format: "%.1f", value) : "—" }
 }
 
 /// Observes only location preparation, keeping the one-second countdown outside the scrollable controls.
@@ -295,7 +249,7 @@ private struct GPSPreparationBanner: View {
     private var snapshot: GPSPreparation.Snapshot { controller.gpsPreparation }
 
     var body: some View {
-        if snapshot.phase != .inactive {
+        if snapshot.phase != .inactive && snapshot.phase != .settled {
             VStack(alignment: .leading, spacing: 8) {
                 Label(title, systemImage: symbol).font(.headline).monospacedDigit()
                 if case let .warmingUp(remaining) = snapshot.phase {
@@ -304,13 +258,8 @@ private struct GPSPreparationBanner: View {
                         .accessibilityLabel("GPS warm-up progress")
                         .accessibilityValue("\(remaining) seconds remaining")
                 }
-                Text(instruction).font(.subheadline)
-                if let accuracy = snapshot.accuracy {
-                    Text(String(format: "GPS reported uncertainty: about %.0f m", accuracy))
-                        .font(.caption).foregroundStyle(.secondary)
-                }
                 if snapshot.phase == .denied || snapshot.phase == .reducedAccuracy {
-                    Button("Open Settings") {
+                    Button("Nastavení") {
                         if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
                     }.buttonStyle(.bordered)
                 }
@@ -324,34 +273,12 @@ private struct GPSPreparationBanner: View {
 
     private var title: String {
         switch snapshot.phase {
-        case .inactive: return ""
-        case .waitingForPermission: return "Prepare GPS: allow location access"
-        case .denied: return "Prepare GPS: location access is off"
-        case .reducedAccuracy: return "Prepare GPS: enable Precise Location"
-        case .waitingForFix: return "GPS warm-up: waiting for a signal"
-        case let .warmingUp(remaining): return "GPS warm-up: \(remaining) s remaining"
-        case .settled: return "GPS warm-up complete"
-        case .poorAccuracy: return "GPS warm-up complete; signal is still weak"
-        }
-    }
-
-    private var instruction: String {
-        switch snapshot.phase {
-        case .inactive: return ""
-        case .waitingForPermission:
-            return "Allow location access to begin the 20-second GPS warm-up before point calibration."
-        case .denied:
-            return "Allow location access in Settings, then stand still under open sky for a 20-second GPS warm-up."
-        case .reducedAccuracy:
-            return "Turn on Precise Location in Settings to begin the 20-second GPS warm-up."
-        case .waitingForFix:
-            return "Stand still under open sky, away from buildings. The 20-second warm-up starts with a fresh GPS signal."
-        case .warmingUp:
-            return "Before point calibration, stand still under open sky for 20 seconds. Waiting can reduce GPS jitter; it does not remove GPS offset."
-        case .settled:
-            return "Now calibrate two well-separated known points and verify on a third. Waiting alone does not make GPS accurate."
-        case .poorAccuracy:
-            return "GPS still reports more than 10 m of uncertainty. Try a clearer view of the sky, or calibrate known points. Waiting does not guarantee accuracy."
+        case .inactive, .settled: return ""
+        case .waitingForPermission, .denied: return "Povol polohu"
+        case .reducedAccuracy: return "Zapni přesnou polohu"
+        case .waitingForFix: return "Vyjdi pod volnou oblohu"
+        case let .warmingUp(remaining): return "Počkej \(remaining) s"
+        case .poorAccuracy: return "Slabá GPS. Zaměř známé body."
         }
     }
 
