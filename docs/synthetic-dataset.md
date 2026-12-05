@@ -2,7 +2,7 @@
 
 Porota spustí naši analýzu na druhém, neznámém datasetu se stejným formátem a stejnými kandidátními radionuklidy, ale s jinými zdroji, polohami a aktivitami. Zadání proto doporučuje vyrobit si vlastní „druhý dataset“ a ověřit, že se pipeline nerozbije. K tomu slouží generátor `synthgen` v tomto repozitáři.
 
-> **Stav:** generátor je implementovaný a otestovaný. Umí Cs-137, Co-60 a přírodní pozadí. Co-57 a Ir-192 zatím neumí (viz [Další kroky](#další-kroky)).
+> **Stav:** generátor je implementovaný a otestovaný. Umí všechny čtyři kandidátní radionuklidy a přírodní pozadí: Cs-137 a Co-60 s jádry naučenými z poskytnutých dat, Co-57 a Ir-192 s analytickými jádry (viz [Analytická jádra pro Co-57 a Ir-192](#analytická-jádra-pro-co-57-a-ir-192)).
 
 Vlastnosti poskytnutých dat, ze kterých generátor vychází, shrnuje kapitola [Jak data pravděpodobně vznikla](dataset.md#jak-data-pravděpodobně-vznikla).
 
@@ -88,13 +88,13 @@ Scéna je soubor JSON. Příklad:
 | `allow_large` | ne | nutné pro mřížky nad 5 milionů bodů |
 | `description` | ne | volný popis |
 
-Zdroj má `nuclide` (`Cs-137` nebo `Co-60`; název musí mít tvar jako `Cs-137`), volitelně `strength` (1 = síla zdroje v poskytnutých datech) a polohu právě jedním ze tří způsobů: `x_m`/`y_m` (offset od počátku mřížky v metrech), `e`/`n` (EPSG:3045) nebo `lat`/`lon` (WGS 84). Zdroj může ležet i mimo mřížku. Neznámé klíče, neplatné hodnoty, souřadnice mimo rozsah a nepodporované radionuklidy se odmítnou s chybou ještě před zápisem jakéhokoli souboru. Odmítne se i mřížka, jejíž souřadnice by formát `%.15g` v CSV nedokázal zachovat s přesností na milimetr (to nastane až u souřadnic řádově od 10^12 m). Pro místa mimo rozsah platnosti EPSG:3045 (12° až 18° v. d.) se vypíše varování.
+Zdroj má `nuclide` (`Cs-137`, `Co-60`, `Co-57` nebo `Ir-192`; název musí mít tvar jako `Cs-137`), volitelně `strength` (1 = síla zdroje v poskytnutých datech, u Co-57 a Ir-192 stejný počet rozpadů jako u zdroje Co-60 v poskytnutých datech) a polohu právě jedním ze tří způsobů: `x_m`/`y_m` (offset od počátku mřížky v metrech), `e`/`n` (EPSG:3045) nebo `lat`/`lon` (WGS 84). Zdroj může ležet i mimo mřížku. Neznámé klíče, neplatné hodnoty, souřadnice mimo rozsah a nepodporované radionuklidy se odmítnou s chybou ještě před zápisem jakéhokoli souboru. Odmítne se i mřížka, jejíž souřadnice by formát `%.15g` v CSV nedokázal zachovat s přesností na milimetr (to nastane až u souřadnic řádově od 10^12 m). Pro místa mimo rozsah platnosti EPSG:3045 (12° až 18° v. d.) se vypíše varování.
 
 Chybová hlášení nikdy neobsahují zadané hodnoty, souřadnice, názvy ani obsah souborů. Místo názvu souboru uvádějí jeho pořadí, například `scene file 2 of 10`. Při generování více scén se před zápisem ověří, že se výstupní adresáře nepřekrývají a že jsou prázdné (pokud není zadáno `--overwrite`).
 
 ## Sada scénářů
 
-V [`synthetic/scenarios/`](../synthetic/scenarios/) je připravených deset scénářů:
+V [`synthetic/scenarios/`](../synthetic/scenarios/) je připravených třináct scénářů:
 
 | Scénář | Co ověřuje |
 | --- | --- |
@@ -108,6 +108,9 @@ V [`synthetic/scenarios/`](../synthetic/scenarios/) je připravených deset scé
 | `close_pair` | Cs-137 a Co-60 šest metrů od sebe: stripping a oddělení hotspotů |
 | `other_grid` | jiné místo (Brno), mřížka 160 × 240 m, krok 2 m, pořadí řádků `y_major` |
 | `random_shuffled` | náhodné zdroje a zamíchané pořadí řádků CSV |
+| `ir_near_cs` | původní rozložení a slabý zdroj Ir-192 8 m od hotspotu Cs-137: stripping a detekce vedle silného zdroje |
+| `co57_ir_only` | jen Co-57 a Ir-192 blízko detekční meze; Cs-137 a Co-60 musí vyjít jako nepřítomné |
+| `all_four` | všechny čtyři kandidáty na různých místech, Co-57 mezi dvěma hotspoty Cs-137, mřížka s krokem 2 m |
 
 ## Jak generátor funguje
 
@@ -187,7 +190,7 @@ U velkých ploch je vhodné zvážit větší krok, protože s takovým objemem 
 
 ## Známá omezení
 
-- **Jen Cs-137, Co-60 a pozadí.** Co-57 a Ir-192 v poskytnutých datech nejsou, takže jejich jádra se z dat naučit nedají.
+- **Co-57 a Ir-192 jen analyticky.** V poskytnutých datech nejsou, takže jejich jádra se z dat naučit nedají a jsou sestavená z naučených jader a přibližných vlastností detektoru (viz níže). Ověřují postup analýzy, ne přesný tvar skutečné odezvy.
 - **Nejjemnější krok mřížky je 1 cm.** Čtení dat (`hotspots` i `synthgen`) kontroluje pravidelnost mřížky s tolerancí 1 mm, takže jemnější krok by se od zaokrouhlovacích odchylek spolehlivě neodlišil.
 - **Pevný tvar zdroje:** každý zdroj Cs-137 je stejný disk o poloměru asi 5 m, jen jinak silný. Bodový nebo liniový zdroj Cs-137 tímto způsobem nevznikne.
 - **Okraj disku Cs-137:** v okně Cs-137 zůstává chyba modelu asi 5 % ve vzdálenosti 3 až 8 m od středu (směrodatná odchylka z-skóre 1,9 místo 1).
@@ -196,15 +199,17 @@ U velkých ploch je vhodné zvážit větší krok, protože s takovým objemem 
 - **Nekonzistence originálu se přenáší:** Co-60 má stejně jako v poskytnutých datech velmi nízkou četnost vzhledem k dávce (viz [anomálie 1](dataset.md#1-centrální-hotspot-vysoká-dávka-téměř-žádné-impulzy)).
 - **Riziko „učení na test“:** syntetická data věrně napodobují *tento* dataset. Skrytý dataset vznikl původním generátorem, který může obsahovat jevy, jež z poskytnutých dat nevidíme. Syntetická data proto ověřují robustnost a správnost implementace, ne fyzikální správnost metody.
 
-## Analytické šablony pro chybějící radionuklidy
+## Analytická jádra pro Co-57 a Ir-192
 
-Pro Co-57 (122,1 a 136,5 keV) a Ir-192 (296,0, 308,5, 316,5 a 468,1 keV, plus slabší linie 604 a 612 keV) navrhujeme přibližnou odezvu:
+Jádra Co-57 a Ir-192 sestavuje modul [`synthgen/templates.py`](../synthgen/templates.py) z naučených jader Cs-137 a Co-60 hned po naučení modelu (`synthgen learn` i automatické učení při `synthgen make`). Seznam takto doplněných radionuklidů je v diagnostice modelu (`template_nuclides`).
 
-- **Fotopík:** Gaussova funkce se šířkou podle průběhu rozlišení změřeného na datech. FWHM je 6,7 % při 662 keV a 5,0 % při 1173 keV, což odpovídá závislosti zhruba √E. Polohu píku je potřeba posunout stejně jako u pozorovaných linií.
-- **Kontinuum:** tvar comptonovského kontinua a píku zpětného rozptylu převzatý z jádra Cs-137, přeškálovaný na comptonovskou hranu dané linie.
-- **Poměr pík / celkem a prostorový průběh:** převzaté z jádra nejbližší linie podle energie a zkorigované na útlum ve vzduchu.
+- **Linie:** Co-57 122,1 a 136,5 keV; Ir-192 296,0, 308,5, 316,5, 468,1, 484,6, 588,6, 604,4 a 612,5 keV, každá s pravděpodobností emise na rozpad (linie nad 1 %).
+- **Fotopík:** Gaussova funkce integrovaná přes každý kanál, FWHM 6,7 % při 662 keV, úměrná √E (změřeno na poskytnutých datech), na nominální energii linie.
+- **Amplituda a prostorový průběh:** Co-60 je v poskytnutých datech jediný bodový zdroj, proto je vzorem jeho fotopík 1332 keV v každém uzlu jádra. Linie s pravděpodobností emise `y` dostane `y · ε(E) / ε(1332 keV)` násobek jeho četnosti, kde `ε` je přibližná vnitřní účinnost úplného pohlcení krystalu NaI(Tl) 2" × 2", a je navíc zeslabená větším útlumem ve vzduchu, než má linie 1332 keV, na šikmé vzdálenosti k detektoru. Síla `1` tak znamená stejný počet rozpadů jako u zdroje Co-60 v poskytnutých datech; v okně Ir-192 (285 až 333 keV) to dává asi 26 cps a v okně Co-57 (108 až 147 keV) asi 29 cps přímo nad zdrojem.
+- **Kontinuum:** comptonovské kontinuum, pík zpětného rozptylu a rozptýlené záření z jádra Cs-137 (fotopík nahrazený přímkou). Energetická osa se po částech lineárně přemapuje tak, aby comptonovská hrana a fotopík Cs-137 padly na hranu a fotopík dané linie, a hustota se násobí sklonem přemapování. Plochu kontinua určuje poměr pík / celkem změřený v jádru Cs-137, přepočtený podle energetické závislosti vnitřního poměru pík / celkem krystalu 2" × 2".
+- **Dávka:** jádro dávky Co-60 násobené poměrem dávkových konstant (Ir-192 0,37, Co-57 0,07).
 
-Takové šablony budou méně věrné než empirická jádra. Jejich tvar je proto vhodné porovnat v InterSpecu s modelovou odezvou detektoru NaI 2" × 2".
+Tabulky účinnosti, poměru pík / celkem a útlumu ve vzduchu jsou přibližné literární hodnoty. Analytická jádra proto věrně odpovídají polohám, šířkám a poměrům píků, ale tvar kontinua je jen přibližný. Pro ověření postupu analýzy (okna, odečet kontinua, fit píků, detekční meze) to stačí; skutečný tvar odezvy je vhodné porovnat v InterSpecu.
 
 ## Licence a ukládání
 
@@ -212,7 +217,7 @@ Jádra jsou odvozená z poskytnutých dat pod licencí CC BY-SA 4.0, proto se st
 
 ## Další kroky
 
-1. Doplnit analytické šablony pro Co-57 a Ir-192 a ověřit je v InterSpecu.
+1. Porovnat analytická jádra Co-57 a Ir-192 v InterSpecu s modelovou odezvou detektoru NaI 2" × 2".
 2. Naučit tvar ocasu jader z dat místo pevného průběhu a zmenšit chybu nad 50 m.
 3. Volitelně přidat prostorově proměnné pozadí.
 4. Používat sadu scénářů jako regresní testy analytické pipeline, jakmile bude hotová.

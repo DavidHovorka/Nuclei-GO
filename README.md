@@ -115,7 +115,7 @@ Příkaz vytvoří `build/open_questions.html`, přehled otevřených otázek k 
 
 Rezervní pás nyní používá směrem nahoru zaokrouhlený poloměr po 0,25 m a konzervativní čtvercové spoje rohů; může být širší než kruhový buffer, nikdy ale záměrně užší. Pro vrstvu vzniká jediná mesh výstražného pásu místo samostatné entity pro každou hranu. Výplně, pásy a obrysy mají oddělené výškové úrovně. Import odmítá samoprotínající se polygony, neplatné díry a překrývající se komponenty jedné `MultiPolygon`; limit 4000 vrcholů platí pro celou kolekci. Podporovanou podmnožinu topologie popisuje [dokumentace jádra](app/HotspotCore/README.md).
 
-Generátor `synthgen` vyrábí datasety ve stejném formátu jako poskytnutý archiv, se zdroji Cs-137 a Co-60 na libovolném místě, s libovolnou velikostí plochy a se známou pravdou v adresáři `truth/`. Je určený k testování pipeline před hodnocením na skrytém datasetu. Potřeba je Python 3.12 nebo novější.
+Generátor `synthgen` vyrábí datasety ve stejném formátu jako poskytnutý archiv, se zdroji Cs-137, Co-60, Co-57 a Ir-192 na libovolném místě (Co-57 a Ir-192 s analytickými jádry, viz [dokumentace](docs/synthetic-dataset.md#analytická-jádra-pro-co-57-a-ir-192)), s libovolnou velikostí plochy a se známou pravdou v adresáři `truth/`. Je určený k testování pipeline před hodnocením na skrytém datasetu. Potřeba je Python 3.12 nebo novější.
 
 ```bash
 python3 -m venv .venv
