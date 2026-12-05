@@ -295,6 +295,20 @@ Každý řádek je objekt JSON s klíči `timestamp` (ISO 8601 UTC s milisekunda
 
 **Soukromí:** diagnostika může obsahovat přesnou polohu, názvy a poznámky bodů. Aplikace ji nikam neodesílá a nevypisuje ji do veřejných systémových logů. Na iPadu ji najdete v **Soubory → Na mém iPadu → HotspotAR → Diagnostics**. Na spárovaném Macu ji lze vyzvednout z kontejneru aplikace přes Xcode (**Devices and Simulators → iPad → HotspotAR → Download Container**) nebo nástrojem `xcrun devicectl device copy from` ze složky `Documents/Diagnostics/`. Vedle ní stáhněte `Documents/BUILD.txt` a potřebné `sensors-*.jsonl`. Sdílejte je pouze vědomě s týmem, který test vyhodnocuje; do Gitu nepatří.
 
+### Automatické snímky a krátké klipy obrazovky
+
+Během živého AR ukládá aplikace sama obrazový záznam do `Documents/Diagnostics/Media/`, aby šel terénní test vyhodnotit i bez ručního nahrávání obrazovky. Implementace: `App/FieldMediaCapture.swift` (ukládání) a `HotspotSupport/FieldMediaPolicy.swift` (kdy ukládat, testy `FieldMediaPolicyTests`). `DiagnosticsLog` předává každou zapsanou událost pozorovateli, takže snímky reagují přesně na tytéž události, které jsou v JSONL.
+
+- **Snímky** `snap-<UTC čas>-<důvod>.jpg` vznikají přes `ARView.snapshot`, tedy kamera se značkami a vrstvami, ale bez panelů SwiftUI. Delší strana má nejvýše 1600 px a JPEG kvalitu 0,7. Pravidelně se ukládají každých 20 s. Navíc se uloží po každém `capture_result`, `bearing_sighting`, `calibration_check`, `user_error`, `overlay_snap` a po `ar_tracking` jiném než `normal`. Ukládají se i po `alignment_update` s posunem od 0,5 m. Posuny nad 1 km se přeskakují, protože jde o první GPS fix, nikoli o viditelný skok. Mezi dvěma snímky jsou nejméně 3 s.
+- **Klipy** `clip-<UTC čas>-<důvod>.mp4` dlouhé 15 s zachycují celou obrazovku aplikace včetně panelů a bez zvuku. Používá se ReplayKit `startClipBuffering` / `exportClip`: posledních několik sekund se drží jen v paměti a na disk se zapíší až při exportu. Export proběhne 5 s po události, takže klip ukazuje asi 10 s před ní a 5 s po ní. Klip vznikne po odmítnutém zaměření, odmítnutém `Zamiř`, kalibraci odmítnuté kontrolou konzistence, `user_error` a posunu zarovnání od 1 m. Pravidelně vzniká první klip 60 s po startu a další každých 5 min. Mezi dvěma klipy je nejméně 45 s.
+- **Svolení:** při startu živého AR se iPadOS zeptá, zda smí aplikace nahrávat obrazovku. Svolení platí jen omezenou dobu, proto se otázka může po návratu do aplikace opakovat. Při odmítnutí se zapíše `media_clip_unavailable` a snímky se ukládají dál.
+- **Diagnostické události:** `media_snapshot` a `media_clip` obsahují `file` a `reason`. Selhání se zapisuje jako `media_clip_failed` a obsahuje `code`. Podle `file` se snímek spáruje s událostí ve stejném JSONL.
+- **Limity:** složka `Media` má nejvýše 600 MiB a nejstarší soubory se mažou jako první. Orientačně to jsou stovky MiB za hodinu, takže se vejde zhruba několik hodin testu. Soubory se nezálohují do iCloudu a mají ochranu `completeUntilFirstUserAuthentication`.
+- **Vypnutí:** nahrávání vypne `UserDefaults` klíč `fieldMediaCapture = false`. Výchozí stav je zapnuto, přepínač v UI zatím není.
+- **Stažení:** `scripts/ipad_pull_diagnostics.sh` kopíruje celou složku `Diagnostics` včetně `Media` a v souhrnu vypíše počty snímků a klipů (`media_snapshots`, `media_clips` v `summary.json`).
+- **Soukromí:** snímky a klipy ukazují okolí, polohu bodů a případně lidi v záběru. Nikam se neodesílají; sdílejte je jen vědomě s týmem a nedávejte je do Gitu, issues ani PR.
+- **Omezení:** neověřeno na fyzickém iPadu. Zatím se neví, jak ReplayKit bufferování zatíží výkon a teplotu během dlouhého testu a zda se kamera ARKitu v klipu vždy zobrazí. V simulátoru ReplayKit ani kamera nefungují.
+
 ### Terénní ověření oprav běhu 0.1.8
 
 Na fyzickém iPadu tyto opravy zatím nejsou ověřené:

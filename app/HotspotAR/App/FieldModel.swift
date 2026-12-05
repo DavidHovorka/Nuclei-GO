@@ -191,6 +191,7 @@ final class FieldModel: ObservableObject {
 
     init() {
         FieldDiagnostics.startRun("app_launch")
+        FieldMediaCapture.shared.attach(camera.view)
         FieldDiagnostics.log.record("status", ["text": status])
         NotificationCenter.default.publisher(for: ProcessInfo.thermalStateDidChangeNotification)
             .receive(on: DispatchQueue.main)
@@ -306,6 +307,7 @@ final class FieldModel: ObservableObject {
         camera.start(reset: needsReset)
         needsReset = false
         location.start()
+        FieldMediaCapture.shared.start()
     }
 
     func deactivate() {
@@ -318,6 +320,7 @@ final class FieldModel: ObservableObject {
         calibrationTask?.cancel()
         camera.pause()
         location.stop()
+        FieldMediaCapture.shared.stop()
         stopRecording()
         FieldDiagnostics.log.record("app_inactive")
         FieldDiagnostics.log.flush()

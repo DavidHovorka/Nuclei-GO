@@ -15,10 +15,15 @@ public final class DiagnosticsLog: @unchecked Sendable {
     private var bytes = 0
     private var runID = ""
     private var capped = false
+    /// Called synchronously on the recording thread with the bounded event, before it is written.
+    /// Lets the app react to diagnostic events (for example field media capture) without a second log.
+    private let observer: (@Sendable (String, [String: String]) -> Void)?
 
     public init(directory: URL?, maximumBytes: Int = DiagnosticsLog.maximumBytes,
-                maximumFiles: Int = DiagnosticsLog.maximumFiles) {
+                maximumFiles: Int = DiagnosticsLog.maximumFiles,
+                observer: (@Sendable (String, [String: String]) -> Void)? = nil) {
         self.directory = directory
+        self.observer = observer
         self.maximumBytes = max(1024, maximumBytes)
         self.maximumFiles = max(1, maximumFiles)
     }
@@ -62,7 +67,9 @@ public final class DiagnosticsLog: @unchecked Sendable {
         let limited = fields.sorted { $0.key < $1.key }.prefix(64).reduce(into: [String: String]()) { result, field in
             result[String(field.key.prefix(80))] = String(field.value.prefix(1024))
         }
-        enqueue { self.write(event: String(event.prefix(80)), fields: limited) }
+        let name = String(event.prefix(80))
+        observer?(name, limited)
+        enqueue { self.write(event: name, fields: limited) }
     }
 
     /// Waits for already enqueued lines, for tests and orderly lifecycle transitions.
