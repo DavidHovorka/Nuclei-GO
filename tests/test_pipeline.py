@@ -462,3 +462,16 @@ def test_mean_dose_source_falls_back_to_csv_without_usable_geotiff(tmp_path, cap
     assert "dose source mean uses the CSV only" in capsys.readouterr().out
     summary = json.loads((tmp_path / "results" / "isolines_total_summary.json").read_text())
     assert summary["source"] == "csv"
+
+
+def test_provided_dataset_reports_the_unexplained_local_peaks(provided_maps):
+    out, _ = provided_maps  # the export step ran the spectra step too
+    features = json.loads((out / "nuclides.json").read_text())["unexplained_features"]
+    found = {round(f["energy_keV"] / 10): f for f in features}
+    assert set(found) == {27, 38}  # 272 keV (compact, west of the Cs-137 hot spots) and 384 keV (north-west line)
+    compact, line = found[27], found[38]
+    assert not compact["linear"] and compact["area_m2"] < 50
+    assert abs(compact["easting"] - 458150) < 3 and abs(compact["northing"] - 5549521) < 3
+    assert line["linear"] and line["northing"] > 5549550 and line["easting"] < 458160
+    text = (out / "nuclides.md").read_text()
+    assert "## Pozorování: nevysvětlené místní píky ve spektrech" in text and "**384 keV**" in text
