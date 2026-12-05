@@ -58,15 +58,7 @@ extension SitePackage {
     /// Ground control point for a position picked on the orthophoto. `lat`/`lon` are where the user sees the feature,
     /// so the stored EPSG:3045 coordinates undo any relocation: `shownPosition(of:)` returns the picked position again.
     public func pickedPoint(lat: Double, lon: Double) throws -> ControlPoint {
-        guard lat.isFinite, lon.isFinite, (-90...90).contains(lat), (-180...180).contains(lon) else { throw CoreError.invalidValue }
-        let shown = Projection.utm33(lat: lat, lon: lon)
-        guard shown.easting.isFinite, shown.northing.isFinite else { throw CoreError.invalidValue }
-        let stored = relocation?.unapply(shown) ?? shown
-        let shownOrigin = relocation?.apply(origin) ?? origin
-        guard stored.easting.isFinite, stored.northing.isFinite,
-              hypot(shown.easting - shownOrigin.easting, shown.northing - shownOrigin.northing) <= Self.maximumPickDistance else {
-            throw CoreError.invalidValue
-        }
+        guard let stored = storedPosition(lat: lat, lon: lon) else { throw CoreError.invalidValue }
         return ControlPoint(id: unusedPointID(), utm: stored, sigma: Self.pickedPointSigma, kind: .ground, note: Self.pickedPointNote)
     }
 
