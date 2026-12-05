@@ -76,7 +76,7 @@ struct ControlPointCard: View {
                         Label("Ukázkový bod", systemImage: "exclamationmark.triangle")
                             .font(.caption).foregroundStyle(.orange)
                     } else if origin == .openStreetMap {
-                        Text("Ověř bod v terénu").font(.caption).foregroundStyle(.orange)
+                        Text("OSM: hrubý bod").font(.caption).foregroundStyle(.orange)
                     }
                     if residual == nil, !sighted, !checkPoint, suggestBearing {
                         Text(PointCaptureMode.bearingHint)
