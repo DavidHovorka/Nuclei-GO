@@ -24,11 +24,14 @@ public extension CalibrationCheck {
         let pairData: Data? = try? JSONEncoder().encode(suspectPairIDs)
         let pairText: String = pairData.map { String(decoding: $0, as: UTF8.self) } ?? "[]"
         let suspect: String = suspectID ?? suspectPairIDs.joined(separator: " or ")
+        let shortBaseline: Bool = baselineM < Self.minimumBaselineM
+        let headingLimit: Double = shortBaseline ? Self.weakHeadingSigmaDeg : Self.maximumHeadingSigmaDeg
         return ["decision": decision.rawValue, "decision_reason": reason,
                 "residuals": values(residuals), "leave_one_out": values(leaveOneOut),
                 "chi_square": number(chiSquare), "limit": number(chiSquareLimit),
                 "geometry_heading_sigma_deg": number(geometryHeadingSigmaDeg),
                 "fit_heading_sigma_deg": number(fitHeadingSigmaDeg), "baseline_m": number(baselineM),
+                "short_baseline": String(shortBaseline), "heading_sigma_limit_deg": number(headingLimit),
                 "near_collinear": String(nearCollinear), "geometry_weak": String(geometryWeak),
                 "suspect_id": suspect, "suspect_pair_ids": pairText]
     }

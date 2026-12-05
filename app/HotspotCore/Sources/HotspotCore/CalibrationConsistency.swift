@@ -7,14 +7,20 @@ public struct CalibrationSample: Sendable {
     public let map: EN
     /// Measurement sigma at capture time.
     public let sigma: Double
-    /// Tracked distance walked since the sample was captured; VIO drift makes older samples less certain.
+    /// Aging distance since capture; may include a conservative separation floor after initial tracking loss.
     public let walkedSinceCapture: Double
-    public init(id: String, ar: ARPlanar, map: EN, sigma: Double, walkedSinceCapture: Double = 0) {
+    /// Drift sigma per metre, with a larger model for an initial walk that crossed tracking loss.
+    public let vioDriftPerMetre: Double
+    public init(id: String, ar: ARPlanar, map: EN, sigma: Double, walkedSinceCapture: Double = 0,
+                vioDriftPerMetre: Double = ControlSampleAging.driftPerMetre) {
         self.id = id; self.ar = ar; self.map = map; self.sigma = sigma
         self.walkedSinceCapture = walkedSinceCapture
+        self.vioDriftPerMetre = vioDriftPerMetre
     }
     /// Sigma including the drift since capture (`ControlSampleAging`), used for fits and residual tests.
-    public var agedSigma: Double { ControlSampleAging.sigma(sigma, walkedSinceCapture: walkedSinceCapture) }
+    public var agedSigma: Double {
+        ControlSampleAging.sigma(sigma, walkedSinceCapture: walkedSinceCapture, driftPerMetre: vioDriftPerMetre)
+    }
 }
 
 /// Decides whether a set of control point samples agrees with one rigid transform well enough to be applied.
@@ -57,7 +63,8 @@ public struct CalibrationCheck: Equatable, Sendable {
 
     public var isUsable: Bool { decision == .accepted || decision == .insufficient }
 
-    /// Shortest baseline that can fix the rotation.
+    /// Below this baseline, require the stronger `weakHeadingSigmaDeg` geometry threshold.
+    /// Precisely measured short layouts can constrain rotation better than widely spaced OSM points.
     public static let minimumBaselineM = 4.0
     /// Geometry-only sanity limit. Consistent sets up to 20 degrees are applied and locked, even with weak
     /// geometry (issue #99). The former 5 degree gate is advisory through `geometryWeak`; fit sigma cannot reject.
@@ -68,6 +75,17 @@ public struct CalibrationCheck: Equatable, Sendable {
     public static let maximumFitHeadingSigmaDeg = 180.0
     /// Residual floor: real taps carry aim and tracking errors that the nominal sigmas understate.
     public static let minimumInconsistencyM = 1.0
+    /// Smallest residual that may reject precise points: below the 1 m floor, three times the worst point sigma.
+    public static let minimumPreciseInconsistencyM = 0.2
+
+    /// Residual needed to call a set inconsistent. OSM-grade points keep the 1 m floor; precise points on short
+    /// baselines (tape-measured or survey marks) are judged against their own sigma, so two taps made almost at
+    /// the same spot cannot pass for points metres apart.
+    static func inconsistencyThreshold(_ samples: [CalibrationSample]) -> Double {
+        let worstSigma: Double = samples.map(\.sigma).max() ?? minimumInconsistencyM
+        let scaled: Double = max(3 * worstSigma, minimumPreciseInconsistencyM)
+        return min(minimumInconsistencyM, scaled)
+    }
     /// Minor to major axis ratio of the point spread below which three or more points count as nearly collinear.
     public static let collinearRatio = 0.1
 
@@ -108,9 +126,10 @@ public struct CalibrationCheck: Equatable, Sendable {
         let fitSigma: Double = rawFitSigma.isFinite ? min(maximumFitHeadingSigmaDeg, rawFitSigma) : maximumFitHeadingSigmaDeg
         let span = baseline(samples)
         let worst = max(fit.residuals.max() ?? 0, leaveOneOut.values.max() ?? 0)
-        let inconsistent = chi > limit && worst > minimumInconsistencyM
+        let inconsistent = chi > limit && worst > inconsistencyThreshold(samples)
         let decision: Decision
-        if span < minimumBaselineM || !(geometrySigma <= maximumHeadingSigmaDeg) {
+        let shortBaselineIsWeak = span < minimumBaselineM && !(geometrySigma <= weakHeadingSigmaDeg)
+        if shortBaselineIsWeak || !(geometrySigma <= maximumHeadingSigmaDeg) {
             decision = .poorGeometry
         } else if inconsistent {
             decision = .inconsistent
@@ -134,7 +153,7 @@ public struct CalibrationCheck: Equatable, Sendable {
             others.remove(at: index)
             guard let fit = try? RigidFit.solve(pairs: others.map { ($0.ar, $0.map, $0.agedSigma) }) else { return false }
             let consistent = chiSquare(others, residuals: fit.residuals) <= chiSquareLimit(degrees: 2 * others.count - 3)
-                || (fit.residuals.max() ?? 0) <= minimumInconsistencyM
+                || (fit.residuals.max() ?? 0) <= inconsistencyThreshold(samples)
             return consistent
         }
         return candidates.count == 1 ? samples[candidates[0]].id : nil
@@ -156,7 +175,7 @@ public struct CalibrationCheck: Equatable, Sendable {
                 // The largest residual of a weighted two-point fit.
                 let largestVariance: Double = max(a.agedSigma * a.agedSigma, b.agedSigma * b.agedSigma)
                 let worst: Double = mismatch * largestVariance / variance
-                if chi.isFinite, chi > chiSquareLimit(degrees: 1), worst > minimumInconsistencyM {
+                if chi.isFinite, chi > chiSquareLimit(degrees: 1), worst > inconsistencyThreshold(samples) {
                     pairs.append((ids: [a.id, b.id].sorted(), chi: chi))
                 }
             }

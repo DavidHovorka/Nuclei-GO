@@ -166,13 +166,14 @@ private func brightness(_ color: LayerColor) -> Int { Int(color.r) + Int(color.g
     #expect(entry?.hasContours == false)
 }
 
-@Test func doseLayersStartVisibleAndNuclidesHidden() throws {
+@Test func onlyDoseContourLinesStartVisible() throws {
     let layers: [DoseLayer] = try tinySurvey().layers
     let visible: Set<Int> = NuclideLayers.defaultVisible(layers)
     #expect(!visible.isEmpty)
     for index in layers.indices {
         let isNuclide: Bool = layers[index].properties["nuclide"]?.isEmpty == false
-        #expect(visible.contains(index) != isNuclide)
+        let isContour: Bool = ARLayerVisibility.kind(layers[index]) == .contour
+        #expect(visible.contains(index) == (isContour && !isNuclide))
     }
 }
 
@@ -216,4 +217,24 @@ private func brightness(_ color: LayerColor) -> Int { Int(color.r) + Int(color.g
     let hole: [EN] = [EN(e: 1, n: 1), EN(e: 3, n: 1), EN(e: 3, n: 3), EN(e: 1, n: 3), EN(e: 1, n: 1)]
     let ringAnchor: EN = NuclideLayers.anchor(polygon: [square, hole])
     #expect(square.contains(ringAnchor))
+}
+
+@Test func rasterAndUnlevelledSiteAreaStartHiddenInAR() {
+    let corners: [EN] = [EN(e: 0, n: 0), EN(e: 10, n: 0), EN(e: 10, n: 10), EN(e: 0, n: 10)]
+    let polygons: [[[EN]]] = [[corners + [corners[0]]]]
+    let layers: [DoseLayer] = [
+        DoseLayer(id: "area", levelMicroSvPerHour: nil, polygons: polygons, properties: [:]),
+        DoseLayer(id: "dose", levelMicroSvPerHour: 1, polygons: polygons, properties: [:]),
+        DoseLayer(id: "raster", levelMicroSvPerHour: 1, polygons: polygons, properties: [:],
+                  raster: GroundRaster(png: Data(), corners: corners)),
+        DoseLayer(id: "nuclide", levelMicroSvPerHour: nil, polygons: polygons,
+                  properties: ["nuclide": "Cs-137", "level_cps": "20"])
+    ]
+    #expect(ARLayerVisibility.defaultVisible(layers) == [1])
+    #expect(ARLayerVisibility.kind(layers[0]) == .area)
+    #expect(ARLayerVisibility.kind(layers[2]) == .raster)
+    #expect(ARLayerVisibility.kind(layers[3]) == .contour)
+    #expect(ARLayerVisibility.defaultVisible([]).isEmpty)
+    let walls: [WallPlan] = BoundaryWalls.plans(layers)
+    #expect(walls.contains { $0.defaultVisible && $0.nuclide == "Cs-137" })
 }

@@ -88,7 +88,29 @@ Body ČÚZK (σ 0,14 m) mají vždy přednost před OSM (σ 3 m). **Vyhrála str
 - Strana k univerzitám má sice o jeden bod ČÚZK víc, ale žádný do 50 m. Nejbližší je 63 m daleko a dva ze čtyř bodů (1054, 1055) jsou stejné jako u parku. Pro kalibraci by se chodilo dál a přes silnici Studentská.
 - Lamp z OSM je u parku do 50 m 11, u univerzit 5. U parku mají čísla `ref` 618124–618133 a lemují samotný předprostor. Pro přesnost 0,5 m to s σ 3 m nestačí, hodí se jen jako hrubá kontrola.
 
-**Musí se potvrdit v terénu.** Počty pocházejí z databází. Zatím nikdo na místě neověřil, že značky 1055, 539 a 1054 existují, nejsou poškozené ani zakryté (např. zaparkovaným autem) a že jsou volně přístupné. Před testem je dohledejte podle místopisu (odkaz je v poznámce bodu) a výsledek zapište do issue #17. Pokud některá značka chybí, použijte bod z hledání v okolí na iPadu nebo bod z ortofota a zapište to.
+**Terénní ověření:** tým následně použil značky 1055 a 539 pro kalibraci a 1054 pro nezávislou kontrolu s chybou 0,40 m, viz následující souhrn. Před každým dalším testem značky znovu dohledejte podle místopisu. Záznam v databázi sám nezaručuje aktuální přístupnost ani správný výběr fyzické značky.
+
+### Naměřený výsledek na fyzickém iPadu
+
+Při terénním ověření 5. 12. 2026 tým naměřil na **CHECK-1054** (`CHECK-PPBP-729272-1054`) vodorovnou chybu **0,40 m**. Kalibrace použila značky ČÚZK **1055 a 539**, základnu **79,8 m**, a záchyt LiDARem. Bod 1054 do fitu nevstoupil. Jeho fyzická značka je **šroub ve zdi asi 0,5 m nad zemí**, nikoli bod na dlažbě. Chyba se počítá ve vodorovné rovině, výška se do ní nezahrnuje.
+
+To je výsledek konkrétní kontroly, nikoli garance přesnosti během celé procházky. Po delší chůzi se projevil drift VIO, za soumraku byl kompas nepoužitelný a tma zhoršovala sledování. Lampy OSM se σ 3 m lze brát jen jako hrubé vodítko. Pro vyčíslení driftu opakujte ověření po chůzi bez nové kalibrace a uveďte obě chyby i délku chůze. Surové senzorové záznamy ani údaje o zařízení do veřejného repozitáře nepatří.
+
+### Snímky z terénního testu
+
+Snímky pocházejí z druhého testu u NTK dne 5. 12. 2026. Všechny radiační vrstvy jsou syntetické, kontrolní body jsou skutečné. [Přehled všech pěti snímků](img/field/README.md) doplňuje AR pohled a kontrolní bod v [hlavním README](../README.md#terénní-ověření-před-ntk). Záběr legendy nuklidů ani karty s číselným výsledkem ověření není k dispozici.
+
+![Detail nuklidových stěn nad izoliniemi syntetické měřené plochy](img/field/ar-walls-closeup.jpg)
+
+*Pohled z hrany měřené plochy: žluté obrysy na zemi a průsvitné stěny jednotlivých nuklidů.*
+
+![Míření na značku Survey mark A a panel bodů se zapnutým LiDARem](img/field/survey-mark-aim.jpg)
+
+*Zelená značka „Survey mark A“ při míření na bod ČÚZK; panel ukazuje zapnutý LiDAR a ovládání Zaměřit / Zamiř směr / Ověřit. Snímek ilustruje postup, nedokládá přijetí kalibračního vzorku.*
+
+![Mapa s ortofotem, izoliniemi, body ČÚZK a veřejnými body OSM](img/field/map-points-isolines.jpg)
+
+*Mapa v aplikaci: ortofoto ČÚZK (© ČÚZK, CC BY 4.0), izolinie dávky, body ČÚZK a veřejné body OSM do 50 m. Lampy OSM se σ 3 m slouží jen k hrubé orientaci.*
 
 ## 5. Balíček dat pro iPad
 
@@ -187,14 +209,9 @@ HOTSPOT_SYNTHETIC_RESULTS="$PWD/synthetic/output/ntk-forecourt/ipad/NTK-SYNTHETI
 - plný balíček načtený Swift parserem `AnalysisManifest`: 22 vrstev, `site.json` se 3 body a `synthetic: true`;
 - bajtová opakovatelnost.
 
-**Neověřeno:**
+**Později ověřeno na fyzickém iPadu:** kalibrace 1055 + 539 a nezávislá kontrola 1054 s chybou 0,40 m, viz souhrn v kapitole 4.
 
-- import na fyzickém iPadu,
-- soulad mapy a AR na místě,
-- obnovení lokality po restartu na zařízení,
-- existence a přístupnost značek ČÚZK v terénu.
-
-Výsledky doplňte do issue #17 nebo do PR.
+**Dosud bez úplného ověření:** všechny kombinace vrstev, spolehlivost obnovení po restartu, dlouhodobý výkon a kvantifikace driftu během delší procházky. Novější směrové postupy popsané níže mají vlastní seznam zbývajících zkoušek.
 
 
 ## 8. Směrové zaměření z jednoho stanoviště (0.1.14)

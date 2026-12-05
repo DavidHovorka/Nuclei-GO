@@ -85,7 +85,8 @@ ui:
   toggle_ortho: "Ortofoto"
   toggle_spin: "Otáčení"
   trees_on_relief_only: "Stromy se zobrazují jen na reliéfu"
-  no_dem: "Chybí výškový model terénu. Pro zobrazení reliéfu vygenerujte soubor znovu s\u00a0DEM."
+  no_dem: "Chybí výškový model terénu. Zobrazená rovina v 0 m nenahrazuje skutečný reliéf."
+  no_orthophoto: "Ortofoto není dostupné. Podklad používá barvy dávkového rastru."
 
   # legend
   detected: "DETEKOVÁN"

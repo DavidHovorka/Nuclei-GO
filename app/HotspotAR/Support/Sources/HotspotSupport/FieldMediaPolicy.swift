@@ -85,6 +85,9 @@ public struct FieldMediaPolicy: Sendable {
             guard let shift = fields["delta_position_at_user_m"].flatMap(Double.init), shift.isFinite,
                   shift >= policy.visibleJump, shift < policy.initializationJump else { return (nil, nil) }
             let trigger = fields["trigger"] ?? "unknown"
+            // Before a control-point lock the overlay follows GPS by design and moves every few seconds,
+            // so GPS steps are covered by the periodic media instead of one snapshot each.
+            if trigger.hasPrefix("gps"), fields["control_point_locked"] != "true" { return (nil, nil) }
             return ("jump_\(trigger)", shift >= policy.clipJump ? "jump_\(trigger)" : nil)
         case "user_error":
             return ("user_error", "user_error")
