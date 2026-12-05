@@ -116,6 +116,23 @@ def test_zip_contains_dataset_files_and_loads(toy_model, small_scene, tmp_path):
     assert "SYNTHETIC" in (tmp_path / "readme.txt").read_text()
 
 
+def test_zip_does_not_depend_on_when_it_was_made(toy_model, small_scene, tmp_path):
+    generate(small_scene, toy_model, tmp_path, make_zip=True)
+    with zipfile.ZipFile(tmp_path / "Dataset.zip") as archive:
+        infos = archive.infolist()
+    # File times and permissions would make the archive differ between otherwise identical runs.
+    assert {info.date_time for info in infos} == {(1980, 1, 1, 0, 0, 0)}
+    assert {info.external_attr for info in infos} == {0o644 << 16}
+
+
+def test_overwrite_without_zip_removes_the_stale_archive(toy_model, small_scene, small_scene_raw, tmp_path):
+    generate(small_scene, toy_model, tmp_path, make_zip=True)
+    small_scene_raw["seed"] = 12
+    generate(parse_scene(small_scene_raw), toy_model, tmp_path, overwrite=True)
+    # A Dataset.zip left from the previous scene would no longer match the CSV and truth.
+    assert not (tmp_path / "Dataset.zip").exists()
+
+
 def test_refuses_non_empty_directory_without_overwrite(toy_model, small_scene, tmp_path):
     (tmp_path / "notes.txt").write_text("keep me")
     with pytest.raises(ValueError, match="not empty"):

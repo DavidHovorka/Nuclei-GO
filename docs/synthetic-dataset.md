@@ -35,7 +35,7 @@ Bez `--model` se model naučí automaticky z poskytnutého datasetu podle [`synt
 | Volba | Význam |
 | --- | --- |
 | `--zip` | zabalí dataset také do `Dataset.zip` jako u originálu |
-| `--overwrite` | dovolí zapisovat do neprázdného adresáře; přepíše jen generované soubory, jiné nemaže |
+| `--overwrite` | dovolí zapisovat do neprázdného adresáře; přepíše jen generované soubory a smaže starý `Dataset.zip`, pokud se nový nevytváří; jiné soubory nemaže |
 | `--per-scene-dirs` | podadresář podle názvu scény i pro jedinou scénu |
 | `--chunk-points` | počet bodů zpracovaných najednou (výchozí 5000), ovlivňuje jen paměť, ne výsledek |
 
@@ -45,7 +45,7 @@ Každý vygenerovaný dataset má stejné soubory a formát jako poskytnutý arc
 
 | Soubor | Obsah |
 | --- | --- |
-| `Hackathon_data.csv` | stejné sloupce, čísla ve formátu `%.10g`, konce řádků LF, počty jako celá čísla |
+| `Hackathon_data.csv` | stejné sloupce, souřadnice `X`, `Y` ve formátu `%.15g`, ostatní čísla `%.10g`, konce řádků LF, počty jako celá čísla |
 | `Complete_dose_map.tif` | GeoTIFF se stejnými tagy jako originál: EPSG:3045, uložený jihem nahoru, `PixelIsArea`, vlastní realizace šumu |
 | `readme.txt` | popis formátu s výrazným označením, že jde o syntetická data |
 | `truth/truth.json` | scéna, semínko, zdroje (EPSG:3045, WGS 84 i offset od počátku), přítomné a nepřítomné radionuklidy, parametry šumu |

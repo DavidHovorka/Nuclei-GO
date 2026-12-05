@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import math
+import shutil
 import zipfile
 from dataclasses import dataclass
 from pathlib import Path
@@ -21,6 +22,9 @@ DETECTOR_HEIGHT_M = 1.05
 README_NAME = "readme.txt"
 ZIP_NAME = "Dataset.zip"
 TRUTH_DIR = "truth"
+# Fixed member time and permissions, so Dataset.zip is byte-identical between runs.
+ZIP_DATE_TIME = (1980, 1, 1, 0, 0, 0)
+ZIP_FILE_MODE = 0o644
 DEFAULT_CHUNK_POINTS = 5_000  # About 350 MB peak memory, same speed as larger blocks.
 # Mean counts per channel above this would overflow the Poisson sampler or int64 counts.
 MAX_MEAN_COUNTS = 1e15
@@ -105,6 +109,10 @@ def generate(
         model.check_nuclide(source.nuclide, where=f"source {i + 1}")
     out_dir = Path(out_dir)
     _prepare_out_dir(out_dir, overwrite)
+    # An archive from an earlier run would no longer match the new CSV and truth.
+    stale_zip = out_dir / ZIP_NAME
+    if stale_zip.is_symlink() or stale_zip.is_file():
+        stale_zip.unlink()
 
     _, order_seq, count_seq, dose_seq, raster_seq = np.random.SeedSequence(scene.seed).spawn(5)
     ix, iy = _point_order(scene, np.random.default_rng(order_seq))
@@ -170,9 +178,7 @@ def generate(
 
     files = [CSV_NAME, TIF_NAME, README_NAME]
     if make_zip:
-        with zipfile.ZipFile(out_dir / ZIP_NAME, "w", compression=zipfile.ZIP_DEFLATED) as archive:
-            for name in files:
-                archive.write(out_dir / name, arcname=name)
+        _write_zip(out_dir, files)
         files.append(ZIP_NAME)
     return GenerationSummary(
         out_dir=out_dir,
@@ -183,6 +189,17 @@ def generate(
         n_sources=len(sources),
         files=tuple(files),
     )
+
+
+def _write_zip(out_dir: Path, names: list[str]) -> None:
+    with zipfile.ZipFile(out_dir / ZIP_NAME, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+        for name in names:
+            info = zipfile.ZipInfo(name, date_time=ZIP_DATE_TIME)
+            info.compress_type = zipfile.ZIP_DEFLATED
+            info.external_attr = ZIP_FILE_MODE << 16
+            info.file_size = (out_dir / name).stat().st_size  # Lets zipfile choose ZIP64 for large files.
+            with open(out_dir / name, "rb") as src, archive.open(info, "w") as dst:
+                shutil.copyfileobj(src, dst, 1 << 20)
 
 
 def _write_truth(out_dir: Path, scene: Scene, model: KernelModel, truth_dose: np.ndarray) -> None:
