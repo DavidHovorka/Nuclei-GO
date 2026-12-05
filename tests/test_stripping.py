@@ -164,3 +164,49 @@ def test_ir192_next_to_a_cs137_hot_spot_keeps_its_map_peak(reference_model, tmp_
     )
     east, north = ctx.grid.easting[col], ctx.grid.northing[row]
     assert np.hypot(east - truth["e"], north - truth["n"]) < 3.0
+
+
+def _colocated(toy_model, tmp_path, monkeypatch, protect: bool):
+    """Ir-192 exactly on the only Cs-137 source, with the same spatial profile (the toy kernels share one falloff)."""
+    from hotspots.config import InputConfig, load_config
+    from hotspots.pipeline import Context
+    from synthgen.generation import generate
+    from synthgen.scene import parse_scene
+    from synthgen.templates import add_template_nuclides
+
+    if not protect:
+        monkeypatch.setattr("hotspots.stripping.protected_sources", lambda grid, *a, **k: np.zeros(grid.shape, bool))
+    scene = parse_scene(
+        {
+            "seed": 4,
+            "origin": {"e": 458128.0275, "n": 5549483.632},
+            "size_m": 60,
+            "sources": [
+                {"nuclide": "Cs-137", "x_m": 20, "y_m": 30, "strength": 600.0},
+                {"nuclide": "Ir-192", "x_m": 20, "y_m": 30, "strength": 30.0},
+            ],
+        }
+    )
+    folder = tmp_path / ("protected" if protect else "plain")
+    generate(scene, add_template_nuclides(toy_model), folder)
+    root = Path(__file__).resolve().parents[1]
+    base = load_config(root / "config.yaml")
+    inp = InputConfig("Hackathon_data.csv", "Complete_dose_map.tif", None, folder, base.input.crs)
+    return Context(dataclasses.replace(base, input=inp, output_dir=folder / "out"), log=lambda _: None)
+
+
+def test_spectrally_confirmed_source_on_a_strong_field_is_protected(toy_model, tmp_path, monkeypatch):
+    ctx = _colocated(toy_model, tmp_path, monkeypatch, protect=True)
+    raw, stripped = ctx.raw_net_rate("Ir-192").cps, ctx.net_rate("Ir-192").cps
+    far = np.nanmedian(raw[:, 50:])
+    assert raw[30, 20] - far > 20  # the Ir-192 source on the Cs-137 source
+    assert stripped[30, 20] - np.nanmedian(stripped[:, 50:]) > 0.7 * (raw[30, 20] - far)
+    assert ctx.verdicts["Ir-192"].present
+
+
+def test_without_protection_a_colocated_source_is_absorbed(toy_model, tmp_path, monkeypatch):
+    """Documents why the protection exists: the regression alone cannot separate identical spatial profiles."""
+    ctx = _colocated(toy_model, tmp_path, monkeypatch, protect=False)
+    raw, stripped = ctx.raw_net_rate("Ir-192").cps, ctx.net_rate("Ir-192").cps
+    far = np.nanmedian(raw[:, 50:])
+    assert stripped[30, 20] - np.nanmedian(stripped[:, 50:]) < 0.5 * (raw[30, 20] - far)
