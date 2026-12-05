@@ -5,10 +5,11 @@ import UIKit
 
 @MainActor
 enum GroundTexture {
-    static func entity(_ raster: GroundRaster, pivot: EN, height: Float, rasterCount: Int) async -> ModelEntity? {
+    static func entity(_ raster: GroundRaster, pivot: EN, height: Float, rasterCount: Int,
+                       recolor: RasterRecolor? = nil) async -> ModelEntity? {
         guard raster.corners.count == 4 else { return nil }
         do {
-            guard let image = try await RasterImageDecoder.shared.decode(raster.png, rasterCount: rasterCount) else { return nil }
+            guard let image = try await RasterImageDecoder.shared.decode(raster.png, rasterCount: rasterCount, recolor: recolor) else { return nil }
             try Task.checkCancellation()
             let texture = try await TextureResource(image: image, options: .init(semantic: .color))
             try Task.checkCancellation()
