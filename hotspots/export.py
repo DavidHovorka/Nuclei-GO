@@ -162,7 +162,7 @@ def dose_layers(isolines: dict[str, Any], levels: tuple[float, ...], dose: np.nd
     raster = RasterLayer(
         id="dose",
         title="H*(10) dose rate",
-        quantity=f"ambient dose equivalent rate H*(10), raw values ({source})",
+        quantity=f"ambient dose equivalent rate H*(10), unsmoothed ({source})",
         unit="uSv/h",
         geotiff="dose_uSv_h.tif",
         values=dose,

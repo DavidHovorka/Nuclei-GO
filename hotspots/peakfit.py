@@ -15,7 +15,10 @@ fit is linear in all amplitudes and weighted with the channel variances. The com
 scanned within a fraction of the FWHM (the provided Cs-137 peak sits at 667 keV, not 661.7 keV) and the shift with
 the largest ``A / sigma_A`` is kept. When the fit is worse than the counting statistics (reduced chi-square above
 1) the uncertainty of ``A`` is scaled by ``sqrt(chi2 / dof)``, so an imperfect continuum model widens the
-uncertainty instead of creating a false peak.
+uncertainty instead of creating a false peak. An optional ``continuum_systematic`` fraction of the fitted continuum
+under the group (within one FWHM of its energy) is added in quadrature: next to a very strong source the continuum
+under a weak line is the Compton continuum of that source, and a polynomial reproduces its shape only to about a
+per cent, which counting statistics alone would call a significant peak.
 """
 
 from __future__ import annotations
@@ -184,6 +187,7 @@ def fit_group(
     fwhm_662_rel: float,
     nuisance_kev: Sequence[float] = (),
     separation_fwhm: float = NUISANCE_MIN_SEPARATION_FWHM,
+    continuum_systematic: float = 0.0,
 ) -> PeakFit | None:
     """Fit the area of ``group`` in ``spectrum`` (1-D counts per channel) with per-channel ``variance``.
 
@@ -220,6 +224,7 @@ def fit_group(
     if not half > 0:
         return None
     x = (centres - mid) / half
+    under_peak = np.abs(centres - group.energy_kev) <= fwhm_kev(group.energy_kev, fwhm_662_rel)
     lines = [gaussian_counts(channel_edges, e, fwhm_kev(e, fwhm_662_rel)) for e in nuisance]
 
     def template(gain: float) -> np.ndarray:
@@ -280,6 +285,9 @@ def fit_group(
             continue
         sigma = math.sqrt(var_a) * max(1.0, math.sqrt(chi2_dof))
         model = design @ coef
+        if continuum_systematic > 0:
+            continuum_under = abs(float((model - design[:, 0] * coef[0])[under_peak].sum()))
+            sigma = math.hypot(sigma, continuum_systematic * continuum_under)
         fit = PeakFit(
             energy_kev=group.energy_kev + float(shift),
             shift_kev=float(shift),
