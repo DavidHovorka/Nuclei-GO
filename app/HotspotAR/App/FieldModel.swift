@@ -134,6 +134,10 @@ final class FieldModel: ObservableObject {
 
     var groundPoints: [ControlPoint] { site?.controlPoints.filter { $0.kind == .ground } ?? [] }
     var targets: [ControlPoint] { site?.controlPoints.filter { $0.kind == .distantTarget } ?? [] }
+    var calibrationGeometryQuality: CalibrationGeometryQuality? {
+        guard alignmentSession.sampledPointCount >= 2, let check = alignmentSession.calibrationCheck else { return nil }
+        return CalibrationGeometryQuality.evaluate(check)
+    }
     var quality: String {
         if tracking != "normal" { return "Aim at textured ground" }
         if let compassIssue { return compassIssue }
@@ -550,7 +554,15 @@ final class FieldModel: ObservableObject {
     private func updatePointResiduals() {
         if alignmentSession.calibrationRejected { hideOverlay() }
         if let check = alignmentSession.calibrationCheck {
-            FieldDiagnostics.log.record("calibration_check", check.diagnosticFields)
+            let geometry = CalibrationGeometryQuality.evaluate(check)
+            let errorM: Double = geometry.predictedHorizontalErrorM
+            var fields: [String: String] = check.diagnosticFields
+            fields["geometry_quality"] = geometry.grade.rawValue
+            fields["geometry_working_distance_m"] = String(geometry.workingDistanceM)
+            fields["geometry_predicted_horizontal_error_m"] = errorM.isFinite ? String(errorM) : "unavailable"
+            let pointSigma: Double = check.maximumPointSigmaM
+            fields["maximum_point_sigma_m"] = pointSigma.isFinite ? String(pointSigma) : "unavailable"
+            FieldDiagnostics.log.record("calibration_check", fields)
         }
         pointResiduals = alignmentSession.controlPointResiduals
         for (id, residual) in pointResiduals {

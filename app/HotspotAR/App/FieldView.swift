@@ -138,6 +138,9 @@ struct FieldView: View {
                 let blocked = model.busy || model.replayLoaded || model.tracking != "normal"
                 let selection = model.pointSelection
                 Text("Zamiř křížkem na skutečný bod. Blízké body měř na zemi, vzdálené směrem.").font(.caption)
+                if let geometry = model.calibrationGeometryQuality {
+                    geometryStatus(geometry)
+                }
                 pointCards(selection.visible, selection: selection, blocked: blocked)
                 if !model.targets.isEmpty {
                     DisclosureGroup(isExpanded: $showingTargets) {
@@ -154,6 +157,26 @@ struct FieldView: View {
                         Text("Vzdálené cíle").font(.headline)
                     }
                 }
+            }
+        }
+    }
+
+    private func geometryStatus(_ geometry: CalibrationGeometryQuality) -> some View {
+        let title: String
+        switch geometry.grade {
+        case .good: title = "Geometrie dobrá"
+        case .weak: title = "Geometrie slabá"
+        case .insufficient: title = "Geometrie nedostatečná"
+        }
+        let warning = geometry.grade != .good || geometry.nearCollinear
+        return VStack(alignment: .leading, spacing: 2) {
+            Label(title, systemImage: warning ? "exclamationmark.triangle" : "checkmark.circle")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(warning ? Color.orange : Color.primary)
+            if geometry.nearCollinear {
+                Text("Body jsou v řadě. Zaměř bod dál a mimo řadu.").font(.caption)
+            } else if geometry.grade != .good {
+                Text("Zaměř bod dál od ostatních.").font(.caption)
             }
         }
     }

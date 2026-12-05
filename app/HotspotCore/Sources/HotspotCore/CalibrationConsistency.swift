@@ -39,6 +39,8 @@ public struct CalibrationCheck: Equatable, Sendable {
     public let fitHeadingSigmaDeg: Double
     /// Longest distance between two sampled map points.
     public let baselineM: Double
+    /// Largest measurement sigma among the checked samples, including any range inflation.
+    public let maximumPointSigmaM: Double
     /// True when three or more points lie almost on one line, so a bad point may not be identifiable.
     public let nearCollinear: Bool
 
@@ -54,12 +56,14 @@ public struct CalibrationCheck: Equatable, Sendable {
     public static let collinearRatio = 0.1
 
     public static func evaluate(_ samples: [CalibrationSample]) -> CalibrationCheck {
+        let maximumPointSigma = samples.map(\.sigma).max() ?? .infinity
         guard samples.count >= 2,
               let fit = try? RigidFit.solve(pairs: samples.map { ($0.ar, $0.map, $0.sigma) }) else {
             return CalibrationCheck(decision: samples.count >= 2 ? .poorGeometry : .insufficient, suspectID: nil,
                                     residuals: [:], leaveOneOut: [:], chiSquare: 0, chiSquareLimit: 0,
                                     geometryHeadingSigmaDeg: .infinity, fitHeadingSigmaDeg: .infinity,
-                                    baselineM: baseline(samples), nearCollinear: false)
+                                    baselineM: baseline(samples), maximumPointSigmaM: maximumPointSigma,
+                                    nearCollinear: false)
         }
         var residuals: [String: Double] = [:]
         for (sample, residual) in zip(samples, fit.residuals) { residuals[sample.id] = residual }
@@ -91,7 +95,8 @@ public struct CalibrationCheck: Equatable, Sendable {
         return CalibrationCheck(decision: decision, suspectID: decision == .inconsistent ? suspect(samples) : nil,
                                 residuals: residuals, leaveOneOut: leaveOneOut, chiSquare: chi, chiSquareLimit: limit,
                                 geometryHeadingSigmaDeg: geometrySigma, fitHeadingSigmaDeg: fitSigma,
-                                baselineM: span, nearCollinear: collinear(samples))
+                                baselineM: span, maximumPointSigmaM: maximumPointSigma,
+                                nearCollinear: collinear(samples))
     }
 
     /// The unique sample whose removal leaves at least two samples that pass the residual test.
