@@ -137,3 +137,7 @@ public struct SensorLog {
     public static func decode(_ data: Data) throws -> [SensorEvent]
 }
 ```
+
+## Volitelná data kontrolních bodů
+
+`AnalysisManifest.load(_:site:adjacentSite:read:)` přijímá volitelná data sourozeneckého `site.json`. Manifest může odkazovat na lokalitu klíčem `site` a na metadata a PNG pomocí `control_points.geojson` a `control_points.images` (mapa identifikátoru na relativní cestu). Dosavadní volání bez těchto parametrů funguje stejně. `AnalysisPackage.controlPointDetails` vrací slovník `ControlPointDetail` s `note`, `source`, `descriptionURL` a `png`; číselná data bodů zůstávají v lokalitě. `AnalysisResultsFolder.load(_:site:)` načte balíček ze složky nebo manifestu, automaticky vyhledá sousední lokalitu a ověří, že skutečné cesty zůstávají uvnitř složky. Volající drží oprávnění k celé složce po dobu synchronního volání. [Kontrakt souborů](../HotspotAR/README.md#karty-kontrolních-bodů-a-volitelné-soubory).
