@@ -9,7 +9,9 @@ Když se do `main` dostanou změny aplikace, GitHub o tom založí issue a Mac s
 3. Na Macu s iPadem běží `scripts/ipad_build_watch.sh`. Najde nejnovější otevřený požadavek, nainstaluje commit přes `scripts/ipad_install.sh`, do issue napíše výsledek a issue zavře.
 4. Když instalace selže, issue dostane štítek `ipad-build-failed` a komentář s kódem chyby. Log zůstává jen na Macu v `.cache/ipad-build-logs/`, na GitHub se nenahrává (může obsahovat cesty a název zařízení). Po opravě odeberte štítek a build se zopakuje.
 
-Ruční požadavek: GitHub > Actions > **iPad build queue** > *Run workflow* (zařadí aktuální `main` i bez změn v `app/`).
+Ruční požadavek: GitHub > Actions > **iPad build queue** > *Run workflow* (vždy načte aktuální `main`, bez ohledu na vybranou větev, a zařadí ho i bez změn v `app/`; ruční spuštění nečeká na CI). Opakované spuštění pro již zařazený commit nevytvoří další issue.
+
+Dokončení CI může přijít v jiném pořadí než commity. Fronta proto při automatickém spuštění vybírá nejnovější úspěšný push na `main`. Při neúplném seznamu změněných souborů raději zařadí build navíc.
 
 ## Upozornění
 
