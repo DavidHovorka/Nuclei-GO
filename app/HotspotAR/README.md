@@ -145,6 +145,10 @@ Na fyzickém iPadu to zatím nikdo neprofiloval (Instruments, SwiftUI). Postup r
 
 ## Kalibrace v terénu
 
+Před zaměřením bodů sledujte panel **GPS warm-up** nad posuvným ovládáním kamery. Postavte se pod otevřenou oblohu mimo budovy a zůstaňte 20 sekund na místě. Odpočet začne až po první čerstvé poloze se zapnutou volbou **Precise Location**. Panel zůstává vidět i po **Hide controls**. Pokud nemá aplikace oprávnění nebo přesnou polohu, nabídne příslušný pokyn a podle potřeby **Open Settings**. Při ztrátě čerstvého signálu odpočet začne znovu; po návratu z pozadí nebo po **Live / restart** proběhne příprava znovu. V offline přehrávání se panel nezobrazuje.
+
+**GPS warm-up complete** znamená pouze konec doporučeného čekání. Panel zvlášť ukazuje GPS hlášenou nejistotu a při hodnotě nad 10 m doporučuje lepší výhled na oblohu nebo zaměření známých bodů. Čekání může omezit kolísání, ale neodstraní trvalý posun GPS a nezaručuje přesnost. Kalibraci známými body lze provést i bez GPS; odpočet její tlačítka neblokuje. Po přípravě zaměřte dva prostorově oddělené známé body a ověřte výsledek na třetím nezávislém bodu. Funkce zatím nebyla ověřena na fyzickém iPadu.
+
 Omezení fúze, přesný význam resetů a postup nezávislé kontroly při chůzi popisuje [fúze polohy a ověření v terénu](../../docs/research/fuze-polohy-gps-arkit.md). Výzkumné simulace nepředstavují měření této aplikace na iPadu.
 
 1. Miřte kamerou na texturovanou zem, dokud sledování není `normal`.
@@ -254,7 +258,7 @@ xcodebuild -project app/HotspotAR/HotspotAR.xcodeproj -scheme HotspotAR -configu
 xcodebuild -project app/HotspotAR/HotspotAR.xcodeproj -scheme HotspotAR -configuration Debug -destination 'generic/platform=iOS' -derivedDataPath .cache/HotspotAR-ios CODE_SIGNING_ALLOWED=NO build
 ```
 
-Workflow `.github/workflows/ipad-checks.yml` spouští oba Swift balíčky a nepodepsaná sestavení pro iOS Simulator i zařízení na macOS. Kontroluje také shodu verze sestavené aplikace s `MARKETING_VERSION`. Aktuální verze je 0.1.5 (2); podepisovací tým si každý vývojář nastavuje lokálně v Xcode. CI neověřuje vzhled ani přesnost na fyzickém zařízení.
+Workflow `.github/workflows/ipad-checks.yml` spouští oba Swift balíčky a nepodepsaná sestavení pro iOS Simulator i zařízení na macOS. Kontroluje také shodu verze sestavené aplikace s `MARKETING_VERSION`. Aktuální verze je 0.1.6 (2); podepisovací tým si každý vývojář nastavuje lokálně v Xcode. CI neověřuje vzhled ani přesnost na fyzickém zařízení.
 
 **Omezení aktuální verze:**
 - Aplikace používá lokální aproximaci roviny země z ARKit raycastu; **neobsahuje** 3D model terénu (DMR) ani stolní (tabletop) náhled; ortofoto je jen v 2D mapě (**Map**), ne v AR. Dávkový a nuklidový rastr už načítá jako PNG, ne jako výškový terén. Volitelné výřezy ortofota jsou součástí karet kontrolních bodů.
