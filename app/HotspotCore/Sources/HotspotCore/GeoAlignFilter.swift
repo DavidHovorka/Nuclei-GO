@@ -218,6 +218,9 @@ public struct GeoAlignFilter: Sendable {
     /// (`ControlSampleAging`), so re-sighting nearby points after VIO drift corrects the alignment locally.
     /// `walkedSinceCapture` is the tracked distance walked since this sample was captured, for rebuilding a filter
     /// from retained samples; live taps leave it at zero.
+    /// Only a rigid fit of at least two distinct points sets `isControlPointCalibrated`. A single sample is applied
+    /// as a one-point correction that leaves GPS and the compass active, so `FieldAlignmentSession` passes ground
+    /// samples only as an accepted `CalibrationCheck` set of two or more (issue #72).
     public mutating func updateControlPoint(pointAR: ARPlanar, userAR: ARPlanar, map: EN, sigma: Double,
                                             walkedSinceCapture: Double = 0) {
         guard [pointAR.x, pointAR.y, userAR.x, userAR.y, map.e, map.n, sigma, walkedSinceCapture].allSatisfy(\.isFinite),
