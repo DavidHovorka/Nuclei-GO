@@ -88,7 +88,7 @@ Workflow `.github/workflows/ipad-checks.yml` spouští oba Swift balíčky a nep
 
 **Omezení aktuální verze:**
 - Aplikace používá lokální aproximaci roviny země z ARKit raycastu; **neobsahuje** 3D model terénu (DMR), ortofoto, rastr dávky ani stolní (tabletop) náhled.
-- Analytická pipeline v Pythonu v tomto repozitáři zatím není implementovaná.
+- Aplikace zatím nenačítá výstupy analytické pipeline (`hotspots/`): `manifest.json`, rastry ani vrstvy čistých četností radionuklidů s `level_cps`. Importuje `site.json` a jednu kolekci GeoJSON s `level_uSv_h`.
 - Kód `HotspotCore` a `HotspotAR` nevychází z odstraněného `prototype/`.
 - Dne 5. 12. kolem 00:14 Europe/Prague bylo ověřeno podepsané sestavení, instalace aktualizace bez odinstalování a úspěšné spuštění na fyzickém iPadu Pro 11″ (3. generace). Po instalaci zůstaly všechny tři senzorové záznamy zachovány. Kontrola vzhledu AR člověkem na zařízení, chůze s touto verzí a absolutní přesnost proti nezávislým bodům zatím ověřeny nejsou.
 - Nový záznam z 00:03 obsahuje kompas s nahlášenou nejistotou přibližně 36°. Filtr podle stávajícího limitu 25° správně odmítne azimut a bez kontrolních bodů se neinicializuje; aplikace nyní tento důvod zobrazuje. Limit nebyl uvolněn kvůli demonstraci.
