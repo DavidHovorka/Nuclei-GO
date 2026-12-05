@@ -47,6 +47,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 import numpy as np
+from scipy.ndimage import binary_dilation
 
 from .config import Config, NuclideConfig
 from .dataset import SurveyGrid
@@ -59,6 +60,8 @@ MIN_NODES = 20  # fewer usable nodes than this: no fit
 # A nuclide whose own map peak reaches this fraction of the peak of a higher-energy regressor is a field of its own
 # and is not stripped. Cross-talk into a window is about 1 % of the source rate on the provided data.
 SELF_STRONG_FRACTION = 0.1
+SOURCE_MASK_Z = 5.0  # second pass: nodes where the stripped map reaches this significance ...
+SOURCE_MASK_M = 4.0  # ... are excluded together with this neighbourhood (metres)
 
 
 @dataclass(frozen=True)
@@ -191,6 +194,22 @@ def strip_rates(grid: SurveyGrid, config: Config, raw: dict[str, NetRate]) -> St
             regressors = np.stack([column for s in sources for column in _basis(stripped[s].cps, scales[s])], axis=-1)
             usable = np.isfinite(target.cps) & np.isfinite(target.sigma_cps) & np.isfinite(regressors).all(axis=-1)
             fitted = robust_fit(target.cps[usable], target.sigma_cps[usable], regressors[usable])
+            if fitted is not None:
+                # Second pass without the nodes around a significant local excess of the stripped map: a real
+                # source of this nuclide close to a strong regressor correlates with it and would otherwise be
+                # partly absorbed into the coefficients.
+                trial = target.cps - regressors @ fitted[0][1:]
+                excess, sd, _ = excess_map(grid, NetRate(trial, target.sigma_cps), sigma_m)
+                with np.errstate(invalid="ignore"):
+                    source = np.nan_to_num(excess / sd, nan=0.0) >= SOURCE_MASK_Z
+                if source.any():
+                    east, north = grid.step_m
+                    reach = (max(1, math.ceil(SOURCE_MASK_M / north)), max(1, math.ceil(SOURCE_MASK_M / east)))
+                    masked = binary_dilation(source, structure=np.ones((2 * reach[0] + 1, 2 * reach[1] + 1), bool))
+                    keep = usable & ~masked
+                    refit = robust_fit(target.cps[keep], target.sigma_cps[keep], regressors[keep])
+                    if refit is not None:
+                        fitted = refit
         if fitted is None:
             stripped[nuclide.name] = target
         else:

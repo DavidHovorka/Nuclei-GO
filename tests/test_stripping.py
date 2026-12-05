@@ -107,3 +107,50 @@ def test_robust_fit_ignores_outliers_and_refuses_tiny_samples():
 def test_stripping_config_is_validated(stripping, message):
     with pytest.raises(ConfigError, match=message):
         parse_config({"input": {"csv": "a.csv"}, "stripping": stripping}, Path("."))
+
+
+@pytest.mark.parametrize("width", [1.5, 5.0])
+def test_source_next_to_a_strong_field_is_not_absorbed_into_the_coefficients(width):
+    grid = _grid()
+    rng = np.random.default_rng(5)
+    high = _blob(grid, 3000.0, (30, 35), 4.0) + 5.0  # compact strong field, like a Cs-137 disc
+    near = _blob(grid, 10.0, (38, 35), width)  # source of the target nuclide 8 m from the field centre
+    k, q = -0.006, -0.006
+    low = near + k * high + q * high * high / high.max() - 1.0 + rng.normal(0, NOISE, grid.shape)
+    sigma_high = np.sqrt(high / 30.0)
+    rates = {
+        "Cs-137": NetRate(high + rng.normal(0, 1, grid.shape) * sigma_high, sigma_high),
+        "Ir-192": NetRate(low, np.full(grid.shape, NOISE)),
+    }
+    result = strip_rates(grid, _config(), rates)
+    (coef,) = result.coefficients["Ir-192"]
+    error = result.rates["Ir-192"].cps + 1.0 - near
+    rows, cols = np.indices(grid.shape)
+    around = np.hypot(rows - 35, cols - 32) < 15  # the strong field and the source
+    assert abs(error[around].mean()) < 0.3  # neither absorbed (negative) nor left over (positive)
+
+
+def test_ir192_next_to_a_cs137_hot_spot_keeps_its_map_peak(reference_model, tmp_path):
+    """Regression: a one-pass fit absorbed part of this broad Ir-192 source into the Cs-137 coefficients and left
+    the map maximum 7 m away at the Cs-137 centre."""
+    import json
+
+    from hotspots.config import InputConfig, load_config
+    from hotspots.pipeline import Context, nuclide_maps
+    from synthgen.generation import generate
+    from synthgen.scene import load_scene
+
+    root = Path(__file__).resolve().parents[1]
+    scene = load_scene(root / "synthetic" / "scenarios" / "ir_near_cs.json")
+    generate(scene, reference_model, tmp_path)
+    base = load_config(root / "config.yaml")
+    inp = InputConfig("Hackathon_data.csv", "Complete_dose_map.tif", None, tmp_path, base.input.crs)
+    ctx = Context(dataclasses.replace(base, input=inp, output_dir=tmp_path / "out"), log=lambda _: None)
+    assert ctx.verdicts["Ir-192"].present
+    ir = next(m for m in nuclide_maps(ctx) if m.name == "Ir-192")
+    row, col = np.unravel_index(int(np.nanargmax(ir.contoured_cps)), ir.contoured_cps.shape)
+    truth = next(
+        s for s in json.loads((tmp_path / "truth" / "truth.json").read_text())["sources"] if s["nuclide"] == "Ir-192"
+    )
+    east, north = ctx.grid.easting[col], ctx.grid.northing[row]
+    assert np.hypot(east - truth["e"], north - truth["n"]) < 3.0
