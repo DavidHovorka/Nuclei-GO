@@ -8,7 +8,7 @@ struct OrthophotoMapView: UIViewRepresentable {
     /// Ortofoto ČR in Web Mercator (EPSG:3857), the tile cache behind the WMTS service ORTOFOTO_WM. CC BY 4.0, © ČÚZK.
     static let tileTemplate = "https://ags.cuzk.gov.cz/arcgis1/rest/services/ORTOFOTO_WM/MapServer/tile/{z}/{y}/{x}"
 
-    let content: MapContent
+    let content: SurveyMapContent
     let sampled: Set<String>
     let orthophoto: Bool
     let showIsolines: Bool
@@ -53,7 +53,7 @@ struct OrthophotoMapView: UIViewRepresentable {
         var onSelect: @MainActor (String?) -> Void = { _ in }
         var onFollowChange: @MainActor (Bool) -> Void = { _ in }
         var onLongPress: @MainActor (GeoPoint) -> Void = { _ in }
-        private var content = MapContent()
+        private var content = SurveyMapContent()
         private var sampled: Set<String> = []
         private var showIsolines = false
         private var drawnShapes = false
@@ -66,7 +66,7 @@ struct OrthophotoMapView: UIViewRepresentable {
         /// Set while annotations are replaced, so the resulting deselection does not clear the SwiftUI selection.
         private var rebuilding = false
 
-        func update(map: MKMapView, content: MapContent, sampled: Set<String>, orthophoto: Bool, showIsolines: Bool) {
+        func update(map: MKMapView, content: SurveyMapContent, sampled: Set<String>, orthophoto: Bool, showIsolines: Bool) {
             if orthophoto, tiles == nil {
                 let overlay = MKTileOverlay(urlTemplate: OrthophotoMapView.tileTemplate)
                 overlay.canReplaceMapContent = true

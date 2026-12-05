@@ -26,7 +26,7 @@ public struct MapIsoline: Equatable, Sendable {
 }
 
 /// Everything the map draws, in WGS84 after any site relocation. Every vertex uses the EPSG:3045 inverse projection.
-public struct MapContent: Equatable, Sendable {
+public struct SurveyMapContent: Equatable, Sendable {
     public private(set) var points: [MapPoint] = []
     public private(set) var outline: [GeoPoint] = []
     public private(set) var isolines: [MapIsoline] = []
