@@ -258,6 +258,7 @@ struct FieldView: View {
                     let verificationBlocked: Bool = point.isCheckPoint && !model.canVerifyCheckPoint
                     ControlPointCard(name: model.name(point.id), detail: model.controlPointDetails[point.id],
                         residual: model.pointResiduals[point.id],
+                        recapture: model.recaptureFeedback[point.id],
                         checkPoint: point.isCheckPoint, verificationAllowed: model.canVerifyCheckPoint,
                         verifications: recent,
                         distance: model.displayDistance(entry),
