@@ -25,12 +25,15 @@ import Testing
     #expect(session.apply(decoded[4]) == .bearing)
     #expect(session.apply(decoded[5]) == .bearing)
     #expect(session.sightedPointIDs == ["lamp", "survey"])
+    #expect(session.sightedPointPrecisions["lamp"] == .coarse)
+    #expect(session.sightedPointPrecisions["survey"] == .precise)
     let sigma = session.filter.sigmaTheta
     #expect(session.apply(decoded[4]) == .ignored)
     #expect(session.filter.sigmaTheta == sigma)
     #expect(session.sampledPointCount == 0)
     session.apply(.reset(t: 2, clearCalibration: true))
     #expect(session.sightedPointIDs.isEmpty)
+    #expect(session.sightedPointPrecisions.isEmpty)
     #expect(session.apply(decoded[4]) == .ignored)
 }
 
@@ -48,6 +51,7 @@ import Testing
     session.apply(.sensor(.arPose(t: 3, x: 0, y: 1.5, z: 0, yaw: 0, tracking: "limited")))
     #expect(session.apply(.bearing(t: 3, pointId: "close", azimuthAR: 0)) == .ignored)
     #expect(session.sightedPointIDs.isEmpty)
+    #expect(session.sightedPointPrecisions.isEmpty)
 }
 
 @Test func bearingsCannotReuseGroundSamplesOrBypassRejectedCalibration() throws {
@@ -73,6 +77,7 @@ import Testing
     #expect(session.filter.alignment.t == before.t)
     #expect(session.filter.sigmaTheta == sigma)
     #expect(session.sightedPointIDs.isEmpty)
+    #expect(session.sightedPointPrecisions.isEmpty)
     try session.excludeControlPoint("c")
     #expect(!session.calibrationRejected)
     #expect(session.apply(.bearing(t: 1, pointId: "c", azimuthAR: .pi / 4)) == .ignored)
@@ -111,6 +116,7 @@ import Testing
         #expect(live.filter.sigmaPos == replay.filter.sigmaPos)
         #expect(live.filter.sigmaTheta == replay.filter.sigmaTheta)
         #expect(live.sightedPointIDs == replay.sightedPointIDs)
+        #expect(live.sightedPointPrecisions == replay.sightedPointPrecisions)
         if index == 4 || index == 7 {
             #expect(outcome == .bearing)
             #expect(live.sightedPointIDs == ["target"])
