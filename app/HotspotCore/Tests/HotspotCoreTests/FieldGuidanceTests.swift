@@ -191,9 +191,21 @@ final class MapInitialFocusTests: XCTestCase {
         for age in [-1.0, 15, .infinity, .nan] {
             XCTAssertFalse(MapInitialFocus.acceptsLocation(age: age, accuracy: 4))
         }
-        for accuracy in [-1.0, 0, .infinity, .nan] {
+        XCTAssertTrue(MapInitialFocus.acceptsLocation(age: 1, accuracy: NearbyCache.maximumAccuracy))
+        for accuracy in [-1.0, 0, NearbyCache.maximumAccuracy + 0.1, 1000, .infinity, .nan] {
             XCTAssertFalse(MapInitialFocus.acceptsLocation(age: 1, accuracy: accuracy))
         }
+    }
+
+    func testCoarseFirstFixLeavesAutomaticCenterAvailableForPreciseFix() {
+        var state = MapFocusState()
+        XCTAssertTrue(state.shouldFocus(.point(point)))
+        for accuracy in [1000.0, 4] {
+            let position = MapInitialFocus.acceptsLocation(age: 1, accuracy: accuracy) ? user : nil
+            let focus = MapInitialFocus.choose(user: position, selectedPoint: point)
+            XCTAssertEqual(state.shouldFocus(focus), accuracy == 4)
+        }
+        XCTAssertFalse(state.shouldFocus(.user(point)))
     }
 }
 
