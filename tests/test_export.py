@@ -221,3 +221,67 @@ def test_nuclide_fits_excluded_when_no_nuclides_configured(tmp_path):
     manifest = _strict((cfg.output_dir / "manifest.json").read_text())
     assert stale.is_file()
     assert "nuclide_fits" not in manifest["documents"]
+
+
+def test_nuclide_maps_figure_excluded_when_no_nuclides_configured(tmp_path):
+    frame, _ = survey_frame(ncols=9, nrows=7, step=2.0, channels=8)
+    frame.to_csv(tmp_path / "data.csv", index=False)
+    (tmp_path / "config.yaml").write_text(
+        "input: {csv: data.csv}\noverview: {basemap: null}\nisolines: {levels_uSv_h: [1, 2]}\nnuclides: {}\n"
+    )
+    cfg = load_config(tmp_path / "config.yaml")
+    stale = cfg.output_dir / "maps" / "nuclide_maps.png"
+    stale.parent.mkdir(parents=True)
+    stale.write_bytes(b"stale")
+    run(cfg, ["export"], log=lambda _: None)
+    manifest = _strict((cfg.output_dir / "manifest.json").read_text())
+    assert "nuclide_maps_figure" not in manifest["documents"]
+
+
+def test_kmz_with_a_missing_overlay_keeps_the_previous_archive(tmp_path):
+    from hotspots.colors import DOSE_SCALE
+    from hotspots.export import RasterLayer, write_kmz
+
+    layer = RasterLayer(
+        id="dose",
+        title="dose",
+        quantity="q",
+        unit="uSv/h",
+        geotiff="dose_uSv_h.tif",
+        values=np.zeros((2, 2)),
+        overlay="missing.png",
+        overlay_quantity="q",
+        scale=DOSE_SCALE,
+    )
+    target = tmp_path / "results.kmz"
+    target.write_bytes(b"previous")
+    quad = [[14.0, 50.0], [14.1, 50.0], [14.1, 50.1], [14.0, 50.1]]
+    with pytest.raises(FileNotFoundError):
+        write_kmz(target, tmp_path, [layer], quad)
+    assert target.read_bytes() == b"previous"
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["results.kmz"]
+
+    (tmp_path / "missing.png").write_bytes(b"png")
+    write_kmz(target, tmp_path, [layer], quad)
+    with zipfile.ZipFile(target) as archive:
+        assert archive.namelist() == ["doc.kml", "missing.png"]
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["missing.png", "results.kmz"]
+
+
+def test_grid_outside_the_crs_domain_is_a_dataset_error(tmp_path):
+    from hotspots.dataset import DatasetError, SurveyGrid
+    from hotspots.export import build_manifest, quad_lonlat
+
+    shape = (2, 2)
+    grid = SurveyGrid(
+        easting=1e12 + np.arange(2.0),
+        northing=1e12 + np.arange(2.0),
+        height_m=np.ones(shape),
+        dose_usv_h=np.full(shape, 0.1),
+        counts=np.zeros((*shape, 1), dtype=np.int64),
+    )
+    with pytest.raises(DatasetError, match="valid domain"):
+        quad_lonlat(grid, "EPSG:3045")
+    cfg = _setup(tmp_path)
+    with pytest.raises(DatasetError, match="valid domain"):
+        build_manifest(cfg, grid, [], {}, tmp_path)

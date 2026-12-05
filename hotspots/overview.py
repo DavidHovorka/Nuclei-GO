@@ -13,9 +13,7 @@ from __future__ import annotations
 
 import io
 import math
-import socket
-from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from collections.abc import Callable
 from pathlib import Path
 
 import numpy as np
@@ -31,9 +29,21 @@ TILE_TIMEOUT_S = 20.0
 DPI = 120
 
 
+def _axis_step(coords: np.ndarray) -> float | None:
+    if len(coords) < 2:
+        return None
+    step = float(np.diff(coords).mean())
+    return step if math.isfinite(step) and step > 0 else None
+
+
 def grid_extent(grid: SurveyGrid) -> tuple[float, float, float, float]:
     """Raster extent ``(west, east, south, north)``: half a grid step beyond the outermost nodes."""
-    east, north = grid.step_m
+    east = _axis_step(grid.easting)
+    north = _axis_step(grid.northing)
+    if east is None:
+        east = north if north is not None else 1.0
+    if north is None:
+        north = east
     return (
         float(grid.easting[0] - east / 2),
         float(grid.easting[-1] + east / 2),
@@ -44,22 +54,14 @@ def grid_extent(grid: SurveyGrid) -> tuple[float, float, float, float]:
 
 def nice_length(target: float) -> float:
     """Largest 1-2-5 value not above ``target`` (for scale bars)."""
+    if not (math.isfinite(target) and target > 0):
+        raise ValueError(f"target must be a finite positive number, got {target!r}")
     exponent = math.floor(math.log10(target))
     best = 10.0**exponent
     for m in (1, 2, 5):
         if m * 10.0**exponent <= target:
             best = m * 10.0**exponent
     return best
-
-
-@contextmanager
-def _socket_timeout(seconds: float) -> Iterator[None]:
-    previous = socket.getdefaulttimeout()
-    socket.setdefaulttimeout(seconds)
-    try:
-        yield
-    finally:
-        socket.setdefaulttimeout(previous)
 
 
 def add_basemap(ax, provider_name: str, crs: str, log: Callable[[str], None]) -> bool:
@@ -75,8 +77,7 @@ def add_basemap(ax, provider_name: str, crs: str, log: Callable[[str], None]) ->
         log("warning: overview: basemap provider needs an API key; rough.png is drawn without a basemap")
         return False
     try:
-        with _socket_timeout(TILE_TIMEOUT_S):
-            contextily.add_basemap(ax, crs=crs, source=provider, attribution_size=6, zorder=0)
+        contextily.add_basemap(ax, crs=crs, source=provider, attribution_size=6, zorder=0, timeout=TILE_TIMEOUT_S)
     except Exception as exc:  # no network, blocked tiles, server errors: never fatal
         log(f"warning: overview: basemap download failed ({type(exc).__name__}); rough.png has no basemap")
         return False
@@ -104,8 +105,7 @@ def stepped_colorbar(fig: Figure, ax, scale: ColorScale, label: str) -> None:
         bar.set_ticklabels([f"{b:g}" for b in scale.breaks])
     else:
         bar = fig.colorbar(ScalarMappable(norm=norm, cmap=cmap), ax=ax, shrink=0.8, pad=0.02)
-        inner_breaks = [b.low for b in scale.bins[1:] if b.low is not None]
-        bar.set_ticks(np.arange(len(inner_breaks)) + 0.5, labels=[f"{b:g}" for b in inner_breaks])
+        bar.set_ticks(np.arange(len(scale.breaks)) + 0.5, labels=[f"{b:g}" for b in scale.breaks])
     bar.set_label(label)
 
 

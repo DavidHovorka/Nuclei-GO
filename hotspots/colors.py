@@ -17,7 +17,9 @@ equals the GeoTIFF extent: half a grid step beyond the outermost nodes. Missing 
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
+from numbers import Integral
 from pathlib import Path
 from typing import Any
 
@@ -45,7 +47,7 @@ class ColorScale:
     @property
     def breaks(self) -> list[float]:
         """Inner bin edges, ascending."""
-        return [b.low for b in self.bins if b.low is not None]
+        return [b.low for b in self.bins[1:] if b.low is not None]
 
     def index(self, values: np.ndarray) -> np.ndarray:
         """Bin index of every value (NaN gets the last bin; callers mask it)."""
@@ -75,6 +77,8 @@ class ColorScale:
         return cmap, BoundaryNorm(np.arange(len(self.bins) + 1) - 0.5, len(self.bins))
 
     def color_of(self, value: float) -> RGBA:
+        if not math.isfinite(value):
+            return (0, 0, 0, 0)
         return self.bins[int(self.index(np.array([value]))[0])].rgba
 
     def to_json(self) -> dict[str, Any]:
@@ -146,4 +150,9 @@ def write_overlay_png(path: Path, values: np.ndarray, scale: ColorScale) -> None
 def kml_color(rgba: RGBA, alpha: int | None = None) -> str:
     """KML colour ``aabbggrr`` in hex."""
     r, g, b, a = rgba
-    return f"{alpha if alpha is not None else a:02x}{b:02x}{g:02x}{r:02x}"
+    channels = (r, g, b, a) if alpha is None else (r, g, b, a, alpha)
+    for value in channels:
+        if isinstance(value, bool) or not isinstance(value, Integral) or not 0 <= int(value) <= 255:
+            raise ValueError(f"RGBA channel values must be integers in 0..255, got {value!r}")
+    out_a = a if alpha is None else alpha
+    return f"{int(out_a):02x}{int(b):02x}{int(g):02x}{int(r):02x}"

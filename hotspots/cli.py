@@ -25,14 +25,24 @@ class SafeArgumentParser(argparse.ArgumentParser):
 def main(argv: list[str] | None = None) -> int:
     parser = SafeArgumentParser(prog="hotspots", description="Analyse a gamma survey dataset.")
     parser.add_argument("--config", type=Path, default=Path("config.yaml"), help="YAML configuration file")
-    parser.add_argument("--steps", nargs="+", choices=list(STEPS), help="run only these steps (default: all)")
+    parser.add_argument(
+        "--steps", nargs="+", action="extend", choices=list(STEPS), help="run only these steps (default: all)"
+    )
     parser.add_argument("--debug", action="store_true", help="show full tracebacks (may include paths and values)")
     parser.add_argument("--version", action="version", version=f"hotspots {__version__}")
     args = parser.parse_args(argv)
+    steps = [s for s in STEPS if s in args.steps] if args.steps is not None else None
     try:
         config = load_config(args.config)
-        run(config, args.steps)
+        run(config, steps)
+    except KeyboardInterrupt:
+        if args.debug:
+            raise
+        print("error: interrupted", file=sys.stderr)
+        return 130
     except (ConfigError, DatasetError) as exc:
+        if args.debug:
+            raise
         # These messages are written to name keys and columns only, never paths or data values.
         print(f"error: {exc}", file=sys.stderr)
         return 2

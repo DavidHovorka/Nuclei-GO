@@ -1,5 +1,7 @@
 """Level 0 figure. No test touches the network: the basemap is either off or its download is replaced."""
 
+import inspect
+
 import numpy as np
 import pytest
 from survey_helpers import ORIGIN
@@ -169,3 +171,38 @@ def test_stepped_colorbar_falls_back_for_short_or_bounded_scales():
     fig2.canvas.draw()
     assert len(fig2.axes[1].patches) == 0
     assert [t.get_text() for t in fig2.axes[1].get_yticklabels()] == ["1", "2"]
+
+
+@pytest.mark.parametrize("shape", [(1, 1), (1, 4), (4, 1)])
+def test_grid_extent_of_a_single_row_or_column_is_finite(shape):
+    rows, cols = shape
+    grid = SurveyGrid(
+        easting=ORIGIN[0] + 2.0 * np.arange(cols),
+        northing=ORIGIN[1] + 2.0 * np.arange(rows),
+        height_m=np.ones(shape),
+        dose_usv_h=np.full(shape, 0.2),
+        counts=np.zeros((*shape, 1), dtype=np.int64),
+    )
+    west, east, south, north = grid_extent(grid)
+    assert all(np.isfinite([west, east, south, north]))
+    assert west < east and south < north
+    step = 2.0 if max(shape) > 1 else 1.0
+    assert east - west == pytest.approx(2.0 * (cols - 1) + step)
+    assert north - south == pytest.approx(2.0 * (rows - 1) + step)
+
+
+@pytest.mark.parametrize("target", [0.0, -1.0, np.nan, np.inf])
+def test_nice_length_rejects_non_positive_or_non_finite_targets(target):
+    with pytest.raises(ValueError, match="finite positive"):
+        nice_length(target)
+
+
+def test_basemap_download_is_given_a_timeout(tmp_path, monkeypatch):
+    import contextily
+
+    kwargs_seen = []
+    monkeypatch.setattr(contextily, "add_basemap", lambda *_args, **kwargs: kwargs_seen.append(kwargs))
+    grid = _grid()
+    assert plot_overview(tmp_path / "r.png", grid, grid.dose_usv_h, "EPSG:3045", "CUZK.Ortofoto", lambda _: None)
+    assert kwargs_seen[0]["timeout"] == overview.TILE_TIMEOUT_S
+    assert "timeout" in inspect.signature(contextily.plotting.add_basemap).parameters  # the real one accepts it
