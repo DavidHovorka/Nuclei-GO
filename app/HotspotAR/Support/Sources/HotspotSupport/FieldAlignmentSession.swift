@@ -116,6 +116,8 @@ public struct FieldAlignmentSession: Sendable {
     /// Latest bearing initialization attempt while waiting for heading/position, or the solution that succeeded.
     public private(set) var bearingInitialization: BearingInitializationResult?
     public var sampledPointCount: Int { observations.count - excludedPointIDs.count }
+    /// Every stored ground observation, including excluded and rejected ones kept for undo. Used for memory logs.
+    public var retainedObservationCount: Int { observations.count }
     public var controlPointResiduals: [String: ControlPointResidual] {
         var results: [String: ControlPointResidual] = [:]
         for point in site.controlPoints {

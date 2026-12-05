@@ -40,6 +40,8 @@ final class ControlPointRefitTests: XCTestCase {
         session.apply(.sensor(.controlTap(t: 1, pointId: "C", x: 0, y: 0, z: -14)))
         try session.excludeControlPoint("C")
         XCTAssertEqual(session.sampledPointCount, 2)
+        // The excluded sample is still stored for undo, so the memory counter keeps it.
+        XCTAssertEqual(session.retainedObservationCount, 3)
         XCTAssertEqual(session.excludedPointIDs, ["C"])
         XCTAssertEqual(session.filter.alignment.theta, 0, accuracy: 1e-10)
         XCTAssertEqual(session.filter.alignment.t.e, 0, accuracy: 1e-10)
