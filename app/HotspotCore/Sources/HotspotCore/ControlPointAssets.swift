@@ -86,7 +86,10 @@ public enum AnalysisResultsFolder {
         let manifestData = try read(manifest)
         let root = try JSONSerialization.jsonObject(with: manifestData) as? [String: Any]
         let adjacentURL = folder.appendingPathComponent("site.json")
-        let adjacent = site == nil && root?["site"] == nil && FileManager.default.fileExists(atPath: adjacentURL.path) ? try read(adjacentURL) : nil
+        let adjacent: Data?
+        if site == nil, root?["site"] == nil, FileManager.default.fileExists(atPath: adjacentURL.path) {
+            adjacent = try read(adjacentURL)
+        } else { adjacent = nil }
         return try AnalysisManifest.load(manifestData, site: site, adjacentSite: adjacent) {
             try read(folder.appendingPathComponent($0))
         }
