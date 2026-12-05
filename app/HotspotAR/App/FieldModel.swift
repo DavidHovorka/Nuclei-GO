@@ -160,6 +160,12 @@ final class FieldModel: ObservableObject {
     var visibleError: String {
         guard let error else { return "" }
         if error == GroundSampling.noGroundText(distance: nil, farHit: nil) { return error }
+        if error.hasPrefix("Ground unavailable") { return "Zem nenalezena. Zamiř na skutečný bod a klepni na Zamiř." }
+        if error.hasPrefix("Bearing already") { return "Směr už je uložen. Pro nové zaměření resetuj kalibraci." }
+        if error.hasPrefix("Sighting point") { return "Bod je pro směrové zaměření příliš blízko. Ustup nebo vyber přesnější bod." }
+        if error.hasPrefix("Sighting requires normal") { return "Počkej na sledování, GPS a směr. Miř na osvětlenou texturovanou zem." }
+        if error.hasPrefix("Sighting requires a less") { return "Miř na skutečný bod pod menším sklonem." }
+        if error.hasPrefix("Sighting disagrees") { return "Směr nesedí. Ověř skutečný bod a zkus znovu." }
         if error.hasPrefix("Ground samples moved") { return "Drž iPad klidně a zkus bod znovu." }
         if error.contains("storage") || error.contains("recording size") { return "Zkontroluj volné místo a zopakuj akci." }
         if error.contains("Import") || error.contains("import") || error.contains("file") {
@@ -353,6 +359,7 @@ final class FieldModel: ObservableObject {
     }
 
     private func resetFilter() {
+        failedGroundPointIDs = []
         alignmentSession = FieldAlignmentSession(site: site ?? SitePackage(origin: frame.origin))
         lastFix = nil
         siteFarFromGPS = false
@@ -705,6 +712,7 @@ final class FieldModel: ObservableObject {
     }
 
     private func sessionReset(at time: Double, clearCalibration: Bool? = nil) {
+        failedGroundPointIDs = []
         FieldDiagnostics.startRun("ar_reset")
         lastDiagnosticsTime = -.infinity
         let record = FieldRecord.reset(t: time, clearCalibration: clearCalibration)
@@ -726,6 +734,17 @@ final class FieldModel: ObservableObject {
         hideOverlay()
     }
 
+    @Published private(set) var failedGroundPointIDs: Set<String> = []
+
+    func usesBearing(_ point: ControlPoint) -> Bool {
+        if failedGroundPointIDs.contains(point.id) { return true }
+        guard let distance = distance(to: point.id) else { return false }
+        return distance > GroundSampling.maximumRange || (distance > GroundSampling.comfortableRange
+            && BearingSighting.angularSigma(pointSigma: point.sigma, distance: distance) != nil)
+    }
+
+    func hasSighted(_ id: String) -> Bool { alignmentSession.sightedPointIDs.contains(id) }
+
     func calibrateGround() {
         let identifier = selectedPoint
         FieldDiagnostics.log.record("capture_attempt", ["point_id": identifier, "point_name": name(identifier)])
@@ -734,7 +753,10 @@ final class FieldModel: ObservableObject {
                 "outcome": "blocked", "reason": "busy_replay_tracking_or_selection", "source": "none"])
             return
         }
-        let pointDistance = distance(to: identifier)
+        if let point = groundPoints.first(where: { $0.id == identifier }), usesBearing(point) {
+            sightTarget()
+            return
+        }
         let worldID = alignmentSession.worldID
         busy = true
         calibrationTask = Task { [weak self] in
@@ -753,7 +775,6 @@ final class FieldModel: ObservableObject {
             }
             var samples: [SIMD3<Float>] = []
             var ranges: [Float] = []
-            var farHit: Float?
             for _ in 0..<7 {
                 guard !Task.isCancelled, self.tracking == "normal", self.alignmentSession.worldID == worldID else { return }
                 if let hit = self.camera.groundHit(), let pose = self.pose {
@@ -765,8 +786,6 @@ final class FieldModel: ObservableObject {
                     if Double(range) <= GroundSampling.maximumRange {
                         samples.append(hit)
                         ranges.append(range)
-                    } else {
-                        farHit = min(farHit ?? range, range)
                     }
                 } else {
                     FieldDiagnostics.log.record("capture_raycast", ["point_id": identifier, "hit": "false", "source": "plane_existing,plane_infinite,plane_estimated"])
@@ -777,7 +796,8 @@ final class FieldModel: ObservableObject {
             guard samples.count >= 5 else {
                 outcome = "miss"
                 reason = "insufficient_ground_hits"
-                self.error = GroundSampling.noGroundText(distance: pointDistance, farHit: farHit.map(Double.init))
+                self.failedGroundPointIDs.insert(identifier)
+                self.error = "Ground unavailable. Aim at the physical point and tap Zamiř for a bearing."
                 return
             }
             let middle = samples.count / 2
@@ -788,6 +808,7 @@ final class FieldModel: ObservableObject {
             guard samples.allSatisfy({ simd_distance($0, hit) < spread }) else {
                 outcome = "rejected"
                 reason = "unstable_ground_hits"
+                self.failedGroundPointIDs.insert(identifier)
                 self.error = String(format: "Ground samples moved by more than %.0f cm. Hold the crosshair still on the mark, "
                     + "or walk closer (now %.0f m away).", spread * 100, range)
                 return
@@ -806,23 +827,62 @@ final class FieldModel: ObservableObject {
     }
 
     func sightTarget() {
-        guard !replayLoaded, tracking == "normal", filter.isInitialized, let site, let pose,
-              let point = targets.first(where: { $0.id == selectedPoint }), let ray = camera.sightRay() else { return }
+        let identifier = selectedPoint
+        var range: Double?
+        var angularSigma: Double?
+        var reason = "unavailable_pose_or_point"
+        var accepted = false
+        defer {
+            FieldDiagnostics.log.record("bearing_sighting", ["point_id": identifier,
+                "distance_m": range.map { String($0) } ?? "unknown",
+                "angular_sigma_rad": angularSigma.map { String($0) } ?? "unknown",
+                "accepted": String(accepted), "reason": reason])
+        }
+        guard let site, let pose, let point = site.controlPoints.first(where: { $0.id == identifier }) else { return }
         let user = filter.alignment.toMap(ARPlanar(arX: Double(pose.position.x), arZ: Double(pose.position.z)))
         let target = frame.local(site.relocation?.apply(point.utm) ?? point.utm)
         let distance = hypot(target.e - user.e, target.n - user.n)
-        guard distance > 30, hypot(ray.x, ray.z) > 0.2 else { error = "Choose a target over 30 m away and avoid steep sight lines."; return }
-        let theta = YawSighting.theta(userMap: user, targetMap: target, rayAR: ARPlanar(arX: Double(ray.x), arZ: Double(ray.z)))
-        let sigma = hypot(.pi / 180, hypot(filter.sigmaPos, point.sigma) / distance)
-        let record = FieldRecord.yaw(t: ProcessInfo.processInfo.systemUptime, theta: theta, sigma: sigma)
+        range = distance.isFinite ? distance : nil
+        if distance.isFinite, distance > 0 {
+            angularSigma = hypot(BearingSighting.aimSigmaRad, atan(point.sigma / distance))
+        }
+        guard !busy, !replayLoaded, tracking == "normal", filter.isInitialized else {
+            reason = "busy_replay_tracking_or_uninitialized"
+            error = "Sighting requires normal tracking, GPS and heading."
+            return
+        }
+        guard !hasSighted(identifier) else {
+            reason = "already_sighted"
+            error = "Bearing already recorded. Reset calibration to sight this point again."
+            return
+        }
+        guard BearingSighting.angularSigma(pointSigma: point.sigma, distance: distance) != nil else {
+            reason = "point_angular_uncertainty"
+            error = "Sighting point is too close for its coordinate accuracy. Use a more accurate point or stand farther away."
+            return
+        }
+        guard let ray = camera.sightRay(), hypot(ray.x, ray.z) > 0.2 else {
+            reason = "missing_or_steep_ray"
+            error = "Sighting requires a less steep view of the physical point."
+            return
+        }
+        let planar = ARPlanar(arX: Double(ray.x), arZ: Double(ray.z))
+        let record = FieldRecord.bearing(t: ProcessInfo.processInfo.systemUptime, pointId: identifier,
+                                        azimuthAR: atan2(planar.y, planar.x))
         let previous = filter.alignment
         let previousRMS = calibrationRMS
-        guard alignmentSession.apply(record) == .yaw else { return }
-        logAlignmentChange(from: previous, previousRMS: previousRMS, trigger: "yaw_sighting")
+        guard alignmentSession.apply(record) == .bearing else {
+            reason = "stale_pose_or_filter_gate"
+            error = "Sighting disagrees with the alignment. Check the physical point and try again."
+            return
+        }
+        accepted = true
+        reason = "accepted"
         append(record)
-        FieldDiagnostics.log.record("yaw_result", ["point_id": point.id, "theta_rad": String(theta), "sigma_rad": String(sigma)])
-        logAlignment("calibration_result")
-        status = "Distant target applied. Verify on an independent point."
+        updatePointResiduals()
+        logAlignmentChange(from: previous, previousRMS: previousRMS, trigger: "bearing_sighting")
+        status = "Bearing recorded. Sight another well-separated point, then verify independently."
+        error = nil
     }
 
     /// Moves the site (control points and all layers) for a test away from the surveyed location: the first ground point
@@ -975,6 +1035,8 @@ final class FieldModel: ObservableObject {
                 case let .sensor(event):
                     shouldRefresh = self.accept(event, record: false) == .pose
                 case let .reset(time, clearCalibration): self.sessionReset(at: time, clearCalibration: clearCalibration)
+                case .bearing:
+                    if self.alignmentSession.apply(record) == .bearing { self.updatePointResiduals() }
                 case .yaw: self.alignmentSession.apply(record)
                 case .context: break
                 }
