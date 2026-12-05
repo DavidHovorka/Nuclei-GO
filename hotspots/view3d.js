@@ -659,9 +659,9 @@ async function main() {
   $("statv").textContent = fmt(doseQ.max);
   $("statl").innerHTML = `${esc(doseQ.unit)}<br>highest measured ${esc(doseQ.name.toLowerCase())}`;
   function setTerrainScale(value) {
-    const next = Number(value);
-    if (![0, 1, 5, 10].includes(next)) return;
-    terrainScale = scene.terrain?.flat ? 0 : next;
+    const next = scene.terrain?.flat ? 0 : Number(value);
+    if (![0, 1].includes(next)) return;
+    terrainScale = next;
     hMax = terrainMax * terrainScale;
     for (const { geometry, base, fixedBottom } of terrainGeometries) {
       const pos = geometry.getAttribute("position");
@@ -694,11 +694,11 @@ async function main() {
     const binLabel = b => b.low == null ? `< ${fmt(b.high)}` : b.high == null ? `≥ ${fmt(b.low)}` : `${fmt(b.low)} – ${fmt(b.high)}`;
     const bins = q.bins.slice().reverse().map(b => {
       const reached = b.low == null || q.max >= b.low, hidden = b.rgba[3] === 0;
-      return `<div class="bin${reached && !hidden ? "" : " off"}"><i style="background:${hidden ? "repeating-linear-gradient(45deg,#3a3f48 0 3px,transparent 3px 6px)" : cssRGBA(b.rgba, 1)}"></i><span>${binLabel(b)}${hidden ? " · not drawn" : ""}</span></div>`;
+      return `<div class="bin${reached && !hidden ? "" : " off"}"><i style="background:${hidden ? "repeating-linear-gradient(45deg,#3a3f48 0 3px,transparent 3px 6px)" : cssRGBA(b.rgba, 1)}"></i><span>${binLabel(b)}</span></div>`;
     }).join("");
-    const unitLine = q.isNuclide ? `${esc(q.unit)} above the map baseline (${fmt(v?.baseline_cps)} ${esc(q.unit)} subtracted), smoothed σ = ${fmt(q.smoothingM)} m` : `${esc(q.unit)} · stepped colour scale of the pipeline`;
+    const unitLabel = q.isNuclide ? `net ${q.unit}` : q.unit;
     const note = extraNote ? `<div class="enc">${extraNote}</div>` : "";
-    return `<h3>${esc(q.isNuclide ? `${q.name}: net count rate` : q.name)}</h3><div class="u">${unitLine}</div>${verdict}<div class="bins${q.bins.length > 7 ? " two" : ""}">${bins}</div>${note}`;
+    return `<div class="lg-head"><h3>${esc(q.name)}</h3><span class="lg-unit">${esc(unitLabel)}</span></div>${verdict}<div class="bins${q.bins.length > 7 ? " two" : ""}">${bins}</div>${note}`;
   }
 
   function renderPanels() {

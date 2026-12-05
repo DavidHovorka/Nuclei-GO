@@ -63,7 +63,7 @@ def test_terrain_changes_geometry_without_changing_radiation_values(viewer):
     original = snapshot(page)
     assert original["scale"] == 1
     flat_surface = None
-    for factor in (0, 5, 10, 1):
+    for factor in (0, 1):
         page.locator(f'#terrain-controls [data-scale="{factor}"]').click()
         page.wait_for_function(f"window.hotspotsViewer.terrainScale === {factor}")
         page.evaluate("() => new Promise(requestAnimationFrame)")
@@ -84,6 +84,7 @@ def test_terrain_changes_geometry_without_changing_radiation_values(viewer):
         ]
         assert current["surface"][1::3] == pytest.approx(expected, abs=1e-4)
     assert current["isolines"] == original["isolines"]
+    assert page.locator("#terrain-controls button").all_text_contents() == ["Flat", "Terrain"]
     assert page.locator('#terrain-controls [aria-pressed="true"]').count() == 1
     assert page.locator("#notes").count() == 0
     assert page.locator("#terrain-note").text_content() == ""
@@ -95,7 +96,7 @@ def test_terrain_changes_keep_disabled_peak_labels_hidden(viewer):
     page, _, _ = viewer
     assert page.locator(".lbl-peak").count() > 0
     page.locator('#toggles [data-k="peaks"]').click()
-    for factor in (5, 0, 10, 1):
+    for factor in (0, 1):
         page.locator(f'#terrain-controls [data-scale="{factor}"]').click()
         page.evaluate("() => new Promise(requestAnimationFrame)")
         assert page.locator('#toggles [data-k="peaks"]').get_attribute("aria-pressed") == "false"
@@ -111,7 +112,7 @@ def test_explore_layers_and_story_restore_terrain(viewer):
     page.locator('#quantities [data-id="nuclide-0"]').click()
     assert page.locator('#quantities [data-id="nuclide-0"]').get_attribute("aria-pressed") == "true"
     assert snapshot(page)["camera"] == pytest.approx(camera)
-    page.locator('#terrain-controls [data-scale="5"]').click()
+    page.locator('#terrain-controls [data-scale="0"]').click()
     page.locator('[data-mode="story"]').click()
     assert snapshot(page)["scale"] == 1
     for time in (0, 15, 25, 38, 50):
@@ -119,7 +120,7 @@ def test_explore_layers_and_story_restore_terrain(viewer):
         assert page.locator("#ctitle").text_content()
         assert page.locator(".lbl-layer").count() == 0
     page.locator('[data-mode="explore"]').click()
-    assert snapshot(page)["scale"] == 5
+    assert snapshot(page)["scale"] == 0
     page.evaluate("window.hotspotsViewer.setMode('nuclides')")
     assert page.locator('[data-mode="explore"]').get_attribute("aria-pressed") == "true"
 
@@ -140,9 +141,9 @@ def test_map_controls_fit_viewport(viewer, width, height):
 def test_missing_dem_disables_relief(config, browser):
     run(config, ["view3d"], log=lambda _: None)
     page = browser.new_page()
-    page.goto((config.output_dir / "view3d/index.html").as_uri() + "?terrain=10&shot=hero")
+    page.goto((config.output_dir / "view3d/index.html").as_uri() + "?terrain=1&shot=hero")
     page.wait_for_function("window.__viewerReady === true")
-    assert page.locator("#terrain-controls button:disabled").count() == 3
+    assert page.locator("#terrain-controls button:disabled").count() == 1
     assert snapshot(page)["scale"] == 0
     assert "No elevation model" in page.locator("#terrain-note").text_content()
     page.close()
