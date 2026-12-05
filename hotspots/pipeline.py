@@ -144,8 +144,15 @@ class Context:
     @property
     def stripping(self) -> StrippingResult:
         if self._stripping is None:
-            raw = {n.name: self.raw_net_rate(n.name) for n in self.config.nuclides}
-            self._stripping = strip_rates(self.grid, self.config, raw)
+            cfg = self.config
+            raw = {n.name: self.raw_net_rate(n.name) for n in cfg.nuclides}
+            reference = spectral_reference(self.grid, cfg.spectra, cfg.spectrum, cfg.nuclides, dose_usv_h=self.dose)
+            sigma_m = cfg.spectra.detection_smoothing_sigma_m
+
+            def confirm(name: str, node: tuple[int, int]) -> float:
+                return spectral_test(self.grid, cfg.nuclide(name), reference, node, sigma_m)[0]
+
+            self._stripping = strip_rates(self.grid, cfg, raw, confirm)
             for target, coefficients in self._stripping.coefficients.items():
                 for c in coefficients:
                     self.log(f"stripping: {target} window minus {c.k:.4g} x {c.source} net rate (quadratic {c.q:.4g})")
