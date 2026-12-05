@@ -258,3 +258,19 @@ def test_anchor_source_outside_the_projection_domain_is_rejected(tmp_path):
     )
     with pytest.raises(ConfigError, match="outside the valid domain"):
         parse_config(raw, tmp_path)
+
+
+def test_line_on_the_boundary_of_two_touching_peak_ranges_is_rejected(tmp_path):
+    # 308.5 keV would belong to both line groups and its fitted area would be counted twice.
+    windows = [
+        {"peak": [285, 308.5], "left": [255, 282], "right": [336, 363]},
+        {"peak": [308.5, 333], "left": [255, 282], "right": [336, 363]},
+    ]
+    raw = _with(nuclides={"Ir-192": {"lines_keV": [296.0, 308.5, 316.5], "windows": windows}})
+    with pytest.raises(ConfigError, match="boundary shared by two peak ranges") as info:
+        parse_config(raw, tmp_path)
+    assert "308" not in str(info.value)
+    windows[1]["peak"] = [310, 333]
+    windows[0]["right"] = windows[1]["right"]
+    cfg = parse_config(_with(nuclides={"Ir-192": {"lines_keV": [296.0, 308.5, 316.5], "windows": windows}}), tmp_path)
+    assert len(cfg.nuclides[0].windows) == 2
