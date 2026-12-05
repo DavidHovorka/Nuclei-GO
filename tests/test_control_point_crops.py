@@ -156,3 +156,46 @@ def test_ntk_control_points_file_links_crops(tmp_path):
     assert properties[0]["description_url"] == "https://geoportal.cuzk.cz/mistopis2/x.asp?HID=1"
     assert properties[1]["description_url"] is None
     assert (out / "control_points" / "P-1.png").read_bytes() == b"png"
+
+
+@pytest.mark.parametrize("failing", [{"G1", "G2"}, {"G2"}])
+def test_refresh_preserves_existing_crops_and_links_until_replacement_succeeds(tmp_path, monkeypatch, failing):
+    monkeypatch.setattr(cp, "fetch_crop", fake_fetch(failing))
+    features = [feature("G1", "ground", True), feature("G2", "ground", True)]
+    old_images = {ident: cp.crop_path(ident) for ident in ("G1", "G2")}
+    (tmp_path / "control_points").mkdir()
+    for entry in features:
+        ident = entry["properties"]["id"]
+        entry["properties"]["image"] = old_images[ident]
+        (tmp_path / old_images[ident]).write_bytes(f"existing-{ident}".encode())
+    write_json(tmp_path / "control_points.geojson", {"type": "FeatureCollection", "features": features})
+    write_json(tmp_path / "manifest.json", {"schema": "unchanged", "control_points": {"images": old_images}})
+
+    images = refresh.refresh_results(tmp_path, OPTIONS, log=lambda _: None)
+
+    assert images == old_images
+    document = json.loads((tmp_path / "control_points.geojson").read_text())
+    assert [entry["properties"]["image"] for entry in document["features"]] == list(old_images.values())
+    manifest = json.loads((tmp_path / "manifest.json").read_text())
+    assert manifest["schema"] == "unchanged"
+    assert manifest["control_points"]["images"] == old_images
+    for ident, path in images.items():
+        payload = (tmp_path / path).read_bytes()
+        if ident in failing:
+            assert payload == f"existing-{ident}".encode()
+        else:
+            assert payload.startswith(b"\x89PNG")
+
+
+def test_ntk_refresh_preserves_existing_crop_during_an_outage(tmp_path, monkeypatch):
+    monkeypatch.setattr(cp, "fetch_crop", fake_fetch({"A", "B"}))
+    monkeypatch.setattr(refresh, "ntk_candidates", lambda _: [candidate("A"), candidate("B")])
+    path = tmp_path / cp.crop_path("A")
+    path.parent.mkdir()
+    path.write_bytes(b"existing-crop")
+
+    images = refresh.refresh_ntk(OPTIONS, target=tmp_path, log=lambda _: None)
+
+    assert images == {"A": cp.crop_path("A")}
+    assert path.read_bytes() == b"existing-crop"
+    assert not (tmp_path / cp.crop_path("B")).exists()

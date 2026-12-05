@@ -60,7 +60,7 @@ def refresh_results(folder: Path, options: ControlPointsConfig, log: Callable[[s
     """Fetch the crops of a results folder and link them in its GeoJSON and manifest; returns the linked crops."""
     geojson_path = folder / "control_points.geojson"
     document = read_geojson(geojson_path)
-    images = write_crops(options, selected_ground(document), folder, log)
+    images = write_crops(options, selected_ground(document), folder, log, preserve_existing=True)
     for feature in document.get("features", []):
         properties = feature.get("properties") or {}
         properties["image"] = images.get(properties.get("id"))
@@ -100,7 +100,7 @@ def refresh_ntk(
     log: Callable[[str], None] = print,
 ) -> dict[str, str]:
     """Fetch the crops of the frozen NTK points into ``target/control_points``; returns ``{id: relative path}``."""
-    images = write_crops(options, ntk_candidates(points), target, log)
+    images = write_crops(options, ntk_candidates(points), target, log, preserve_existing=True)
     log(f"crops: {len(images)} NTK crop(s) in {target / 'control_points'}")
     return images
 
