@@ -25,6 +25,20 @@ public struct ControlPointReplacement: Equatable, Sendable {
     public let walkedSinceReplacedMetres: Double
 }
 
+/// Names the cause of an alignment change for the `alignment_update` diagnostics event.
+public enum AlignmentChangeTrigger {
+    /// The first GPS fix or compass heading of a filter moves the alignment away from the zero frame (often by
+    /// kilometres). It gets its own trigger so that it does not dominate statistics of real corrections.
+    public static func name(for outcome: FieldAlignmentSession.Outcome, hadPosition: Bool, hadHeading: Bool) -> String? {
+        switch outcome {
+        case .gps: return hadPosition ? "gps" : "gps_initialization"
+        case .heading: return hadHeading ? "heading" : "heading_initialization"
+        case .controlPoint: return "control_point"
+        case .ignored, .pose, .reset, .yaw, .bearing: return nil
+        }
+    }
+}
+
 public struct FieldAlignmentSession: Sendable {
     public enum Outcome: Equatable, Sendable {
         case ignored, pose, gps, heading, reset, yaw, bearing
@@ -87,6 +101,15 @@ public struct FieldAlignmentSession: Sendable {
     /// consistent calibration (or none) until the user undoes a sample or resets.
     public private(set) var calibrationCheck: CalibrationCheck?
     public var calibrationRejected: Bool { !(calibrationCheck?.isUsable ?? true) }
+    /// How fast the overlay follows the filter: deliberate control fits settle quickly, while GPS and compass
+    /// corrections without a control fit glide over several seconds instead of stepping.
+    public var renderResponse: RenderSmoother.Response {
+        filter.isControlPointCalibrated ? .calibrated : .approximate
+    }
+    /// Set when undoing or excluding a sample left no accepted set of at least two samples while a control fit
+    /// was displayed. The last locked fit then stays in place (GPS and the compass remain locked out) instead of
+    /// falling back to a fresh filter, until a new accepted fit or a reset. The app asks the user to recalibrate.
+    public private(set) var isAlignmentFrozen = false
     /// Bearing sightings buffered before the filter has a heading, used to initialize without a compass.
     private var pendingBearings: [BearingObservation] = []
     public var pendingBearingPointIDs: Set<String> { Set(pendingBearings.map(\.id)) }
@@ -102,7 +125,7 @@ public struct FieldAlignmentSession: Sendable {
             // A rejected fit must still refresh every retained tap's diagnostics without moving the filter.
             // Excluded taps and unsolvable fits fall back to the alignment currently in use.
             let candidateResidual = calibrationRejected ? calibrationCheck?.residuals[point.id] : nil
-            let residual = candidateResidual ?? hypot(fitted.e - map.e, fitted.n - map.n)
+            let residual = samplesUnfitted ? 0 : candidateResidual ?? hypot(fitted.e - map.e, fitted.n - map.n)
             let excluded = excludedPointIDs.contains(point.id)
             let sigma = agedSigma(point)
             let needsRedo = !excluded && rejectedPointIDs.contains(point.id)
@@ -112,6 +135,9 @@ public struct FieldAlignmentSession: Sendable {
         }
         return results
     }
+    /// No fit uses the retained samples yet (a single sample, or none): the distance of a sample from the GPS and
+    /// compass alignment is not a fit residual, and a sample fits itself exactly.
+    private var samplesUnfitted: Bool { !filter.isControlPointCalibrated && !calibrationRejected }
     private let site: SitePackage
     private var minimumTimestamp = 0.0
     private var lastPoseTimestamp = -Double.infinity
@@ -138,10 +164,15 @@ public struct FieldAlignmentSession: Sendable {
         }
         _ = try RigidFit.solve(pairs: agedPairs)
         let check = consistency(excluding: excluded)
-        let replacement = rebuiltFilter(pairs: check.isUsable ? pairs : [], pose: pose)
-        guard replacement.isInitialized || !check.isUsable else { throw CoreError.degenerateGeometry }
-        filter = replacement
-        sightedPointPrecisions = [:]
+        if check.decision == .accepted {
+            let replacement = rebuiltFilter(pairs: pairs, pose: pose)
+            guard replacement.isControlPointCalibrated else { throw CoreError.degenerateGeometry }
+            filter = replacement
+            sightedPointPrecisions = [:]
+            isAlignmentFrozen = false
+        } else {
+            freezeOrKeepAlignment()
+        }
         excludedPointIDs = excluded
         calibrationCheck = check
         rejectedPointIDs.remove(id)
@@ -151,16 +182,26 @@ public struct FieldAlignmentSession: Sendable {
     }
 
     /// Forgets one sampled (or excluded) point as if it had never been sampled, for an accidental or bad sample.
-    /// The filter restarts from the remaining samples; with fewer than two left, GPS and compass take over again
-    /// within seconds. Not recorded in sensor recordings, so the app offers it only while not recording.
+    /// When at least two remaining samples pass `CalibrationCheck`, the filter is refitted from them only.
+    /// Otherwise a displayed control fit is kept and frozen (`isAlignmentFrozen`); without one the GPS and compass
+    /// alignment continues unchanged. The filter never restarts from the zero frame here, which used to drop the
+    /// overlay back to GPS and compass and move it by hundreds of metres (issue #72).
+    /// Not recorded in sensor recordings, so the app offers it only while not recording.
     public mutating func removeControlPoint(_ id: String) throws {
         guard observations[id] != nil, let pose, pose.tracking == "normal" else { throw CoreError.invalidValue }
         var remaining = excludedPointIDs
         remaining.insert(id)
         let pairs = retainedPairs(excluding: remaining)
         let check = consistency(excluding: remaining)
-        filter = rebuiltFilter(pairs: check.isUsable ? pairs : [], pose: pose)
-        sightedPointPrecisions = [:]
+        if check.decision == .accepted {
+            let replacement = rebuiltFilter(pairs: pairs, pose: pose)
+            guard replacement.isControlPointCalibrated else { throw CoreError.degenerateGeometry }
+            filter = replacement
+            sightedPointPrecisions = [:]
+            isAlignmentFrozen = false
+        } else {
+            freezeOrKeepAlignment()
+        }
         calibrationCheck = check
         observations[id] = nil
         observationSigmas[id] = nil
@@ -171,6 +212,12 @@ public struct FieldAlignmentSession: Sendable {
         if check.isUsable { rejectedPointIDs.removeAll() }
         pendingBearings.removeAll()
         bearingInitialization = nil
+    }
+
+    /// A displayed control fit stays locked and is marked frozen; an alignment from GPS and compass alone (which no
+    /// unaccepted sample ever touched) simply continues.
+    private mutating func freezeOrKeepAlignment() {
+        if filter.isControlPointCalibrated { isAlignmentFrozen = true }
     }
 
     private func walkedSinceCapture(_ id: String) -> Double {
@@ -257,6 +304,7 @@ public struct FieldAlignmentSession: Sendable {
             excludedPointIDs = []
             rejectedPointIDs = []
             calibrationCheck = nil
+            isAlignmentFrozen = false
             pendingBearings = []
             bearingInitialization = nil
             return .reset
@@ -345,28 +393,32 @@ public struct FieldAlignmentSession: Sendable {
                 excludedPointIDs.remove(identifier)
                 let check = consistency(excluding: excludedPointIDs)
                 calibrationCheck = check
-                if !check.isUsable {
+                // Ground samples reach the filter only as an accepted fit, which always locks out GPS and the
+                // compass. A single sample cannot fix the rotation, so it is retained but not applied: applying it
+                // as a one-point correction used to leave the filter unlocked, and GPS kept moving an alignment
+                // that already looked calibrated (issue #72).
+                switch check.decision {
+                case .inconsistent, .poorGeometry:
                     // The tap is kept so it can be undone, but the alignment stays at the last consistent fit.
                     rejectedPointIDs.insert(identifier)
                     if let suspect = check.suspectID { rejectedPointIDs.insert(suspect) }
-                } else if wasRejected {
-                    // Earlier rejected taps never reached the filter, so rebuild from every retained tap.
-                    filter = rebuiltFilter(pairs: retainedPairs(excluding: excludedPointIDs), pose: pose)
+                case .insufficient:
+                    pendingBearings.removeAll { $0.id == identifier }
+                    if !filter.isInitialized, !pendingBearings.isEmpty {
+                        attemptBearingInitialization(at: pose.planar)
+                    }
+                case .accepted:
+                    if filter.isControlPointCalibrated, !wasRejected, !isAlignmentFrozen {
+                        filter.updateControlPoint(pointAR: tap, userAR: pose.planar, map: map, sigma: sigma)
+                    } else {
+                        // Unapplied, rejected or removed taps may differ from the filter's samples, so rebuild
+                        // from every retained tap.
+                        filter = rebuiltFilter(pairs: retainedPairs(excluding: excludedPointIDs), pose: pose)
+                    }
+                    isAlignmentFrozen = false
                     sightedPointPrecisions = [:]
                     pendingBearings.removeAll()
                     bearingInitialization = nil
-                } else {
-                    filter.updateControlPoint(pointAR: tap, userAR: pose.planar, map: map, sigma: sigma)
-                    if filter.isControlPointCalibrated {
-                        sightedPointPrecisions = [:]
-                        pendingBearings.removeAll()
-                        bearingInitialization = nil
-                    } else {
-                        pendingBearings.removeAll { $0.id == identifier }
-                        if !filter.isInitialized, !pendingBearings.isEmpty {
-                            attemptBearingInitialization(at: pose.planar)
-                        }
-                    }
                 }
                 if check.isUsable {
                     rejectedPointIDs.removeAll()
@@ -374,7 +426,8 @@ public struct FieldAlignmentSession: Sendable {
                 }
                 let fitted = filter.alignment.toMap(tap)
                 let candidateResidual = check.isUsable ? nil : check.residuals[identifier]
-                return .controlPoint(id: identifier, residual: candidateResidual ?? hypot(fitted.e - map.e, fitted.n - map.n))
+                let residual: Double = samplesUnfitted ? 0 : candidateResidual ?? hypot(fitted.e - map.e, fitted.n - map.n)
+                return .controlPoint(id: identifier, residual: residual)
             }
         }
     }
