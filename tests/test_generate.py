@@ -235,3 +235,17 @@ def test_large_origin_coordinates_keep_millimetres(toy_model, tmp_path):
     np.testing.assert_allclose(np.unique(frame["X"]), 1e7 + 1.333 * np.arange(11), rtol=0, atol=1e-6)
     grid = grid_from_frame(frame)
     assert grid.valid.shape == (11, 11) and grid.valid.all()
+
+
+def test_fine_step_at_large_origin_is_accepted_and_round_trips(toy_model, tmp_path):
+    # Regression: scene validation still checked the old 10-digit coordinate format and
+    # rejected grids that the 15-digit CSV coordinates represent exactly.
+    from hotspots.dataset import grid_from_frame
+
+    scene = parse_scene({"seed": 4, "origin": {"e": 1e7, "n": 10000001.333}, "size_m": 1, "step_m": 0.1})
+    generate(scene, toy_model, tmp_path)
+    assert load_dataset(tmp_path).grid().ny == 11
+    frame = pd.read_csv(tmp_path / "Hackathon_data.csv")
+    np.testing.assert_allclose(np.unique(frame["Y"]), 10000001.333 + 0.1 * np.arange(11), rtol=0, atol=1e-6)
+    grid = grid_from_frame(frame)
+    assert grid.valid.shape == (11, 11) and grid.valid.all()
