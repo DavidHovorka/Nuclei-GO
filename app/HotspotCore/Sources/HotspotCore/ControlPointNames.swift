@@ -14,8 +14,10 @@ public struct ControlPointNames: Equatable, Sendable {
         case mapFeature
         /// Distant landmark used for heading only.
         case landmark
-        /// Any other imported or synthetic ground point.
+        /// Independent check point (`CHECK-` prefix, as written by `scripts/make_ntk_package.py`); compare, do not sample.
         case checkPoint
+        /// Any other imported or synthetic ground point.
+        case other
     }
 
     private var names: [String: String] = [:]
@@ -32,7 +34,8 @@ public struct ControlPointNames: Equatable, Sendable {
             switch category {
             case .surveyMark: base = "Survey mark"
             case .mapPicked: base = "Picked on map"
-            case .checkPoint: base = point.note?.localizedCaseInsensitiveContains("synthetic") == true ? "Demo point" : "Check point"
+            case .checkPoint: base = "Check point"
+            case .other: base = point.note?.localizedCaseInsensitiveContains("synthetic") == true ? "Demo point" : "Point"
             case .mapFeature: base = Self.featureKind(point.note) ?? "Map feature"
             case .landmark:
                 if let name = Self.quotedName(point.note) { names[point.id] = name; continue }
@@ -65,16 +68,17 @@ public struct ControlPointNames: Equatable, Sendable {
         if point.kind == .distantTarget { return .landmark }
         let id = point.id.uppercased()
         let note = point.note ?? ""
+        if id.hasPrefix("CHECK-") { return .checkPoint }
         if note == SitePackage.pickedPointNote || id.hasPrefix(SitePackage.pickedPointPrefix) { return .mapPicked }
         if ["PPBP-", "ZPBP-", "ZHB-"].contains(where: { id.hasPrefix($0) }) || note.contains("ČÚZK") { return .surveyMark }
         if id.hasPrefix("OSM-") || note.contains(NearbyCandidate.Source.osm.label) {
             return featureKind(note) == "Survey mark" ? .surveyMark : .mapFeature
         }
-        return .checkPoint
+        return .other
     }
 
     /// Short everyday name of an OpenStreetMap feature, read from the note written by `NearbyRegistries`.
-    static func featureKind(_ note: String?) -> String? {
+    public static func featureKind(_ note: String?) -> String? {
         guard let note = note?.lowercased() else { return nil }
         let kinds: [(String, String)] = [
             ("survey point", "Survey mark"), ("street lamp", "Lamp post"), ("underground hydrant", "Hydrant cover"),

@@ -91,6 +91,13 @@ public enum GroundSampling {
     }
 }
 
+extension NearbyCandidate {
+    /// Human label for a registry candidate that is not in the site yet, without its registry code.
+    public var displayName: String {
+        source.isGeodetic ? "Survey mark (ČÚZK)" : ControlPointNames.featureKind(note) ?? "Map feature (OpenStreetMap)"
+    }
+}
+
 /// Where the map opens: the user, else the selected point, else the whole site.
 public enum MapInitialFocus: Equatable, Sendable {
     case user(GeoPoint)

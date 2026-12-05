@@ -16,6 +16,7 @@ struct FieldView: View {
     @State private var showingOtherPoints = false
     @State private var showingTargets = false
     @State private var otherPointLimit = FieldView.otherPointPage
+    @State private var confirmingReset = false
 
     /// Far points are shown in pages so a site with hundreds of points does not build hundreds of cards at once.
     private static let otherPointPage = 20
@@ -108,7 +109,22 @@ struct FieldView: View {
 
     private var calibration: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Calibration").font(.headline)
+            HStack {
+                Text("Calibration").font(.headline)
+                Spacer()
+                // Always visible, so a bad sample or a confused state can be cleared without hunting for it.
+                Button(role: .destructive) { confirmingReset = true } label: {
+                    Label("Reset calibration", systemImage: "arrow.counterclockwise")
+                }
+                .buttonStyle(.bordered)
+                .disabled(model.busy || model.replayLoaded)
+                .confirmationDialog("Reset calibration?", isPresented: $confirmingReset, titleVisibility: .visible) {
+                    Button("Clear \(model.pointResiduals.count) sample(s) and restart", role: .destructive) { model.resetCalibration() }
+                    Button("Cancel", role: .cancel) {}
+                } message: {
+                    Text("All sampled and excluded points are cleared and alignment starts again from GPS and compass. The site and layers stay loaded.")
+                }
+            }
             if let site = model.site, !site.controlPoints.isEmpty {
                 // One button per point: a menu Picker closes on every 10 Hz model update, so points could not be switched.
                 let blocked = model.busy || model.replayLoaded || model.tracking != "normal"
@@ -133,7 +149,7 @@ struct FieldView: View {
                 if !selection.other.isEmpty {
                     DisclosureGroup(isExpanded: $showingOtherPoints) {
                         Text(selection.quality == .usable
-                             ? "Farther than \(Int(NearbySelection.displayRadius)) m by GPS, so they are not offered first. Sampling needs the crosshair on the physical mark within 8 m."
+                             ? "Farther than \(Int(NearbySelection.displayRadius)) m, so they are not offered first. Walk to a point and sample it from within ~\(Int(GroundSampling.recommendedRange)) m (at most \(Int(GroundSampling.maximumRange)) m)."
                              : "GPS cannot confirm which points are near. You can still sample a point when you have found its physical mark.")
                             .font(.caption).foregroundStyle(.secondary)
                         pointCards(Array(selection.other.prefix(otherPointLimit)), selection: selection, blocked: blocked)
@@ -152,7 +168,7 @@ struct FieldView: View {
                     DisclosureGroup(isExpanded: $showingTargets) {
                         Text("Fixes the heading from a landmark over 30 m away. Not a ground sample.").font(.caption)
                         ForEach(model.targets, id: \.id) { point in
-                            Button("Sight \(point.id)") {
+                            Button("Sight \(model.name(point.id))") {
                                 model.selectedPoint = point.id
                                 model.sightTarget()
                             }
@@ -186,7 +202,7 @@ struct FieldView: View {
             imports
             if model.groundPoints.count >= 2 {
                 // Field test away from the surveyed site: move the whole site so the first ground point is here.
-                Button("Place site here (stand on \(model.groundPoints[0].id), aim at \(model.groundPoints[1].id))") {
+                Button("Place site here (stand on \(model.name(model.groundPoints[0].id)), aim at \(model.name(model.groundPoints[1].id)))") {
                     model.placeSiteHere()
                 }
                 .buttonStyle(.bordered)
@@ -221,17 +237,18 @@ struct FieldView: View {
         return LazyVStack(alignment: .leading, spacing: 8) {
             ForEach(entries, id: \.id) { entry in
                 if let point = points[entry.id] {
-                    ControlPointCard(point: point, detail: model.controlPointDetails[point.id],
+                    ControlPointCard(point: point, name: model.name(point.id), detail: model.controlPointDetails[point.id],
                         residual: model.pointResiduals[point.id], distance: entry.distance,
                         distanceReliable: selection.quality == .usable,
                         origin: model.pointOrigin(point),
                         sampling: model.busy && model.selectedPoint == point.id,
                         sampleDisabled: blocked,
                         excludeDisabled: blocked || model.recording || model.sampledPoints.count < 3,
+                        undoDisabled: blocked || model.recording,
                         sample: {
                             model.selectedPoint = point.id
                             model.calibrateGround()
-                        }, exclude: { model.excludePoint(point.id) })
+                        }, exclude: { model.excludePoint(point.id) }, undo: { model.undoSample(point.id) })
                     Divider()
                 }
             }

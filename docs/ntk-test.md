@@ -138,22 +138,22 @@ HOTSPOT_SYNTHETIC_RESULTS="$PWD/synthetic/output/ntk-forecourt/ipad/NTK-SYNTHETI
 ## 6. Načtení do iPadu
 
 1. Na Macu vytvořte balíček (kap. 5). `NTK-SYNTHETIC-DATA.zip` pošlete do iPadu (AirDrop nebo iCloud Drive) a v aplikaci **Soubory** ho rozbalte. Vznikne složka `NTK-SYNTHETIC-DATA` i s podsložkou `maps/`. Nechte ji pohromadě a po importu ji nepřesouvejte: aplikace si ji pamatuje přes záložku (bookmark).
-2. V HotspotAR klepněte nejdřív na **Clear all layers**. Je to nutné, kdykoli je v aplikaci jiný dataset: zapamatovaný z minula, Letná z `results/`, testovací trojúhelník nebo vestavěné demo. Bez tohoto kroku aplikace nový manifest přidá k dosavadní lokalitě a **`site.json` z balíčku ignoruje**. Vrstvy NTK by se pak vztahovaly k bodům a přesunu staré lokality. Ověřeno Swift parserem: při importu k existující lokalitě zůstanou body staré lokality a body NTK se nenačtou. **Clear all layers** maže jen seznam v aplikaci, žádné soubory.
+2. Od verze 0.1.8 není nutné předem mazat vrstvy: složka obsahuje vlastní `site.json`, a ten při importu vždy nahradí dosavadní lokalitu (zapamatovanou z minula, Letnou, testovací trojúhelník i demo) a staré vrstvy zahodí. Aplikace to potvrdí stavem „Loaded the folder's site.json with 3 ground point(s)…“. Ve starších verzích (do 0.1.7) bylo nutné nejdřív klepnout na **Clear all layers**, jinak se body NTK nenačetly.
 3. **Import → Analysis results folder / manifest** a vyberte celou složku `NTK-SYNTHETIC-DATA`, ne jen `manifest.json`. Samostatný **Site / calibration JSON** nenačítejte, balíček ho obsahuje.
 4. Zkontrolujte:
    - **oranžový pruh „SYNTHETIC DEMO — not measured data“**,
    - názvy vrstev začínající `SYNTHETIC - `,
-   - v **Calibration** tři body: `PPBP-729272-1055`, `PPBP-729272-539` a `CHECK-PPBP-729272-1054`.
+   - v **Calibration** tři body: **Survey mark A** (`PPBP-729272-1055`), **Survey mark B** (`PPBP-729272-539`) a **Check point 1** (`CHECK-PPBP-729272-1054`). Kódy jsou v řádku **Details** na kartě.
 
-   Pokud něco chybí, dejte **Clear all layers** a import zopakujte. Bez pruhu data nepoužívejte.
+   Pokud něco chybí, import zopakujte. Bez pruhu data nepoužívejte.
 5. Na místě:
    1. Nechte zahřát GPS.
-   2. Dojděte k bodům 1055 a 539 a podle místopisu najděte značky. Každou zaměřte tlačítkem **Sample**.
-   3. Pak dojděte k bodu 1054. Postavte se na značku a porovnejte ji se značkou v AR. Bod **nezaměřujte**, jinak přestane být nezávislý.
+   2. Dojděte k bodům 1055 a 539 (Survey mark A a B) a podle místopisu najděte značky. Karta ukazuje, kolik metrů zbývá; zaměřujte do ~5 m od značky (nejvýš 15 m) tlačítkem **Sample**. Špatný vzorek vrátí **Undo sample**, vše od začátku **Reset calibration**.
+   3. Pak dojděte k bodu 1054 (Check point 1). Postavte se na značku a porovnejte ji se značkou v AR. Bod **nezaměřujte**, jinak přestane být nezávislý.
    4. Když hledání v okolí nabídne `PPBP-729272-1054`, nepřidávejte ho přes **Use for calibration** ze stejného důvodu.
    5. Nepoužívejte **Place site here**. Přesunul by lokalitu i s body ČÚZK pryč z jejich skutečných souřadnic.
 6. **Po restartu** aplikace sama obnoví lokalitu NTK i složku s vrstvami. Kalibrace se neukládá, body je nutné zaměřit znovu. Pokud se složka mezitím přesunula nebo smazala, aplikace to nahlásí a je třeba ji importovat znovu.
-7. **Návrat k jinému datasetu:** **Clear all layers**, pak import jeho složky (např. `results/`). Soubory NTK zůstanou v Soubory, lze je kdykoli načíst znovu stejným postupem.
+7. **Návrat k jinému datasetu:** import jeho složky (např. `results/`); má-li vlastní `site.json`, nahradí lokalitu NTK sám, jinak nejdřív **Clear all layers**. Soubory NTK zůstanou v Soubory, lze je kdykoli načíst znovu stejným postupem.
 
 ## 7. Ověření a co chybí
 

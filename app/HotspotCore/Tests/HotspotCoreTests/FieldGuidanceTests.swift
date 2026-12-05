@@ -11,7 +11,7 @@ final class ControlPointNamesTests: XCTestCase {
         let names = ControlPointNames(points: [
             point("PPBP-729272-1055"), point("ZPBP-1425-149"), point("ZhB-12-3"),
             point("OSM-W7645353", kind: .distantTarget, note: "observation tower 'Petřínská rozhledna' 60 m tall"),
-            point("PPBP-729272-1056")
+            point("PPBP-729272-1056"), point("CHECK-PPBP-729272-1054", note: "ČÚZK mark kept as an independent check")
         ])
         XCTAssertEqual(names.name("PPBP-729272-1055"), "Survey mark A")
         XCTAssertEqual(names.name("ZPBP-1425-149"), "Survey mark B")
@@ -19,6 +19,8 @@ final class ControlPointNamesTests: XCTestCase {
         XCTAssertEqual(names.name("PPBP-729272-1056"), "Survey mark D")
         XCTAssertEqual(names.name("OSM-W7645353"), "Petřínská rozhledna")
         XCTAssertEqual(names.category("PPBP-729272-1055"), .surveyMark)
+        XCTAssertEqual(names.name("CHECK-PPBP-729272-1054"), "Check point 1")
+        XCTAssertEqual(names.category("CHECK-PPBP-729272-1054"), .checkPoint)
         XCTAssertEqual(names.name("missing"), "Unnamed point")
     }
 
@@ -42,8 +44,8 @@ final class ControlPointNamesTests: XCTestCase {
         XCTAssertEqual(names.name("OSM-3"), "Manhole cover 1")
         XCTAssertEqual(names.name("OSM-4"), "Survey mark A")
         XCTAssertEqual(names.name("12-34"), "Survey mark B")
-        XCTAssertEqual(names.name("CP1"), "Check point 1")
-        XCTAssertEqual(names.name("CP2"), "Check point 2")
+        XCTAssertEqual(names.name("CP1"), "Point 1")
+        XCTAssertEqual(names.name("CP2"), "Point 2")
         XCTAssertEqual(names.name("DEMO-A"), "Demo point 1")
         XCTAssertEqual(names.name("T"), "Landmark 1")
     }
