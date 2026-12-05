@@ -109,6 +109,7 @@ final class FieldModel: ObservableObject {
         didSet { if let error { FieldDiagnostics.log.record("user_error", ["text": error, "shown_text": visibleError]) } }
     }
     @Published private var compassIssue: String?
+    @Published private(set) var siteFarFromGPS = false
 
     func name(_ identifier: String) -> String { pointNames.name(identifier) }
 
@@ -207,6 +208,7 @@ final class FieldModel: ObservableObject {
             }
             FieldDiagnostics.log.record("gnss", ["latitude": String(value.coordinate.latitude),
                 "longitude": String(value.coordinate.longitude), "horizontal_accuracy_m": String(value.horizontalAccuracy)])
+            self.refreshSiteProximity()
             self.accept(.gps(t: time, lat: value.coordinate.latitude, lon: value.coordinate.longitude, hAcc: value.horizontalAccuracy))
             self.nearby.update(value)
         }
@@ -288,6 +290,7 @@ final class FieldModel: ObservableObject {
 
     func deactivate() {
         isActive = false
+        siteFarFromGPS = false
         renderer?.suspend()
         nearby.suspend()
         replayTask?.cancel()
@@ -344,6 +347,7 @@ final class FieldModel: ObservableObject {
     private func resetFilter() {
         alignmentSession = FieldAlignmentSession(site: site ?? SitePackage(origin: frame.origin))
         lastFix = nil
+        siteFarFromGPS = false
         lastSelectionTime = -.infinity
         smoother = RenderSmoother(timeConstant: 0.35, maximumAngularSpeedDegrees: 30)
         tracking = "unavailable"
@@ -522,7 +526,20 @@ final class FieldModel: ObservableObject {
         refreshPointSelection()
     }
 
+    private func refreshSiteProximity() {
+        let distance = site.flatMap {
+            SiteGPSProximity.farDistance(site: $0, fix: lastFix?.utm, accuracy: lastFix?.accuracy,
+                                       age: lastFix.map { ProcessInfo.processInfo.systemUptime - $0.time })
+        }
+        let isFar = !replayLoaded && distance != nil
+        if isFar, !siteFarFromGPS, let distance {
+            FieldDiagnostics.log.record("site_far_from_gps", ["distance_m": String(format: "%.0f", distance)])
+        }
+        if siteFarFromGPS != isFar { siteFarFromGPS = isFar }
+    }
+
     private func refreshPointSelection() {
+        refreshSiteProximity()
         guard let site else { return }
         let now = ProcessInfo.processInfo.systemUptime
         var fix = replayLoaded ? nil : lastFix
@@ -593,7 +610,15 @@ final class FieldModel: ObservableObject {
         guard let pose else { return }
         if ProcessInfo.processInfo.systemUptime - lastSelectionTime >= 1 { refreshPointSelection() }
         let user = ARPlanar(arX: Double(pose.position.x), arZ: Double(pose.position.z))
-        let shown = smoother.step(target: filter.alignment, userAR: user, dt: time - lastPoseTime)
+        // Before initialization the filter alignment is a placeholder; easing from it would crawl across the
+        // whole site origin offset after the first GPS fix, so the overlay snaps once the filter is ready.
+        let shown = smoother.stepIfInitialized(target: filter.alignment, userAR: user, dt: time - lastPoseTime,
+                                              isInitialized: filter.isInitialized)
+            ?? (shown: filter.alignment, needsCrossfade: false)
+        if filter.isInitialized, let snap = smoother.lastSnap {
+            FieldDiagnostics.log.record("overlay_snap", ["reason": snap.rawValue,
+                                                         "distance_m": String(smoother.lastSnapDistance)])
+        }
         let radius = filter.isInitialized ? OverlayGeometry.uncertaintyRadius(boundaries: boundaryEnvelope, filter: filter, shown: shown.shown) : .infinity
         telemetry.update(uncertainty: radius, sigmaPosition: filter.sigmaPos, sigmaDegrees: filter.sigmaTheta * 180 / .pi)
         if time - lastDiagnosticsTime >= 1 {

@@ -145,4 +145,42 @@ final class GeometryTests: XCTestCase {
         let result = smoother.step(target: Alignment(theta: -.pi + 0.01, t: EN(e: 0, n: 0)), userAR: user, dt: 0.1)
         XCTAssertLessThan(abs(wrapped(result.shown.theta - .pi)), 0.01)
     }
+
+    func testUninitializedFramesDoNotSeedSmootherBeforeHundredMetreFirstFix() throws {
+        var smoother = RenderSmoother()
+        let user = ARPlanar(x: 5, y: 2)
+        let placeholder = Alignment(theta: 0, t: EN(e: 0, n: 0))
+        let target = Alignment(theta: 0, t: EN(e: 100, n: 0))
+        // Cover startup and a loss of initialization after an alignment was already displayed.
+        for _ in 0..<2 {
+            for _ in 0..<20 {
+                XCTAssertNil(smoother.stepIfInitialized(target: placeholder, userAR: user, dt: 0.1, isInitialized: false))
+                XCTAssertNil(smoother.lastSnap)
+            }
+            let shown = try XCTUnwrap(smoother.stepIfInitialized(target: target, userAR: user, dt: 0.1, isInitialized: true))
+            XCTAssertEqual(shown.shown.t, target.t)
+            XCTAssertEqual(shown.shown.theta, target.theta)
+            XCTAssertEqual(smoother.lastSnap, .initial)
+            XCTAssertFalse(shown.needsCrossfade)
+        }
+    }
+
+    func testRenderSmootherSnapsOnFirstStepResetAndLargeJump() {
+        var smoother = RenderSmoother()
+        let user = ARPlanar(x: 5, y: 2)
+        let near = Alignment(theta: 0.3, t: EN(e: 4, n: -3))
+        XCTAssertEqual(smoother.step(target: near, userAR: user, dt: 0.1).shown.t.e, 4, accuracy: 1e-9)
+        XCTAssertEqual(smoother.lastSnap, .initial)
+        _ = smoother.step(target: Alignment(theta: 0.3, t: EN(e: 6, n: -3)), userAR: user, dt: 0.1)
+        XCTAssertNil(smoother.lastSnap)
+        let far = Alignment(theta: 0.3, t: EN(e: 44_000, n: 500))
+        let jumped = smoother.step(target: far, userAR: user, dt: 0.1)
+        XCTAssertEqual(smoother.lastSnap, .jump)
+        XCTAssertGreaterThan(smoother.lastSnapDistance, 40_000)
+        XCTAssertEqual(jumped.shown.t.e, 44_000, accuracy: 1e-9)
+        XCTAssertFalse(jumped.needsCrossfade)
+        smoother.reset()
+        _ = smoother.step(target: near, userAR: user, dt: 0.1)
+        XCTAssertEqual(smoother.lastSnap, .initial)
+    }
 }
