@@ -132,6 +132,7 @@ Na 99 % se s iPadem bez dalšího přijímače nedostaneme. Ve zbylých případ
 
 ## Podrobné reporty a poznámky
 
+- [`fuze-polohy-gps-arkit.md`](fuze-polohy-gps-arkit.md): průběžné zpřesňování GPS/ARKit/kompasem, rozdíly výzkumného modelu proti aktuální aplikaci, nejistota a postup měření v terénu; součástí jsou [reprodukovatelné syntetické experimenty](sim-fuze-polohy/README.md).
 - [`orientace-ipadu-bez-vstupu.md`](orientace-ipadu-bez-vstupu.md): **hlavní report** (ověřený kontrolním agentem): tabulka metod, postup, MVP aplikace, testy, ověřovací výpočty a rozpory mezi zdroji.
 - [`geolokovane-ar-presnost.md`](geolokovane-ar-presnost.md): starší obecná rešerše geolokovaného AR (podobné projekty, chyby senzorů, kalibrace na kolících). Počítá ještě se vstupem do plochy, v tom ji nahrazuje hlavní report.
 - [`notes/orientace-bez-vstupu/`](notes/orientace-bez-vstupu/): dílčí poznámky (akademické metody, kalibrace z okraje, spotřebitelské aplikace, vzdálené body a Slunce, zarovnání podle okolí, [zdroje bodů dostupné v ČR](notes/orientace-bez-vstupu/body-dostupne-vsude.md)).
