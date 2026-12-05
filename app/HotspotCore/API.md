@@ -68,7 +68,8 @@ public struct GeoAlignFilter: Sendable {
     public mutating func updateGPS(_ p: EN, horizontalAccuracy: Double, timestamp: TimeInterval) -> Bool
     @discardableResult
     public mutating func updateCompass(trueHeadingDeg: Double, accuracyDeg: Double, deviceYawAR: Double) -> Bool
-    public mutating func updateControlPoint(pointAR: ARPlanar, userAR: ARPlanar, map: EN, sigma: Double)
+    public mutating func updateControlPoint(pointAR: ARPlanar, userAR: ARPlanar, map: EN, sigma: Double,
+                                            walkedSinceCapture: Double = 0)
     public mutating func updateYaw(theta: Double, sigma: Double)
     public mutating func onSessionReset(userAR: ARPlanar, timestamp: TimeInterval)
     public var alignment: Alignment { get }
@@ -76,6 +77,10 @@ public struct GeoAlignFilter: Sendable {
     public var sigmaTheta: Double { get }
     public var isInitialized: Bool { get }
     public func positionSigma(atMap point: EN) -> Double
+}
+public enum ControlSampleAging {
+    public static let driftPerMetre = 0.02
+    public static func sigma(_ sigma: Double, walkedSinceCapture walked: Double) -> Double
 }
 public enum SafetyMargin {
     public static func radius(distance d: Double, sigmaPos: Double, sigmaTheta: Double, k: Double = 2) -> Double
