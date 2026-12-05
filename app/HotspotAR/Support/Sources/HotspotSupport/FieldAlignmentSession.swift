@@ -55,7 +55,9 @@ public struct FieldAlignmentSession: Sendable {
     public private(set) var compassAccuracyDegrees: Double?
     /// One sight per point in the current filter prevents repeated taps from inventing independent map accuracy.
     /// Ground refits discard bearing corrections and clear this set, so those points can be sighted again.
-    public private(set) var sightedPointIDs: Set<String> = []
+    public var sightedPointIDs: Set<String> { Set(sightedPointPrecisions.keys) }
+    public private(set) var sightedPointPrecisions: [String: BearingSighting.Precision] = [:]
+    public private(set) var driftGuidance = DriftGuidance()
     private var observations: [String: ARPlanar] = [:]
     /// Measurement sigma of each observation: the point sigma inflated by the raycast range (`GroundSampling`).
     private var observationSigmas: [String: Double] = [:]
@@ -134,7 +136,7 @@ public struct FieldAlignmentSession: Sendable {
         let replacement = rebuiltFilter(pairs: check.isUsable ? pairs : [], pose: pose)
         guard replacement.isInitialized || !check.isUsable else { throw CoreError.degenerateGeometry }
         filter = replacement
-        sightedPointIDs = []
+        sightedPointPrecisions = [:]
         excludedPointIDs = excluded
         calibrationCheck = check
         rejectedPointIDs.remove(id)
@@ -151,7 +153,7 @@ public struct FieldAlignmentSession: Sendable {
         let pairs = retainedPairs(excluding: remaining)
         let check = consistency(excluding: remaining)
         filter = rebuiltFilter(pairs: check.isUsable ? pairs : [], pose: pose)
-        sightedPointIDs = []
+        sightedPointPrecisions = [:]
         calibrationCheck = check
         observations[id] = nil
         observationSigmas[id] = nil
@@ -211,7 +213,10 @@ public struct FieldAlignmentSession: Sendable {
         return apply(record)
     }
 
-    public mutating func invalidatePose() { pose = nil }
+    public mutating func invalidatePose() {
+        pose = nil
+        driftGuidance.trackingUnavailable()
+    }
 
     @discardableResult
     public mutating func apply(_ record: FieldRecord) -> Outcome {
@@ -221,6 +226,7 @@ public struct FieldAlignmentSession: Sendable {
         case let .reset(_, clearCalibration):
             guard time >= lastPoseTimestamp else { return .ignored }
             worldID = UUID()
+            driftGuidance = DriftGuidance()
             minimumTimestamp = time
             lastPoseTimestamp = -.infinity
             lastGPSTimestamp = -.infinity
@@ -232,7 +238,7 @@ public struct FieldAlignmentSession: Sendable {
             }
             pose = nil
             compassAccuracyDegrees = nil
-            sightedPointIDs = []
+            sightedPointPrecisions = [:]
             observations = [:]
             observationSigmas = [:]
             observationWalked = [:]
@@ -253,7 +259,7 @@ public struct FieldAlignmentSession: Sendable {
             let distance = hypot(target.e - user.e, target.n - user.n)
             guard let sigma = BearingSighting.angularSigma(pointSigma: point.sigma, distance: distance),
                   filter.updateBearing(target: target, azimuthAR: azimuth, sigma: sigma) else { return .ignored }
-            sightedPointIDs.insert(identifier)
+            sightedPointPrecisions[identifier] = BearingSighting.precision(angularSigma: sigma)
             return .bearing
         case let .yaw(_, theta, sigma):
             guard let pose, pose.tracking == "normal", abs(time - pose.timestamp) < 1,
@@ -270,6 +276,7 @@ public struct FieldAlignmentSession: Sendable {
                 lastPoseTimestamp = time
                 let current = FieldPose(timestamp: time, position: SIMD3(east, height, south), headingYaw: yaw, tracking: state)
                 pose = current
+                driftGuidance.observe(position: current.planar, timestamp: time, trackingNormal: state == "normal")
                 if state == "normal" { filter.predict(userAR: current.planar, timestamp: time) }
                 if state == "normal" { recordWalk(to: current.planar) }
                 return .pose
@@ -312,12 +319,15 @@ public struct FieldAlignmentSession: Sendable {
                 } else if wasRejected {
                     // Earlier rejected taps never reached the filter, so rebuild from every retained tap.
                     filter = rebuiltFilter(pairs: retainedPairs(excluding: excludedPointIDs), pose: pose)
-                    sightedPointIDs = []
+                    sightedPointPrecisions = [:]
                 } else {
                     filter.updateControlPoint(pointAR: tap, userAR: pose.planar, map: map, sigma: sigma)
-                    if filter.isControlPointCalibrated { sightedPointIDs = [] }
+                    if filter.isControlPointCalibrated { sightedPointPrecisions = [:] }
                 }
-                if check.isUsable { rejectedPointIDs.removeAll() }
+                if check.isUsable {
+                    rejectedPointIDs.removeAll()
+                    driftGuidance.acceptControlCapture()
+                }
                 let fitted = filter.alignment.toMap(tap)
                 let candidateResidual = check.isUsable ? nil : check.residuals[identifier]
                 return .controlPoint(id: identifier, residual: candidateResidual ?? hypot(fitted.e - map.e, fitted.n - map.n))
