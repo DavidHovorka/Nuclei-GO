@@ -161,6 +161,42 @@ final class GroundSamplingTests: XCTestCase {
     }
 }
 
+final class MapInitialFocusTests: XCTestCase {
+    private let user = GeoPoint(latitude: 50.1, longitude: 14.4)
+    private let point = GeoPoint(latitude: 49, longitude: 15)
+
+    func testLateFirstFixOverridesSiteOrPointOnce() {
+        for fallback in [MapInitialFocus.site, .point(point)] {
+            var state = MapFocusState()
+            XCTAssertTrue(state.shouldFocus(fallback))
+            XCTAssertTrue(state.shouldFocus(.user(user)))
+            XCTAssertFalse(state.shouldFocus(.user(point)))
+            XCTAssertFalse(state.shouldFocus(.site))
+            XCTAssertTrue(state.shouldFocus(.user(user), requested: true))
+        }
+    }
+
+    func testManualPanPreventsLateFixButAllowsExplicitCenter() {
+        var state = MapFocusState()
+        state.userMovedMap = true
+        XCTAssertFalse(state.shouldFocus(.user(user)))
+        XCTAssertFalse(state.shouldFocus(.point(point)))
+        XCTAssertTrue(state.shouldFocus(.user(user), requested: true))
+    }
+
+    func testInvalidCoordinatesAndStaleFixCannotClaimUserFocus() {
+        XCTAssertEqual(MapInitialFocus.choose(user: GeoPoint(latitude: 91, longitude: 14), selectedPoint: point), .point(point))
+        XCTAssertEqual(MapInitialFocus.choose(user: GeoPoint(latitude: .nan, longitude: 14), selectedPoint: nil), .site)
+        XCTAssertTrue(MapInitialFocus.acceptsLocation(age: 1, accuracy: 4))
+        for age in [-1.0, 15, .infinity, .nan] {
+            XCTAssertFalse(MapInitialFocus.acceptsLocation(age: age, accuracy: 4))
+        }
+        for accuracy in [-1.0, 0, .infinity, .nan] {
+            XCTAssertFalse(MapInitialFocus.acceptsLocation(age: 1, accuracy: accuracy))
+        }
+    }
+}
+
 final class GroundHitValidationTests: XCTestCase {
     func testFarHorizontalPlanesRemainUsableWithinFifteenMetres() {
         for range in [3.0, 8, 12, 15] {

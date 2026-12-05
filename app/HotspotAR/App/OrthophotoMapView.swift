@@ -53,7 +53,7 @@ struct OrthophotoMapView: UIViewRepresentable {
         coordinator.onFollowChange = { value in if follow.wrappedValue != value { follow.wrappedValue = value } }
         coordinator.onLongPress = onLongPress
         // Focus first: once it has centered on the user or the selected point, the whole-site framing is skipped.
-        coordinator.focus(map: map, user: user ?? nearbyCenter, point: focusPoint, centerToken: centerToken)
+        coordinator.focus(map: map, user: user, point: focusPoint, centerToken: centerToken)
         coordinator.update(map: map, content: content, sampled: sampled, orthophoto: orthophoto, showIsolines: showIsolines)
         coordinator.updateNearby(map: map, matches: nearby, center: nearbyCenter)
         coordinator.sync(map: map, selectedID: selectedID, followHeading: followHeading)
@@ -86,11 +86,7 @@ struct OrthophotoMapView: UIViewRepresentable {
         private var showIsolines = false
         private var drawnShapes = false
         private var tiles: MKTileOverlay?
-        private var hasFramed = false
-        /// True once the map was centered on the device; until then a late first fix still recenters it.
-        private var centeredOnUser = false
-        /// Set when the user pans or zooms, so a late first fix does not yank the map away.
-        private var userMovedMap = false
+        private var focusState = MapFocusState()
         private var annotations: [String: MKPointAnnotation] = [:]
         private var points: [String: MapPoint] = [:]
         /// Number of map selection changes not yet delivered to SwiftUI; until then the binding is stale.
@@ -149,22 +145,19 @@ struct OrthophotoMapView: UIViewRepresentable {
         func focus(map: MKMapView, user: GeoPoint?, point: GeoPoint?, centerToken: Int) {
             let requested = centerToken != self.centerToken
             self.centerToken = centerToken
-            switch MapInitialFocus.choose(user: user, selectedPoint: point) {
+            let focus = MapInitialFocus.choose(user: user, selectedPoint: point)
+            // Site framing runs after content is loaded below.
+            guard focus != .site, focusState.shouldFocus(focus, requested: requested) else { return }
+            switch focus {
             case let .user(position):
-                guard requested || (!centeredOnUser && !userMovedMap) else { return }
-                centeredOnUser = true
-                hasFramed = true
                 FieldDiagnostics.log.record("map_center", ["decision": requested ? "requested_user" : "initial_user",
                     "latitude": String(position.latitude), "longitude": String(position.longitude)])
                 center(map, on: position, animated: requested || map.window != nil)
             case let .point(position):
-                guard !hasFramed else { return }
-                hasFramed = true
                 FieldDiagnostics.log.record("map_center", ["decision": "selected_point",
                     "latitude": String(position.latitude), "longitude": String(position.longitude)])
                 center(map, on: position, animated: false)
-            case .site:
-                break
+            case .site: break
             }
         }
 
@@ -178,8 +171,8 @@ struct OrthophotoMapView: UIViewRepresentable {
             // Only a gesture in progress means the user moved the map; programmatic changes leave it alone.
             let gestures = mapView.subviews.first?.gestureRecognizers ?? []
             if gestures.contains(where: { $0.state == .began || $0.state == .changed }) {
-                if !userMovedMap { FieldDiagnostics.log.record("map_center", ["decision": "user_gesture_disables_auto_center"]) }
-                userMovedMap = true
+                if !focusState.userMovedMap { FieldDiagnostics.log.record("map_center", ["decision": "user_gesture_disables_auto_center"]) }
+                focusState.userMovedMap = true
             }
         }
 
@@ -235,7 +228,7 @@ struct OrthophotoMapView: UIViewRepresentable {
                     annotations[point.id] = annotation
                 }
                 map.addAnnotations(Array(annotations.values))
-                if !hasFramed { frame(map) }
+                if !focusState.hasFramed { frame(map) }
             }
             if sampled != self.sampled {
                 self.sampled = sampled
@@ -276,7 +269,7 @@ struct OrthophotoMapView: UIViewRepresentable {
             }
             let margin = MKMapPointsPerMeterAtLatitude(first.latitude) * 40
             rect = rect.insetBy(dx: -margin, dy: -margin)
-            hasFramed = true
+            guard focusState.shouldFocus(.site) else { return }
             FieldDiagnostics.log.record("map_center", ["decision": "site_bounds"])
             map.setVisibleMapRect(rect, edgePadding: UIEdgeInsets(top: 90, left: 40, bottom: 220, right: 40), animated: false)
         }

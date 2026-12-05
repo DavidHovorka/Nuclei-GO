@@ -21,6 +21,8 @@ public struct FieldAlignmentSession: Sendable {
         case controlPoint(id: String, residual: Double)
     }
 
+    /// Identity of this AR world. Live asynchronous captures must return the identity they started in.
+    public private(set) var worldID = UUID()
     public let frame: SiteFrame
     public private(set) var filter: GeoAlignFilter
     public private(set) var pose: FieldPose?
@@ -103,6 +105,19 @@ public struct FieldAlignmentSession: Sendable {
         return replacement
     }
 
+    /// A new run discards all calibration and rejects callbacks from the previous AR world.
+    public mutating func startNewRun(at time: Double) {
+        guard time.isFinite, time >= 0 else { return }
+        self = FieldAlignmentSession(site: site)
+        minimumTimestamp = time
+    }
+
+    @discardableResult
+    public mutating func apply(_ record: FieldRecord, worldID: UUID) -> Outcome {
+        guard worldID == self.worldID else { return .ignored }
+        return apply(record)
+    }
+
     public mutating func invalidatePose() { pose = nil }
 
     @discardableResult
@@ -112,6 +127,7 @@ public struct FieldAlignmentSession: Sendable {
         case .context: return .ignored
         case .reset:
             guard time >= lastPoseTimestamp else { return .ignored }
+            worldID = UUID()
             minimumTimestamp = time
             lastPoseTimestamp = -.infinity
             lastGPSTimestamp = -.infinity

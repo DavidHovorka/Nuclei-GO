@@ -26,7 +26,9 @@ struct MapView: View {
 
     /// Fresh device position for centering the map, from the map's own location manager.
     private var userPosition: GeoPoint? {
-        guard let location = screen.location, Date().timeIntervalSince(location.timestamp) < 15 else { return nil }
+        guard let location = screen.location,
+              MapInitialFocus.acceptsLocation(age: Date().timeIntervalSince(location.timestamp),
+                                              accuracy: location.horizontalAccuracy) else { return nil }
         return GeoPoint(latitude: location.coordinate.latitude, longitude: location.coordinate.longitude)
     }
 
@@ -107,7 +109,7 @@ struct MapView: View {
                 } label: {
                     Label("Center on me", systemImage: "location.circle")
                 }
-                .disabled(userPosition == nil && nearby.position == nil)
+                .disabled(userPosition == nil)
                 Button {
                     followHeading.toggle()
                 } label: {
@@ -428,8 +430,9 @@ final class MapScreenModel: NSObject, ObservableObject, @preconcurrency CLLocati
     }
 
     func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
-        guard let latest = locations.last, latest.horizontalAccuracy > 0,
-              (0..<15).contains(Date().timeIntervalSince(latest.timestamp)) else { return }
+        guard let latest = locations.last,
+              MapInitialFocus.acceptsLocation(age: Date().timeIntervalSince(latest.timestamp),
+                                              accuracy: latest.horizontalAccuracy) else { return }
         location = latest
     }
 
