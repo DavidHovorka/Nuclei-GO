@@ -88,7 +88,7 @@ Scéna je soubor JSON. Příklad:
 | `allow_large` | ne | nutné pro mřížky nad 5 milionů bodů |
 | `description` | ne | volný popis |
 
-Zdroj má `nuclide` (`Cs-137` nebo `Co-60`; název musí mít tvar jako `Cs-137`), volitelně `strength` (1 = síla zdroje v poskytnutých datech) a polohu právě jedním ze tří způsobů: `x_m`/`y_m` (offset od počátku mřížky v metrech), `e`/`n` (EPSG:3045) nebo `lat`/`lon` (WGS 84). Zdroj může ležet i mimo mřížku. Neznámé klíče, neplatné hodnoty, souřadnice mimo rozsah a nepodporované radionuklidy se odmítnou s chybou ještě před zápisem jakéhokoli souboru. Odmítne se i krok tak jemný, že by ho desetimístný formát souřadnic v CSV nedokázal zachovat. Pro místa mimo rozsah platnosti EPSG:3045 (12° až 18° v. d.) se vypíše varování.
+Zdroj má `nuclide` (`Cs-137` nebo `Co-60`; název musí mít tvar jako `Cs-137`), volitelně `strength` (1 = síla zdroje v poskytnutých datech) a polohu právě jedním ze tří způsobů: `x_m`/`y_m` (offset od počátku mřížky v metrech), `e`/`n` (EPSG:3045) nebo `lat`/`lon` (WGS 84). Zdroj může ležet i mimo mřížku. Neznámé klíče, neplatné hodnoty, souřadnice mimo rozsah a nepodporované radionuklidy se odmítnou s chybou ještě před zápisem jakéhokoli souboru. Odmítne se i mřížka, jejíž souřadnice by formát `%.15g` v CSV nedokázal zachovat s přesností na milimetr (to nastane až u souřadnic řádově od 10^12 m). Pro místa mimo rozsah platnosti EPSG:3045 (12° až 18° v. d.) se vypíše varování.
 
 Chybová hlášení nikdy neobsahují zadané hodnoty, souřadnice, názvy ani obsah souborů. Místo názvu souboru uvádějí jeho pořadí, například `scene file 2 of 10`. Při generování více scén se před zápisem ověří, že se výstupní adresáře nepřekrývají a že jsou prázdné (pokud není zadáno `--overwrite`).
 
@@ -188,7 +188,7 @@ U velkých ploch je vhodné zvážit větší krok, protože s takovým objemem 
 ## Známá omezení
 
 - **Jen Cs-137, Co-60 a pozadí.** Co-57 a Ir-192 v poskytnutých datech nejsou, takže jejich jádra se z dat naučit nedají.
-- **Nejjemnější krok mřížky je 1 cm.** Jemnější krok by desetimístný formát souřadnic v CSV nedokázal spolehlivě zachovat.
+- **Nejjemnější krok mřížky je 1 cm.** Čtení dat (`hotspots` i `synthgen`) kontroluje pravidelnost mřížky s tolerancí 1 mm, takže jemnější krok by se od zaokrouhlovacích odchylek spolehlivě neodlišil.
 - **Pevný tvar zdroje:** každý zdroj Cs-137 je stejný disk o poloměru asi 5 m, jen jinak silný. Bodový nebo liniový zdroj Cs-137 tímto způsobem nevznikne.
 - **Okraj disku Cs-137:** v okně Cs-137 zůstává chyba modelu asi 5 % ve vzdálenosti 3 až 8 m od středu (směrodatná odchylka z-skóre 1,9 místo 1).
 - **Vzdálenost nad 20 m:** pevný fyzikální ocas mezi 20 a 50 m mírně podhodnocuje nízkoenergetickou četnost (o 0,5 až 0,7 %) a nad 50 m ji nadhodnocuje asi o 1,5 až 2 % (dávku asi o 1 %). Medián celkového počtu impulzů repliky proto vychází asi o 1 % nižší než v originálu. Do 20 m souhlasí model s daty na ±0,5 %.

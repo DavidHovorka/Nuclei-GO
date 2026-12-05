@@ -16,14 +16,13 @@ from pathlib import Path
 import numpy as np
 from pyproj import CRS, Transformer
 
-from synthgen.dataset import GRID_TOLERANCE_M, infer_axis
+from synthgen.dataset import COORD_FLOAT_FORMAT, GRID_TOLERANCE_M, infer_axis
 from synthgen.errors import SynthgenError, is_nuclide_name
 from synthgen.model import PlacedSource
 
 ROW_ORDERS = ("x_major", "y_major", "shuffled")
 MAX_POINTS_WITHOUT_CONFIRMATION = 5_000_000
 MIN_STEP_M = 0.01
-CSV_FLOAT_FORMAT = "%.10g"
 _SCENE_KEYS = {
     "seed", "origin", "location", "size_m", "step_m", "row_order", "background_scale",
     "sources", "random_sources", "allow_large", "description",
@@ -121,7 +120,7 @@ def _warn_if_outside_area(lon: float, lat: float) -> None:
 
 
 def _check_serializable(start: float, step: float, count: int, axis: str) -> None:
-    """Reject grids that would not survive the round trip through the 10-digit CSV format.
+    """Reject grids that would not survive the round trip through the CSV coordinate format.
 
     The written coordinates are reconstructed exactly as synthgen.dataset reads
     them, so every accepted grid can be loaded again with the same shape, each
@@ -129,7 +128,7 @@ def _check_serializable(start: float, step: float, count: int, axis: str) -> Non
     point maps back to its own pixel of the GeoTIFF written with the same origin.
     """
     values = start + np.arange(count) * step
-    printed = np.array([float(CSV_FLOAT_FORMAT % v) for v in values])
+    printed = np.array([float(COORD_FLOAT_FORMAT % v) for v in values])
     try:
         _, read_step, read_count = infer_axis(printed, axis)
     except SynthgenError:
@@ -142,7 +141,7 @@ def _check_serializable(start: float, step: float, count: int, axis: str) -> Non
         or displaced
         or not np.array_equal(pixels, np.arange(count))
     ):
-        raise SynthgenError(f"scene: step_m is too fine for the 10-digit CSV coordinates along {axis}.")
+        raise SynthgenError(f"scene: step_m is too fine for the CSV coordinate precision along {axis}.")
 
 
 def _grid_from(raw: dict) -> GridSpec:
@@ -183,7 +182,7 @@ def _grid_from(raw: dict) -> GridSpec:
         lat, lon = _number(loc, "lat", "scene.location"), _number(loc, "lon", "scene.location")
         ce, cn = _project(lon, lat, "scene.location")
         _warn_if_outside_area(lon, lat)
-        # Round to millimetres so the coordinates survive the 10-digit CSV format exactly.
+        # Round to millimetres so the CSV coordinates are short, exact decimals.
         x0, y0 = round(ce - (nx - 1) * step / 2, 3), round(cn - (ny - 1) * step / 2, 3)
     _check_serializable(x0, step, nx, "X")
     _check_serializable(y0, step, ny, "Y")
