@@ -121,7 +121,7 @@ Panel vpravo dole (`App/FieldView.swift`) ukazuje vždy jen to, co je potřeba p
 - **Distant sight targets**: vzdálené cíle pro **Sight <název>**, oddělené od zemních bodů. Jejich vzdálenost přes 30 m je záměrná.
 - **Data and setup**: **Import**, **New run** a **Place site here**.
 
-V hlavičce sekce **Calibration** je vždy viditelné tlačítko **Reset calibration** s potvrzením. Vymaže všechny zaměřené i vyřazené body a znovu spustí filtr (`FieldModel.resetCalibration`: `resetFilter` a reset AR sezení), lokalita i vrstvy zůstanou. Během záznamu se provede jen reset AR sezení, který se do JSONL zapíše, takže přehrání dá stejný výsledek. Každá zaměřená nebo vyřazená karta má navíc **Undo sample** (`FieldAlignmentSession.removeControlPoint`): bod se zapomene a fit se přepočítá ze zbývajících vzorků; při méně než dvou zbylých bodech převezme natočení znovu GPS a kompas. Undo je během záznamu zablokované, protože formát JSONL tuto akci neukládá.
+V hlavičce sekce **Calibration** je vždy viditelné tlačítko **Reset calibration** s potvrzením. Vymaže všechny zaměřené i vyřazené body včetně polohy a nejistoty předchozího fitu a restartuje AR sezení, lokalita i vrstvy zůstanou. Platí to i během záznamu: do JSONL se uloží `reset.clearCalibration: true`, takže přehrání také čeká na nové GPS a kompas nebo kontrolní body. Starší záznamy bez tohoto příznaku zachovávají původní chování obnovy po přerušení AR. Každá zaměřená nebo vyřazená karta má navíc **Undo sample** (`FieldAlignmentSession.removeControlPoint`): bod se zapomene a fit se přepočítá ze zbývajících vzorků; při méně než dvou zbylých bodech převezme natočení znovu GPS a kompas. Undo je během záznamu zablokované, protože formát JSONL tuto akci neukládá.
 
 ### Názvy bodů
 
