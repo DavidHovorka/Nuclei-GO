@@ -236,6 +236,9 @@ Dataset/
 # Generated synthetic datasets
 /synthetic/output/
 
+# Embedded 3D scenes contain downloaded imagery; regenerate from config.yaml.
+/results/view3d/index.html
+
 # Swift and Xcode local build artifacts
 .build/
 .swiftpm/

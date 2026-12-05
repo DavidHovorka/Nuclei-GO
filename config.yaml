@@ -35,6 +35,18 @@ isolines:
 overview:
   basemap: CUZK.Ortofoto
 
+# Level 4: embedded tabletop viewer. Null URLs disable all map downloads.
+view3d:
+  dem_path: null
+  dem_url: https://ags.cuzk.gov.cz/arcgis2/rest/services/dmr5g/ImageServer
+  orthophoto_url: https://ags.cuzk.gov.cz/arcgis1/services/ORTOFOTO/MapServer/WMSServer
+  orthophoto_layer: "0"
+  attribution: "Terrain and orthophoto: ČÚZK; survey: CC BY-SA 4.0"
+  margin_m: 20
+  resolution: 128
+  texture_size: 768
+  timeout_s: 10
+
 # Level 2: summary spectra and automatic verdicts.
 spectra:
   hot_quantile: 0.95       # points above this dose quantile form the "hot" summed spectrum
