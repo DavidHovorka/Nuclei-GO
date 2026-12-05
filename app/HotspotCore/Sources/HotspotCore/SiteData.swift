@@ -12,11 +12,14 @@ public struct DoseLayer: Sendable {
 }
 
 public enum GeoJSONLoader {
+    public static let maximumVertices = 4000
+
     public static func loadIsolines(_ data: Data, frame: SiteFrame) throws -> [DoseLayer] {
         guard frame.origin.easting.isFinite, frame.origin.northing.isFinite,
               let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
               root["type"] as? String == "FeatureCollection",
               let features = root["features"] as? [[String: Any]] else { throw CoreError.invalidGeoJSON }
+        var vertexCount = 0
         return try features.enumerated().map { index, feature in
             guard feature["type"] as? String == "Feature",
                   let geometry = feature["geometry"] as? [String: Any],
@@ -28,22 +31,33 @@ public enum GeoJSONLoader {
             case "MultiPolygon": rawPolygons = coordinates
             default: throw CoreError.invalidGeoJSON
             }
-            let polygons: [[[EN]]] = try rawPolygons.map { rawPolygon in
+            let geographicPolygons: [[[EN]]] = try rawPolygons.map { rawPolygon in
                 guard let rings = rawPolygon as? [Any], !rings.isEmpty else { throw CoreError.invalidGeoJSON }
                 return try rings.map { rawRing in
                     guard let positions = rawRing as? [[Any]], positions.count >= 4 else { throw CoreError.invalidGeoJSON }
+                    guard positions.count <= maximumVertices - vertexCount else { throw CoreError.invalidGeoJSON }
+                    vertexCount += positions.count
                     let points: [EN] = try positions.map { position in
                         guard position.count >= 2, let longitude = number(position[0]), let latitude = number(position[1]),
                               (-180...180).contains(longitude), (-90...90).contains(latitude) else { throw CoreError.invalidGeoJSON }
                         if position.count > 2, !position.dropFirst(2).allSatisfy({ number($0) != nil }) { throw CoreError.invalidGeoJSON }
-                        let point = frame.local(lat: latitude, lon: longitude)
-                        guard point.e.isFinite, point.n.isFinite else { throw CoreError.invalidGeoJSON }
-                        return point
+                        return EN(e: longitude, n: latitude)
                     }
                     guard points.first == points.last else { throw CoreError.invalidGeoJSON }
                     return points
                 }
             }
+            try PolygonValidation.validate(geographicPolygons)
+            let polygons = try geographicPolygons.map { polygon in
+                try polygon.map { ring in
+                    try ring.map { position in
+                        let point = frame.local(lat: position.n, lon: position.e)
+                        guard point.e.isFinite, point.n.isFinite else { throw CoreError.invalidGeoJSON }
+                        return point
+                    }
+                }
+            }
+            try PolygonValidation.validate(polygons)
             let rawProperties: [String: Any]
             if feature["properties"] is NSNull { rawProperties = [:] }
             else if let properties = feature["properties"] as? [String: Any] { rawProperties = properties }
@@ -93,6 +107,7 @@ public struct SitePackage: Codable, Sendable {
     public let origin: UTM33
     public let controlPoints: [ControlPoint]
     public let relocation: Relocation?
+    public let synthetic: Bool?
     public struct Relocation: Codable, Sendable {
         public let dE: Double
         public let dN: Double
@@ -106,9 +121,10 @@ public struct SitePackage: Codable, Sendable {
             return UTM33(easting: pivot.easting + offset.e + dE, northing: pivot.northing + offset.n + dN)
         }
     }
-    public init(schemaVersion: Int = 1, origin: UTM33, controlPoints: [ControlPoint] = [], relocation: Relocation? = nil) {
+    public init(schemaVersion: Int = 1, origin: UTM33, controlPoints: [ControlPoint] = [], relocation: Relocation? = nil, synthetic: Bool? = nil) {
         self.schemaVersion = schemaVersion; self.origin = origin
         self.controlPoints = controlPoints; self.relocation = relocation
+        self.synthetic = synthetic
     }
     public static func load(_ data: Data) throws -> SitePackage {
         let package = try JSONDecoder().decode(SitePackage.self, from: data)

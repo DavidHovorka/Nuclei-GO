@@ -60,6 +60,7 @@ public struct FilterConfig: Codable, Sendable {
                 rejectionLimit: Int = 8, gridConvergenceDeg: Double = 0)
 }
 public struct GeoAlignFilter: Sendable {
+    public static let maximumCompassAccuracyDegrees = 25.0
     public init(config: FilterConfig = .default)
     public mutating func predict(userAR: ARPlanar, timestamp: TimeInterval)
     @discardableResult
@@ -94,6 +95,7 @@ public struct DoseLayer: Sendable {
     public init(id: String, levelMicroSvPerHour: Double?, polygons: [[[EN]]], properties: [String: String])
 }
 public enum GeoJSONLoader {
+    public static let maximumVertices = 4000
     public static func loadIsolines(_ data: Data, frame: SiteFrame) throws -> [DoseLayer]
 }
 public struct ControlPoint: Codable, Sendable {
@@ -110,6 +112,7 @@ public struct SitePackage: Codable, Sendable {
     public let origin: UTM33
     public let controlPoints: [ControlPoint]
     public let relocation: Relocation?
+    public let synthetic: Bool?
     public struct Relocation: Codable, Sendable {
         public let dE: Double
         public let dN: Double
@@ -118,7 +121,7 @@ public struct SitePackage: Codable, Sendable {
         public init(dE: Double, dN: Double, rotationDeg: Double, pivot: UTM33)
         public func apply(_ point: UTM33) -> UTM33
     }
-    public init(schemaVersion: Int = 1, origin: UTM33, controlPoints: [ControlPoint] = [], relocation: Relocation? = nil)
+    public init(schemaVersion: Int = 1, origin: UTM33, controlPoints: [ControlPoint] = [], relocation: Relocation? = nil, synthetic: Bool? = nil)
     public static func load(_ data: Data) throws -> SitePackage
 }
 public enum SensorEvent: Codable, Sendable {

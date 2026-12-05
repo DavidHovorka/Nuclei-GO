@@ -19,6 +19,7 @@ public struct FilterConfig: Codable, Sendable {
 }
 
 public struct GeoAlignFilter: Sendable {
+    public static let maximumCompassAccuracyDegrees = 25.0
     private let config: FilterConfig
     private var state = [Double](repeating: 0, count: 6)
     private var covariance = [Double](repeating: 0, count: 36)
@@ -154,7 +155,7 @@ public struct GeoAlignFilter: Sendable {
     @discardableResult
     public mutating func updateCompass(trueHeadingDeg: Double, accuracyDeg: Double, deviceYawAR: Double) -> Bool {
         guard [trueHeadingDeg, accuracyDeg, deviceYawAR].allSatisfy(\.isFinite),
-              (0...360).contains(trueHeadingDeg), (0...25).contains(accuracyDeg) else { return false }
+              (0...360).contains(trueHeadingDeg), (0...Self.maximumCompassAccuracyDegrees).contains(accuracyDeg) else { return false }
         let thetaMeasurement = wrapped((config.gridConvergenceDeg - trueHeadingDeg) * .pi / 180 - deviceYawAR)
         let variance = pow(max(1, accuracyDeg) * .pi / 180, 2)
         if !hasYaw {
