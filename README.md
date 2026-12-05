@@ -111,6 +111,7 @@ Pro opakovatelnou demonstraci použijte [balíček NTK](docs/ntk-test.md) vytvo�
 ## Známá omezení a zbývající ověření
 
 - **VIO driftuje při delší chůzi.** Přesné zaměření dvou bodů neopraví pozdější deformaci trajektorie ARKitu. Jedna kontrola 0,40 m není měřením dlouhodobého driftu; po chůzi je nutná další nezávislá kontrola a případná nová kalibrace.
+- **Body kalibrace nesmí ležet v přímce.** Při testu u NTK leží kalibrační body 539 a 1055 i kontrolní 1054 v jedné přímce (odchylka 0,64 m na 105 m), takže kontrola 0,4 až 1,0 m neodhalí chybu natočení u hotspotů dál od této přímky. Aplikace slabou geometrii přijme se štítkem „Geometrie slabá“, kolinearitu ale hlídá jen u tří a více kalibračních bodů. Rozbor dat z iPadu, zdroje přesnějších bodů a postup do terénu: [přesnost kontrolních bodů](docs/research/control-points-accuracy.md).
 - **Tma zhoršuje sledování i záchyt povrchu.** Za soumraku byl kompas při terénním testu nepoužitelný. GPS má chybu několika metrů a nemůže sama zajistit přesný překryv. Lampy OSM se σ **3 m** poskytují pouze hrubou orientaci.
 - Přesnost podkladu omezuje přesnost celé AR mapy. LiDAR měří lokální povrch, neposkytuje globální polohu ani geodetický model celé lokality. AR vrstvy leží na rovině země; stolní 3D má samostatný model terénu.
 - Nové směrové postupy, všechny kombinace vrstev, obnovení po restartu a dlouhodobý výkon nemají úplné ověření na fyzickém iPadu. CI a simulátor prokazují sestavení a logiku, nikoli chování kamer, GNSS nebo LiDARu. [Podrobnosti aplikace](app/HotspotAR/README.md).

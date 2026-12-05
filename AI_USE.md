@@ -20,6 +20,7 @@ Pro návrh uživatelského rozhraní používá Claude Code skill pro frontend d
 - **Návrh uživatelského rozhraní.** Při návrhu vzhledu a rozvržení rozhraní AI používá skill pro frontend design (viz výše). Výsledné rozhraní kontrolujeme sami.
 - **Revize kódu.** Nezávislí agenti procházeli změny před sloučením, hledali chyby a nalezené vady jsme ověřili proti kódu a opravili s regresními testy.
 - **Dokumentace a překlad.** Přepis a překlad zadání do češtiny ([`TASKS.md`](TASKS.md)), překlad dokumentace repozitáře a psaní README a návodů, například [`docs/workflow.md`](docs/workflow.md).
+- **Rozbor přesnosti kontrolních bodů (5. 12. 2026).** Dokument [`docs/research/control-points-accuracy.md`](docs/research/control-points-accuracy.md) vznikl jako samostatná jen čtecí rešerše bez změny kódu: rozbor kalibrace, diagnostik z iPadu a zdrojů bodů. Zadal ji koordinátor v T3 Code. Práci začal Codex (model gpt-6.2-sol), který skončil na limitu využití; dokončil ji Claude Code (model Claude Sonnet 5.5) v T3 Code a čísla z diagnostik přepočítal vlastními skripty. Tvrzení o zdrojích jsou rozlišena na ověřená, odhad a neověřeno; všechna je třeba před použitím v terénu potvrdit člověkem.
 
 ## Jak jsme výstupy AI ověřovali
 
