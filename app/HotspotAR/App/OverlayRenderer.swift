@@ -48,7 +48,9 @@ final class OverlayRenderer {
         entities = []
         for (index, layer) in layers.enumerated() {
             let entity = Entity()
-            for polygon in layer.polygons {
+            if let raster = layer.raster, let texture = GroundTexture.entity(raster, pivot: pivot,
+                height: -0.02 + Float(index) / Float(max(1, layers.count)) * 0.01) { entity.addChild(texture) }
+            for polygon in layer.raster == nil ? layer.polygons : [] {
                 let vertices = OverlayGeometry.triangles(rings: polygon)
                 if !vertices.isEmpty {
                     var descriptor = MeshDescriptor(name: "isoline-\(index)")

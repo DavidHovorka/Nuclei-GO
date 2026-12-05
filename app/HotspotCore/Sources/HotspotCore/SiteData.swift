@@ -5,9 +5,10 @@ public struct DoseLayer: Sendable {
     public let levelMicroSvPerHour: Double?
     public let polygons: [[[EN]]]
     public let properties: [String: String]
-    public init(id: String, levelMicroSvPerHour: Double?, polygons: [[[EN]]], properties: [String: String]) {
+    public let raster: GroundRaster?
+    public init(id: String, levelMicroSvPerHour: Double?, polygons: [[[EN]]], properties: [String: String], raster: GroundRaster? = nil) {
         self.id = id; self.levelMicroSvPerHour = levelMicroSvPerHour
-        self.polygons = polygons; self.properties = properties
+        self.polygons = polygons; self.properties = properties; self.raster = raster
     }
 }
 
@@ -63,6 +64,9 @@ public enum GeoJSONLoader {
             else if let properties = feature["properties"] as? [String: Any] { rawProperties = properties }
             else { throw CoreError.invalidGeoJSON }
             var level: Double?
+            if let rawLevel = rawProperties["level_cps"], !(rawLevel is NSNull) {
+                guard let value = number(rawLevel), value >= 0 else { throw CoreError.invalidGeoJSON }
+            }
             if let rawLevel = rawProperties["level_uSv_h"], !(rawLevel is NSNull) {
                 guard let value = number(rawLevel), value >= 0 else { throw CoreError.invalidGeoJSON }
                 level = value
