@@ -449,7 +449,7 @@ def test_confirm_islands_drops_islands_without_spectral_peaks():
         return 12.0 if node[0] < 10 else 1.0
 
     out, dropped = confirm_islands(values, 5.0, confirm, 5.0)
-    assert dropped == 1 and len(checked) == 2
+    assert dropped == 1 and 2 <= len(checked) <= 10  # at most five maxima per island
     assert (out[3:6, 3:6] == 10.0).all() and (out[12:15, 20:24] < 5.0).all()
     assert confirm_islands(np.zeros((4, 4)), 5.0, confirm, 5.0)[1] == 0
 
@@ -464,3 +464,14 @@ def test_map_uses_confirmation_only_when_enabled():
     assert off.levels_reached
     plain = compute_nuclide_map(grid, _config(), NUCLIDE, rate, verdict)
     assert plain.levels_reached == off.levels_reached
+
+
+def test_confirm_islands_keeps_an_island_when_a_weaker_maximum_confirms():
+    from hotspots.maps import confirm_islands
+
+    values = np.zeros((20, 30))
+    values[5:12, 3:20] = 6.0  # one island: a residual maximum and a real source further along it
+    values[8, 5] = 11.0  # residual next to a strong source, fails the spectral test
+    values[8, 16] = 9.0  # real source, confirmed
+    out, dropped = confirm_islands(values, 5.0, lambda node: 8.0 if node == (8, 16) else 0.5, 5.0)
+    assert dropped == 0 and out is values

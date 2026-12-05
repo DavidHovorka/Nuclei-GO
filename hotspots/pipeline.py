@@ -26,6 +26,7 @@ Steps, in run order:
 
 from __future__ import annotations
 
+import math
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from typing import Any
@@ -315,8 +316,23 @@ def nuclide_maps(ctx: Context) -> list[NuclideMap]:
         reference = spectral_reference(ctx.grid, cfg.spectra, cfg.spectrum, cfg.nuclides, dose_usv_h=ctx.dose)
         sigma_m = cfg.spectra.detection_smoothing_sigma_m
 
+        rows, cols = ctx.grid.shape
+
         def confirmer(nuclide: NuclideConfig) -> Callable[[tuple[int, int]], float]:
-            return lambda node: spectral_test(ctx.grid, nuclide, reference, node, sigma_m)[0]
+            """Best spectral significance at a map maximum and its 8 neighbours: the maximum of a map smoothed
+            less than the spectral weights is a noisy point, and neighbouring tests overlap strongly."""
+
+            def best(node: tuple[int, int]) -> float:
+                zs = [
+                    spectral_test(ctx.grid, nuclide, reference, (r, c), sigma_m)[0]
+                    for r in range(max(node[0] - 1, 0), min(node[0] + 2, rows))
+                    for c in range(max(node[1] - 1, 0), min(node[1] + 2, cols))
+                    if ctx.grid.valid[r, c]
+                ]
+                finite = [z for z in zs if math.isfinite(z)]
+                return max(finite) if finite else math.nan
+
+            return best
 
         ctx.summary["maps"] = [
             compute_nuclide_map(ctx.grid, cfg, n, ctx.net_rate(n.name), ctx.verdicts[n.name], i, confirmer(n))
