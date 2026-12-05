@@ -209,6 +209,7 @@ public struct RenderSmoother: Sendable {
     }
 
     private let timeConstant: Double
+    private let maximumAngularSpeed: Double
     /// Position change in metres above which the overlay snaps instead of easing in.
     public let snapDistance: Double
     private var previous: Alignment?
@@ -217,8 +218,10 @@ public struct RenderSmoother: Sendable {
     /// Distance in metres the most recent snap skipped (0 for an initial snap).
     public private(set) var lastSnapDistance: Double = 0
 
-    public init(timeConstant: Double = 1.5, snapDistance: Double = 500) {
+    public init(timeConstant: Double = 1.5, maximumAngularSpeedDegrees: Double = 1, snapDistance: Double = 500) {
         self.timeConstant = timeConstant.isFinite && timeConstant > 0 ? timeConstant : 1.5
+        maximumAngularSpeed = (maximumAngularSpeedDegrees.isFinite && maximumAngularSpeedDegrees > 0
+            ? maximumAngularSpeedDegrees : 1) * .pi / 180
         self.snapDistance = snapDistance.isFinite && snapDistance > 0 ? snapDistance : 500
     }
 
@@ -252,7 +255,7 @@ public struct RenderSmoother: Sendable {
         let elapsed = dt.isFinite && dt > 0 ? min(dt, 0.1) : 0
         let fraction = -expm1(-elapsed / timeConstant)
         let angleDifference = wrapped(target.theta - previous.theta)
-        let angleLimit = elapsed * .pi / 180
+        let angleLimit = elapsed * maximumAngularSpeed
         let angleStep = min(angleLimit, max(-angleLimit, fraction * angleDifference))
         let theta = wrapped(previous.theta + angleStep)
         let positionFraction = distance > 0 ? min(fraction, 2.5 * elapsed / distance) : 0
