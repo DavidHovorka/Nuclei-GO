@@ -155,9 +155,14 @@ def _local_difference(
     w = weights[inner]
     target = np.concatenate([[w.sum()], w @ regressors[inner]])
     h = target @ np.linalg.pinv(basis_ring)  # prediction = h @ ring spectra
-    inside = grid.counts[inner].astype(float)
-    ring_spectra = grid.counts[ring].astype(float)
-    return w @ inside - h @ ring_spectra, quantum * ((w**2) @ inside + (h**2) @ ring_spectra)
+    # One coefficient per node: the inner area and the ring overlap (3 sigma against 2.5 sigma), so a node in both
+    # enters once with its combined weight and the variance includes that covariance.
+    coefficient = weights.copy()
+    coefficient[ring] -= h
+    used = coefficient != 0
+    spectra = grid.counts[used].astype(float)
+    c = coefficient[used]
+    return c @ spectra, quantum * ((c**2) @ spectra)
 
 
 def _extent(z: np.ndarray, node: tuple[int, int], grid: SurveyGrid) -> tuple[float, float, float]:
