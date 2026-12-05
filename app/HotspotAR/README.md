@@ -29,11 +29,33 @@ Aplikace umí načítat nová data přímo za běhu přes **Import** (výběr so
 
 Alternativně použijte **Clear all layers → Import → Analysis results folder / manifest** a vyberte celou výstupní složku `results/` s podsložkou `maps/`. Manifest schématu 1 se načte včetně dávkových izolinií (`level_uSv_h`, µSv/h), nuklidových obrysů (`level_cps`, counts/s), názvů nuklidů, úrovní a PNG rastrů. V seznamu jsou samostatné přepínače všech vrstev včetně prázdných obrysů. Rastry mají poloprůhlednou texturu na rovině země s rohy `quad_lonlat` v pořadí JZ–JV–SV–SZ a severem nahoře. Ponechte `outputs.png_overlays: true`; GeoTIFF bez PNG aplikace nevykreslí. Výběr samotného manifestu může být omezen oprávněními poskytovatele Souborů, proto je preferovaná složka. Import nic nestahuje ze sítě a odmítá absolutní cesty, `..` i symlinky ven ze zvolené složky.
 
-Manifest při prvním importu po vymazání odvodí lokalitu ze středu mřížky a převede svůj `relocation` do jediné konfigurace `SitePackage.Relocation`. Při přidávání do neprázdné kolekce nebo po výslovném importu lokality zůstává dosavadní lokalita i přesun pro všechny vrstvy společný. Kladné stupně manifestu jsou po směru hodinových ručiček vůči skutečnému severu; kladné `rotationDeg` v `site.json` jsou proti směru hodinových ručiček v projektované rovině. Převod zahrnuje změnu znaménka a rozdíl konvergence poledníků. `SitePackage.placed` přesouvá obrysy i rastry stejným postupem. Pro jiný dataset použijte **Clear all layers**, vyberte druhou složku a znovu kalibrujte; aplikaci není nutné sestavovat znovu. Pro vlastní kontrolní body načtěte lokalitu a pak manifest.
+Manifest při prvním importu po vymazání odvodí lokalitu ze středu mřížky a převede svůj `relocation` do jediné konfigurace `SitePackage.Relocation`. Při přidávání do neprázdné kolekce nebo po výslovném importu lokality zůstává dosavadní lokalita i přesun pro všechny vrstvy společný. Kladné stupně manifestu jsou po směru hodinových ručiček vůči skutečnému severu; kladné `rotationDeg` v `site.json` jsou proti směru hodinových ručiček v projektované rovině. Převod zahrnuje změnu znaménka a rozdíl konvergence poledníků. `SitePackage.placed` přesouvá obrysy i rastry stejným postupem. Pro jiný dataset použijte **Clear all layers**, vyberte druhou složku a znovu kalibrujte; aplikaci není nutné sestavovat znovu. Pro vlastní kontrolní body vložte `site.json` přímo do složky výsledků, nebo načtěte lokalitu samostatně a pak manifest.
 
 Limity importu jsou 32 MiB pro jeden manifest se soubory a pro uložené PNG, 64 vrstev manifestu, 256 vykreslovaných položek, souhrnně 4000 vrcholů a 4096 × 4096 pixelů na PNG. Dosavadní viditelnost vrstev se při přidání zachová. Celý manifest je atomický; více vybraných GeoJSON se zpracovává jednotlivě. **Clear all layers** vymaže kolekci, nikoli původní soubory. Záznam senzorů je s analytickými vrstvami zablokovaný: formát JSONL neobsahuje jejich PNG a metadata. Pro záznam použijte pouze GeoJSON.
 
 Implementace je oddělená v `LayerImport.swift`, `LayerListView.swift` a `GroundTexture.swift`; `FieldModel`, `FieldView` a `OverlayRenderer` obsahují napojení do existujícího toku. Výpočetní parser, společné umístění a limit kolekce jsou v `HotspotCore/AnalysisManifest.swift` a `LayerCollection.swift`.
+
+### Karty kontrolních bodů a volitelné soubory
+
+Při prvním importu po **Clear all layers** se automaticky načte `results/site.json`, pokud existuje. Výslovně načtená lokalita a lokalita neprázdné kolekce mají nadále přednost. Manifest schématu 1 může obsahovat následující volitelné klíče:
+
+```json
+{
+  "site": "site.json",
+  "control_points": {
+    "geojson": "control_points.geojson",
+    "images": {"POINT-A": "control_points/POINT-A.png"}
+  }
+}
+```
+
+Jde o doplněk existujícího manifestu, nikoli úplný manifest. `site` odkazuje na lokalitu; bez tohoto klíče se hledá sourozenecký `site.json`. `control_points.geojson` odkazuje na `FeatureCollection`, kde `properties.id` (případně textové `feature.id`) odpovídá `controlPoints[].id` v lokalitě. Volitelné textové vlastnosti jsou `note`, `source` a `description_url` (odkaz HTTP nebo HTTPS). Poznámka v `site.json` má přednost. Souřadnice a σ aplikace přebírá výhradně z `site.json`; metadata je nepřepisují. `images` přiřazuje identifikátory bodů k PNG výřezům, v jejichž středu leží bod. Křížek doplní aplikace. Metadata a obrázky se načtou pouze při výslovném odkazu v manifestu; všechny klíče i jednotlivé odkazy jsou volitelné. Současný Python export tyto doplňky nevytváří.
+
+Cesty jsou relativní vůči zvolené složce. Stejné kontroly proti průchodu mimo složku, symlinkům a souhrnnému limitu 32 MiB platí pro lokalitu, metadata i obrázky. PNG má nejvýše 4096 × 4096 pixelů, metadata i seznam obrázků nejvýše 1000 položek. Neplatný nebo chybějící výslovně odkazovaný soubor odmítne celý import. Aplikace načte soubory do paměti ještě při aktivním přístupu k vybrané složce, takže karta nezávisí na pozdějším oprávnění. Odkaz na místopis se otevře až po klepnutí; samotný import je lokální.
+
+V sekci **Calibration** má každý zemní bod kartu s výřezem (pokud je dostupný), poznámkou, σ, zdrojem, odkazem **Point description** a přibližnou vzdáleností podle GPS ne starší než 15 s. **Sample** používá stejných sedm raycast vzorků jako dosavadní kalibrace. Po každém zaměření se přepočítají rezidua všech zaměřených bodů; po alespoň třech zahrnutých bodech se reziduum větší než 3σ označí **Suspicious**. Jde o reziduum vůči fitu, nikoli nezávislé měření přesnosti.
+
+**Exclude and refit** vyřadí bod a znovu vypočte zarovnání pouze ze zbývajících vzorků. Musí zbýt alespoň dva prostorově odlišné body a sledování musí být `normal`; při neúspěchu se původní fit zachová. Vyřazený bod zůstává v kartě označený **Excluded** s odchylkou vůči novému fitu. **Sample again** jej novým zaměřením vrátí do výpočtu. Reset AR nebo **Live / restart** vymaže vzorky i vyřazení. Vyřazování je během záznamu a offline přehrávání zablokované, protože dosavadní formát JSONL tuto akci neukládá. Obrázky a metadata se mezi spuštěními neukládají.
 
 ### Ověření druhého datasetu
 
@@ -106,10 +128,10 @@ xcodebuild -project app/HotspotAR/HotspotAR.xcodeproj -scheme HotspotAR -configu
 xcodebuild -project app/HotspotAR/HotspotAR.xcodeproj -scheme HotspotAR -configuration Debug -destination 'generic/platform=iOS' -derivedDataPath .cache/HotspotAR-ios CODE_SIGNING_ALLOWED=NO build
 ```
 
-Workflow `.github/workflows/ipad-checks.yml` spouští oba Swift balíčky a nepodepsaná sestavení pro iOS Simulator i zařízení na macOS. Kontroluje také shodu verze sestavené aplikace s `MARKETING_VERSION`. Aktuální verze je 0.1.1 (2); podepisovací tým si každý vývojář nastavuje lokálně v Xcode. CI neověřuje vzhled ani přesnost na fyzickém zařízení.
+Workflow `.github/workflows/ipad-checks.yml` spouští oba Swift balíčky a nepodepsaná sestavení pro iOS Simulator i zařízení na macOS. Kontroluje také shodu verze sestavené aplikace s `MARKETING_VERSION`. Aktuální verze je 0.1.2 (2); podepisovací tým si každý vývojář nastavuje lokálně v Xcode. CI neověřuje vzhled ani přesnost na fyzickém zařízení.
 
 **Omezení aktuální verze:**
-- Aplikace používá lokální aproximaci roviny země z ARKit raycastu; **neobsahuje** 3D model terénu (DMR), ortofoto ani stolní (tabletop) náhled. Dávkový a nuklidový rastr už načítá jako PNG, ne jako výškový terén.
+- Aplikace používá lokální aproximaci roviny země z ARKit raycastu; **neobsahuje** 3D model terénu (DMR), plošné ortofoto ani stolní (tabletop) náhled. Volitelné výřezy ortofota jsou součástí karet kontrolních bodů. Dávkový a nuklidový rastr už načítá jako PNG, ne jako výškový terén.
 - Analytický import podporuje jen schéma manifestu 1 a okolí UTM 33N (6–24° východně, 0–84° severně); rozsah vrstvy musí zůstat do 10 km od počátku. Nuklidové polygony mají fialovou barvu a textové úrovně; úplná RGBA legenda zatím není implementovaná. Nové vrstvy se automaticky neukládají mezi spuštěními aplikace.
 - Kód `HotspotCore` a `HotspotAR` nevychází z odstraněného `prototype/`.
 - Dne 5. 12. kolem 00:14 Europe/Prague bylo ověřeno podepsané sestavení, instalace aktualizace bez odinstalování a úspěšné spuštění na fyzickém iPadu Pro 11″ (3. generace). Po instalaci zůstaly všechny tři senzorové záznamy zachovány. Kontrola vzhledu AR člověkem na zařízení, chůze s touto verzí a absolutní přesnost proti nezávislým bodům zatím ověřeny nejsou.
