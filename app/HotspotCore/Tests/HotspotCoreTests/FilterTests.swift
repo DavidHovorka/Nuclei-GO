@@ -122,6 +122,24 @@ final class FilterTests: XCTestCase {
         XCTAssertLessThan(filter.sigmaPos, 0.5)
     }
 
+    func testCompassIsIgnoredAfterTwoControlPointsFixTheRotation() {
+        var filter = GeoAlignFilter()
+        let truth = Alignment(theta: 0.84, t: EN(e: 3, n: -2))
+        let first = ARPlanar(x: 0, y: 0)
+        let second = ARPlanar(x: 2, y: 1)
+        filter.predict(userAR: first, timestamp: 0)
+        filter.updateControlPoint(pointAR: first, userAR: first, map: truth.toMap(first), sigma: 0.03)
+        filter.updateControlPoint(pointAR: second, userAR: second, map: truth.toMap(second), sigma: 0.03)
+        let fitted = filter.alignment.theta
+        XCTAssertEqual(fitted, truth.theta, accuracy: 1e-9)
+        for step in 1...100 {
+            filter.predict(userAR: second, timestamp: Double(step) * 0.1)
+            // A compass that disagrees with the calibration by 180 degrees must not rotate the map.
+            XCTAssertFalse(filter.updateCompass(trueHeadingDeg: 180, accuracyDeg: 20, deviceYawAR: 0))
+        }
+        XCTAssertEqual(filter.alignment.theta, fitted, accuracy: 1e-12)
+    }
+
     func testYawInnovationWrapsAtPi() {
         var filter = GeoAlignFilter()
         filter.updateYaw(theta: .pi - 0.01, sigma: 0.1)
