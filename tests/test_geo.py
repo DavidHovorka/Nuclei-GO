@@ -76,3 +76,11 @@ def test_write_json_failure_keeps_the_previous_file(tmp_path, monkeypatch):
         write_json(path, {"version": 2})
     assert json.loads(path.read_text(encoding="utf-8")) == {"version": 1}
     assert [p.name for p in tmp_path.iterdir()] == ["doc.json"]
+
+
+def test_scale_error_is_small_for_local_systems_and_large_for_web_mercator():
+    assert geo.scale_error("EPSG:3045", 458178.0, 5549534.0) < 1e-3  # UTM 33N in Prague
+    assert geo.scale_error("EPSG:5514", -740000.0, -1040000.0) < 1e-3  # S-JTSK Krovak
+    # Web Mercator at 50 degrees north: scale 1 / cos(50 deg).
+    assert geo.scale_error("EPSG:3857", 1605000.0, 6460000.0) == pytest.approx(1 / np.cos(np.radians(50.08)) - 1, 1e-3)
+    assert np.isnan(geo.scale_error("EPSG:5514", 0.0, 0.0))  # outside the domain of the projection

@@ -347,12 +347,18 @@ def _nuclides(value: Any) -> tuple[NuclideConfig, ...]:
         note = body.get("note")
         if note is not None and not isinstance(note, str):
             raise ConfigError(f"'{key}.note' must be a string")
+        lines_kev = tuple(_positive(key, "lines_keV", v) for v in lines)
+        windows = _windows(f"{key}.windows", body["windows"])
+        # A line belongs to the peak range that contains it (peakfit.line_groups). On the boundary of two touching
+        # ranges it would be fitted in both groups and its area counted twice in the spectral significance.
+        if any(sum(w.peak[0] <= line <= w.peak[1] for w in windows) > 1 for line in lines_kev):
+            raise ConfigError(f"'{key}.lines_keV' must not lie on the boundary shared by two peak ranges")
         nuclides.append(
             NuclideConfig(
                 name=name,
                 present=present,
-                lines_kev=tuple(_positive(key, "lines_keV", v) for v in lines),
-                windows=_windows(f"{key}.windows", body["windows"]),
+                lines_kev=lines_kev,
+                windows=windows,
                 smoothing_sigma_m=None if sigma is None else _positive(key, "smoothing_sigma_m", sigma, True),
                 note=note.strip() if note else None,
             )
