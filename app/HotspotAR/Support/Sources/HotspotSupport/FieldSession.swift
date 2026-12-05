@@ -28,6 +28,12 @@ public struct FieldSession: Codable, Sendable {
         self.site = site; self.keepSite = keepSite; self.geoJSON = geoJSON; self.resultsFolders = resultsFolders
     }
 
+    /// Retains reference points but never brings previous run overlays or scan imports into a new run.
+    public var newRun: FieldSession {
+        FieldSession(site: site, keepSite: keepSite,
+                     geoJSON: Data("{\"type\":\"FeatureCollection\",\"features\":[]}".utf8))
+    }
+
     /// Appends a folder; the oldest entries are dropped beyond `maximumResultsFolders`.
     public mutating func addResultsFolder(_ folder: ResultsFolder) {
         resultsFolders.append(folder)
