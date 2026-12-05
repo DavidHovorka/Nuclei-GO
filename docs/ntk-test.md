@@ -178,3 +178,14 @@ HOTSPOT_SYNTHETIC_RESULTS="$PWD/synthetic/output/ntk-forecourt/ipad/NTK-SYNTHETI
 - existence a přístupnost značek ČÚZK v terénu.
 
 Výsledky doplňte do issue #17 nebo do PR.
+
+
+## 8. Směrové zaměření z jednoho stanoviště (0.1.14)
+
+Po zahřátí GPS a kompasu a při normálním sledování můžete zůstat na místě. Namiřte křížek na skutečnou patku známé lampy a na její kartě klepněte na **Zamiř**. Opakujte pro další dvě nebo více značek v různých směrech. Nepoužívejte přibližné AR značky jako cíl. Body nad 15 m používají směr bez raycastu, vhodné body už nad 8 m; po selhání blízkého raycastu se nabídne stejná akce pro nový pokus.
+
+Lampy OSM mají σ 3 m. Směr přijímáme až od vzdálenosti asi 11,2 m (`atan(3 / vzdálenost) ≤ 15°`), s dalším 1° nejistoty míření. Při 20 m je celková úhlová nejistota asi 8,6°, tedy jen hrubá orientace. ČÚZK s σ 0,144 m dává mnohem přesnější směry. Tři dobře rozložené směry mohou vedle natočení zpřesnit i polohu v EKF, nejsou zárukou přesné resekce při špatné geometrii nebo chybném výchozím odhadu. Kontrolní bod 1054 stále nezaměřujte, má zůstat nezávislý.
+
+Ve tmě může ARKit hůře detekovat roviny i sledovat polohu. **Zamiř** rovinu nepotřebuje, ale při omezeném sledování je blokováno stejně jako měření země. Aplikace ukáže **Namiř na zem** a skryje překryv. Pomalu prohlédněte osvětlenou texturovanou dlažbu.
+
+Na fyzickém iPadu je třeba ověřit: tři různé směry z jednoho místa, odmítnutí příliš blízké OSM lampy, blízký raycast, nabídku směru po jeho selhání, blokování při ztrátě trackingu, shodu značek a vrstev po korekci a nezávislý kontrolní bod. Události `bearing_sighting` v `Documents/Diagnostics` obsahují id, vzdálenost, úhlovou σ a přijetí či důvod odmítnutí, bez souřadnic. Přijatý směr nelze opakovaně přidat do stejného odhadu. Reset nebo nový zemní fit uložené směry zruší. Při odmítnuté zemní kalibraci nejprve vraťte chybný vzorek nebo resetujte; bod s uloženým zemním vzorkem nelze zároveň přidat směrem. Toto chování dosud nebylo ověřeno na zařízení.

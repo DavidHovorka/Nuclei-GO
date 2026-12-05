@@ -305,3 +305,35 @@ private let calibration = [
     let north = try #require(secondStart.north)
     #expect(hypot(east, north) > 40_000)
 }
+
+@Test func withheldCheckPointAlsoWithholdsItsBearing() throws {
+    let origin = Projection.utm33(lat: 49, lon: 15)
+    let site = SitePackage(origin: origin, controlPoints: [
+        ControlPoint(id: "check", utm: UTM33(easting: origin.easting, northing: origin.northing + 60),
+                     sigma: 0.2, kind: .ground)
+    ])
+    let input: [FieldRecord] = [
+        .context(version: 1, site: site, geoJSON: emptyGeoJSON),
+        .sensor(.arPose(t: 1, x: 0, y: 1.5, z: 0, yaw: 0, tracking: "normal")),
+        .sensor(.gps(t: 1, lat: 49, lon: 15, hAcc: 4)),
+        .sensor(.heading(t: 1, trueDeg: 360, accDeg: 10)),
+        .bearing(t: 1, pointId: "check", azimuthAR: .pi / 2 + 0.1),
+        .sensor(.controlTap(t: 1, pointId: "check", x: 0, y: 0, z: -60))
+    ]
+    let recording = try ReplayRecording.decode(encoded(input))
+    let report = CalibrationReplay.run(recording, options: ReplayOptions(checkPointIDs: ["check"]))
+    var independent = FieldAlignmentSession(site: site)
+    for record in input.prefix(4) { independent.apply(record) }
+    #expect(report.summary.thetaDeg == independent.filter.alignment.theta * 180 / .pi)
+    #expect(report.summary.sigmaPos == independent.filter.sigmaPos)
+    #expect(report.summary.sigmaThetaDeg == independent.filter.sigmaTheta * 180 / .pi)
+    #expect(report.summary.ignoredRecords == 1)
+    #expect(!report.samples.contains { $0.event == "bearing" })
+    let check = try #require(report.controlPoints.first)
+    #expect(check.role == .check)
+    #expect(try #require(check.errorBefore) < 0.001)
+    // Without a check designation the same valid sighting really changes the alignment.
+    var calibrated = independent
+    #expect(calibrated.apply(input[4]) == .bearing)
+    #expect(abs(calibrated.filter.alignment.theta - independent.filter.alignment.theta) > 0.01)
+}
