@@ -387,3 +387,104 @@ def test_interrupt_during_startup_has_no_traceback(module, mode):
     )
     assert result.returncode == 130
     assert result.stderr == "error: interrupted.\n"
+
+
+def test_non_positive_chunk_points_is_rejected_before_learning(tmp_path, capsys, monkeypatch):
+    import synthgen.cli as cli
+
+    def _never(_reference):
+        raise AssertionError("must not learn a model")
+
+    monkeypatch.setattr(cli, "_learn", _never)
+    scene = _scene(tmp_path)
+    out = tmp_path / "out"
+    assert main(["make", str(scene), "--chunk-points", "0", "--out", str(out)]) == 2
+    assert "--chunk-points must be positive" in capsys.readouterr().err
+    assert not out.exists()
+
+
+def test_unsupported_nuclide_in_later_scene_stops_before_any_output(toy_model, tmp_path, capsys):
+    model = tmp_path / "model.npz"
+    toy_model.save(model)
+    good = _scene(tmp_path, "good")
+    bad = _scene(tmp_path, "bad", sources=[{"nuclide": "Ir-192", "x_m": 1, "y_m": 1}])
+    out = tmp_path / "out"
+    assert main(["make", str(good), str(bad), "--model", str(model), "--out", str(out)]) == 2
+    assert "scene file 2 of 2: source 1: unsupported nuclide" in capsys.readouterr().err
+    assert not (out / "good").exists()
+
+
+def _reference_config(tmp_path, small_scene, toy_model, **source_overrides):
+    from synthgen.generation import generate
+
+    data = tmp_path / "data"
+    if not data.exists():
+        generate(small_scene, toy_model, data)
+    sources = [{"nuclide": s.nuclide, "e": s.e, "n": s.n} | source_overrides for s in small_scene.sources]
+    config = tmp_path / "reference.json"
+    config.write_text(json.dumps({"dataset": "data", "sources": sources}))
+    return config
+
+
+def test_learn_creates_missing_output_directory(toy_model, small_scene, tmp_path):
+    config = _reference_config(tmp_path, small_scene, toy_model)
+    out = tmp_path / "fresh" / "nested" / "model.npz"
+    assert main(["learn", "--reference", str(config), "--out", str(out)]) == 0
+    assert out.is_file()
+
+
+@pytest.mark.parametrize("kind", ["dir", "symlink"])
+def test_learn_rejects_directory_or_symlink_output(toy_model, small_scene, tmp_path, capsys, kind):
+    config = _reference_config(tmp_path, small_scene, toy_model)
+    out = tmp_path / "model.npz"
+    target = tmp_path / "elsewhere.npz"
+    if kind == "dir":
+        out.mkdir()
+    else:
+        target.write_text("keep me")
+        out.symlink_to(target)
+    assert main(["learn", "--reference", str(config), "--out", str(out)]) == 2
+    assert "must not be a directory or symbolic link" in capsys.readouterr().err
+    if kind == "symlink":
+        assert target.read_text() == "keep me"
+
+
+@pytest.mark.parametrize("value", [True, "NaN", float("inf"), "12"])
+def test_reference_config_rejects_non_finite_or_non_numeric_positions(toy_model, small_scene, tmp_path, capsys, value):
+    config = _reference_config(tmp_path, small_scene, toy_model)
+    raw = config.read_text().replace('"e": ', '"e": "__X__", "_old_e": ', 1)
+    if value == "NaN":
+        raw = raw.replace('"__X__"', "NaN")
+    elif isinstance(value, float):
+        raw = raw.replace('"__X__"', "Infinity")
+    else:
+        raw = raw.replace('"__X__"', json.dumps(value))
+    config.write_text(raw)
+    assert main(["learn", "--reference", str(config), "--out", str(tmp_path / "m.npz")]) == 2
+    assert "finite numeric e and n" in capsys.readouterr().err
+
+
+def test_broken_symlink_output_is_rejected(toy_model, tmp_path, capsys):
+    model = tmp_path / "model.npz"
+    toy_model.save(model)
+    out = tmp_path / "out"
+    out.symlink_to(tmp_path / "missing-target")
+    assert main(["make", str(_scene(tmp_path)), "--model", str(model), "--out", str(out)]) == 2
+    assert "broken symbolic link" in capsys.readouterr().err
+    assert not (tmp_path / "missing-target").exists()
+
+
+def test_describe_nuclides_accepts_single_pass_iterators():
+    from synthgen.errors import describe_nuclides
+
+    assert describe_nuclides(iter(["Cs-137", "Xx-1"])) == "Cs-137, 1 other nuclide(s)"
+    assert describe_nuclides(n for n in ["Cs-137"]) == "Cs-137"
+
+
+def test_finite_number_check_is_shared_by_scene_model_and_reference():
+    from synthgen.errors import is_finite_number
+
+    assert all(is_finite_number(v) for v in (0, 2.5, np.int64(3), np.float32(1.5), 10**300))
+    assert not any(
+        is_finite_number(v) for v in (True, np.bool_(True), 1j, "1", None, float("nan"), float("inf"), 10**400)
+    )

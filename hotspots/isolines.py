@@ -68,8 +68,9 @@ def filled_polygons(easting: np.ndarray, northing: np.ndarray, dose: np.ndarray,
 
 
 def nodes_at_or_above(values: np.ndarray, level: float) -> int:
-    """Number of measured nodes with a value at or above ``level`` (NaN nodes never count)."""
-    return int(np.count_nonzero(np.nan_to_num(values, nan=-np.inf) >= level))
+    """Number of finite measured nodes with a value at or above ``level``."""
+    arr = np.asarray(values, dtype=float)
+    return int(np.count_nonzero(np.isfinite(arr) & (arr >= level)))
 
 
 def compute_isolines(

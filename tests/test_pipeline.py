@@ -328,3 +328,91 @@ def test_cli_empty_csv_exits_with_code_2_and_no_leaks(tmp_path, capsys):
     assert main(["--config", str(cfg)]) == 2
     err = capsys.readouterr().err
     assert err.startswith("error: ") and "private" not in err
+
+
+def _small_setup(tmp_path, extra=""):
+    from survey_helpers import survey_frame
+
+    frame, _ = survey_frame(ncols=5, nrows=4, step=1.0)
+    frame.to_csv(tmp_path / "data.csv", index=False)
+    (tmp_path / "config.yaml").write_text("input: {csv: data.csv}\noverview: {basemap: null}\n" + extra)
+    return load_config(tmp_path / "config.yaml")
+
+
+def test_unknown_step_is_rejected_before_anything_runs(tmp_path):
+    cfg = _small_setup(tmp_path)
+    with pytest.raises(ValueError, match="unknown pipeline step") as info:
+        run(cfg, ["isolines", "private-step"], log=lambda _: None)
+    assert "private" not in str(info.value)
+    assert not cfg.output_dir.exists()
+
+
+def test_steps_run_in_registry_order_and_once(tmp_path):
+    cfg = _small_setup(tmp_path)
+    messages = []
+    ctx = run(cfg, ["isolines", "overview", "isolines"], log=messages.append)
+    assert ctx.done == {"overview", "isolines"}
+    written = [m.split(":")[0] for m in messages if ": written" in m]
+    assert written == ["overview", "isolines"]
+
+
+def test_failed_geotiff_load_is_not_cached_as_missing(tmp_path):
+    from survey_helpers import ORIGIN, survey_frame, write_geotiff
+
+    from hotspots.dataset import DatasetError
+    from hotspots.pipeline import Context
+
+    frame, dose = survey_frame(ncols=5, nrows=4, step=1.0)
+    frame.to_csv(tmp_path / "data.csv", index=False)
+    write_geotiff(tmp_path / "dose.tif", dose[::-1], (ORIGIN[0] + 10, ORIGIN[1]), 1.0)  # misaligned
+    (tmp_path / "config.yaml").write_text("input: {csv: data.csv, geotiff: dose.tif}\ndose: {source: geotiff}\n")
+    ctx = Context(config=load_config(tmp_path / "config.yaml"), log=lambda _: None)
+    for _ in range(2):
+        with pytest.raises(DatasetError):
+            _ = ctx.raster
+
+
+def test_isolines_summary_is_strict_json_without_finite_dose(tmp_path):
+    from hotspots.pipeline import Context, dose_comparison, step_isolines
+
+    cfg = _small_setup(tmp_path)
+    messages = []
+    ctx = Context(config=cfg, log=messages.append)
+    grid = dataclasses.replace(ctx.grid, dose_usv_h=np.full(ctx.grid.shape, np.nan))
+    ctx._grid = grid
+    step_isolines(ctx)
+    text = (cfg.output_dir / "isolines_total_summary.json").read_text()
+    summary = json.loads(text, parse_constant=lambda name: pytest.fail(f"non-standard JSON constant {name}"))
+    assert summary["max_uSv_h"] is None
+    assert any("max n/a" in m for m in messages)
+
+    class Raster:
+        values_usv_h = np.full(grid.shape, np.nan)
+        missing_pixels = 20
+
+    comparison = dose_comparison(grid, Raster())
+    assert comparison["max_csv_uSv_h"] is None and comparison["max_geotiff_uSv_h"] is None
+    json.dumps(comparison, allow_nan=False)
+
+
+def test_dose_comparison_maxima_cover_each_whole_source(tmp_path):
+    # Regression: the GeoTIFF maximum was taken only over nodes that also have a CSV value, so a GeoTIFF peak at a
+    # grid node missing from the CSV was dropped while the CSV maximum covered all CSV nodes.
+    from hotspots.pipeline import Context, dose_comparison
+
+    cfg = _small_setup(tmp_path)
+    grid = Context(config=cfg, log=lambda _: None).grid
+    csv = grid.dose_usv_h.copy()
+    csv[2, 3] = np.nan  # node without a CSV measurement
+    grid = dataclasses.replace(grid, dose_usv_h=csv)
+    tif = np.where(np.isfinite(csv), csv, 0.0)
+    tif[2, 3] = 1000.0  # the GeoTIFF peak sits exactly there
+
+    class Raster:
+        values_usv_h = tif
+        missing_pixels = 0
+
+    comparison = dose_comparison(grid, Raster())
+    assert comparison["compared_pixels"] == grid.valid.size - 1
+    assert comparison["max_geotiff_uSv_h"] == 1000.0
+    assert comparison["max_csv_uSv_h"] == round(float(np.nanmax(csv)), 3)

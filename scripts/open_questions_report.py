@@ -64,6 +64,7 @@ def load_grid(csv_path: Path) -> Grid:
     easting, northing = np.unique(frame["X"]), np.unique(frame["Y"])
     cols, rows = np.searchsorted(easting, frame["X"]), np.searchsorted(northing, frame["Y"])
     channels = frame.filter(regex=r"^ch_\d+$")
+    channels = channels[sorted(channels.columns, key=lambda name: int(name[3:]))]  # ch_10 after ch_9
     dose = np.full((len(northing), len(easting)), np.nan)
     dose[rows, cols] = frame["H10"].to_numpy() * SV_TO_USV
     spectra = np.zeros((len(northing), len(easting), channels.shape[1]))
@@ -78,7 +79,13 @@ def load_geotiff(tif_path: Path, grid: Grid) -> tuple[np.ndarray, list[float]]:
     with tifffile.TiffFile(tif_path) as tif:
         page = tif.pages[0]
         values = page.asarray().astype(float) * SV_TO_USV
-        transform = list(page.tags["ModelTransformationTag"].value)
+        if "ModelTransformationTag" in page.tags:
+            transform = [float(v) for v in page.tags["ModelTransformationTag"].value]
+        else:
+            # Scale plus tiepoint describe a north-up raster: Y decreases with the row index.
+            sx, sy = (float(v) for v in page.tags["ModelPixelScaleTag"].value[:2])
+            i, j, _, x, y, _ = (float(v) for v in page.tags["ModelTiepointTag"].value[:6])
+            transform = [sx, 0, 0, x - i * sx, 0, -sy, 0, y + j * sy, 0, 0, 0, 0, 0, 0, 0, 1]
     scale_x, origin_x, scale_y, origin_y = transform[0], transform[3], transform[5], transform[7]
     rows = np.arange(values.shape[0])
     cols = np.arange(values.shape[1])
@@ -123,6 +130,8 @@ def esc(text: object) -> str:
 
 
 def fmt(value: float, digits: int = 3) -> str:
+    if not math.isfinite(value):
+        return "n/a"
     if value == 0:
         return "0"
     if float(value).is_integer() and abs(value) >= 1:
@@ -142,9 +151,13 @@ class Axes:
         self.parts: list[str] = []
 
     def _t(self, value, dom, log):
-        lo, hi = (math.log10(d) for d in dom) if log else dom
-        v = math.log10(value) if log else value
-        return (v - lo) / (hi - lo)
+        if log:
+            # Non-positive values have no place on a log axis; they are drawn at its lower edge.
+            lo, hi = (math.log10(d) for d in dom)
+            v = math.log10(value) if value > 0 else lo
+        else:
+            (lo, hi), v = dom, value
+        return (v - lo) / (hi - lo) if hi != lo else 0.5
 
     def x(self, value):
         return self.left + self._t(value, self.xdom, self.xlog) * (self.width - self.left - self.right)
@@ -311,7 +324,8 @@ def section_central(grid: Grid, data: dict) -> str:
 
     def indexed(values, key, site, north_only):
         prof = radial_profile(values, site, 15, north_only)
-        return (prof - background[key]) / (prof[0] - background[key]), prof
+        peak = prof[0] - background[key]
+        return ((prof - background[key]) / peak if peak else np.zeros_like(prof)), prof
 
     multiples = []
     sites = (("Central hotspot (north half-ring)", center, True), ("South-west Cs-137 hotspot", cs_sites[0], False))
@@ -337,7 +351,7 @@ def section_central(grid: Grid, data: dict) -> str:
         multiples.append(
             f"<figure><figcaption>{esc(title)}</figcaption>{sub.svg(title + ' radial profile')}"
             f'<p class="caption">Excess at the centre: {fmt(ratio[0])} µSv/h and {fmt(ratio[1])} cps, '
-            f"so {fmt(ratio[1] / ratio[0])} cps per µSv/h.</p></figure>"
+            f"so {fmt(ratio[1] / ratio[0]) if ratio[0] else 'n/a'} cps per µSv/h.</p></figure>"
         )
     profiles = (
         '<div class="pair">'
@@ -391,7 +405,8 @@ def section_band(grid: Grid, data: dict) -> str:
     design = np.stack([np.ones(band.size), lower.ravel(), upper.ravel(), total.ravel()], axis=1)
     coef, *_ = np.linalg.lstsq(design, band.ravel(), rcond=None)
     residual = band - (design @ coef).reshape(band.shape)
-    z = residual / np.sqrt(6 * band)  # counts are 6 x Poisson, see docs/dataset.md
+    with np.errstate(divide="ignore", invalid="ignore"):
+        z = np.where(band > 0, residual / np.sqrt(6 * band), 0.0)  # counts are 6 x Poisson, see docs/dataset.md
     z_smooth = box_mean(z, 3) * 3  # mean of 9 independent z-scores, rescaled to unit variance
     data["band"] = np.round(z_smooth, 2).tolist()
     zbins = [-6, -4.5, -3, -1.5, 1.5, 3, 4.5, 6]
@@ -404,7 +419,8 @@ def section_band(grid: Grid, data: dict) -> str:
     diag = np.add.outer(np.arange(band.shape[0]), np.arange(band.shape[1]))
     rows, cols = np.indices(band.shape)
     north_west = (cols <= 35) & (rows >= 60)
-    fraction = band / total * 100
+    with np.errstate(divide="ignore", invalid="ignore"):
+        fraction = np.where(total > 0, band / total * 100, np.nan)
     steps = list(range(84, 113))
     means = [fraction[north_west & (diag == s)].mean() for s in steps]
     ax = Axes(640, 260, (84, 112), (5.4, 6.2), margin=(12, 16, 44, 56))
@@ -427,7 +443,8 @@ def section_band(grid: Grid, data: dict) -> str:
     excess = grid.spectra[on].mean(axis=0) - grid.spectra[off].mean(axis=0)
     energy = grid.energy
     width = 5  # channels per bin, 15 keV
-    keep = (energy >= 99) & (energy < 714)  # whole 15 keV bins
+    keep = np.nonzero((energy >= 99) & (energy < 714))[0]
+    keep = keep[: len(keep) // width * width]  # whole 15 keV bins, also for spectra that end early
     e_bins = energy[keep].reshape(-1, width).mean(axis=1)
     c_bins = excess[keep].reshape(-1, width).sum(axis=1)
     sp = Axes(640, 280, (100, 720), (-40, 100), margin=(26, 16, 44, 56))
@@ -484,10 +501,15 @@ def section_band(grid: Grid, data: dict) -> str:
 
 def section_sources(grid: Grid, tif: np.ndarray, data: dict) -> str:
     csv = grid.dose
-    rel = (tif / csv - 1) * 100
-    edges = np.arange(-21, 33, 3)
-    counts, _ = np.histogram(rel, bins=edges)
-    ax = Axes(640, 260, (edges[0], edges[-1]), (0, counts.max() * 1.1), margin=(12, 16, 44, 56))
+    with np.errstate(divide="ignore", invalid="ignore"):
+        rel = np.where(csv != 0, (tif / csv - 1) * 100, np.nan)
+    finite = rel[np.isfinite(rel)]
+    # 3 % bins aligned to -21 %, widened so no point (such as a +30.5 % outlier) falls outside.
+    lo = -21 + 3 * math.floor((finite.min(initial=-21) + 21) / 3)
+    hi = -21 + 3 * math.ceil((finite.max(initial=30) + 21) / 3)
+    edges = np.arange(lo, hi + 1, 3)
+    counts, _ = np.histogram(finite, bins=edges)
+    ax = Axes(640, 260, (edges[0], edges[-1]), (0, max(counts.max(), 1) * 1.1), margin=(12, 16, 44, 56))
     ax.frame(list(range(-20, 31, 10)), [0, 1000, 2000, 3000], "GeoTIFF relative to CSV [%]", "Grid points")
     bw = ax.x(edges[1]) - ax.x(edges[0]) - 2
     for lo, n in zip(edges[:-1], counts, strict=True):
@@ -548,12 +570,13 @@ def section_sources(grid: Grid, tif: np.ndarray, data: dict) -> str:
         f"<th>IoU CSV vs GeoTIFF</th></tr></thead><tbody>{''.join(body)}</tbody></table>"
     )
 
+    spread, low, high = (fmt(f(finite)) if finite.size else "n/a" for f in (np.std, np.min, np.max))
     peak_text = "; ".join(f"{fmt(a)} (CSV) vs {fmt(b)} (GeoTIFF)" for a, b in peaks)
     return f"""
 <section id="q3">
   <h2><span class="num">3</span>CSV and GeoTIFF are two noisy copies of the same field</h2>
   <p>Both files describe the same dose rate, but each carries its own random noise. Point by point they differ
-  by about {fmt(rel.std())} % (one standard deviation), and by up to {fmt(rel.min())} % and +{fmt(rel.max())} %.
+  by about {spread} % (one standard deviation), and by up to {low} % and +{high} %.
   Neither is a smoothed version of the other.</p>
   {hist}
   <h3>Where the choice changes the answer: the 10 µSv/h level</h3>
@@ -574,11 +597,14 @@ def section_pixels(grid: Grid, tif: np.ndarray, transform: list[float]) -> str:
     # Shift every mask half a pixel diagonally by upsampling 2x and moving one subpixel.
     rows = []
     for level in ISOLINE_LEVELS[:-1]:
-        mask = np.kron(tif >= level, np.ones((2, 2), dtype=bool))
+        # One spare row and column on the north and east edges keep pixels that move off the grid.
+        mask = np.pad(np.kron(tif >= level, np.ones((2, 2), dtype=bool)), ((0, 1), (0, 1)))
         shifted = np.zeros_like(mask)
         shifted[1:, 1:] = mask[:-1, :-1]
+        score = iou(mask, shifted)
         rows.append(
-            f"<tr><td>{fmt(level)}</td><td>{int((tif >= level).sum())}</td><td>{iou(mask, shifted):.3f}</td></tr>"
+            f"<tr><td>{fmt(level)}</td><td>{int((tif >= level).sum())}</td>"
+            f"<td>{'n/a' if math.isnan(score) else f'{score:.3f}'}</td></tr>"
         )
     table = (
         "<table><thead><tr><th>Level [µSv/h]</th><th>Pixels</th><th>IoU after a 0.5 m diagonal shift</th>"
@@ -619,6 +645,10 @@ def section_pixels(grid: Grid, tif: np.ndarray, transform: list[float]) -> str:
     )
 
     origin = f"E {transform[3]:.4f}, N {transform[7]:.4f}"
+    if transform[5] > 0:
+        orientation = "south-up (positive Y scale), so tools that ignore the transformation draw it upside down"
+    else:
+        orientation = "north-up (negative Y scale), the usual GeoTIFF layout"
     first = f"E {grid.easting[0]:.4f}, N {grid.northing[0]:.4f}"
     return f"""
 <section id="q4">
@@ -626,7 +656,7 @@ def section_pixels(grid: Grid, tif: np.ndarray, transform: list[float]) -> str:
   <p>The GeoTIFF says <code>PixelIsArea</code>: each value covers a 1 × 1 m square, and the transformation origin
   is that square's corner. But the origin ({origin}) is exactly the first CSV point ({first}). Read literally,
   every pixel centre sits 0.5 m east and 0.5 m north of the point it was measured at. The raster is also stored
-  south-up (positive Y scale), so tools that ignore the transformation draw it upside down.</p>
+  {orientation}.</p>
   {schematic}
   <h3>How much a 0.5 m shift costs in IoU</h3>
   <div class="table-wrap">{table}</div>
@@ -699,13 +729,13 @@ const tip = document.getElementById('tip');
 const units = {dose: ['Dose rate', 'µSv/h'], rate: ['Count rate', 'cps'], band: ['Band excess', 'σ']};
 document.querySelectorAll('svg.heat').forEach(svg => {
   const key = svg.dataset.grid, cell = +svg.dataset.cell, grid = DATA[key];
-  const n = grid.length, cursor = svg.querySelector('.heat-cursor');
+  const nrows = grid.length, ncols = nrows ? grid[0].length : 0, cursor = svg.querySelector('.heat-cursor');
   svg.addEventListener('mousemove', ev => {
-    const box = svg.getBoundingClientRect(), scale = box.width / (n * cell);
+    const box = svg.getBoundingClientRect(), scale = box.width / (ncols * cell);
     const col = Math.floor((ev.clientX - box.left) / scale / cell);
     const top = Math.floor((ev.clientY - box.top) / scale / cell);
-    if (col < 0 || col >= n || top < 0 || top >= n) return;
-    const row = n - 1 - top;
+    if (col < 0 || col >= ncols || top < 0 || top >= nrows) return;
+    const row = nrows - 1 - top;
     cursor.setAttribute('x', col * cell); cursor.setAttribute('y', top * cell);
     cursor.setAttribute('visibility', 'visible');
     const [name, unit] = units[key];
@@ -756,7 +786,7 @@ class SafeArgumentParser(argparse.ArgumentParser):
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = SafeArgumentParser(description=__doc__.splitlines()[0])
+    parser = SafeArgumentParser(description=(__doc__ or "").split("\n", 1)[0])  # __doc__ is None under -OO
     parser.add_argument("--csv", type=Path, required=True, help="Hackathon_data.csv")
     parser.add_argument("--tif", type=Path, required=True, help="Complete_dose_map.tif")
     parser.add_argument("--out", type=Path, default=Path("build/open_questions.html"))
