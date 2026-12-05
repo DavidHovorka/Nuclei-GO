@@ -39,7 +39,10 @@ public struct GeoAlignFilter: Sendable {
     /// movement is relative to the corrected position.
     private var unheadedDisplacement = EN(e: 0, n: 0)
     private var unheadedVariance = 0.0
-    private var controlPairs: [(ar: ARPlanar, map: EN, sigma: Double)] = []
+    /// Control samples with the odometer reading (`walkedDistance`) at which each was captured.
+    private var controlPairs: [(ar: ARPlanar, map: EN, sigma: Double, walkedAt: Double)] = []
+    /// AR distance walked while tracking, used to age control samples (`ControlSampleAging`).
+    private var walkedDistance = 0.0
     /// A successful, nondegenerate ground-point fit owns the live alignment until reset or explicit recalibration.
     public private(set) var isControlPointCalibrated = false
 
@@ -139,6 +142,7 @@ public struct GeoAlignFilter: Sendable {
             unheadedVariance = max(unheadedVariance, unheadedSquared)
         }
         distanceSinceControl += distance
+        walkedDistance += distance
         self.userAR = userAR; self.lastTimestamp = timestamp
     }
 
@@ -209,22 +213,34 @@ public struct GeoAlignFilter: Sendable {
         return accepted
     }
 
-    public mutating func updateControlPoint(pointAR: ARPlanar, userAR: ARPlanar, map: EN, sigma: Double) {
-        guard [pointAR.x, pointAR.y, userAR.x, userAR.y, map.e, map.n, sigma].allSatisfy(\.isFinite), sigma > 0,
-              (sigma * sigma).isFinite else { return }
+    /// Fits the alignment to the retained ground samples. A new sample of an already sampled point replaces the
+    /// previous one. Older samples count less the farther the user has walked since capturing them
+    /// (`ControlSampleAging`), so re-sighting nearby points after VIO drift corrects the alignment locally.
+    /// `walkedSinceCapture` is the tracked distance walked since this sample was captured, for rebuilding a filter
+    /// from retained samples; live taps leave it at zero.
+    public mutating func updateControlPoint(pointAR: ARPlanar, userAR: ARPlanar, map: EN, sigma: Double,
+                                            walkedSinceCapture: Double = 0) {
+        guard [pointAR.x, pointAR.y, userAR.x, userAR.y, map.e, map.n, sigma, walkedSinceCapture].allSatisfy(\.isFinite),
+              sigma > 0, (sigma * sigma).isFinite else { return }
+        let walkedAt = walkedDistance - max(0, walkedSinceCapture)
         let existingIndex = controlPairs.firstIndex { hypot($0.map.e - map.e, $0.map.n - map.n) < 1e-6 }
         var candidatePairs = controlPairs
         if let existingIndex {
-            candidatePairs[existingIndex] = (pointAR, map, sigma)
+            candidatePairs[existingIndex] = (pointAR, map, sigma, walkedAt)
         } else {
-            candidatePairs.append((pointAR, map, sigma))
+            candidatePairs.append((pointAR, map, sigma, walkedAt))
         }
-        if let fit = try? RigidFit.solve(pairs: candidatePairs) {
+        let odometer = walkedDistance
+        let agedPairs: [(ar: ARPlanar, map: EN, sigma: Double)] = candidatePairs.map { pair in
+            let aged: Double = ControlSampleAging.sigma(pair.sigma, walkedSinceCapture: odometer - pair.walkedAt)
+            return (ar: pair.ar, map: pair.map, sigma: aged)
+        }
+        if let fit = try? RigidFit.solve(pairs: agedPairs) {
             let position = fit.alignment.toMap(userAR)
             var center = EN(e: 0, n: 0)
-            let weights = candidatePairs.map { 1 / ($0.sigma * $0.sigma) }
+            let weights = agedPairs.map { 1 / ($0.sigma * $0.sigma) }
             let total = weights.reduce(0, +)
-            for (pair, weight) in zip(candidatePairs, weights) {
+            for (pair, weight) in zip(agedPairs, weights) {
                 center.e += pair.ar.x * weight / total; center.n += pair.ar.y * weight / total
             }
             let lever = rotated(EN(e: userAR.x - center.e, n: userAR.y - center.n), fit.alignment.theta)
@@ -261,9 +277,10 @@ public struct GeoAlignFilter: Sendable {
         self.userAR = userAR
         state[1] = oldPosition.e; state[2] = oldPosition.n
         let offset = rotated(EN(e: pointAR.x - userAR.x, n: pointAR.y - userAR.y), state[0])
+        let agedSigma = ControlSampleAging.sigma(sigma, walkedSinceCapture: walkedSinceCapture)
         let accepted = correct(innovation: [map.e - state[1] - offset.e, map.n - state[2] - offset.n],
                                rows: [[-offset.n, 1, 0, 0, 0, 0], [offset.e, 0, 1, 0, 0, 0]],
-                               variance: max(0.000001, sigma * sigma), gate: .infinity)
+                               variance: max(0.000001, agedSigma * agedSigma), gate: .infinity)
         guard accepted else {
             state = previousState
             self.userAR = previousUserAR

@@ -584,12 +584,20 @@ final class FieldModel: ObservableObject {
         let deltaPosition: Double = hypot(newPosition.e - oldPosition.e, newPosition.n - oldPosition.n)
         let deltaTheta: Double = filter.alignment.theta - previous.theta
         let deltaHeadingDeg: Double = atan2(sin(deltaTheta), cos(deltaTheta)) * 180 / Double.pi
-        FieldDiagnostics.log.record("alignment_update", ["trigger": trigger,
+        var fields: [String: String] = ["trigger": trigger,
             "delta_position_at_user_m": String(deltaPosition),
             "delta_heading_deg": String(deltaHeadingDeg),
             "old_residual_rms_m": previousRMS.map { String($0) } ?? "unavailable",
             "new_residual_rms_m": calibrationRMS.map { String($0) } ?? "unavailable",
-            "control_point_locked": String(filter.isControlPointCalibrated)])
+            "control_point_locked": String(filter.isControlPointCalibrated)]
+        // A re-sighted point replaces its earlier sample; older samples count less the farther the user walked.
+        let replacement: ControlPointReplacement? = trigger == "control_point" ? alignmentSession.lastReplacement : nil
+        fields["replaced_sample"] = String(replacement != nil)
+        fields["replaced_point_id"] = replacement?.pointID ?? "none"
+        fields["replaced_shift_m"] = replacement.map { String($0.shiftMetres) } ?? "unavailable"
+        fields["replaced_walked_m"] = replacement.map { String($0.walkedSinceReplacedMetres) } ?? "unavailable"
+        fields["oldest_sample_walked_m"] = alignmentSession.oldestSampleWalkedMetres.map { String($0) } ?? "unavailable"
+        FieldDiagnostics.log.record("alignment_update", fields)
     }
 
     private func updatePointResiduals() {
