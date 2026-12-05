@@ -9,9 +9,13 @@ Repozitář obsahuje:
 * **Stolní 3D prohlížeč** — samostatná webová vizualizace dávkového pole a terénu (DMR5G + ortofoto ČÚZK).
 * **Nativní aplikaci HotspotAR** — rozšířená realita pro iPad Pro Cellular s LiDARem (iPadOS 18+) určená k prostorové vizualizaci hotspotů přímo v terénu.
 
-[![Prezentační video Hotspot AR (34 s)](docs/img/video-poster.jpg)](https://github.com/DavidHovorka/strazci-mesicniho-svitu/releases/download/hotspot-ar-video-pr137/hotspot-ar-presentation-1080p.mp4)
+<p align="center">
+  <a href="https://davidhovorka.github.io/strazci-mesicniho-svitu/video/">
+    <img src="docs/img/video-poster.jpg" width="800" alt="Prezentační video HotspotAR (34 s): spustit v prohlížeči">
+  </a>
+</p>
 
-Kliknutím na náhled otevřete prezentační video (34 s); soubor je také v [GitHub Release](https://github.com/DavidHovorka/strazci-mesicniho-svitu/releases/tag/hotspot-ar-video-pr137).
+<sub><a href="https://davidhovorka.github.io/strazci-mesicniho-svitu/video/">Přehrát video v prohlížeči (34 s)</a> · Záložní odkaz: <a href="https://github.com/DavidHovorka/strazci-mesicniho-svitu/releases/tag/hotspot-ar-video-pr137">GitHub Release</a>.</sub>
 
 ## Co předkládáme porotě
 
