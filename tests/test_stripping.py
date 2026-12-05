@@ -88,6 +88,16 @@ def test_weak_higher_energy_nuclide_is_not_used_and_disabled_stripping_is_identi
     assert "Cs-137" not in result.strong_sources and result.coefficients == {}
     off = strip_rates(grid, _config(enabled=False), rates)
     assert off.rates["Ir-192"] is rates["Ir-192"] and off.coefficients == {}
+    assert off.strong_sources[0] == "Cs-137"  # still known to the unexplained-peak scan
+
+
+def test_single_configured_nuclide_still_reports_its_strong_field():
+    grid = _grid()
+    rates, _ = _rates(grid)
+    config = dataclasses.replace(_config(), nuclides=(HIGH,))
+    result = strip_rates(grid, config, {"Cs-137": rates["Cs-137"]})
+    assert result.strong_sources == ["Cs-137"] and result.coefficients == {}
+    assert result.rates["Cs-137"] is rates["Cs-137"]
 
 
 def test_robust_fit_ignores_outliers_and_refuses_tiny_samples():
