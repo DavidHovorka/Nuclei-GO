@@ -34,3 +34,18 @@ private let emptyCollection = Data("{\"type\":\"FeatureCollection\",\"features\"
     emptyBookmark.resultsFolders = [.init(bookmark: Data(), name: "x")]
     #expect(throws: RecordingError.self) { try FieldSession.decode(emptyBookmark.encoded()) }
 }
+
+@Test func newRunKeepsReferencePointsWithoutPreviousScanImports() throws {
+    let site = SitePackage(origin: UTM33(easting: 500000, northing: 5540000), controlPoints: [
+        ControlPoint(id: "A", utm: UTM33(easting: 500000, northing: 5540000), sigma: 0.2, kind: .ground)
+    ])
+    let previous = FieldSession(site: site, keepSite: true, geoJSON: Data("previous scan".utf8),
+                                resultsFolders: [.init(bookmark: Data([1]), name: "previous")])
+    let clean = try FieldSession.decode(previous.newRun.encoded())
+    #expect(clean.site.controlPoints.map(\.id) == ["A"])
+    #expect(clean.keepSite)
+    #expect(clean.resultsFolders.isEmpty)
+    #expect(try GeoJSONLoader.loadIsolines(clean.geoJSON, frame: SiteFrame(origin: site.origin)).isEmpty)
+    #expect(previous.resultsFolders.count == 1)
+    #expect(previous.geoJSON == Data("previous scan".utf8))
+}

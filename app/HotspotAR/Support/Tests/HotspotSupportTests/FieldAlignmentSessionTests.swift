@@ -170,3 +170,41 @@ private func normalPose(_ time: Double, east: Double = 0) -> FieldRecord {
     #expect(!restarted.filter.isInitialized)
     #expect(restarted.pose == nil)
 }
+
+@Test func newRunDropsCalibrationAndRejectsOldWorldCaptures() {
+    var session = FieldAlignmentSession(site: testSite)
+    session.apply(normalPose(1))
+    session.apply(.sensor(.gps(t: 1, lat: 49, lon: 15, hAcc: 4)))
+    session.apply(.sensor(.heading(t: 1, trueDeg: 0, accDeg: 5)))
+    session.apply(.sensor(.controlTap(t: 1, pointId: "ground", x: 0, y: 0, z: 0)))
+    #expect(session.filter.isInitialized)
+    #expect(session.sampledPointCount == 1)
+    let previousWorld = session.worldID
+    session.startNewRun(at: 10)
+    #expect(session.worldID != previousWorld)
+    #expect(session.pose == nil)
+    #expect(!session.filter.isInitialized)
+    #expect(session.sampledPointCount == 0)
+    #expect(session.controlPointResiduals.isEmpty)
+    #expect(session.excludedPointIDs.isEmpty)
+    #expect(session.compassAccuracyDegrees == nil)
+    #expect(session.apply(normalPose(9.9)) == .ignored)
+    session.apply(normalPose(10.1))
+    let delayedTap = FieldRecord.sensor(.controlTap(t: 10.1, pointId: "ground", x: 90, y: 0, z: 0))
+    #expect(session.apply(delayedTap, worldID: previousWorld) == .ignored)
+    #expect(session.controlPointResiduals.isEmpty)
+    #expect(session.apply(delayedTap, worldID: session.worldID) != .ignored)
+    #expect(session.sampledPointCount == 1)
+}
+
+@Test func arWorldResetInvalidatesPendingCaptureEvenWithCurrentTimestamp() {
+    var session = FieldAlignmentSession(site: testSite)
+    session.apply(normalPose(1))
+    session.apply(.sensor(.controlTap(t: 1, pointId: "ground", x: 0, y: 0, z: 0)))
+    let previousWorld = session.worldID
+    session.apply(.reset(t: 2))
+    session.apply(normalPose(2.1))
+    #expect(session.apply(.sensor(.controlTap(t: 2.1, pointId: "ground", x: 99, y: 0, z: 0)),
+                          worldID: previousWorld) == .ignored)
+    #expect(session.sampledPointCount == 0)
+}

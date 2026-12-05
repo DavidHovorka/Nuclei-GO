@@ -130,7 +130,7 @@ public enum SensorEvent: Codable, Sendable {
     case arPose(t: Double, x: Double, y: Double, z: Double, yaw: Double?, tracking: String)
     case gps(t: Double, lat: Double, lon: Double, hAcc: Double)
     case heading(t: Double, trueDeg: Double, accDeg: Double)
-    case controlTap(t: Double, pointId: String, x: Double, y: Double, z: Double)
+    case controlTap(t: Double, pointId: String, x: Double, y: Double, z: Double, range: Double? = nil)
 }
 public struct SensorLog {
     public static func encodeLine(_ e: SensorEvent) throws -> Data
