@@ -102,3 +102,10 @@ def test_cli_rejects_invalid_arguments_without_echoing_values(arguments, tmp_pat
     assert result.returncode == 2
     assert result.stderr == "Invalid simulation arguments. See --help.\n"
     assert list(tmp_path.iterdir()) == []
+
+
+def test_trailing_median_keeps_unavailable_samples_as_gaps(model):
+    values = np.array([1.0, 2.0, 3.0, np.nan, np.nan, 10.0, 11.0])
+    smoothed = model.trailing_median(values, 2)
+    np.testing.assert_array_equal(np.isnan(smoothed), np.isnan(values))
+    np.testing.assert_allclose(smoothed[[0, 1, 2, 5, 6]], [1.0, 1.5, 2.0, 10.0, 10.5])
