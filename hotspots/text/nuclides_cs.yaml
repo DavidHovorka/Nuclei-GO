@@ -29,9 +29,12 @@ method: |-
   1. **Sumární spektrum.** Sečetli jsme spektra všech bodů. Píky jsme identifikovali fitem gaussovských
      píků s rozlišením detektoru (FWHM {fwhm_pct} % při 662 keV, roste s √E) na polynomiálním kontinuu.
      Kromě kandidátů jsou v něm linie přírodního pozadí (K-40, řady U-238 a Th-232), které nevyhodnocujeme.
-  2. **Energetická okna.** Každý kandidát má v konfiguraci okna píku a postranní pásma (výběr oken je zdůvodněný
-     v `docs/windows.md`). Čistá četnost v okně je počet impulzů v píku minus kontinuum interpolované lineárně
-     mezi postranními pásmy, přepočtený na impulzy za sekundu.
+  2. **Energetická okna a stripping.** Každý kandidát má v konfiguraci okna píku a postranní pásma (výběr oken je
+     zdůvodněný v `docs/windows.md`). Čistá četnost v okně je počet impulzů v píku minus kontinuum interpolované
+     lineárně mezi postranními pásmy, přepočtený na impulzy za sekundu. Zbytek zakřiveného Comptonova kontinua
+     silných zdrojů s vyšší energií (stripping) odečítáme podle koeficientů nafitovaných na celé ploše
+     (lineární a kvadratický člen v četnosti zdroje, robustní fit, který ignoruje místní zdroje); koeficienty
+     jsou v `nuclides.json` u každého nuklidu (`details.stripping`).
   3. **Mapa.** Mapu čisté četnosti v každém bodě jsme vyhladili gaussovským jádrem σ = {sigma} m a porovnali
      s jejím mediánem (okna mají na čistém pozadí stálý posun, např. Ir-192 asi −1 cps). Významnost je
      přebytek dělený nejistotou vyhlazené hodnoty, která vychází z počtů impulzů. K nejistotě přičítáme
@@ -45,18 +48,18 @@ method: |-
      podle kvality fitu). Polynom pohltí zakřivené Comptonovo kontinuum ostatních zdrojů, které v oknech
      vytváří falešné kroužky a přeslechy. Poloha píku smí být posunutá nejvýš o 1 % energie (kalibrace).
      Když fit nesedí na statistiku (χ²/stupeň volnosti > 1), nejistotu plochy píku zvětšíme √(χ²/dof).
+     K nejistotě přičítáme {systematic} % kontinua pod píkem: u velmi silného zdroje polynom vystihne tvar jeho
+     Comptonova kontinua jen s touto přesností a zbytek by se jinak tvářil jako slabý pík.
      Nuklid s více skupinami linií (Co-60 1173 a 1332 keV) musí mít významné všechny.
   5. **Verdikt.** Skóre je menší z obou významností (mapa, spektrum) v nejlepším kandidátním místě.
      Nuklid je přítomen, když skóre dosáhne {threshold} σ (`spectra.detection_z`). Nastavení `present: true`
      nebo `false` v konfiguraci verdikt přepíše; automatický výsledek se i tak spočítá a uvede.
 
 validation: >-
-  Prahy jsme ověřili na syntetických datech z generátoru `synthgen` (scénáře s Cs-137 a Co-60 i bez nich,
-  velmi silné zdroje Cs-137) a na uměle vložených zdrojích Co-57 a Ir-192. Šum samotný dává
-  skóre nejvýš kolem 4. Bodový zdroj ve volném terénu je spolehlivě nalezen od asi 5 cps (Ir-192, skupina
-  296–316 keV) a 10 cps (Co-57) čisté četnosti v nejbližším bodě. Přímo u silného hotspotu Cs-137 nebo Co-60
-  je detekční mez mnohem vyšší, protože tam převládá jejich rozptýlené záření. Podrobnosti jsou
-  v `docs/nuclides.md`.
+  Prahy jsme ověřili na syntetických datech z generátoru `synthgen` se všemi čtyřmi kandidáty (skript
+  `scripts/validate_detection.py`, 119 scénářů včetně 100 náhodných mřížek, žádný chybný verdikt). Šum
+  samotný dává skóre nejvýš kolem 4. Detekční meze a další podrobnosti jsou v `docs/nuclides.md`; přímo
+  u silného hotspotu Cs-137 je detekční mez vyšší, protože tam převládá jeho rozptýlené záření.
 
 per_nuclide_heading: "## Verdikty"
 nuclide_heading: "### {name}"
@@ -113,3 +116,22 @@ anomaly_signal_none: >-
 no_anomaly: >-
   Maximum příkonu dávky {dose_max} µSv/h (E = {easting}, N = {northing}) odpovídá nárůstu celkové četnosti
   impulzů; neobvyklé bodové maximum příkonu bez spektrálního signálu jsme nenašli.
+
+features_heading: "## Pozorování: nevysvětlené místní píky ve spektrech"
+features_intro: >-
+  Kromě kandidátů prohledáváme každé energetické pásmo (šířka 2 FWHM, {low} až {high} keV) a hledáme místní
+  přebytek, který nevysvětlí silné zdroje ani pozadí (práh {map_z} σ). Každý takový přebytek musí potvrdit fit
+  fotopíku v rozdílovém spektru proti okolí (práh {peak_z} σ). Okolí silných zdrojů vynecháváme, protože se tam
+  tvar spektra mění s geometrií. Nejde o verdikt: tyto píky neodpovídají žádnému kandidátovi z konfigurace,
+  ale v datech jsou. Postup popisuje `docs/nuclides.md`, strojově čitelná podoba je v `nuclides.json`
+  (`unexplained_features`).
+feature: >-
+  - **{energy} keV** v bodě E = {easting}, N = {northing} ({crs}): fotopík {peak_z} σ, místní přebytek
+  {excess} cps v pásmu ({map_z} σ); {shape}. {known}
+feature_linear: "lineární útvar dlouhý aspoň {length} m a široký asi {width} m"
+feature_compact: "kompaktní útvar o ploše asi {area} m²"
+feature_known: "Energií odpovídá linii {line}."
+feature_unknown: "Neodpovídá žádné linii kandidátů ani přírodního pozadí."
+features_advice: >-
+  Tato místa doporučujeme před zahájením prací ověřit ručním spektrometrem (identifikace v InterSpecu).
+no_features: "Žádný nevysvětlený místní pík jsme nenašli."
