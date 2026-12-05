@@ -20,7 +20,7 @@ Nativní aplikace pro iPad (minimálně iPadOS 18.0, Swift 6.0) v projektu Xcode
 
 ## Import dat bez nového sestavení
 
-Při spuštění aplikace nejprve zkusí dvojici `site.json` a `isolines.geojson` v jejím `Documents`. Oba soubory musejí existovat, každý se vejít do 32 MiB a projít validací; jinak použije vestavěné syntetické demo a zobrazí chybu. Volitelné `synthetic: true` v `site.json` se zachovává i v senzorových záznamech a označuje syntetický původ také u prázdné mapy pozadí. Stejné upozornění vyvolá vlastnost `synthetic` v GeoJSON vrstvách.
+Při spuštění aplikace nejprve obnoví naposledy importovaná data (viz [Zapamatování dat mezi spuštěními](#zapamatování-dat-mezi-spuštěními)). Pokud žádná nejsou, zkusí dvojici `site.json` a `isolines.geojson` v jejím `Documents`. Oba soubory musejí existovat, každý se vejít do 32 MiB a projít validací; jinak použije vestavěné syntetické demo a zobrazí chybu. Volitelné `synthetic: true` v `site.json` se zachovává i v senzorových záznamech a označuje syntetický původ také u prázdné mapy pozadí. Stejné upozornění vyvolá vlastnost `synthetic` v GeoJSON vrstvách.
 
 Aplikace umí načítat nová data přímo za běhu přes **Import** (výběr souborů přes Apple Files, bez úpravy kódu a bez překompilování):
 
@@ -31,7 +31,19 @@ Alternativně použijte **Clear all layers → Import → Analysis results folde
 
 Manifest při prvním importu po vymazání odvodí lokalitu ze středu mřížky a převede svůj `relocation` do jediné konfigurace `SitePackage.Relocation`. Při přidávání do neprázdné kolekce nebo po výslovném importu lokality zůstává dosavadní lokalita i přesun pro všechny vrstvy společný. Kladné stupně manifestu jsou po směru hodinových ručiček vůči skutečnému severu; kladné `rotationDeg` v `site.json` jsou proti směru hodinových ručiček v projektované rovině. Převod zahrnuje změnu znaménka a rozdíl konvergence poledníků. `SitePackage.placed` přesouvá obrysy i rastry stejným postupem. Pro jiný dataset použijte **Clear all layers**, vyberte druhou složku a znovu kalibrujte; aplikaci není nutné sestavovat znovu. Pro vlastní kontrolní body vložte `site.json` přímo do složky výsledků, nebo načtěte lokalitu samostatně a pak manifest.
 
-Limity importu jsou 32 MiB pro jeden manifest se soubory a pro uložené PNG, 64 vrstev manifestu, 256 vykreslovaných položek, souhrnně 4000 vrcholů a 4096 × 4096 pixelů na PNG. Dosavadní viditelnost vrstev se při přidání zachová. Celý manifest je atomický; více vybraných GeoJSON se zpracovává jednotlivě. **Clear all layers** vymaže kolekci, nikoli původní soubory. Záznam senzorů je s analytickými vrstvami zablokovaný: formát JSONL neobsahuje jejich PNG a metadata. Pro záznam použijte pouze GeoJSON.
+Limity importu jsou 32 MiB pro jeden manifest se soubory a pro uložené PNG, 64 vrstev manifestu, 256 vykreslovaných položek, souhrnně 4000 vrcholů a 4096 × 4096 pixelů na PNG. Dosavadní viditelnost vrstev se při přidání zachová. Celý manifest je atomický; více vybraných GeoJSON se zpracovává jednotlivě. **Clear all layers** vymaže kolekci, nikoli původní soubory. Záznam senzorů analytické vrstvy zahrnuje, viz [Záznam senzorů a offline přehrávání](#záznam-senzorů-a-offline-přehrávání).
+
+### Zapamatování dat mezi spuštěními
+
+Po každém importu lokality, GeoJSON vrstvy nebo složky výsledků, po **Place site here** a po **Clear all layers** aplikace uloží aktuální stav do `Application Support/field-session.json` (mimo složku `Documents`, takže se v aplikaci Soubory nezobrazuje):
+
+- lokalitu včetně kontrolních bodů a případného přesunu z **Place site here**,
+- ručně importované GeoJSON vrstvy,
+- složky výsledků (nebo vybraný `manifest.json`) jako security-scoped bookmark v pořadí importu, nejvýše 64.
+
+Při spuštění se stav načte jako první: lokalita, GeoJSON a pak znovu všechny složky výsledků ze zapamatovaných bookmarků (manifest se čte znovu, takže se projeví i jeho aktualizace ve stejné složce). Složku, kterou už nelze otevřít (smazaná, přesunutá, odebraný poskytovatel Souborů), aplikace z paměti vyřadí a nahlásí; stačí ji importovat znovu. Bez uloženého stavu platí původní pořadí: dvojice `site.json` + `isolines.geojson` z `Documents`, jinak syntetické demo. Kalibrace se neukládá, po spuštění je vždy nutné zaměřit body znovu. **Live / restart** po přehrání záznamu vrátí zapamatovaná data místo vrstev ze záznamu.
+
+Logika (formát, validace, limity) je v `app/HotspotAR/Support/Sources/HotspotSupport/FieldSession.swift`, napojení a bookmarky v `FieldModel.swift` a `LayerImport.swift`.
 
 Implementace je oddělená v `LayerImport.swift`, `LayerListView.swift` a `GroundTexture.swift`; `FieldModel`, `FieldView` a `OverlayRenderer` obsahují napojení do existujícího toku. Výpočetní parser, společné umístění a limit kolekce jsou v `HotspotCore/AnalysisManifest.swift` a `LayerCollection.swift`.
 
@@ -55,7 +67,7 @@ Cesty jsou relativní vůči zvolené složce. Stejné kontroly proti průchodu 
 
 V sekci **Calibration** má každý zemní bod kartu s výřezem (pokud je dostupný), poznámkou, σ, zdrojem, odkazem **Point description** a přibližnou vzdáleností podle GPS ne starší než 15 s. **Sample** používá stejných sedm raycast vzorků jako dosavadní kalibrace. Po každém zaměření se přepočítají rezidua všech zaměřených bodů; po alespoň třech zahrnutých bodech se reziduum větší než 3σ označí **Suspicious**. Jde o reziduum vůči fitu, nikoli nezávislé měření přesnosti.
 
-**Exclude and refit** vyřadí bod a znovu vypočte zarovnání pouze ze zbývajících vzorků. Musí zbýt alespoň dva prostorově odlišné body a sledování musí být `normal`; při neúspěchu se původní fit zachová. Vyřazený bod zůstává v kartě označený **Excluded** s odchylkou vůči novému fitu. **Sample again** jej novým zaměřením vrátí do výpočtu. Reset AR nebo **Live / restart** vymaže vzorky i vyřazení. Vyřazování je během záznamu a offline přehrávání zablokované, protože dosavadní formát JSONL tuto akci neukládá. Obrázky a metadata se mezi spuštěními neukládají.
+**Exclude and refit** vyřadí bod a znovu vypočte zarovnání pouze ze zbývajících vzorků. Musí zbýt alespoň dva prostorově odlišné body a sledování musí být `normal`; při neúspěchu se původní fit zachová. Vyřazený bod zůstává v kartě označený **Excluded** s odchylkou vůči novému fitu. **Sample again** jej novým zaměřením vrátí do výpočtu. Reset AR nebo **Live / restart** vymaže vzorky i vyřazení. Vyřazování je během záznamu a offline přehrávání zablokované, protože dosavadní formát JSONL tuto akci neukládá. Obrázky a metadata se samostatně neukládají; po spuštění se znovu načtou ze zapamatované složky výsledků.
 
 ### Ověření druhého datasetu
 
@@ -138,6 +150,8 @@ Kde nejsou katastrální ani geodetické body, lze bod vybrat přímo na ortofot
 - **Upozornění na soukromí:** záznam neobsahuje kamerové snímky, ale **obsahuje přesné souřadnice polohy (GPS)**. Sdílejte ho pouze vědomě.
 - Maximální velikost záznamu je **32 MiB** (`32 * 1024 * 1024` bajtů). Opožděné dodání GPS/kompasu se ukládá s tolerancí zpoždění do **3,0 s** za posledním časovým razítkem bez přeuspořádávání a s volitelným `arPose.yaw` (`null` při velkém náklonu).
 - **Import → Sensor recording JSONL** přehraje záznam **offline** (zastaví živou kameru i polohu); návrat do živého režimu je tlačítkem **Live / restart**.
+- **Vrstvy z manifestu:** nahrávat lze i s načtenými analytickými vrstvami. První řádek (`context`) má navíc volitelný klíč `layers`: polygony (dávkové izolinie i nuklidové obrysy) včetně metadat jsou uložené přímo, v rovině lokality před přesunem. PNG rastry se do záznamu nevkládají, uloží se jejich rohy, cesta v rámci složky výsledků, velikost a SHA-256 (`RecordedLayers.swift`, `ContentHash.swift`). Při přehrání aplikace hledá rastr v zapamatovaných složkách výsledků a použije ho jen při shodě otisku. Chybějící nebo změněný rastr vynechá a vypíše varování; polygony se přehrají vždy. Rastr bez známé cesty se při startu záznamu vynechá s upozorněním ve stavovém řádku.
+- **Zpětná kompatibilita:** verze kontextu zůstává 1. Záznam bez analytických vrstev je stejný jako dříve (klíč `layers` chybí) a starší čtečky klíč `layers` ignorují. Staré záznamy se přehrají beze změny; pokrývají to testy `oldFormatRecordingStillDecodes` a `olderReadersIgnoreRecordedManifestLayers` v `app/HotspotAR/Support`.
 
 ### Přesnost kalibrace ze záznamu: `hotspot-replay`
 
@@ -177,11 +191,11 @@ xcodebuild -project app/HotspotAR/HotspotAR.xcodeproj -scheme HotspotAR -configu
 xcodebuild -project app/HotspotAR/HotspotAR.xcodeproj -scheme HotspotAR -configuration Debug -destination 'generic/platform=iOS' -derivedDataPath .cache/HotspotAR-ios CODE_SIGNING_ALLOWED=NO build
 ```
 
-Workflow `.github/workflows/ipad-checks.yml` spouští oba Swift balíčky a nepodepsaná sestavení pro iOS Simulator i zařízení na macOS. Kontroluje také shodu verze sestavené aplikace s `MARKETING_VERSION`. Aktuální verze je 0.1.4 (2); podepisovací tým si každý vývojář nastavuje lokálně v Xcode. CI neověřuje vzhled ani přesnost na fyzickém zařízení.
+Workflow `.github/workflows/ipad-checks.yml` spouští oba Swift balíčky a nepodepsaná sestavení pro iOS Simulator i zařízení na macOS. Kontroluje také shodu verze sestavené aplikace s `MARKETING_VERSION`. Aktuální verze je 0.1.5 (2); podepisovací tým si každý vývojář nastavuje lokálně v Xcode. CI neověřuje vzhled ani přesnost na fyzickém zařízení.
 
 **Omezení aktuální verze:**
 - Aplikace používá lokální aproximaci roviny země z ARKit raycastu; **neobsahuje** 3D model terénu (DMR) ani stolní (tabletop) náhled; ortofoto je jen v 2D mapě (**Map**), ne v AR. Dávkový a nuklidový rastr už načítá jako PNG, ne jako výškový terén. Volitelné výřezy ortofota jsou součástí karet kontrolních bodů.
-- Analytický import podporuje jen schéma manifestu 1 a okolí UTM 33N (6–24° východně, 0–84° severně); rozsah vrstvy musí zůstat do 10 km od počátku. Nuklidové polygony mají fialovou barvu a textové úrovně; úplná RGBA legenda zatím není implementovaná. Nové vrstvy se automaticky neukládají mezi spuštěními aplikace.
+- Analytický import podporuje jen schéma manifestu 1 a okolí UTM 33N (6–24° východně, 0–84° severně); rozsah vrstvy musí zůstat do 10 km od počátku. Nuklidové polygony mají fialovou barvu a textové úrovně; úplná RGBA legenda zatím není implementovaná. Importovaná data se mezi spuštěními obnovují ze zapamatovaných bookmarků (včetně karet kontrolních bodů ze složek výsledků); kalibrace ne.
 - Kód `HotspotCore` a `HotspotAR` nevychází z odstraněného `prototype/`.
 - Dne 5. 12. kolem 00:14 Europe/Prague bylo ověřeno podepsané sestavení, instalace aktualizace bez odinstalování a úspěšné spuštění na fyzickém iPadu Pro 11″ (3. generace). Po instalaci zůstaly všechny tři senzorové záznamy zachovány. Kontrola vzhledu AR člověkem na zařízení, chůze s touto verzí a absolutní přesnost proti nezávislým bodům zatím ověřeny nejsou.
 - Nový záznam z 00:03 obsahuje kompas s nahlášenou nejistotou přibližně 36°. Filtr podle stávajícího limitu 25° správně odmítne azimut a bez kontrolních bodů se neinicializuje; aplikace nyní tento důvod zobrazuje. Limit nebyl uvolněn kvůli demonstraci.
