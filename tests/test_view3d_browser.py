@@ -61,7 +61,7 @@ def snapshot(page):
 def test_radiation_height_is_disabled_by_default(viewer):
     page, _, _ = viewer
     toggle = page.locator('#toggles [data-k="glass"]')
-    assert toggle.text_content() == "Radiation height"
+    assert toggle.text_content() == "3D plocha"
     assert toggle.get_attribute("aria-pressed") == "false"
 
 
@@ -95,15 +95,15 @@ def test_terrain_changes_geometry_without_changing_radiation_values(viewer):
         ]
         assert current["surface"][1::3] == pytest.approx(expected, abs=1e-4)
     assert current["isolines"] == original["isolines"]
-    assert page.locator("#terrain-controls button").all_text_contents() == ["Flat", "Terrain"]
+    assert page.locator("#terrain-controls button").all_text_contents() == ["Rovina", "Reliéf"]
     assert page.locator('#terrain-controls [aria-pressed="true"]').count() == 1
     assert page.locator("#notes").count() == 0
     assert page.locator("#right").count() == 0
     assert page.locator("#hint").count() == 0
     assert page.locator("#terrain-note").text_content() == ""
     assert page.locator("#legend .enc").count() == 0
-    assert page.locator("#quantities .layer.open .pk-note").text_content() == "Click a hotspot to focus"
-    assert "1 mSv" in page.locator("#ctx").text_content()
+    assert page.locator("#quantities .layer.open .pk-note").text_content() == "Kliknutím hotspot přiblížíte"
+    assert "1\u00a0mSv" in page.locator("#ctx").text_content()
     attribution = page.evaluate("JSON.parse(document.getElementById('scene-data').textContent).attribution")
     assert page.locator("#credit").text_content() == (attribution or "")
     assert page.locator("#terrain-controls .seg button.on").count() == 1
@@ -157,7 +157,7 @@ def test_terrain_changes_keep_disabled_peak_labels_hidden(viewer):
 
 def test_explore_layers_and_story_restore_terrain(viewer):
     page, _, _ = viewer
-    assert page.locator("#modes button").all_text_contents() == ["Explore", "Guided tour"]
+    assert page.locator("#modes button").all_text_contents() == ["Volné prohlížení", "Komentovaná prohlídka"]
     camera = snapshot(page)["camera"]
     page.locator('#quantities [data-id="nuclide-0"]').click()
     assert page.locator('#quantities [data-id="nuclide-0"]').get_attribute("aria-pressed") == "true"
@@ -195,5 +195,5 @@ def test_missing_dem_disables_relief(config, browser):
     page.wait_for_function("window.__viewerReady === true")
     assert page.locator("#terrain-controls button:disabled").count() == 1
     assert snapshot(page)["scale"] == 0
-    assert "No elevation model" in page.locator("#terrain-note").text_content()
+    assert "Chybí výškový model" in page.locator("#terrain-note").text_content()
     page.close()
