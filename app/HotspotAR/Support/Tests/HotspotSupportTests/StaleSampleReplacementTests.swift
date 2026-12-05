@@ -163,3 +163,15 @@ private func errorAtUser(_ alignment: Alignment) -> Double {
     session.apply(driftTap(1, "B", ARPlanar(x: 8, y: 0)))
     #expect(session.oldestSampleWalkedMetres == 0)
 }
+
+@Test func walkedDistanceIgnoresGapsAndJumps() {
+    var session = FieldAlignmentSession(site: driftSite())
+    session.apply(walkPose(1, east: 0))
+    session.apply(walkPose(2, east: 1))
+    // A pause in pose callbacks followed by a relocalized position adds nothing.
+    session.apply(walkPose(10, east: 40))
+    // A jump faster than walking speed within one interval adds nothing either.
+    session.apply(walkPose(10.5, east: 80))
+    session.apply(walkPose(11.5, east: 81))
+    #expect(abs(session.walkedDistance - 2) < 1e-9)
+}
