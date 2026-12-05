@@ -440,7 +440,7 @@ final class FieldModel: ObservableObject {
         resetWallWarning()
         if append, let renderer {
             // Earlier layers keep their visibility; added layers start in the default state (nuclides off).
-            let added = Set(NuclideLayers.defaultVisible(transformed).filter { $0 >= previousCount })
+            let added = Set(ARLayerVisibility.defaultVisible(transformed).filter { $0 >= previousCount })
             renderer.visibleLayers = previousVisible.union(added)
         }
         logNuclideLayers(transformed)
@@ -756,6 +756,7 @@ final class FieldModel: ObservableObject {
             FieldDiagnostics.log.record("point_selection", ["gps_quality": String(describing: selection.quality),
                 "accuracy_m": selection.accuracy.map { String($0) } ?? "unknown",
                 "visibility": "all_ground_points", "visible_count": String(selection.visible.count),
+                "ordering": "cuzk_then_other_then_osm", "has_registry_points": String(selection.hasRegistryPoints),
                 "nearby_count": String(selection.nearby.count), "far_or_uncertain_count": String(selection.other.count),
                 "retained_count": String(selection.retained.count),
                 "recommended_index": site.controlPoints.firstIndex(where: { $0.id == selection.recommendedID }).map { String($0) } ?? "none"])
@@ -1444,10 +1445,11 @@ final class FieldModel: ObservableObject {
         lastWallCheckTime = -Double.infinity
     }
 
-    /// Switches all layers of one nuclide (raster and contours) together and logs it.
+    /// Switches the contours of one nuclide. Rasters have their own optional toggles.
     func setNuclideVisible(_ entry: NuclideLayers.LegendEntry, _ visible: Bool) {
         guard let renderer else { return }
-        for index in entry.layerIndices where renderer.visibleLayers.contains(index) != visible { renderer.toggle(index) }
+        let contours: [Int] = entry.layerIndices.filter { layers[$0].raster == nil }
+        for index in contours where renderer.visibleLayers.contains(index) != visible { renderer.toggle(index) }
         objectWillChange.send()
         FieldDiagnostics.log.record("nuclide_layer_visibility", ["nuclide": entry.nuclide, "visible": String(visible)])
     }

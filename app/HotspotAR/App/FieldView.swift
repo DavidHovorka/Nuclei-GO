@@ -161,6 +161,10 @@ struct FieldView: View {
                 } else {
                     Text("Zaměřit: poloha bodu na zemi, přesné. Zamiř směr: jen směr k bodu. Obojí jde vrátit.").font(.caption)
                 }
+                if selection.hasRegistryPoints {
+                    Text("Pro kalibraci použij body ČÚZK a najdi jejich skutečnou značku. Body OSM jsou hrubé.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
                 if let geometry = model.calibrationGeometryQuality {
                     geometryStatus(geometry)
                 }
