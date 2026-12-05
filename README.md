@@ -1,4 +1,4 @@
-# HotspotAR
+# Nuclei GO
 
 **Od gama spekter k mapě hotspotů a jejich zobrazení v terénu na iPadu — pro přehlednou a bezpečnější orientaci v radiačně zatíženém prostředí.**
 
