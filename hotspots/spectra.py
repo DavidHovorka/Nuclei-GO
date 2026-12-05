@@ -74,6 +74,8 @@ def window_weights(edges_kev: np.ndarray, windows: Sequence[EnergyWindow], label
         peak, left, right = masks
         n_peak, n_left, n_right = (int(m.sum()) for m in masks)
         centre_peak, centre_left, centre_right = (float(centres[m].mean()) for m in masks)
+        if abs(centre_right - centre_left) <= EDGE_TOLERANCE_KEV:
+            raise ConfigError(f"'{label}[{i}]' left and right side bands have the same centre")
         # Linear interpolation of the per-channel continuum level to the peak centre.
         w_left = (centre_right - centre_peak) / (centre_right - centre_left)
         w_right = 1.0 - w_left

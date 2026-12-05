@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import math
 from pathlib import Path
 
 import numpy as np
@@ -12,8 +13,16 @@ import pytest
 from hotspots.config import EnergyWindow, NuclideConfig, parse_config
 from hotspots.dataset import SurveyGrid
 from hotspots.peakfit import gaussian_counts
-from hotspots.spectra import channel_edges_kev, fwhm_kev
-from hotspots.verdicts import NuclideVerdict, compute_verdicts
+from hotspots.spectra import channel_edges_kev, fwhm_kev, nuclide_net_rate
+from hotspots.verdicts import (
+    NuclideVerdict,
+    _candidates,
+    compute_verdicts,
+    detect,
+    difference_spectrum,
+    spectral_reference,
+    spectral_test,
+)
 
 BASE_CFG = parse_config({"input": {"csv": "a.csv"}}, Path("."))
 SPECTRUM = BASE_CFG.spectrum
@@ -151,3 +160,54 @@ def test_missing_nodes_and_all_missing_grid_are_handled():
     (none_v,) = compute_verdicts(empty, _cfg(CS)).values()
     assert not none_v.present and none_v.score is None
     json.dumps(none_v.details, allow_nan=False)
+
+
+def test_all_nan_dose_has_zero_cold_nodes_and_returns_no_score():
+    cs_spec = _line_template((661.7,))
+    base = _make_grid([((12, 10), 30.0, cs_spec)], seed=2)
+    grid = dataclasses.replace(base, dose_usv_h=np.full(base.shape, np.nan))
+    ref = spectral_reference(grid, BASE_CFG.spectra, SPECTRUM, (CS,))
+    assert not ref.cold.any()
+
+    diff, var, weight_sum = difference_spectrum(grid, ref, (12, 10), BASE_CFG.spectra.detection_smoothing_sigma_m)
+    assert weight_sum == 0.0
+    assert np.array_equal(diff, np.zeros(grid.n_channels))
+    assert np.array_equal(var, np.zeros(grid.n_channels))
+
+    (verdict,) = compute_verdicts(grid, _cfg(CS)).values()
+    assert not verdict.present and verdict.score is None
+    assert all(line["net_cps"] is None and line["fitted_keV"] is None for line in verdict.details["lines"])
+    json.dumps(verdict.details, allow_nan=False)
+
+
+def test_zero_weight_sum_and_zero_per_point_are_guarded():
+    # Node (0, 0) has no valid neighbours within WEIGHT_TRUNCATE * sigma, so weight_sum == 0.
+    valid = np.zeros((24, 24), dtype=bool)
+    valid[18:, 18:] = True
+    grid = _make_grid([], valid=valid, seed=4)
+    ref = spectral_reference(grid, BASE_CFG.spectra, SPECTRUM, (CO60,))
+
+    z_spec, fits, weight_sum = spectral_test(grid, CO60, ref, (0, 0), sigma_m=0.5)
+    assert math.isnan(z_spec)
+    assert fits == [None, None]
+    assert weight_sum == 0.0
+
+    # When live_time_s == 0 (per_point == 0) despite a valid fit, detect must not divide by zero.
+    cs_spec = _line_template((661.7,))
+    full_grid = _make_grid([((12, 10), 30.0, cs_spec)], seed=5)
+    rate = nuclide_net_rate(full_grid, CS, SPECTRUM)
+    zero_lt_ref = dataclasses.replace(spectral_reference(full_grid, BASE_CFG.spectra, SPECTRUM, (CS,)), live_time_s=0.0)
+    score, details = detect(full_grid, CS, rate, BASE_CFG.spectra, reference=zero_lt_ref)
+    assert score is not None
+    assert all(line["net_cps"] is None for line in details["lines"])
+    json.dumps(details, allow_nan=False)
+
+
+def test_tied_plateau_does_not_starve_distinct_secondary_hotspot():
+    z = np.zeros((20, 20), dtype=float)
+    z[2:5, 2:5] = 10.0  # 9 tied pixels within radius_px=(2, 2), exceeding MAX_CANDIDATES
+    z[15, 15] = 6.0  # distinct secondary hotspot well outside the plateau
+    z[15, 3] = 1.0  # below CANDIDATE_MIN_Z, must not be selected
+
+    selected = _candidates(z, (2, 2))
+    assert selected == [(2, 2), (15, 15)]

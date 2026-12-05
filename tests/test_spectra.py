@@ -109,6 +109,17 @@ def test_empty_band_names_the_key():
         window_weights(EDGES, [window], label="nuclides.Cs-137.windows")
 
 
+def test_coincident_side_band_centres_raise_config_error():
+    identical = EnergyWindow(peak=(615, 711), left=(510, 546), right=(510, 546))
+    with pytest.raises(
+        ConfigError, match=r"'nuclides\.Cs-137\.windows\[0\]' left and right side bands have the same centre"
+    ):
+        window_weights(EDGES, [identical], label="nuclides.Cs-137.windows")
+    concentric = EnergyWindow(peak=(615, 711), left=(510, 546), right=(516, 540))
+    with pytest.raises(ConfigError, match=r"'windows\[0\]' left and right side bands have the same centre"):
+        window_weights(EDGES, [concentric])
+
+
 def _grid(counts, valid=None):
     nrows, ncols, _ = counts.shape
     return SurveyGrid(
