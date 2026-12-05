@@ -18,6 +18,8 @@ public struct MapPoint: Equatable, Identifiable, Sendable {
     public let note: String?
     /// Added in this app (picked on the orthophoto or taken from a nearby registry), so it may be deleted again.
     public let picked: Bool
+    /// Human label from `ControlPointNames`; `id` stays the stable key.
+    public let name: String
 }
 
 public struct MapIsoline: Equatable, Sendable {
@@ -40,11 +42,13 @@ public struct SurveyMapContent: Equatable, Sendable {
             guard value.lat.isFinite, value.lon.isFinite else { return nil }
             return GeoPoint(latitude: value.lat, longitude: value.lon)
         }
+        let names = ControlPointNames(points: site.controlPoints)
         points = site.controlPoints.compactMap { point in
             guard let position = geographic(site.shownPosition(of: point)) else { return nil }
             return MapPoint(id: point.id, position: position, sigma: point.sigma, isTarget: point.kind == .distantTarget,
                             note: point.note, picked: point.note == SitePackage.pickedPointNote
-                                || point.note?.hasPrefix(SitePackage.registryNotePrefix) == true)
+                                || point.note?.hasPrefix(SitePackage.registryNotePrefix) == true,
+                            name: names.name(point.id))
         }
         // Layers in FieldModel are already placed in the frame of the relocated origin.
         let frame = SiteFrame(origin: site.relocation?.apply(site.origin) ?? site.origin)
