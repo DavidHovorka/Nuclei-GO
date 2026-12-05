@@ -8,6 +8,9 @@ let package = Package(
     dependencies: [.package(path: "../../HotspotCore")],
     targets: [
         .target(name: "HotspotSupport", dependencies: ["HotspotCore"]),
-        .testTarget(name: "HotspotSupportTests", dependencies: ["HotspotSupport"])
+        .testTarget(name: "HotspotSupportTests", dependencies: ["HotspotSupport"]),
+        .target(name: "HotspotReplay", dependencies: ["HotspotSupport", "HotspotCore"]),
+        .executableTarget(name: "hotspot-replay", dependencies: ["HotspotReplay"]),
+        .testTarget(name: "HotspotReplayTests", dependencies: ["HotspotReplay", "HotspotSupport", "HotspotCore"])
     ]
 )
