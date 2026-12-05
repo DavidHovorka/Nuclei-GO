@@ -32,6 +32,11 @@
 - Features may use LiDAR raycasts, scene depth, and scene reconstruction. Check support at runtime (for example `ARWorldTrackingConfiguration.supportsSceneReconstruction(_:)` and `supportsFrameSemantics(.sceneDepth)`) so the app still runs in the iOS Simulator.
 - The iOS Simulator and CI have no camera, LiDAR, GNSS, or motion sensors. CI only proves that the app builds and the unit tests pass. Behavior that depends on sensors must be checked on the physical iPad, so state explicitly when a change has not been tested on the device.
 
+## Design
+- Route all UI and visual design work through the frontend design skill (`fr-design`), even when the user does not mention it or the skill. This covers new screens, layout and styling changes, the 3D viewer, generated HTML pages, and charts.
+- Load the skill before writing the first line of UI code or styling.
+- If the skill is not available in your environment, say so in your reply and in the pull request description instead of silently skipping it.
+
 ## Build and test
 - Use Python 3.12 or newer in an isolated environment, for example an ignored `.venv`, installed from `requirements-dev.txt`. Keep dependency versions pinned.
 - Before committing code changes, run `ruff check .`, `ruff format --check .`, and `python -m pytest` from the repository root. GitHub Actions runs the same checks.
