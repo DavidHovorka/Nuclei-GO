@@ -13,12 +13,29 @@ public struct ControlPointResidual: Equatable, Sendable {
     public let metres: Double
     public let excluded: Bool
     public let suspicious: Bool
+    public let needsRedo: Bool
 }
 
 public struct FieldAlignmentSession: Sendable {
     public enum Outcome: Equatable, Sendable {
         case ignored, pose, gps, heading, reset, yaw
         case controlPoint(id: String, residual: Double)
+    }
+
+    public struct CaptureResult: Equatable, Sendable {
+        public let outcome: String
+        public let reason: String
+    }
+
+    /// The live capture logger must distinguish a retained tap from one applied to the alignment.
+    public func captureResult(for outcome: Outcome) -> CaptureResult {
+        guard case .controlPoint = outcome else {
+            return CaptureResult(outcome: "rejected", reason: "alignment_rejected")
+        }
+        guard !calibrationRejected else {
+            return CaptureResult(outcome: "rejected", reason: "calibration_" + (calibrationCheck?.decision.rawValue ?? "rejected"))
+        }
+        return CaptureResult(outcome: "accepted", reason: "")
     }
 
     /// Identity of this AR world. Live asynchronous captures must return the identity they started in.
@@ -31,6 +48,11 @@ public struct FieldAlignmentSession: Sendable {
     /// Measurement sigma of each observation: the point sigma inflated by the raycast range (`GroundSampling`).
     private var observationSigmas: [String: Double] = [:]
     public private(set) var excludedPointIDs: Set<String> = []
+    /// Retained observations that failed a check, kept for undo or resampling but never shown as good points.
+    public private(set) var rejectedPointIDs: Set<String> = []
+    public var acceptedPointIDs: Set<String> {
+        Set(observations.keys).subtracting(excludedPointIDs).subtracting(rejectedPointIDs)
+    }
     /// Latest consistency check of the retained taps. When it is not usable the filter keeps the last
     /// consistent calibration (or none) until the user undoes a sample or resets.
     public private(set) var calibrationCheck: CalibrationCheck?
@@ -44,8 +66,10 @@ public struct FieldAlignmentSession: Sendable {
             let map = frame.local(site.relocation?.apply(point.utm) ?? point.utm)
             let residual = hypot(fitted.e - map.e, fitted.n - map.n)
             let excluded = excludedPointIDs.contains(point.id)
+            let needsRedo = !excluded && rejectedPointIDs.contains(point.id)
             results[point.id] = ControlPointResidual(metres: residual, excluded: excluded,
-                suspicious: !excluded && sampledPointCount >= 3 && residual > 3 * point.sigma)
+                suspicious: needsRedo || (!excluded && sampledPointCount >= 3 && residual > 3 * point.sigma),
+                needsRedo: needsRedo)
         }
         return results
     }
@@ -77,6 +101,8 @@ public struct FieldAlignmentSession: Sendable {
         filter = replacement
         excludedPointIDs = excluded
         calibrationCheck = check
+        rejectedPointIDs.remove(id)
+        if check.isUsable { rejectedPointIDs.removeAll() }
     }
 
     /// Forgets one sampled (or excluded) point as if it had never been sampled, for an accidental or bad sample.
@@ -93,6 +119,8 @@ public struct FieldAlignmentSession: Sendable {
         observations[id] = nil
         observationSigmas[id] = nil
         excludedPointIDs.remove(id)
+        rejectedPointIDs.remove(id)
+        if check.isUsable { rejectedPointIDs.removeAll() }
     }
 
     private func retainedPairs(excluding excluded: Set<String>) -> [(ar: ARPlanar, map: EN, sigma: Double)] {
@@ -154,6 +182,7 @@ public struct FieldAlignmentSession: Sendable {
             observations = [:]
             observationSigmas = [:]
             excludedPointIDs = []
+            rejectedPointIDs = []
             calibrationCheck = nil
             return .reset
         case let .yaw(_, theta, sigma):
@@ -205,12 +234,15 @@ public struct FieldAlignmentSession: Sendable {
                 calibrationCheck = check
                 if !check.isUsable {
                     // The tap is kept so it can be undone, but the alignment stays at the last consistent fit.
+                    rejectedPointIDs.insert(identifier)
+                    if let suspect = check.suspectID { rejectedPointIDs.insert(suspect) }
                 } else if wasRejected {
                     // Earlier rejected taps never reached the filter, so rebuild from every retained tap.
                     filter = rebuiltFilter(pairs: retainedPairs(excluding: excludedPointIDs), pose: pose)
                 } else {
                     filter.updateControlPoint(pointAR: tap, userAR: pose.planar, map: map, sigma: sigma)
                 }
+                if check.isUsable { rejectedPointIDs.removeAll() }
                 let fitted = filter.alignment.toMap(tap)
                 return .controlPoint(id: identifier, residual: hypot(fitted.e - map.e, fitted.n - map.n))
             }
