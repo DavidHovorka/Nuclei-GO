@@ -7,7 +7,7 @@ public struct FieldSession: Codable, Sendable {
     public struct ResultsFolder: Codable, Sendable, Equatable {
         /// Bookmark created while the folder (or manifest) picked in Files was accessible.
         public var bookmark: Data
-        /// Last path component, only for messages when the folder cannot be reopened.
+        /// Last path component, kept for diagnostics; never shown in error messages (it can contain personal data).
         public var name: String
         public init(bookmark: Data, name: String) { self.bookmark = bookmark; self.name = name }
     }
