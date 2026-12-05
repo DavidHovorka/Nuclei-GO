@@ -189,3 +189,17 @@ Lampy OSM mají σ 3 m. Směr přijímáme až od vzdálenosti asi 11,2 m (`atan
 Ve tmě může ARKit hůře detekovat roviny i sledovat polohu. **Zamiř** rovinu nepotřebuje, ale při omezeném sledování je blokováno stejně jako měření země. Aplikace ukáže **Namiř na zem** a skryje překryv. Pomalu prohlédněte osvětlenou texturovanou dlažbu.
 
 Na fyzickém iPadu je třeba ověřit: tři různé směry z jednoho místa, odmítnutí příliš blízké OSM lampy, blízký raycast, nabídku směru po jeho selhání, blokování při ztrátě trackingu, shodu značek a vrstev po korekci a nezávislý kontrolní bod. Události `bearing_sighting` v `Documents/Diagnostics` obsahují id, vzdálenost, úhlovou σ a přijetí či důvod odmítnutí, bez souřadnic. Přijatý směr nelze opakovaně přidat do stejného odhadu. Reset nebo nový zemní fit uložené směry zruší. Při odmítnuté zemní kalibraci nejprve vraťte chybný vzorek nebo resetujte; bod s uloženým zemním vzorkem nelze zároveň přidat směrem. Toto chování dosud nebylo ověřeno na zařízení.
+
+## 9. Stěny radionuklidů v AR
+
+Postup pro iPad (issue #102). Potřebujete importovaná data s obrysy aspoň jednoho nalezeného nuklidu, například výsledky pipeline s `manifest.json`, a kalibraci, při které se překryv zobrazuje.
+
+1. **Výchozí stav po importu:** v sekci **Vrstvy** má každý nalezený nuklid pod svým přepínačem zapnutý přepínač **Stěny**. Dávkové skupiny ho mají vypnutý. Ověřte, že se stěny ukážou, i když je nuklidová vrstva na zemi vypnutá.
+2. **Vzhled:** stěna stojí na hranici nejvyšší úrovně, je asi 2 m vysoká a průhledná v barvě nuklidu. Má zvýrazněnou horní hranu a nad ní krátký popisek s názvem nuklidu. Projděte kolem a podívejte se i zevnitř: stěna má být vidět z obou stran a díra v polygonu má zůstat otevřená.
+3. **Zarovnání:** po zaměření bodů a při chůzi se stěny drží obrysu na zemi a posouvají se spolu s ním. Posuvník průhlednosti je ztlumí spolu s vrstvami.
+4. **Úroveň:** u nuklidu s víc úrovněmi zvolte v nabídce **Stěna na úrovni** nižší úroveň. Stěna se přestaví na širší obrys.
+5. **Výstraha:** vejděte do obrysu se zapnutou stěnou. Nahoře se objeví červené „Jsi uvnitř oblasti …“ a zmizí asi půl metru za hranicí. Po vypnutí stěny výstraha zmizí. Při ztrátě sledování se výstraha skryje spolu se stěnami.
+6. **Dávka:** zapněte **Stěny** u dávkové skupiny. Stěna má barvu dávkové izolinie a popisek s úrovní, například „≥ 10 µSv/h“.
+7. **Paměť a plynulost:** sledujte, zda obraz neztrácí plynulost. V `Documents/Diagnostics` porovnejte `memory_footprint` před importem a po něm. Zkontrolujte `nuclide_walls` (počty stěn, úseků a vrcholů), `nuclide_wall_visibility`, `nuclide_wall_level` a `nuclide_wall_inside`. Do issue ani PR nevkládejte polohy ani obsah logů, jen souhrn.
+
+Výsledky doplňte do issue #102 nebo do PR.
