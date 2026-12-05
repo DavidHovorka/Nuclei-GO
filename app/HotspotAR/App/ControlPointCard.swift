@@ -5,12 +5,19 @@ import ImageIO
 import SwiftUI
 import UIKit
 
+struct PointRecaptureFeedback: Equatable {
+    let id = UUID()
+    let shiftMetres: Double
+    let shownUntil = ProcessInfo.processInfo.systemUptime + 4
+}
+
 @MainActor
 struct ControlPointCard: View {
     /// Human label ("Survey mark A"); technical metadata is recorded in Diagnostics.
     let name: String
     let detail: ControlPointDetail?
     let residual: ControlPointResidual?
+    let recapture: PointRecaptureFeedback?
     let checkPoint: Bool
     let verificationAllowed: Bool
     let verifications: [CheckPointVerification]
@@ -33,8 +40,9 @@ struct ControlPointCard: View {
     let sightBearing: () -> Void
     let undoBearing: () -> Void
     @State private var image: UIImage?
+    @State private var showRecapture = false
 
-    private var actionTitle: String { checkPoint ? "Ověřit" : "Zaměřit" }
+    private var actionTitle: String { checkPoint ? "Ověřit" : residual == nil ? "Zaměřit" : "Zaměřit znovu" }
 
     private func verificationLine(_ value: CheckPointVerification) -> String {
         let locale = Locale(identifier: "cs_CZ")
@@ -94,6 +102,10 @@ struct ControlPointCard: View {
                     .font(.caption)
                     .foregroundStyle(residual.excluded ? Color.secondary : residual.suspicious ? Color.orange : Color.green)
             }
+            if showRecapture, let recapture {
+                let shift: String = String(format: "%.1f", locale: Locale(identifier: "cs_CZ"), recapture.shiftMetres)
+                Text("Posun \(shift) m").font(.caption.weight(.semibold)).monospacedDigit()
+            }
             // A ground sample replaces a bearing of the same point, so a card never shows both states.
             if sighted && residual == nil {
                 Label(coarseBearing ? "Uložen hrubý směr" : "Směr uložen", systemImage: "scope")
@@ -108,11 +120,12 @@ struct ControlPointCard: View {
                     Text(verificationLine(verifications[index])).font(.caption).monospacedDigit()
                 }
             }
-            HStack {
+            HStack(spacing: 8) {
                 Button(sampling ? "Měřím…" : actionTitle) { sample() }
                     .buttonStyle(.borderedProminent)
+                    .lineLimit(2)
                     .disabled(sampleDisabled)
-                    .accessibilityLabel(checkPoint ? "Ověřit \(name)" : "Zaměřit polohu \(name)")
+                    .accessibilityLabel("\(actionTitle) \(name)")
                 // A check point stays independent of the fit, so it never takes a bearing.
                 if residual == nil, !checkPoint {
                     if sighted {
@@ -142,6 +155,13 @@ struct ControlPointCard: View {
             }
         }
         .padding(.vertical, 8)
+        .task(id: recapture?.id) {
+            let remaining: Double = (recapture?.shownUntil ?? 0) - ProcessInfo.processInfo.systemUptime
+            showRecapture = remaining > 0
+            guard remaining > 0 else { return }
+            do { try await Task.sleep(for: .seconds(remaining)) } catch { return }
+            showRecapture = false
+        }
         .onChange(of: detail?.png, initial: true) { _, data in
             image = nil
             guard let data, let source = CGImageSourceCreateWithData(data as CFData, nil),

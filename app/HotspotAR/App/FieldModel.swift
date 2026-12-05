@@ -106,6 +106,7 @@ final class FieldModel: ObservableObject {
     @Published private(set) var pointResiduals: [String: ControlPointResidual] = [:]
     @Published private(set) var checkPointVerifications: [CheckPointVerification] = []
     @Published private(set) var sampledPoints: [String: Double] = [:]
+    @Published private(set) var recaptureFeedback: [String: PointRecaptureFeedback] = [:]
     @Published private(set) var bearingInitialization: BearingInitializationResult?
     @Published private(set) var pendingBearingPointIDs: Set<String> = []
     /// Human labels ("Survey mark A") shown instead of raw point ids such as registry codes.
@@ -190,7 +191,11 @@ final class FieldModel: ObservableObject {
         if alignmentSession.isAlignmentFrozen { return "Zarovnání je zmrazené, překalibruj body." }
         if let bearingInitializationGuidance { return bearingInitializationGuidance }
         if !filter.isControlPointCalibrated { return "AR body jsou orientační. Zaměř dvě skutečné značky." }
-        if needsDriftCapture { return "Zaměř znovu blízký bod." }
+        if let id = alignmentSession.initialDriftPointID { return "Vrať se a zaměř znovu \(name(id))." }
+        if needsDriftCapture {
+            if let id = alignmentSession.nearestCapturedPointID { return "Zaměř znovu \(name(id))." }
+            return "Zaměř znovu blízký bod."
+        }
         return "Ověř nezávislý bod"
     }
 
@@ -206,6 +211,9 @@ final class FieldModel: ObservableObject {
         }
         if let pair = alignmentSession.calibrationCheck?.suspectPairIDs, pair.count == 2 {
             return "Body \(name(pair[0])) a \(name(pair[1])) nesedí, zaměř je znovu."
+        }
+        if let id = alignmentSession.nearestCapturedPointID {
+            return "Zaměř znovu \(name(id)), pomalu. Potom ověř první bod."
         }
         return "Vrať poslední bod nebo resetuj."
     }
@@ -484,6 +492,7 @@ final class FieldModel: ObservableObject {
         telemetry.update(uncertainty: .infinity, sigmaPosition: .infinity, sigmaDegrees: .infinity)
         compassIssue = nil
         sampledPoints = [:]
+        recaptureFeedback = [:]
         checkPointVerifications = []
         pointResiduals = [:]
         bearingInitialization = nil
@@ -684,6 +693,8 @@ final class FieldModel: ObservableObject {
         fields["replaced_shift_m"] = replacement.map { String($0.shiftMetres) } ?? "unavailable"
         fields["replaced_walked_m"] = replacement.map { String($0.walkedSinceReplacedMetres) } ?? "unavailable"
         fields["oldest_sample_walked_m"] = alignmentSession.oldestSampleWalkedMetres.map { String($0) } ?? "unavailable"
+        fields["tracking_degraded_sample_count"] = String(alignmentSession.degradedSampleCount)
+        fields["degraded_aging_distance_m"] = String(alignmentSession.maximumDegradedAgingDistance)
         FieldDiagnostics.log.record("alignment_update", fields)
     }
 
@@ -811,6 +822,7 @@ final class FieldModel: ObservableObject {
             let previous = filter.alignment
             let previousRMS = calibrationRMS
             try alignmentSession.removeControlPoint(identifier)
+            recaptureFeedback[identifier] = nil
             updatePointResiduals()
             logAlignmentChange(from: previous, previousRMS: previousRMS, trigger: "remove_point")
             if !filter.isControlPointCalibrated { groundTime = -.infinity }
@@ -943,6 +955,7 @@ final class FieldModel: ObservableObject {
         smoother = RenderSmoother(timeConstant: 0.35, maximumAngularSpeedDegrees: 30)
         compassIssue = nil
         sampledPoints = [:]
+        recaptureFeedback = [:]
         checkPointVerifications = []
         pointResiduals = [:]
         bearingInitialization = nil
@@ -1073,6 +1086,7 @@ final class FieldModel: ObservableObject {
         guard blockedReason == nil else {
             FieldDiagnostics.log.record("capture_result", ["point_id": identifier, "point_name": name(identifier),
                 "outcome": "blocked", "reason": blockedReason ?? "unknown", "source": "none",
+                "replaced": "false",
                 "sample_count": "0", "sample_spread_max_from_median_m": "unavailable"])
             return
         }
@@ -1085,6 +1099,7 @@ final class FieldModel: ObservableObject {
             var captureRange: Double?
             var captureSigma: Double?
             var measurementSigma: Double?
+            var replacement: ControlPointReplacement?
             var chosen: CaptureSource?
             var incidence: Double?
             var seen = Set<String>()
@@ -1104,6 +1119,9 @@ final class FieldModel: ObservableObject {
                 fields["capture_sigma_m"] = captureSigma.map { String($0) } ?? "unknown"
                 fields["catalog_sigma_m"] = self.groundPoints.first { $0.id == identifier }.map { String($0.sigma) } ?? "unknown"
                 fields["sigma_m"] = measurementSigma.map { String($0) } ?? "unknown"
+                fields["replaced"] = String(replacement != nil)
+                fields["shift_m"] = replacement.map { String($0.shiftMetres) } ?? "unavailable"
+                fields["walked_since_replaced_m"] = replacement.map { String($0.walkedSinceReplacedMetres) } ?? "unavailable"
                 fields["sample_spread_max_from_median_m"] = summary.maximumDeviation.map { String($0) } ?? "unavailable"
                 FieldDiagnostics.log.record("capture_result", fields)
             }
@@ -1182,6 +1200,10 @@ final class FieldModel: ObservableObject {
             let captureResult = self.alignmentSession.captureResult(for: result)
             outcome = captureResult.outcome
             reason = captureResult.reason
+            if outcome == "accepted", let info = self.alignmentSession.lastReplacement, info.pointID == identifier {
+                replacement = info
+                self.recaptureFeedback[identifier] = PointRecaptureFeedback(shiftMetres: info.shiftMetres)
+            }
             if outcome == "accepted", let warning = GroundSampling.rangeWarning(range: range), self.sampledPoints[identifier] != nil {
                 self.status += " " + warning
             }

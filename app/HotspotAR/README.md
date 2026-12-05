@@ -451,7 +451,7 @@ Diagnostika `capture_result` nově obsahuje `source` (zvolený zdroj), `sources_
 
 ### Opakované zaměření bodu po chůzi (oprava driftu)
 
-Vizuálně-inerciální odometrie ARKit se při chůzi posouvá, typicky o 1 až 2 % ušlé vzdálenosti. Zaměření pořízená před delší chůzí proto už nesedí na AR souřadnice kolem uživatele. Aplikace to řeší takto:
+Vizuálně-inerciální odometrie ARKit se při chůzi posouvá. Dosavadní model počítal s 1 až 2 % ušlé vzdálenosti; terénní kolo gamma za tmy ukázalo i podstatně větší nesoulad po dlouhé chůzi. Zaměření pořízená před delší chůzí proto už nesedí na AR souřadnice kolem uživatele. Aplikace to řeší takto:
 
 - Nové zaměření již zaměřeného bodu **nahradí** jeho předchozí vzorek, nepřidá další. Počet bodů ve fitu se nemění.
 - Každý zemní vzorek si pamatuje, kolik metrů sledované chůze (součet vodorovných AR posunů mezi polohami se stavem `normal` v jednom AR světě) uplynulo od jeho pořízení. K jeho nejistotě se kvadraticky přičte **2 cm za každý ušlý metr** (`ControlSampleAging`, 50 m → +1 m). Starší vzorky tak ve fitu váží méně a čerstvě zaměřené blízké body určují zarovnání kolem uživatele.
@@ -514,7 +514,7 @@ Směrová zaměření s kombinovanou úhlovou směrodatnou odchylkou nad 2° jso
 
 Dočasné přerušení kamery a návrat do aplikace nyní zachovají AR svět, vzorky, zámek kalibrace i výšku země. ARKit se pokusí o relokalizaci. Dokud není sledování normální, překryv je skrytý a zemní zaměření nejsou povolená. Vraťte kameru ke známému osvětlenému okolí a po obnovení ověřte nezávislý kontrolní bod. Pokud se sledování neobnoví, použijte ruční reset AR a znovu kalibrujte. Ruční reset, nový běh a restart po skutečném selhání kamery mohou dál založit nový svět.
 
-Před opravou se po každém přerušení nebo návratu do aplikace vynucoval reset sledování, který zrušil kalibrační vzorky a zámek. To je konkrétní zdroj skoků, nikoli důkaz hlavní příčiny pozvolného driftu v kole gamma. Bez jeho agregované diagnostiky nelze určit podíl VIO a přerušení. Zachování světa samo neodstraní chybu VIO za chůze. GPS, kompas, průběžné hledání země ani vyhlazování po ustáleném fitu neposkytují nezávislou opravu skutečného driftu.
+Před opravou se po každém přerušení nebo návratu do aplikace vynucoval reset sledování, který zrušil kalibrační vzorky a zámek. To je konkrétní zdroj skoků. Agregáty kola gamma v [#35](https://github.com/DavidHovorka/strazci-mesicniho-svitu/issues/35) nejvíce podporují drift VIO při chůzi mezi kalibračními body: nesoulad až 8,4 m se objevoval na druhém bodu po přibližně 80 m chůze, sledování bylo 63krát omezené a opakované zaměření snížilo reziduum na 0,13 m. Nezávislý kontrolní bod potom vyšel 0,40 m. Agregáty neurčují přesný podíl jednotlivých výpadků. Zachování světa samo neodstraní chybu VIO za chůze. GPS, kompas, průběžné hledání země ani vyhlazování po ustáleném fitu neposkytují nezávislou opravu skutečného driftu.
 
 Nová místní událost `ar_session_lifecycle` obsahuje jen akci (`run`, `pause`, `interrupted`, `relocalization`, `failed`) a dostupné příznaky `reset_tracking`, `preserved_world`, `attempt`, bez souřadnic a textu systémové chyby. `calibration_check` přidává `short_baseline` a použitý `heading_sigma_limit_deg` (5° pod 4 m, jinak 20°).
 
@@ -532,3 +532,13 @@ Pro porotu uložte první ověření po kalibraci a druhé po chůzi a návratu 
 Každé přijaté ověření zapíše `check_point_verification` do lokálního `Documents/Diagnostics` JSONL: id, chybu, délku chůze, zdroj, celkovou σ měření (`sigma_m`) a případnou samostatnou σ záchytu (`capture_sigma_m`), počet kalibračních bodů, verzi aplikace a dostupnou geometrii, bez surových souřadnic. Zapnutý **Záznam senzorů** ukládá zemní zachycení pro opakovatelný výpočet; tento samostatný soubor obsahuje citlivé polohy. `hotspot-replay` automaticky rozpozná `CHECK-` a zahrne jeho chyby do stávajícího souhrnu **Independent error RMS**, společně s případnými leave-one-out hodnotami. Konkrétní řádky role `check` odliší měření před chůzí a po ní.
 
 Podrobný postup pro NTK je v [návodu k terénnímu testu](../../docs/ntk-test.md#9-nezávislá-chyba-pro-porotu). Měření na fyzickém iPadu je nutné; tato změna zatím na zařízení ověřena nebyla.
+
+### Druhý bod po dlouhé chůzi a viditelné opakované zaměření
+
+Před prvním přijatým fitem se starý vzorek, přes který přešel výpadek sledování, mezera mezi polohami nebo nereálný skok, posuzuje konzervativněji: model σ driftu je 5 cm/m místo běžných 2 cm/m. Pro samotné stárnutí se použije nejméně největší dosažená vzdálenost uživatele od starého zásahu po odečtení 5 m pro odstup při zaměření. Tato hodnota se při návratu nezmenšuje a nepřičítá se k vykazované ušlé vzdálenosti. Čerstvý vzorek má původní σ. Stejné váhy použije kontrola konzistence i výsledný fit. Bez výpadku zůstává původní model; po přijetí fitu se další staré vzorky tímto širším počátečním modelem nově neoznačují. Hrubě chybná zaměření se dál odmítají.
+
+Po přijetí takové sady nápověda doporučí návrat a nové zaměření dřívějšího bodu. Nejde o potvrzení přesnosti; po přezaměření ověřte nezávislý bod. Na každé kartě se zachovaným zemním vzorkem je hlavní tlačítko **Zaměřit znovu**, včetně vynechaných nebo odmítnutých vzorků. Spouští stejný zemní záchyt jako první zaměření a vzorek nahradí. Po úspěšné náhradě karta na 4 s ukáže například **Posun 0,6 m**. Posun je rozdíl starého a nového zásahu v AR, nikoli nezávisle změřená přesnost. Běžná výzva k driftu jmenuje nejbližší zachovaný, nevynechaný bod.
+
+Místní `capture_result` zemního záchytu obsahuje `replaced`, `shift_m` a `walked_since_replaced_m`; při odmítnutí nebo zrušení je `replaced=false`. `alignment_update` přidává `tracking_degraded_sample_count` a `degraded_aging_distance_m`, bez souřadnic. Druhá hodnota je vzdálenost použitá pro nejistotu po počátečním výpadku, nikoli změřená chůze.
+
+Ověření na iPadu: zaměřte první bod, pomalu přejděte k druhému a zaměřte jej. Po výpadku za chůze musí správný druhý bod projít bez opakovaného klepání a nápověda nabídnout návrat k prvnímu. Vraťte se, použijte **Zaměřit znovu** a zkontrolujte krátký údaj o posunu i nezměněný počet vzorků. Ověřte nezávislý bod, potom ověřte odmítnutí záměrně hrubě chybného zásahu. Tato změna dosud nebyla ověřena na fyzickém iPadu.
