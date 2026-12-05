@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import NoReturn
 
 from synthgen.dataset import CSV_NAME, TIF_NAME, load_dataset
-from synthgen.errors import SynthgenError, describe_nuclides, is_nuclide_name
+from synthgen.errors import SynthgenError, describe_nuclides, is_finite_number, is_nuclide_name
 from synthgen.generation import DEFAULT_CHUNK_POINTS, README_NAME, TRUTH_DIR, ZIP_NAME, generate
 from synthgen.model import KernelModel, PlacedSource, learn_model
 from synthgen.scene import LocationWarning, Scene, load_scene
@@ -23,14 +23,25 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_REFERENCE = REPO_ROOT / "synthetic" / "reference.json"
 
 
+def _finite_number(value: object) -> float:
+    if not is_finite_number(value):
+        raise ValueError
+    return float(value)
+
+
 def load_reference_config(path: Path) -> tuple[Path, list[PlacedSource]]:
     """Read the reference config: dataset path (relative to the config) and known sources."""
     try:
         config = json.loads(path.read_text(encoding="utf-8"))
         dataset = (path.parent / config["dataset"]).resolve()
-        sources = [PlacedSource(nuclide=s["nuclide"], e=float(s["e"]), n=float(s["n"])) for s in config["sources"]]
-    except (json.JSONDecodeError, UnicodeDecodeError, KeyError, TypeError, ValueError):
-        raise SynthgenError("Reference config must contain 'dataset' and 'sources' with nuclide, e and n.") from None
+        sources = [
+            PlacedSource(nuclide=s["nuclide"], e=_finite_number(s["e"]), n=_finite_number(s["n"]))
+            for s in config["sources"]
+        ]
+    except (json.JSONDecodeError, UnicodeDecodeError, KeyError, TypeError, ValueError, OverflowError):
+        raise SynthgenError(
+            "Reference config must contain 'dataset' and 'sources' with nuclide and finite numeric e and n."
+        ) from None
     if not sources or not all(is_nuclide_name(s.nuclide) for s in sources):
         raise SynthgenError("Reference config needs sources with nuclide names such as Cs-137.")
     return dataset, sources
@@ -54,7 +65,10 @@ def _load_scenes(paths: list[Path]) -> list[Scene]:
 
 
 def _cmd_learn(args: argparse.Namespace) -> int:
+    if args.out.is_symlink() or args.out.is_dir():
+        raise SynthgenError("The output path must not be a directory or symbolic link.")
     model = _learn(args.reference)
+    args.out.parent.mkdir(parents=True, exist_ok=True)
     model.save(args.out)
     d = model.diagnostics
     print(f"Learned model for {describe_nuclides(model.nuclides)} from {d['n_points']} points.")
@@ -77,6 +91,8 @@ def _output_dirs(args: argparse.Namespace) -> list[Path]:
 
 def _check_outputs(base: Path, outs: list[Path], overwrite: bool, make_zip: bool) -> None:
     """Fail before any scene is written if an output target cannot be used."""
+    if base.is_symlink() and not base.exists():
+        raise SynthgenError("The output path is a broken symbolic link.")
     if base.exists() and not base.is_dir():
         raise SynthgenError("The output path exists and is not a directory.")
     for i, out in enumerate(outs):
@@ -102,10 +118,15 @@ def _check_outputs(base: Path, outs: list[Path], overwrite: bool, make_zip: bool
 
 def _cmd_make(args: argparse.Namespace) -> int:
     # Validate every scene and output directory before writing anything.
+    if args.chunk_points < 1:
+        raise SynthgenError("--chunk-points must be positive.")
     scenes = _load_scenes(args.scenes)
     outs = _output_dirs(args)
     _check_outputs(args.out, outs, args.overwrite, args.zip)
     model = KernelModel.load(args.model) if args.model else _learn(args.reference)
+    for i, scene in enumerate(scenes):
+        for j, source in enumerate(scene.sources):
+            model.check_nuclide(source.nuclide, where=f"scene file {i + 1} of {len(scenes)}: source {j + 1}")
     for i, (scene, out) in enumerate(zip(scenes, outs, strict=True)):
         started = time.perf_counter()
         try:
