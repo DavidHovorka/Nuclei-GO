@@ -7,21 +7,35 @@ public enum ReplayOutput {
         + "marker_error_m,shown_error_m,leave_one_out_m"
 
     public static func timeSeriesCSV(_ samples: [ReplaySample]) -> String {
-        let rows = samples.map { row in
-            [number(row.t, 3), String(row.segment), row.event, row.tracking ?? "", row.initialized ? "1" : "0",
-             number(row.thetaDeg, 4), number(row.east, 3), number(row.north, 3), number(row.sigmaPos, 3),
-             number(row.sigmaThetaDeg, 4), number(row.shownThetaDeg, 4), number(row.shownEast, 3),
-             number(row.shownNorth, 3), number(row.smootherLag, 3), row.snap ?? "",
-             number(row.snapDistance, 3)].joined(separator: ",")
+        let rows: [String] = samples.map { row -> String in
+            var fields: [String] = []
+            fields.append(number(row.t, 3))
+            fields.append(String(row.segment))
+            fields.append(row.event)
+            fields.append(row.tracking ?? "")
+            fields.append(row.initialized ? "1" : "0")
+            fields.append(number(row.thetaDeg, 4))
+            fields.append(number(row.east, 3))
+            fields.append(number(row.north, 3))
+            fields.append(number(row.sigmaPos, 3))
+            fields.append(number(row.sigmaThetaDeg, 4))
+            fields.append(number(row.shownThetaDeg, 4))
+            fields.append(number(row.shownEast, 3))
+            fields.append(number(row.shownNorth, 3))
+            fields.append(number(row.smootherLag, 3))
+            fields.append(row.snap ?? "")
+            fields.append(number(row.snapDistance, 3))
+            return fields.joined(separator: ",")
         }
         return ([timeSeriesHeader] + rows).joined(separator: "\n") + "\n"
     }
 
     public static func controlPointCSV(_ points: [ControlPointResult]) -> String {
-        let rows = points.map { row in
-            [field(row.pointId), String(row.segment), number(row.t, 3), row.role.rawValue, number(row.errorBefore, 3),
-             number(row.sigmaBefore, 3), number(row.fitResidual, 3), number(row.markerError, 3),
-             number(row.shownError, 3), number(row.leaveOneOut, 3)].joined(separator: ",")
+        let rows: [String] = points.map { row -> String in
+            let fields: [String] = [field(row.pointId), String(row.segment), number(row.t, 3), row.role.rawValue,
+                                    number(row.errorBefore, 3), number(row.sigmaBefore, 3), number(row.fitResidual, 3),
+                                    number(row.markerError, 3), number(row.shownError, 3), number(row.leaveOneOut, 3)]
+            return fields.joined(separator: ",")
         }
         return ([controlPointHeader] + rows).joined(separator: "\n") + "\n"
     }
@@ -37,27 +51,60 @@ public enum ReplayOutput {
     /// Human-readable summary with the control point table.
     public static func text(_ report: ReplayReport) -> String {
         let summary = report.summary
-        var lines = [
-            "Records: \(summary.records) (ignored by the filter: \(summary.ignoredRecords), "
-                + "unknown lines skipped: \(summary.skippedLines)), context version \(summary.contextVersion)",
-            "AR session resets: \(summary.segments), duration: \(number(summary.duration, 1)) s",
-            "Final state: " + (summary.initialized
-                ? "theta \(number(summary.thetaDeg, 2)) deg, sigma position \(number(summary.sigmaPos, 2)) m, "
-                    + "sigma theta \(number(summary.sigmaThetaDeg, 2)) deg"
-                : "filter not initialized"),
-            "Largest smoother lag: \(summary.maxSmootherLag.map { number($0, 2) + " m" } ?? "-")",
-            "Overlay snaps: " + (summary.smootherSnaps.isEmpty ? "none"
-                : summary.smootherSnaps.sorted { $0.key < $1.key }.map { "\($0.key) \($0.value)" }.joined(separator: ", "))
-                + (summary.maxSnapDistance.map { ", largest jump \(number($0, 2)) m (snapped, not lag)" } ?? ""),
-            "Independent error RMS: "
-                + (summary.independentRMS.map { "\(number($0, 3)) m over \(summary.independentCount) value(s)" }
-                    ?? "- (needs a check point or at least three calibration points in one AR session)"),
-            "",
-            "Control points (metres; fit_residual is not an independent accuracy):"
-        ]
-        let header = ["point", "seg", "t", "role", "err_before", "sigma_before", "fit_resid", "marker_err",
-                      "shown_err", "leave_1_out"]
-        let rows = report.controlPoints.map { row in
+        var lines: [String] = []
+        let recordCounts: String = "Records: \(summary.records) (ignored by the filter: \(summary.ignoredRecords), "
+        let skippedCounts: String = "unknown lines skipped: \(summary.skippedLines)), context version \(summary.contextVersion)"
+        lines.append(recordCounts + skippedCounts)
+        let duration: String = number(summary.duration, 1)
+        lines.append("AR session resets: \(summary.segments), duration: \(duration) s")
+
+        let finalState: String
+        if summary.initialized {
+            let theta: String = number(summary.thetaDeg, 2)
+            let sigmaPosition: String = number(summary.sigmaPos, 2)
+            let sigmaTheta: String = number(summary.sigmaThetaDeg, 2)
+            finalState = "theta \(theta) deg, sigma position \(sigmaPosition) m, sigma theta \(sigmaTheta) deg"
+        } else {
+            finalState = "filter not initialized"
+        }
+        lines.append("Final state: \(finalState)")
+
+        let smootherLag: String
+        if let lag = summary.maxSmootherLag {
+            smootherLag = "\(number(lag, 2)) m"
+        } else {
+            smootherLag = "-"
+        }
+        lines.append("Largest smoother lag: \(smootherLag)")
+
+        let snapSummary: String
+        if summary.smootherSnaps.isEmpty {
+            snapSummary = "none"
+        } else {
+            let sortedSnaps = summary.smootherSnaps.sorted { $0.key < $1.key }
+            let snapCounts: [String] = sortedSnaps.map { "\($0.key) \($0.value)" }
+            snapSummary = snapCounts.joined(separator: ", ")
+        }
+        var snapLine: String = "Overlay snaps: \(snapSummary)"
+        if let distance = summary.maxSnapDistance {
+            let jump: String = number(distance, 2)
+            snapLine += ", largest jump \(jump) m (snapped, not lag)"
+        }
+        lines.append(snapLine)
+
+        let independentError: String
+        if let rms = summary.independentRMS {
+            let error: String = number(rms, 3)
+            independentError = "\(error) m over \(summary.independentCount) value(s)"
+        } else {
+            independentError = "- (needs a check point or at least three calibration points in one AR session)"
+        }
+        lines.append("Independent error RMS: \(independentError)")
+        lines.append("")
+        lines.append("Control points (metres; fit_residual is not an independent accuracy):")
+        let header: [String] = ["point", "seg", "t", "role", "err_before", "sigma_before", "fit_resid", "marker_err",
+                                "shown_err", "leave_1_out"]
+        let rows: [[String]] = report.controlPoints.map { row -> [String] in
             [row.pointId, String(row.segment), number(row.t, 2), row.role.rawValue, number(row.errorBefore, 3),
              number(row.sigmaBefore, 3), number(row.fitResidual, 3), number(row.markerError, 3),
              number(row.shownError, 3), number(row.leaveOneOut, 3)]
