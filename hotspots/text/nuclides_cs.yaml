@@ -117,3 +117,21 @@ no_anomaly: >-
   Maximum příkonu dávky {dose_max} µSv/h (E = {easting}, N = {northing}) odpovídá nárůstu celkové četnosti
   impulzů; neobvyklé bodové maximum příkonu bez spektrálního signálu jsme nenašli.
 
+features_heading: "## Pozorování: nevysvětlené místní píky ve spektrech"
+features_intro: >-
+  Kromě kandidátů prohledáváme každé energetické pásmo (šířka 2 FWHM, {low} až {high} keV) a hledáme místní
+  přebytek, který nevysvětlí silné zdroje ani pozadí (práh {map_z} σ). Každý takový přebytek musí potvrdit fit
+  fotopíku v rozdílovém spektru proti okolí (práh {peak_z} σ). Okolí silných zdrojů vynecháváme, protože se tam
+  tvar spektra mění s geometrií. Nejde o verdikt: tyto píky neodpovídají žádnému kandidátovi z konfigurace,
+  ale v datech jsou. Postup popisuje `docs/nuclides.md`, strojově čitelná podoba je v `nuclides.json`
+  (`unexplained_features`).
+feature: >-
+  - **{energy} keV** v bodě E = {easting}, N = {northing} ({crs}): fotopík {peak_z} σ, místní přebytek
+  {excess} cps v pásmu ({map_z} σ); {shape}. {known}
+feature_linear: "lineární útvar dlouhý aspoň {length} m a široký asi {width} m"
+feature_compact: "kompaktní útvar o ploše asi {area} m²"
+feature_known: "Energií odpovídá linii {line}."
+feature_unknown: "Neodpovídá žádné linii kandidátů ani přírodního pozadí."
+features_advice: >-
+  Tato místa doporučujeme před zahájením prací ověřit ručním spektrometrem (identifikace v InterSpecu).
+no_features: "Žádný nevysvětlený místní pík jsme nenašli."
