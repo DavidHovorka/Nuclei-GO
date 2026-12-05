@@ -1,6 +1,7 @@
 name: iPad build queue
 
-# Opens an "ipad-build" issue when main gains app changes that pass the iPad checks.
+# Opens an "ipad-build" issue when main gains app changes that pass the iPad checks, or
+# replaces a still open request for an older commit to keep pending installs current.
 # The Mac that owns the iPad runs scripts/ipad_build_watch.sh, which installs the
 # newest queued commit and closes the issue. See docs/ipad-build-queue.md.
 
@@ -63,8 +64,11 @@ jobs:
           }
 
           # The newest request, open or closed, marks the last queued commit.
-          latest=$(gh issue list --label ipad-build --state all --limit 1 --json number,body)
+          latest=$(gh issue list --label ipad-build --state all --limit 1 --json number,body,state)
           last=$(jq -r '.[0].body // "" | capture("^<!-- ipad-build sha=(?<s>[0-9a-f]{40}) -->").s // ""' <<<"$latest")
+          # The watcher accepts queued ancestors of origin/main. Replace a still open request with the
+          # newest commit even without app/ changes, so the pending install also includes those changes.
+          latest_open=$(jq -r '(.[0].state // "") | ascii_upcase == "OPEN"' <<<"$latest")
           if [ "$last" = "$SHA" ]; then
             new=$(jq -r '.[0].number' <<<"$latest")
             supersede
@@ -85,9 +89,13 @@ jobs:
               fi
               # The compare API returns at most 300 files. A full page cannot
               # prove there were no app changes, including renames out of app/.
-              if [ "$FORCE" != true ] && [ "$relation" != diverged ] && [ "$count" -lt 300 ] && [ "$app_changed" = false ]; then
+              if [ "$FORCE" != true ] && [ "$latest_open" != true ] && [ "$relation" != diverged ] \
+                && [ "$count" -lt 300 ] && [ "$app_changed" = false ]; then
                 echo "No app/ changes; nothing to install"
                 exit 0
+              fi
+              if [ "$latest_open" = true ] && [ "$app_changed" = false ]; then
+                echo "Open request for an older commit; replacing it although app/ did not change"
               fi
             else
               echo "Comparison failed; queueing conservatively"
