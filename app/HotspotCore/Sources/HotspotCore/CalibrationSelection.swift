@@ -33,7 +33,11 @@ public struct CalibrationSelection: Equatable, Sendable {
     public var visible: [Entry] { nearby + other + retained }
 
     /// Recommend the nearest unsampled point only with a usable position, even outside the lookup radius.
-    public var recommendedID: String? { quality == .usable ? (nearby.first ?? other.first)?.id : nil }
+    public var recommendedID: String? {
+        guard quality == .usable else { return nil }
+        let candidates: [Entry] = nearby + other
+        return candidates.first(where: { !ControlPoint.isCheckPointID($0.id) })?.id
+    }
 
     public init(site: SitePackage, position: UTM33?, accuracy: Double?, age: Double?, retainedIDs: Set<String>) {
         let fixQuality: GPSQuality

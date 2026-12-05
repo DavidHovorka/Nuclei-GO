@@ -92,8 +92,14 @@ struct FieldView: View {
                     .foregroundStyle(.orange).font(.subheadline.weight(.semibold))
             }
             if let guidance = model.scanGuidance {
-                Text(guidance).font(.subheadline.weight(.semibold))
-                    .lineLimit(1).minimumScaleFactor(0.75)
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    // Marks the guidance that explains why capture is blocked, so it reads as the reason.
+                    if model.trackingText != nil {
+                        Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                    }
+                    Text(guidance).font(.subheadline.weight(.semibold))
+                        .lineLimit(2).minimumScaleFactor(0.75)
+                }
             }
             Text("Prototyp. Bezpečnost ověř dozimetrem.")
                 .font(.caption)
@@ -138,7 +144,17 @@ struct FieldView: View {
                 // One button per point: a menu Picker closes on every 10 Hz model update, so points could not be switched.
                 let blocked = model.busy || model.replayLoaded || model.tracking != "normal"
                 let selection = model.pointSelection
-                Text("Zamiř křížkem na skutečný bod. Blízké body měř na zemi, vzdálené směrem.").font(.caption)
+                if let trackingText = model.trackingText, !model.replayLoaded {
+                    // The disabled buttons below need a visible reason: capture waits for normal tracking.
+                    Label(trackingText, systemImage: "exclamationmark.triangle.fill")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.orange)
+                } else {
+                    Text("Zaměřit: poloha bodu na zemi, přesné. Zamiř směr: jen směr k bodu. Obojí jde vrátit.").font(.caption)
+                }
+                if let geometry = model.calibrationGeometryQuality {
+                    geometryStatus(geometry)
+                }
                 Toggle("LiDAR při zaměření (do 5 m)", isOn: $model.captureDepthEnabled)
                     .font(.subheadline)
                     .disabled(model.busy || !FieldModel.captureDepthSupported)
@@ -150,17 +166,43 @@ struct FieldView: View {
                     DisclosureGroup(isExpanded: $showingTargets) {
                         Text("Zamiř křížkem na skutečný cíl. Přesnější a vzdálenější body dávají lepší směr.").font(.caption)
                         ForEach(model.targets, id: \.id) { point in
-                            Button(model.hasSighted(point.id) ? "Směr uložen: \(model.name(point.id))" : "Zamiř: \(model.name(point.id))") {
-                                model.selectedPoint = point.id
-                                model.sightTarget()
+                            if model.hasSighted(point.id) {
+                                HStack {
+                                    Label("Směr uložen: \(model.name(point.id))", systemImage: "scope").font(.caption)
+                                    Button("Vrátit směr") { model.undoBearing(point.id) }
+                                        .buttonStyle(.bordered)
+                                        .disabled(blocked)
+                                }
+                            } else {
+                                Button("Zamiř: \(model.name(point.id))") { model.sightBearing(point.id) }
+                                    .buttonStyle(.bordered)
+                                    .disabled(blocked)
                             }
-                            .buttonStyle(.bordered)
-                            .disabled(blocked)
                         }
                     } label: {
                         Text("Vzdálené cíle").font(.headline)
                     }
                 }
+            }
+        }
+    }
+
+    private func geometryStatus(_ geometry: CalibrationGeometryQuality) -> some View {
+        let title: String
+        switch geometry.grade {
+        case .good: title = "Geometrie dobrá"
+        case .weak: title = "Geometrie slabá"
+        case .insufficient: title = "Geometrie nedostatečná"
+        }
+        let warning = geometry.grade != .good || geometry.nearCollinear
+        return VStack(alignment: .leading, spacing: 2) {
+            Label(title, systemImage: warning ? "exclamationmark.triangle" : "checkmark.circle")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(warning ? Color.orange : Color.primary)
+            if geometry.nearCollinear {
+                Text("Body jsou v řadě. Zaměř bod dál a mimo řadu.").font(.caption)
+            } else if geometry.grade != .good {
+                Text("Zaměř bod dál od ostatních.").font(.caption)
             }
         }
     }
@@ -198,20 +240,28 @@ struct FieldView: View {
         return LazyVStack(alignment: .leading, spacing: 8) {
             ForEach(entries, id: \.id) { entry in
                 if let point = points[entry.id] {
+                    let history: [CheckPointVerification] = model.checkPointVerifications.filter { $0.pointID == point.id }
+                    let recent: [CheckPointVerification] = Array(history.suffix(3))
+                    let verificationBlocked: Bool = point.isCheckPoint && !model.canVerifyCheckPoint
                     ControlPointCard(name: model.name(point.id), detail: model.controlPointDetails[point.id],
-                        residual: model.pointResiduals[point.id], distance: model.displayDistance(entry),
+                        residual: model.pointResiduals[point.id],
+                        checkPoint: point.isCheckPoint, verificationAllowed: model.canVerifyCheckPoint,
+                        verifications: recent,
+                        distance: model.displayDistance(entry),
                         recommended: selection.recommendedID == point.id, selected: model.selectedPoint == point.id,
                         origin: model.pointOrigin(point),
-                        bearing: model.usesBearing(point), sighted: model.hasSighted(point.id),
+                        suggestBearing: model.suggestsBearing(point), sighted: model.hasSighted(point.id),
                         coarseBearing: model.hasCoarseBearing(point.id),
                         sampling: model.busy && model.selectedPoint == point.id,
-                        sampleDisabled: blocked,
+                        sampleDisabled: blocked || verificationBlocked,
                         excludeDisabled: blocked || model.recording || model.pointResiduals.values.filter { !$0.excluded }.count < 3,
                         undoDisabled: blocked || model.recording,
+                        bearingDisabled: blocked,
                         sample: {
                             model.selectedPoint = point.id
                             model.calibrateGround()
-                        }, exclude: { model.excludePoint(point.id) }, undo: { model.undoSample(point.id) })
+                        }, exclude: { model.excludePoint(point.id) }, undo: { model.undoSample(point.id) },
+                        sightBearing: { model.sightBearing(point.id) }, undoBearing: { model.undoBearing(point.id) })
                     Divider()
                 }
             }

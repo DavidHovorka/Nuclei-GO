@@ -64,6 +64,8 @@ public struct GeoAlignFilter: Sendable {
     public static let maximumUnobservedSpeed = 2.0
     public init(config: FilterConfig = .default)
     public mutating func predict(userAR: ARPlanar, timestamp: TimeInterval)
+    public mutating func predict(userAR: ARPlanar, timestamp: TimeInterval, pathLength: Double?)
+    public var predictedDistance: Double { get }
     @discardableResult
     public mutating func updateGPS(_ p: EN, horizontalAccuracy: Double, timestamp: TimeInterval) -> Bool
     @discardableResult
