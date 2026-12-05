@@ -106,6 +106,7 @@ Bez proměnné prostředí se pouze tento volitelný integrační test přeskoč
 - `origin` a všechny body v `controlPoints` i `relocation.pivot` jsou v souřadnicích **UTM 33N / EPSG:3045** (`easting`, `northing` v metrech).
 - `relocation` může být `null`; pokud je vyplněné, aplikace stejnou transformací posune a otočí (měřítko 1:1) `origin`, kontrolní body i importované izolinie.
 - `kind` je `"ground"` (zemní kontrolní bod) nebo `"distantTarget"` (vzdálený cíl).
+- Volitelné pole `markers` obsahuje značky, které se jen zobrazují, například `{"id": "TEST", "name": "TEST", "utm": {"easting": 456379.61, "northing": 5550317.57}, "note": "..."}` ze syntetického balíčku NTK. V AR je značka 3 m vysoký purpurový sloupek s nápisem `name`, na mapě purpurový špendlík. Značka nepatří do `controlPoints`: nejde zaměřit, nevstupuje do kalibrace ani do seznamu bodů a s lokalitou se posouvá stejně jako body (`relocation`). Starší `site.json` bez `markers` se načte beze změny. `id` a `name` nesmějí být prázdné, `id` musí být jedinečné a souřadnice konečné.
 
 ### Schéma GeoJSON vrstvy
 
@@ -124,6 +125,26 @@ Z `manifest.json` se nuklidové vrstvy (`nuclide`, jednotka `counts/s`) importuj
 - **Diagnostika:** po importu se pro každý nuklid zapíše `nuclide_layer` (nalezen, počet polygonů obrysu, úrovní, rastrů a přebarvených rastrů, viditelnost) a souhrn `nuclide_layers` (počet nuklidů a popisků), bez souřadnic. Přepnutí zapisuje `nuclide_layer_visibility`.
 
 Logika je v `HotspotCore/NuclideLayers.swift` (paleta, přebarvení, legenda, výběr popisků; testy `NuclideLayersTests.swift`) a v `Support/.../RasterImageDecoder.swift` (přebarvení dekódovaného obrazu; test `RasterRecolorTests.swift`). Aplikace ji napojuje v `OverlayRenderer.swift`, `GroundTexture.swift`, `LayerListView.swift` a `FieldModel.swift`. Na fyzickém iPadu zatím neověřeno.
+
+### Stěny v AR (kam nechodit)
+
+Obrys každého nuklidu se v AR zvedá do **průhledné svislé stěny**. Na první pohled tak ukazuje, kam nechodit.
+
+- **Tvar:** stěna je 2 m vysoká, oboustranná a poloprůhledná v barvě nuklidu. Horní hrana je zvýrazněná 8 cm pásem téže barvy. Vede po vnější hranici polygonu i kolem jeho děr, takže díra zůstane otevřená. Nad nejdelší stranou stěny je ve výšce 2,3 m krátký popisek s názvem nuklidu.
+- **Úroveň:** stěna se staví z nejvyšší úrovně obrysu, ze všech jejích oddělených ploch. Když má nuklid víc úrovní, je pod přepínačem nabídka **Stěna na úrovni**, kde jde zvolit nižší (širší) úroveň.
+- **Přepínač Stěny:** je pod každým nuklidem i pod každou skupinou dávkových izolinií. U nalezených nuklidů je po importu zapnutý, u dávky a u nuklidů s `present: false` vypnutý. Funguje nezávisle na přepínači vrstvy, takže stěny můžou svítit i bez obrysu na zemi. Při přidání dalších vrstev si dosavadní stěny ponechají stav, nové dostanou výchozí. Po restartu aplikace se stav vrací na výchozí.
+- **Pohyb:** stěny jsou ve stejném uzlu jako ostatní vrstvy. Posouvají se se stejným vyhlazeným zarovnáním, mají stejnou průhlednost a skryjí se ve stejných situacích, například bez normálního sledování nebo při rezervě nad 20 m.
+- **Výkon:** hranice se zjednoduší algoritmem Douglas–Peucker s tolerancí 15 cm. Pokud má stěna víc než 800 úseků, tolerance se zdvojnásobuje, nejvýš na 5 m. Když ani 5 m nestačí (například mnoho drobných ploch), zůstanou ve stěně největší polygony, které se do limitu vejdou. U polygonu s mnoha dírami zůstane jen jeho vnější hranice. Výstraha dál počítá se všemi plochami. Každý úsek má 8 vrcholů (stěna a horní pás), takže jedna stěna má nejvýš asi 6 400 vrcholů. Materiály jsou sdílené pro každou barvu. Stěny se vytvářejí jen při importu nebo změně úrovně a uvolní se spolu s vrstvami.
+- **Výstraha uvnitř:** když stojíš uvnitř obrysu se zapnutou stěnou, objeví se nahoře červená hláška, například „Jsi uvnitř oblasti Cs-137.“ Test uvnitř a venku počítá s nezjednodušeným polygonem a díry nepočítá jako uvnitř. Hláška zmizí až 0,5 m za hranicí, aby neblikala. Ukazuje se jen tehdy, když jsou stěny vykreslené.
+- **Diagnostika (bez souřadnic):**
+  - `nuclide_walls`: počet stěn, viditelných stěn, úseků a vrcholů;
+  - `nuclide_wall_visibility`: přepnutí stěny;
+  - `nuclide_wall_level`: změna úrovně;
+  - `nuclide_wall_inside`: vstup do oblasti a odchod z ní, s názvy stěn.
+  
+  Paměť stěn se projeví v `memory_footprint` (`rk_entities`).
+
+Logika je v `HotspotCore/BoundaryWalls.swift`: výběr úrovně, zjednodušení hranice, test uvnitř a venku s okrajem a síť stěny. Testy jsou v `BoundaryWallsTests.swift`. Aplikace ji napojuje v `OverlayRenderer.swift` (stěny a popisky), `FieldModel.swift` (výstraha a přepínače), `LayerListView.swift` a `FieldView.swift`. Postup testu na iPadu je v [`docs/ntk-test.md`](../../docs/ntk-test.md#10-stěny-radionuklidů-v-ar). Na fyzickém iPadu zatím neověřeno.
 
 ## Ovládací panel v AR
 
@@ -344,7 +365,7 @@ xcodebuild -project app/HotspotAR/HotspotAR.xcodeproj -scheme HotspotAR -configu
 xcodebuild -project app/HotspotAR/HotspotAR.xcodeproj -scheme HotspotAR -configuration Debug -destination 'generic/platform=iOS' -derivedDataPath .cache/HotspotAR-ios CODE_SIGNING_ALLOWED=NO build
 ```
 
-Workflow `.github/workflows/ipad-checks.yml` spouští oba Swift balíčky a nepodepsaná sestavení pro iOS Simulator i zařízení na macOS. Kontroluje také shodu verze sestavené aplikace s `MARKETING_VERSION`. Aktuální verze je 0.1.25 (2); podepisovací tým si každý vývojář nastavuje lokálně v Xcode. CI neověřuje vzhled ani přesnost na fyzickém zařízení.
+Workflow `.github/workflows/ipad-checks.yml` spouští oba Swift balíčky a nepodepsaná sestavení pro iOS Simulator i zařízení na macOS. Kontroluje také shodu verze sestavené aplikace s `MARKETING_VERSION`. Aktuální verze je 0.1.27 (2); podepisovací tým si každý vývojář nastavuje lokálně v Xcode. CI neověřuje vzhled ani přesnost na fyzickém zařízení.
 
 **Omezení aktuální verze:**
 - Aplikace používá lokální aproximaci roviny země z ARKit raycastu; **neobsahuje** 3D model terénu (DMR) ani stolní (tabletop) náhled; ortofoto je jen v 2D mapě (**Map**), ne v AR. Dávkový a nuklidový rastr už načítá jako PNG, ne jako výškový terén. Volitelné výřezy ortofota jsou součástí karet kontrolních bodů.

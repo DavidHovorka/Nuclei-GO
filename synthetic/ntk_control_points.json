@@ -14,14 +14,14 @@
       "utm": {"easting": 456399.048, "northing": 5550276.523},
       "sigma": 0.144,
       "kind": "ground",
-      "note": "Real ČÚZK detailed control point (PPBP, accuracy class 3), 46 m SSE of the grid centre, south of the synthetic grid. Find the mark with its description sheet: https://geoportal.cuzk.cz/mistopis2/mistopis_soap_hh.asp?NAME=BP_PPBP&TYP=PPBP&HID=d7d252f936f44f3e3a9b0bd594198fde"
+      "note": "Real ČÚZK detailed control point (PPBP, accuracy class 3). Find the mark with its description sheet: https://geoportal.cuzk.cz/mistopis2/mistopis_soap_hh.asp?NAME=BP_PPBP&TYP=PPBP&HID=d7d252f936f44f3e3a9b0bd594198fde"
     },
     {
       "id": "PPBP-729272-539",
       "utm": {"easting": 456337.099, "northing": 5550326.896},
       "sigma": 0.144,
       "kind": "ground",
-      "note": "Real ČÚZK detailed control point (PPBP, accuracy class 3), 48 m W of the grid centre, west of the synthetic grid. Find the mark with its description sheet: https://geoportal.cuzk.cz/mistopis2/mistopis_soap_hh.asp?NAME=BP_PPBP&TYP=PPBP&HID=2db2e006bc25399ef242dd13f1f5cb60"
+      "note": "Real ČÚZK detailed control point (PPBP, accuracy class 3). Find the mark with its description sheet: https://geoportal.cuzk.cz/mistopis2/mistopis_soap_hh.asp?NAME=BP_PPBP&TYP=PPBP&HID=2db2e006bc25399ef242dd13f1f5cb60"
     }
   ],
   "independent_check": {
@@ -29,6 +29,6 @@
     "utm": {"easting": 456417.992, "northing": 5550260.3},
     "sigma": 0.144,
     "kind": "ground",
-    "note": "INDEPENDENT CHECK, do not sample. Real ČÚZK point PPBP 729272-1054, 68 m SSE of the grid centre, 25 m from PPBP-729272-1055. After calibrating on the other points, stand on the mark and compare it with the marker. Description sheet: https://geoportal.cuzk.cz/mistopis2/mistopis_soap_hh.asp?NAME=BP_PPBP&TYP=PPBP&HID=def01c79e86bee2394a3a65781d13a51"
+    "note": "INDEPENDENT CHECK, do not sample. Real ČÚZK point PPBP 729272-1054, 25 m from PPBP-729272-1055. After calibrating on the other points, stand on the mark and compare it with the marker. Description sheet: https://geoportal.cuzk.cz/mistopis2/mistopis_soap_hh.asp?NAME=BP_PPBP&TYP=PPBP&HID=def01c79e86bee2394a3a65781d13a51"
   }
 }
