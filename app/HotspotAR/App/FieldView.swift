@@ -13,13 +13,8 @@ struct FieldView: View {
     // Expansion state lives here, not in FieldModel, so 10 Hz sensor updates and opening the map never reset it.
     @State private var showingLayers = false
     @State private var showingSettings = false
-    @State private var showingOtherPoints = false
     @State private var showingTargets = false
-    @State private var otherPointLimit = FieldView.otherPointPage
     @State private var confirmingReset = false
-
-    /// Far points are shown in pages so a site with hundreds of points does not build hundreds of cards at once.
-    private static let otherPointPage = 20
 
     var body: some View {
         ZStack {
@@ -97,6 +92,7 @@ struct FieldView: View {
             }
             if let guidance = model.scanGuidance {
                 Text(guidance).font(.subheadline.weight(.semibold))
+                    .lineLimit(1).minimumScaleFactor(0.75)
             }
             Text("Prototyp. Bezpečnost ověř dozimetrem.")
                 .font(.caption)
@@ -141,28 +137,8 @@ struct FieldView: View {
                 // One button per point: a menu Picker closes on every 10 Hz model update, so points could not be switched.
                 let blocked = model.busy || model.replayLoaded || model.tracking != "normal"
                 let selection = model.pointSelection
-                if selection.nearby.isEmpty && selection.retained.isEmpty {
-                    Text(selection.quality == .usable ? "Vyber bod na mapě" : "Vyber známý bod")
-                        .font(.caption)
-                }
-                pointCards(selection.nearby, selection: selection, blocked: blocked)
-                if !selection.retained.isEmpty {
-                    Text("Zaměřené body").font(.subheadline.weight(.semibold))
-                    pointCards(selection.retained, selection: selection, blocked: blocked)
-                }
-                if !selection.other.isEmpty {
-                    DisclosureGroup(isExpanded: $showingOtherPoints) {
-                        pointCards(Array(selection.other.prefix(otherPointLimit)), selection: selection, blocked: blocked)
-                        if selection.other.count > otherPointLimit {
-                            Button("Další body") {
-                                otherPointLimit += Self.otherPointPage
-                            }
-                            .buttonStyle(.bordered)
-                        }
-                    } label: {
-                        Text(selection.quality == .usable ? "Další body" : "Všechny body").font(.headline)
-                    }
-                }
+                Text("Vyber libovolný bod. Zaměřuj do 15 m.").font(.caption)
+                pointCards(selection.visible, selection: selection, blocked: blocked)
                 if !model.targets.isEmpty {
                     DisclosureGroup(isExpanded: $showingTargets) {
                         Text("Zamiř na cíl vzdálený přes 30 m").font(.caption)
@@ -217,10 +193,11 @@ struct FieldView: View {
                 if let point = points[entry.id] {
                     ControlPointCard(name: model.name(point.id), detail: model.controlPointDetails[point.id],
                         residual: model.pointResiduals[point.id], distance: entry.distance,
+                        recommended: selection.recommendedID == point.id, selected: model.selectedPoint == point.id,
                         origin: model.pointOrigin(point),
                         sampling: model.busy && model.selectedPoint == point.id,
                         sampleDisabled: blocked,
-                        excludeDisabled: blocked || model.recording || model.sampledPoints.count < 3,
+                        excludeDisabled: blocked || model.recording || model.pointResiduals.values.filter { !$0.excluded }.count < 3,
                         undoDisabled: blocked || model.recording,
                         sample: {
                             model.selectedPoint = point.id

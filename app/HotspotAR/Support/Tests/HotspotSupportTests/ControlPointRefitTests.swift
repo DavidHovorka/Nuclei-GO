@@ -20,12 +20,19 @@ final class ControlPointRefitTests: XCTestCase {
         var session = sampledSession()
         XCTAssertFalse(session.controlPointResiduals.values.contains { $0.suspicious })
         let previous = try XCTUnwrap(session.controlPointResiduals["A"]).metres
-        session.apply(.sensor(.controlTap(t: 1, pointId: "C", x: 0, y: 0, z: -14)))
+        let alignment = session.filter.alignment
+        let outcome = session.apply(.sensor(.controlTap(t: 1, pointId: "C", x: 0, y: 0, z: -14)))
+        XCTAssertEqual(session.calibrationCheck?.decision, .inconsistent)
+        XCTAssertEqual(session.filter.alignment.theta, alignment.theta)
+        XCTAssertEqual(session.filter.alignment.t, alignment.t)
         XCTAssertGreaterThan(try XCTUnwrap(session.controlPointResiduals["A"]).metres, previous + 0.3)
         XCTAssertTrue(try XCTUnwrap(session.controlPointResiduals["C"]).suspicious)
-        for result in session.controlPointResiduals.values {
+        XCTAssertTrue(try XCTUnwrap(session.controlPointResiduals["C"]).needsRedo)
+        for (id, result) in session.controlPointResiduals {
+            XCTAssertEqual(result.metres, try XCTUnwrap(session.calibrationCheck?.residuals[id]), accuracy: 1e-12)
             XCTAssertEqual(result.suspicious, result.metres > 0.3)
         }
+        XCTAssertEqual(outcome, .controlPoint(id: "C", residual: try XCTUnwrap(session.controlPointResiduals["C"]).metres))
     }
 
     func testExcludeRefitsWithoutRejectedPointAndResamplingIncludesItAgain() throws {
@@ -103,7 +110,9 @@ final class ControlPointUndoAndRangeTests: XCTestCase {
             var session = session()
             session.apply(.sensor(.controlTap(t: 1, pointId: "A", x: 0, y: 0, z: 0)))
             session.apply(.sensor(.controlTap(t: 1, pointId: "B", x: 10, y: 0, z: 0)))
-            session.apply(.sensor(.controlTap(t: 1, pointId: "C", x: 0, y: 0, z: -14, range: range)))
+            // Keep the set consistent so this checks the applied fit, including range weighting.
+            session.apply(.sensor(.controlTap(t: 1, pointId: "C", x: 0, y: 0, z: -10.5, range: range)))
+            XCTAssertEqual(session.calibrationCheck?.decision, .accepted)
             return try XCTUnwrap(session.controlPointResiduals["A"]).metres
         }
         let unweighted = try residualOfA(range: nil)

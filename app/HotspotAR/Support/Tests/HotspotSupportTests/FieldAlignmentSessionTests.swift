@@ -209,6 +209,80 @@ private func normalPose(_ time: Double, east: Double = 0) -> FieldRecord {
     #expect(session.sampledPointCount == 0)
 }
 
+/// Issue #35: a tap that disagrees with the earlier ones must not move the alignment, and undo recovers.
+@Test func inconsistentTapKeepsPreviousAlignmentUntilUndone() throws {
+    let origin = Projection.utm33(lat: 49, lon: 15)
+    func point(_ id: String, _ e: Double, _ n: Double) -> ControlPoint {
+        ControlPoint(id: id, utm: UTM33(easting: origin.easting + e, northing: origin.northing + n), sigma: 0.2, kind: .ground)
+    }
+    let site = SitePackage(origin: origin, controlPoints: [point("a", 0, 0), point("b", 25, 0), point("c", 10, 20)])
+    var session = FieldAlignmentSession(site: site)
+    func tap(_ time: Double, _ id: String, _ e: Double, _ n: Double) -> FieldAlignmentSession.Outcome {
+        session.apply(normalPose(time))
+        return session.apply(.sensor(.controlTap(t: time, pointId: id, x: e, y: 0, z: -n, range: nil)))
+    }
+    _ = tap(1, "a", 0, 0)
+    let acceptedOutcome = tap(2, "b", 25, 0)
+    let accepted = session.captureResult(for: acceptedOutcome)
+    #expect(accepted.outcome == "accepted")
+    #expect(accepted.reason.isEmpty)
+    #expect(session.calibrationCheck?.decision == .accepted)
+    let before = session.filter.alignment
+    let rejectedOutcome = tap(3, "c", 16, 12)
+    let rejected = session.captureResult(for: rejectedOutcome)
+    #expect(rejected.outcome == "rejected")
+    #expect(rejected.reason == "calibration_inconsistent")
+    #expect(session.calibrationRejected)
+    #expect(session.calibrationCheck?.decision == .inconsistent)
+    #expect(session.acceptedPointIDs == ["a", "b"])
+    #expect(session.rejectedPointIDs.contains("c"))
+    #expect(session.controlPointResiduals["c"]?.needsRedo == true)
+    #expect(session.controlPointResiduals["c"]?.suspicious == true)
+    #expect(abs(session.filter.alignment.theta - before.theta) < 1e-9)
+    #expect(abs(session.filter.alignment.t.e - before.t.e) < 1e-9)
+    try session.removeControlPoint("c")
+    #expect(!session.calibrationRejected)
+    #expect(session.rejectedPointIDs.isEmpty)
+    #expect(session.filter.isInitialized)
+    let correctedOutcome = tap(4, "c", 10, 20)
+    let corrected = session.captureResult(for: correctedOutcome)
+    #expect(corrected.outcome == "accepted")
+    #expect(session.calibrationCheck?.decision == .accepted)
+    #expect(session.sampledPointCount == 3)
+    #expect(session.acceptedPointIDs == ["a", "b", "c"])
+    #expect(session.controlPointResiduals["c"]?.needsRedo == false)
+    #expect(session.captureResult(for: .ignored).outcome == "rejected")
+    _ = tap(5, "c", 16, 12)
+    #expect(session.rejectedPointIDs.contains("c"))
+    _ = tap(6, "c", 10, 20)
+    #expect(session.rejectedPointIDs.isEmpty)
+    #expect(session.acceptedPointIDs.count == 3)
+    #expect(session.controlPointResiduals["c"]?.needsRedo == false)
+}
+
+@Test func shortBaselineCaptureNeedsRedoDespiteZeroResidual() {
+    let origin = UTM33(easting: 500000, northing: 5540000)
+    let site = SitePackage(origin: origin, controlPoints: [
+        ControlPoint(id: "a", utm: origin, sigma: 0.2, kind: .ground),
+        ControlPoint(id: "b", utm: UTM33(easting: origin.easting + 1, northing: origin.northing), sigma: 0.2, kind: .ground)
+    ])
+    var session = FieldAlignmentSession(site: site)
+    session.apply(normalPose(1))
+    session.apply(.sensor(.controlTap(t: 1, pointId: "a", x: 0, y: 0, z: 0)))
+    let outcome = session.apply(.sensor(.controlTap(t: 1, pointId: "b", x: 1, y: 0, z: 0)))
+    let capture = session.captureResult(for: outcome)
+    #expect(capture.outcome == "rejected")
+    #expect(capture.reason == "calibration_poorGeometry")
+    #expect(session.acceptedPointIDs == ["a"])
+    #expect(session.sampledPointCount == 2)
+    #expect(session.controlPointResiduals["b"]?.needsRedo == true)
+    #expect(session.controlPointResiduals["b"]?.suspicious == true)
+    session.apply(.reset(t: 2))
+    #expect(session.acceptedPointIDs.isEmpty)
+    #expect(session.rejectedPointIDs.isEmpty)
+    #expect(!session.calibrationRejected)
+}
+
 @Test func explicitCalibrationResetDropsFittedPositionAndReplaysIdentically() throws {
     var live = FieldAlignmentSession(site: testSite)
     live.apply(normalPose(1))
