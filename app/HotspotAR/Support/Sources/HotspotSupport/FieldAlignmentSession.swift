@@ -82,6 +82,9 @@ public struct FieldAlignmentSession: Sendable {
     /// Tracked AR distance walked in this AR world, summed between consecutive normal poses.
     public private(set) var walkedDistance = 0.0
     private var lastWalkedPosition: ARPlanar?
+    private var lastWalkedTime: Double?
+    private static let maximumWalkInterval = 1.0
+    private static let maximumWalkSpeed = 5.0
     private var lastAcceptedCalibrationWalked: Double?
     /// Bounded history in the current AR world. Independent checks never become retained samples.
     public private(set) var checkPointVerifications: [CheckPointVerification] = []
@@ -310,6 +313,7 @@ public struct FieldAlignmentSession: Sendable {
             lastAcceptedCalibrationWalked = nil
             checkPointVerifications = []
             lastWalkedPosition = nil
+            lastWalkedTime = nil
             lastReplacement = nil
             excludedPointIDs = []
             rejectedPointIDs = []
@@ -360,7 +364,7 @@ public struct FieldAlignmentSession: Sendable {
                 pose = current
                 driftGuidance.observe(position: current.planar, timestamp: time, trackingNormal: state == "normal")
                 if state == "normal" { filter.predict(userAR: current.planar, timestamp: time) }
-                if state == "normal" { recordWalk(to: current.planar) }
+                recordWalk(to: current.planar, at: time, trackingNormal: state == "normal")
                 return .pose
             case let .gps(time, latitude, longitude, accuracy):
                 guard time > lastGPSTimestamp, (-90...90).contains(latitude), (-180...180).contains(longitude),
@@ -456,12 +460,23 @@ public struct FieldAlignmentSession: Sendable {
     }
 
     /// Sums tracked movement like `GeoAlignFilter.predict`: between consecutive normal poses of one AR world.
-    private mutating func recordWalk(to position: ARPlanar) {
-        if let last = lastWalkedPosition {
+    /// Like `DriftGuidance`, a tracking gap, a pause in pose callbacks or an implausible speed breaks the chain:
+    /// a recovered or relocalized pose may have jumped rather than been walked to, so that step adds nothing.
+    private mutating func recordWalk(to position: ARPlanar, at time: Double, trackingNormal: Bool) {
+        guard trackingNormal else {
+            lastWalkedPosition = nil
+            lastWalkedTime = nil
+            return
+        }
+        if let last = lastWalkedPosition, let lastTime = lastWalkedTime {
             let step: Double = hypot(position.x - last.x, position.y - last.y)
-            if step.isFinite { walkedDistance += step }
+            let elapsed: Double = time - lastTime
+            let continuous: Bool = elapsed > 0 && elapsed <= Self.maximumWalkInterval
+                && step <= Self.maximumWalkSpeed * elapsed
+            if step.isFinite, continuous { walkedDistance += step }
         }
         lastWalkedPosition = position
+        lastWalkedTime = time
     }
 
     private func replacementInfo(of identifier: String, by tap: ARPlanar) -> ControlPointReplacement? {
