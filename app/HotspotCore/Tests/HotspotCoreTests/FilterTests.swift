@@ -217,6 +217,17 @@ final class FilterTests: XCTestCase {
         }
     }
 
+    func testUnknownHeadingWalkBackAfterGPSCorrectionStillAcceptsGPS() {
+        var filter = GeoAlignFilter()
+        XCTAssertTrue(filter.updateGPS(EN(e: 0, n: 0), horizontalAccuracy: 1, timestamp: 0))
+        filter.predict(userAR: ARPlanar(x: 0, y: 0), timestamp: 0)
+        filter.predict(userAR: ARPlanar(x: 100, y: 0), timestamp: 50)
+        XCTAssertTrue(filter.updateGPS(EN(e: 100, n: 0), horizontalAccuracy: 1, timestamp: 50))
+        filter.predict(userAR: ARPlanar(x: 0, y: 0), timestamp: 100)
+        XCTAssertGreaterThanOrEqual(filter.sigmaPos, 100)
+        XCTAssertTrue(filter.updateGPS(EN(e: 0, n: 0), horizontalAccuracy: 1, timestamp: 100))
+    }
+
     func testRepeatedControlPointTapNeverCollapsesMapSigma() {
         var single = GeoAlignFilter()
         single.updateYaw(theta: 0, sigma: 0.001)

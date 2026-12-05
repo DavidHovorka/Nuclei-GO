@@ -34,7 +34,9 @@ public struct GeoAlignFilter: Sendable {
     private var gpsRejections = 0
     private var compassRejections = 0
     private var distanceSinceControl = 0.0
-    /// AR displacement accumulated while the heading is unknown, and the variance already added for it.
+    /// AR displacement accumulated while the heading is unknown since the last position fix or correction, and
+    /// the variance already added for it. Every accepted position update restarts it, since later unobserved
+    /// movement is relative to the corrected position.
     private var unheadedDisplacement = EN(e: 0, n: 0)
     private var unheadedVariance = 0.0
     private var controlPairs: [(ar: ARPlanar, map: EN, sigma: Double)] = []
@@ -158,6 +160,7 @@ public struct GeoAlignFilter: Sendable {
             covariance[13] = covariance[27]
             hasPosition = true
             gpsRejections = 0
+            clearUnheadedMotion()
             return true
         }
         lastGPSTimestamp = timestamp
@@ -165,6 +168,7 @@ public struct GeoAlignFilter: Sendable {
         let accepted = correct(innovation: innovation, rows: [[0, 1, 0, 1, 0, 0], [0, 0, 1, 0, 1, 0]],
                                variance: variance, gate: gpsRejections >= config.rejectionLimit ? .infinity : config.gpsGate)
         gpsRejections = accepted ? 0 : min(config.rejectionLimit, gpsRejections + 1)
+        if accepted { clearUnheadedMotion() }
         return accepted
     }
 
@@ -256,6 +260,7 @@ public struct GeoAlignFilter: Sendable {
         controlPairs = candidatePairs
         hasPosition = true
         distanceSinceControl = 0
+        clearUnheadedMotion()
     }
 
     public mutating func updateYaw(theta: Double, sigma: Double) {
