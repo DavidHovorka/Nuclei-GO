@@ -98,6 +98,14 @@ struct FieldView: View {
             if let site = model.site, !site.controlPoints.isEmpty {
                 // One button per point: a menu Picker closes on every 10 Hz model update, so points could not be switched.
                 let blocked = model.busy || model.replayLoaded || model.tracking != "normal"
+                if model.groundPoints.count >= 2 {
+                    // Field test away from the surveyed site: move the whole site so the first ground point is here.
+                    Button("Place site here (stand on \(model.groundPoints[0].id), aim at \(model.groundPoints[1].id))") {
+                        model.placeSiteHere()
+                    }
+                    .buttonStyle(.bordered)
+                    .disabled(blocked || model.recording)
+                }
                 ForEach(model.groundPoints, id: \.id) { point in
                     VStack(alignment: .leading, spacing: 2) {
                         HStack {
