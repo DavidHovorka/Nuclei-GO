@@ -434,3 +434,72 @@ def test_plot_nuclide_maps_handles_non_positive_manual_levels(tmp_path, levels_c
     out = tmp_path / "negative_levels.png"
     plot_nuclide_maps(out, grid, [nmap])
     assert out.read_bytes()[:8] == b"\x89PNG\r\n\x1a\n"
+
+
+def test_confirm_islands_drops_islands_without_spectral_peaks():
+    from hotspots.maps import confirm_islands
+
+    values = np.zeros((20, 30))
+    values[3:6, 3:6] = 10.0  # confirmed island
+    values[12:15, 20:24] = 8.0  # cross-talk island
+    checked = []
+
+    def confirm(node):
+        checked.append(node)
+        return 12.0 if node[0] < 10 else 1.0
+
+    out, dropped = confirm_islands(values, 5.0, confirm, 5.0)
+    assert dropped == 1 and 2 <= len(checked) <= 10  # at most five maxima per island
+    assert (out[3:6, 3:6] == 10.0).all() and (out[12:15, 20:24] < 5.0).all()
+    assert confirm_islands(np.zeros((4, 4)), 5.0, confirm, 5.0)[1] == 0
+
+
+def test_map_uses_confirmation_only_when_enabled():
+    grid = _grid()
+    rate = _rate(grid, peak_cps=20.0)
+    verdict = NuclideVerdict("Cs-137", True, "auto", 20.0)
+    rejected = compute_nuclide_map(grid, _config(), NUCLIDE, rate, verdict, confirm=lambda node: 0.0)
+    assert not rejected.levels_reached and rejected.islands_removed >= 1
+    off = compute_nuclide_map(grid, _config(confirm_islands=False), NUCLIDE, rate, verdict, confirm=lambda node: 0.0)
+    assert off.levels_reached
+    plain = compute_nuclide_map(grid, _config(), NUCLIDE, rate, verdict)
+    assert plain.levels_reached == off.levels_reached
+
+
+def test_confirm_islands_keeps_an_island_when_a_weaker_maximum_confirms():
+    from hotspots.maps import confirm_islands
+
+    values = np.zeros((20, 30))
+    values[5:12, 3:20] = 6.0  # one island: a residual maximum and a real source further along it
+    values[8, 5] = 11.0  # residual next to a strong source, fails the spectral test
+    values[8, 16] = 9.0  # real source, confirmed
+    out, dropped = confirm_islands(values, 5.0, lambda node: 8.0 if node == (8, 16) else 0.5, 5.0)
+    assert dropped == 0 and out is values
+
+
+def test_confirm_islands_counts_a_plateau_once_and_reaches_a_weaker_maximum():
+    from hotspots.maps import confirm_islands
+
+    values = np.full((20, 30), 6.0)
+    values[0, :] = values[-1, :] = values[:, 0] = values[:, -1] = 0.0  # one island
+    values[4:7, 4:7] = 10.0  # 3 x 3 plateau, a residual that fails the test
+    values[12, 22] = 8.0  # the real source further along the island
+    tested = []
+
+    def confirm(node):
+        tested.append(node)
+        return 8.0 if node == (12, 22) else 0.0
+
+    out, dropped = confirm_islands(values, 5.0, confirm, 5.0)
+    assert dropped == 0 and (12, 22) in tested
+    assert sum(4 <= r <= 6 and 4 <= c <= 6 for r, c in tested) == 1
+
+
+def test_confirm_islands_tests_every_island():
+    from hotspots.maps import confirm_islands
+
+    values = np.zeros((40, 130))
+    for i in range(60):  # 60 separate islands
+        values[(i // 20) * 12 + 2, (i % 20) * 6 + 2] = 10.0
+    out, dropped = confirm_islands(values, 5.0, lambda node: 10.0, 5.0)
+    assert dropped == 0 and out is values

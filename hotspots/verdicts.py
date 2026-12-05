@@ -31,7 +31,10 @@ evidence agree at the same place, each at ``detection_z`` standard deviations or
    a quadratic continuum (:mod:`hotspots.peakfit`); the continuum absorbs the curved Compton continuum of other
    sources, which is what makes rings and cross-talk appear in window maps. The spectral significance is the
    combined area over its uncertainty, but at most ``sqrt(n)`` times the weakest of ``n`` groups, so a nuclide
-   with two lines (Co-60) needs both: a sum peak near 1332 keV alone does not count.
+   with two lines (Co-60) needs both: a sum peak near 1332 keV alone does not count. The uncertainty of each area
+   includes ``CONTINUUM_SYSTEMATIC`` (1 %) of the fitted continuum under the group: next to a very strong source
+   (tens of metres around a Cs-137 hot spot) the polynomial reproduces that source's Compton continuum only to
+   about that precision, and without the term its residual curvature passes as a 5 sigma Ir-192 or Co-57 peak.
 
 The score of a candidate is the smaller of the two significances; the score of the nuclide is the best candidate.
 Thresholds were checked on the provided data, on synthetic scenarios and on injected Co-57 and Ir-192 sources
@@ -56,6 +59,7 @@ from .spectra import NetRate, channel_edges_kev, nuclide_net_rate
 
 DETECTOR = "map-and-spectrum-v1"
 CROSSTALK_FRACTION = 1e-4  # systematic excess per unit excess of another nuclide at the same node
+CONTINUUM_SYSTEMATIC = 0.01  # spectral test: shape uncertainty of the continuum under a line (see peakfit)
 MAX_CANDIDATES = 5  # local maxima of the map that are tested spectrally
 CANDIDATE_MIN_Z = 2.5  # local maxima below this are not tested (the best one always is)
 WEIGHT_TRUNCATE = 3.0  # the spectral sum uses nodes within this many kernel sigmas of the candidate
@@ -215,7 +219,17 @@ def spectral_test(
     fits = []
     for group in groups:
         nuisance = [e for e in ref.known_lines_kev if e not in group.lines_kev]
-        fits.append(fit_group(diff, variance, ref.edges_kev, group, ref.fwhm_662_rel, nuisance))
+        fits.append(
+            fit_group(
+                diff,
+                variance,
+                ref.edges_kev,
+                group,
+                ref.fwhm_662_rel,
+                nuisance,
+                continuum_systematic=CONTINUUM_SYSTEMATIC,
+            )
+        )
     usable = [f for f in fits if f is not None and f.sigma > 0]
     if not usable:
         return math.nan, fits, weight_sum
