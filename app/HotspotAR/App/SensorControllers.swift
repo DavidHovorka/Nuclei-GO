@@ -18,7 +18,7 @@ final class ARSessionController: NSObject, @preconcurrency ARSessionDelegate {
     let view = ARView(frame: .zero, cameraMode: .ar, automaticallyConfigureSession: false)
     var onPose: ((PoseSample) -> Void)?
     var onFailure: ((String) -> Void)?
-    var onReset: (() -> Void)?
+    var onReset: ((Bool) -> Void)?
     var shouldResumeAfterInterruption: (() -> Bool)?
     private var lastTimestamp = -Double.infinity
     private var minimumTimestamp = -Double.infinity
@@ -32,7 +32,7 @@ final class ARSessionController: NSObject, @preconcurrency ARSessionDelegate {
         view.environment.background = .cameraFeed()
     }
 
-    func start(reset: Bool = false) {
+    func start(reset: Bool = false, clearCalibration: Bool = false) {
         guard ARWorldTrackingConfiguration.isSupported else {
             running = false
             onFailure?("World tracking is unavailable on this device. Use replay instead.")
@@ -48,7 +48,7 @@ final class ARSessionController: NSObject, @preconcurrency ARSessionDelegate {
         if reset {
             minimumTimestamp = ProcessInfo.processInfo.systemUptime
             lastTimestamp = -.infinity
-            onReset?()
+            onReset?(clearCalibration)
         }
         view.session.run(configuration, options: reset ? [.resetTracking, .removeExistingAnchors] : [])
     }
