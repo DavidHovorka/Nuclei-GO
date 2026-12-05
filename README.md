@@ -106,6 +106,10 @@ Jde o výsledek konkrétního ověření na fyzickém zařízení, nikoli o zaru
 
 *Oranžová značka „Check point 1“ je vykreslena podle kalibrace vedle skutečné značky ve zdi. Nejlepší ověření mělo chybu 0,40 m; snímek ukazuje umístění bodu, číselná chyba na něm zobrazena není.*
 
+![AR pohled z posledního měření u NTK: svislé stěny radionuklidů nad izoliniemi](docs/img/field/ar-hotspots-ntk.jpg)
+
+*Poslední terénní měření u NTK, 5. 12. 2026 večer, iPad Pro s aplikací HotspotAR 0.1.30: svislé stěny hotspotů Co-57 (zeleně), Ir-192 a Cs-137 (modře) a Co-60 (růžově), na zemi žluté izolinie, červená tyčka TEST označuje střed balíčku. Radiační vrstvy jsou syntetické (vymyšlené), skutečné jsou jen souřadnice kontrolních bodů ČÚZK.*
+
 ### Test v terénu mimo skutečnou lokalitu
 
 Pro opakovatelnou demonstraci použijte [balíček NTK](docs/ntk-test.md) vytvořený skriptem `scripts/make_ntk_package.py`. Pro vlastní páskový trojúhelník je dostupný `scripts/make_field_test_site.py`; postup a omezení přesunu jsou v [pracovním postupu](docs/workflow.md#5-import-do-ipadu). Výsledky původního datasetu zůstávají v původních souřadnicích, případný rigidní přesun pro AR je v konfiguraci.
