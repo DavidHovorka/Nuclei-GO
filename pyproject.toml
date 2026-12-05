@@ -1,6 +1,6 @@
 [project]
 name = "hotspots"
-version = "0.1.6"
+version = "0.1.7"
 description = "Gamma survey analysis for HackFJFI 2026 task 4: dose isolines and nuclide maps"
 requires-python = ">=3.12"
 license = "MIT"
