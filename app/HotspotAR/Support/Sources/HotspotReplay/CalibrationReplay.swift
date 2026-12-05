@@ -151,7 +151,7 @@ private struct Replayer {
             firstTime = min(firstTime ?? time, time)
             lastTime = max(lastTime ?? time, time)
         }
-        if case let .sensor(.controlTap(_, id, x, _, z, _)) = record {
+        if case let .sensor(.controlTap(_, id, x, _, z, range)) = record {
             let tap = ARPlanar(arX: x, arZ: z)
             if options.checkPointIDs.contains(id) {
                 applyCheck(id: id, tap: tap, time: time)
@@ -169,7 +169,8 @@ private struct Replayer {
                 smoother = RenderSmoother(timeConstant: 0.35, maximumAngularSpeedDegrees: 30)
                 lastShown = nil
             }
-            segmentTaps.append(SegmentTap(row: points.count, id: id, tap: tap, map: point.map, sigma: point.sigma, role: .calibration))
+            let sigma = GroundSampling.sigma(pointSigma: point.sigma, range: range ?? 0)
+            segmentTaps.append(SegmentTap(row: points.count, id: id, tap: tap, map: point.map, sigma: sigma, role: .calibration))
             points.append(ControlPointResult(pointId: id, segment: segment, t: time, role: .calibration,
                                              errorBefore: before.error, sigmaBefore: before.sigma,
                                              fitResidual: finite(residual)))

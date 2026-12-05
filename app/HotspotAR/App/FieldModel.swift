@@ -184,7 +184,9 @@ final class FieldModel: ObservableObject {
             self.tracking = "unavailable"
             self.hideOverlay()
         }
-        camera.onReset = { [weak self] in self?.sessionReset(at: ProcessInfo.processInfo.systemUptime) }
+        camera.onReset = { [weak self] clearCalibration in
+            self?.sessionReset(at: ProcessInfo.processInfo.systemUptime, clearCalibration: clearCalibration ? true : nil)
+        }
         camera.shouldResumeAfterInterruption = { [weak self] in
             guard let self else { return false }
             return self.isActive && !self.replayLoaded
@@ -549,8 +551,7 @@ final class FieldModel: ObservableObject {
     func resetCalibration() {
         guard !busy, !replayLoaded else { return }
         calibrationTask?.cancel()
-        if !recording { resetFilter() }
-        camera.start(reset: true)
+        camera.start(reset: true, clearCalibration: true)
         status = "Calibration reset: all samples cleared. Wait for GPS and compass, then sample two well-separated points."
     }
 
@@ -657,13 +658,15 @@ final class FieldModel: ObservableObject {
         status = "New run started. Import this run's layers and calibrate again. Previous recordings are saved."
     }
 
-    private func sessionReset(at time: Double) {
+    private func sessionReset(at time: Double, clearCalibration: Bool? = nil) {
         FieldDiagnostics.startRun("ar_reset")
         lastDiagnosticsTime = -.infinity
-        guard alignmentSession.apply(.reset(t: time)) == .reset else { return }
+        let record = FieldRecord.reset(t: time, clearCalibration: clearCalibration)
+        guard alignmentSession.apply(record) == .reset else { return }
+        if clearCalibration == true { lastFix = nil }
         calibrationTask?.cancel()
         busy = false
-        append(.reset(t: time))
+        append(record)
         smoother = RenderSmoother(timeConstant: 0.35, maximumAngularSpeedDegrees: 30)
         compassIssue = nil
         sampledPoints = [:]
@@ -924,7 +927,7 @@ final class FieldModel: ObservableObject {
                 switch record {
                 case let .sensor(event):
                     shouldRefresh = self.accept(event, record: false) == .pose
-                case let .reset(time): self.sessionReset(at: time)
+                case let .reset(time, clearCalibration): self.sessionReset(at: time, clearCalibration: clearCalibration)
                 case .yaw: self.alignmentSession.apply(record)
                 case .context: break
                 }
