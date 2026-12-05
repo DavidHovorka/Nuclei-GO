@@ -1,4 +1,4 @@
-// Gamma survey tabletop viewer: Explore (diorama + glass dose surface), Nuclides (exploded layer stack) and
+// Gamma survey tabletop viewer: Explore (terrain + glass value surface) and
 // Story (deterministic five-chapter tour). Everything shown comes from the embedded scene JSON (schema 2);
 // the code holds no site names, coordinates, levels or nuclide names.
 import * as THREE from "three";
@@ -14,7 +14,7 @@ const params = new URLSearchParams(location.search);
 const SHOT = params.get("shot");
 const T_PARAM = params.has("t") ? Number(params.get("t")) : null;
 const CHAPTER_PARAM = params.has("chapter") ? Math.max(1, Math.round(Number(params.get("chapter")) || 1)) : null;
-const MODE_PARAM = params.get("mode") || (SHOT === "nuclides" ? "nuclides" : (T_PARAM != null || CHAPTER_PARAM != null) ? "story" : "explore");
+const MODE_PARAM = params.get("mode") || ((T_PARAM != null || CHAPTER_PARAM != null) ? "story" : "explore");
 const LITE = params.get("lite") === "1";
 const STILL = SHOT != null || T_PARAM != null; // deterministic frame: no wall clock, no intro, no turntable
 const REDUCED = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
@@ -72,7 +72,19 @@ function median(arr) {
   return a.length ? a[Math.floor(a.length / 2)] : NaN;
 }
 
-// CSS2DRenderer only checks an object's own .visible, so propagate group visibility to labels.
+// Rebuilding terrain anchors must release their WebGL resources.
+function clearGroup(group) {
+  const geometries = new Set(), materials = new Set();
+  group.traverse(o => {
+    if (o.geometry) geometries.add(o.geometry);
+    for (const m of (Array.isArray(o.material) ? o.material : [o.material])) if (m) materials.add(m);
+    if (o.isCSS2DObject) o.element.remove();
+  });
+  for (const g of geometries) g.dispose();
+  for (const m of materials) m.dispose();
+  group.clear();
+}
+// CSS2DRenderer checks each label's own visibility.
 function setVis(group, v) {
   group.visible = v;
   group.traverse(o => { if (o.isCSS2DObject) { o.visible = v; o.element.style.display = v ? "" : "none"; } });
@@ -125,13 +137,22 @@ async function main() {
   const southFirst = (scene.heights_row_order || "south-to-north") === "south-to-north";
   const hAt = (rs, c) => (southFirst ? Hs[rs][c] : Hs[HR - 1 - rs][c]); // rs counts rows from the south edge
   // Same SW-SE-NW / SE-NE-NW triangles as the terrain mesh and the pipeline's drape().
-  function terrainY(x, z) {
+  let terrainScale = 1;
+  function terrainHeight(x, z) {
     const c = clamp((x / W + 0.5) * (HC - 1), 0, HC - 1), r = clamp((0.5 - z / D) * (HR - 1), 0, HR - 1);
     const c0 = Math.min(Math.floor(c), HC - 2), r0 = Math.min(Math.floor(r), HR - 2), fe = c - c0, fn = r - r0;
     const sw = hAt(r0, c0), se = hAt(r0, c0 + 1), nw = hAt(r0 + 1, c0), ne = hAt(r0 + 1, c0 + 1);
     return fe + fn <= 1 ? sw + fe * (se - sw) + fn * (nw - sw) : ne + (1 - fe) * (nw - ne) + (1 - fn) * (se - ne);
   }
+  const terrainY = (x, z) => terrainHeight(x, z) * terrainScale;
   let hMax = 0; for (const row of Hs) for (const v of row) hMax = Math.max(hMax, v);
+  const terrainMax = hMax;
+  const terrainGeometries = [];
+  function attachToTerrain(geometry, fixedBottom = false) {
+    const pos = geometry.getAttribute("position");
+    terrainGeometries.push({ geometry, base: pos.array.slice(), fixedBottom });
+    return geometry;
+  }
   const cellXZ = (q, i, j) => toLocal(q.gb[0] + (j + 0.5) * q.dx, q.gb[3] - (i + 0.5) * q.dy);
   function sampleQ(q, arr, x, z) { // bilinear in cell-centre space; NaN outside the grid
     const E = x + cE, N = cN - z;
@@ -147,7 +168,7 @@ async function main() {
   const sW = sx1 - sx0, sD = sz1 - sz0, sCx = (sx0 + sx1) / 2, sCz = (sz0 + sz1) / 2;
 
   // Height encoding: glass surface height = K * log10(value / v0), one common K for every layer.
-  const TARGET_H = 0.25 * span;
+  const TARGET_H = 0.25 * Math.max(sW, sD);
   const maxDecades = Math.max(...quantities.filter(q => q.show3d).map(q => q.decades), 0);
   const refDecades = doseQ.show3d ? doseQ.decades : maxDecades;
   let K = refDecades > 0 ? TARGET_H / Math.max(refDecades, 1) : 0;
@@ -215,11 +236,13 @@ async function main() {
     terrainGeo.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
     terrainGeo.setIndex(idx); terrainGeo.computeVertexNormals();
   }
+  attachToTerrain(terrainGeo);
   const texLoader = new THREE.TextureLoader();
   const loadTex = uri => new Promise(res => texLoader.load(uri, t => { t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = renderer.capabilities.getMaxAnisotropy(); res(t); }, undefined, () => res(null)));
   const orthoTex = scene.orthophoto ? await loadTex(scene.orthophoto) : null;
   const terrainMat = new THREE.MeshStandardMaterial({ map: orthoTex, color: orthoTex ? 0xffffff : 0x6f7a5c, roughness: 0.92, metalness: 0, envMapIntensity: 0.35 });
   const terrain = new THREE.Mesh(terrainGeo, terrainMat);
+  terrain.name = "terrain";
   terrain.receiveShadow = true; diorama.add(terrain);
   const overlayMat = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.6, depthWrite: false, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
   const overlay = new THREE.Mesh(terrainGeo, overlayMat);
@@ -240,6 +263,7 @@ async function main() {
     g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
     g.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
     g.setIndex(idx); g.computeVertexNormals();
+    attachToTerrain(g, true);
     const m = new THREE.Mesh(g, wallMat); m.castShadow = true; m.receiveShadow = true; return m;
   }
   const edge = (n, f) => Array.from({ length: n }, (_, k) => f(k / (n - 1)));
@@ -250,12 +274,12 @@ async function main() {
   { const cap = new THREE.Mesh(new THREE.PlaneGeometry(W, D), new THREE.MeshStandardMaterial({ color: 0x2b241d }));
     cap.rotation.x = Math.PI / 2; cap.position.y = -T + 0.01; cap.castShadow = true; diorama.add(cap); }
   { const ring = [...southE, ...eastE.slice(1), ...northE.slice(1), ...westE.slice(1)].map(([x, z]) => new THREE.Vector3(x, terrainY(x, z) + 0.03, z));
-    diorama.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(ring), new THREE.LineBasicMaterial({ color: 0xfff4e0, transparent: true, opacity: 0.55 }))); }
+    diorama.add(new THREE.Line(attachToTerrain(new THREE.BufferGeometry().setFromPoints(ring)), new THREE.LineBasicMaterial({ color: 0xfff4e0, transparent: true, opacity: 0.55 }))); }
   // survey rectangle (the margin around it is context only)
   { const y = (x, z) => terrainY(x, z) + 0.06, pts = [];
     for (const [ax, az, bx, bz] of [[sx0, sz1, sx1, sz1], [sx1, sz1, sx1, sz0], [sx1, sz0, sx0, sz0], [sx0, sz0, sx0, sz1]])
       for (let k = 0; k <= 40; k++) { const x = lerp(ax, bx, k / 40), z = lerp(az, bz, k / 40); pts.push(new THREE.Vector3(x, y(x, z), z)); }
-    const l = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineDashedMaterial({ color: 0xffffff, dashSize: span * 0.012, gapSize: span * 0.008, transparent: true, opacity: 0.45 }));
+    const l = new THREE.Line(attachToTerrain(new THREE.BufferGeometry().setFromPoints(pts)), new THREE.LineDashedMaterial({ color: 0xffffff, dashSize: span * 0.012, gapSize: span * 0.008, transparent: true, opacity: 0.45 }));
     l.computeLineDistances(); diorama.add(l); }
 
   const plinth = new THREE.Mesh(new RoundedBoxGeometry(W + 2 * M, P, D + 2 * M, 4, Math.min(P * 0.35, M * 0.4)),
@@ -288,6 +312,7 @@ async function main() {
   const pts = scene.points || [];
   const pointGeo = new THREE.BufferGeometry();
   pointGeo.setAttribute("position", new THREE.Float32BufferAttribute(pts.flat(), 3));
+  attachToTerrain(pointGeo);
   const pointMat = new THREE.ShaderMaterial({
     transparent: true, depthWrite: false, toneMapped: false,
     uniforms: { uSweep: { value: 1e9 }, uBand: { value: span * 0.06 }, uSize: { value: 2.6 }, uAlpha: { value: 1 } },
@@ -309,7 +334,7 @@ async function main() {
         gl_FragColor = vec4(col, uAlpha * (0.7 + 0.3 * vF));
       }`,
   });
-  const points = new THREE.Points(pointGeo, pointMat); points.renderOrder = 7; points.visible = false; diorama.add(points);
+  const points = new THREE.Points(pointGeo, pointMat); points.name = "measurements"; points.renderOrder = 7; points.visible = false; diorama.add(points);
 
   // ---------------------------------------------------------------- glass surface
   const G = doseQ, SUB = G.nr * G.nc > 20000 ? 1 : 2;
@@ -383,15 +408,16 @@ async function main() {
       }`,
   });
   const dome = new THREE.Mesh(domeGeo, domeMat);
+  dome.name = "radiation";
   dome.renderOrder = 10; dome.frustumCulled = false; diorama.add(dome);
   const posAttr = domeGeo.getAttribute("position"), valAttr = domeGeo.getAttribute("aValue");
   let domeKey = "";
   function applyDome(q, g) {
-    const keyNow = `${q.id}:${g.toFixed(4)}`;
+    const keyNow = `${q.id}:${g.toFixed(4)}:${terrainScale}`;
     if (keyNow === domeKey) return;
     domeKey = keyNow;
     const p = posAttr.array;
-    for (let k = 0; k < nV; k++) { p[3 * k] = vx[k]; p[3 * k + 1] = vy0[k] + q.vH[k] * g; p[3 * k + 2] = vz[k]; }
+    for (let k = 0; k < nV; k++) { p[3 * k] = vx[k]; p[3 * k + 1] = (vy0[k] - LIFT) * terrainScale + LIFT + q.vH[k] * g; p[3 * k + 2] = vz[k]; }
     posAttr.needsUpdate = true; domeGeo.computeVertexNormals();
     domeMat.uniforms.uGrow.value = Math.min(1, g * 3);
   }
@@ -411,7 +437,7 @@ async function main() {
 
   // ---------------------------------------------------------------- isoline tubes (pipeline contours)
   const glowTex = radialTexture();
-  const isoGroup = new THREE.Group(); diorama.add(isoGroup);
+  const isoGroup = new THREE.Group(); isoGroup.name = "isolines"; diorama.add(isoGroup);
   const isoLabels = [], isoLevelsDrawn = [];
   isoContours.forEach((c, li) => {
     if (!c.reached || !c.rings?.length) return;
@@ -428,7 +454,7 @@ async function main() {
       const curve = new THREE.CatmullRomCurve3(pts3, true, "centripetal");
       const seg = Math.min(1200, pts3.length * 3);
       for (const [rad, m, ro] of [[r, mat, 0], [r * 3.2, glow, 3]]) {
-        const tube = new THREE.Mesh(new THREE.TubeGeometry(curve, seg, rad, 6, true), m);
+        const tube = new THREE.Mesh(attachToTerrain(new THREE.TubeGeometry(curve, seg, rad, 6, true)), m);
         tube.renderOrder = ro; isoGroup.add(tube);
         entry.tubes.push({ mesh: tube, count: tube.geometry.index.count, unit: 6 * 6 });
       }
@@ -464,7 +490,7 @@ async function main() {
   const ax = cellXZ(G, G.nr - 1, 0);
   const axX = ax[0] - G.dx * 0.5, axZ = ax[1] + G.dy * 0.5;
   function buildAxis(q) {
-    axisGroup.clear(); axisTitle = null;
+    clearGroup(axisGroup); axisTitle = null;
     if (!q.show3d) return;
     const y0 = terrainY(axX, axZ) + LIFT, top = q.K * q.decades;
     const mat = new THREE.MeshBasicMaterial({ color: 0xe8ecf2, toneMapped: false });
@@ -494,7 +520,7 @@ async function main() {
   const peakLabels = [];
   const peakApex = (q, p, g = 1) => terrainY(p.x, p.z) + LIFT + heightOf(q, sampleQ(q, q.smooth, p.x, p.z) || 0) * g;
   function buildPeaks(q) {
-    peakGroup.clear(); peakLabels.length = 0;
+    clearGroup(peakGroup); peakLabels.length = 0;
     q.peaks.forEach((p, n) => {
       const rgba = binOf(q, p.value).rgba, c = srgb(rgba), top = peakApex(q, p);
       const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: c, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, opacity: 0.9 }));
@@ -519,7 +545,7 @@ async function main() {
   const overlaps = (a, b) => a[0] < b[2] && a[2] > b[0] && a[1] < b[3] && a[3] > b[1];
   function panelRects() {
     const out = [];
-    for (const el of document.querySelectorAll("#ui .card, #right .card, #legend, #stackbar, #togglebar, #modes, #caption, #rail, #storyside, #badge")) {
+    for (const el of document.querySelectorAll("#ui .card, #right .card, #legend, #togglebar, #modes, #caption, #rail, #storyside, #badge")) {
       if (!el.offsetParent && getComputedStyle(el).position !== "fixed") continue;
       const r = el.getBoundingClientRect(); if (r.width && r.height && getComputedStyle(el).display !== "none") out.push([r.left - 6, r.top - 6, r.right + 6, r.bottom + 6]);
     }
@@ -555,22 +581,6 @@ async function main() {
         L.lead.style.width = `${Math.max(0, len)}px`; L.lead.style.transform = `rotate(${ang}rad)`;
       }
     });
-    // hotspot labels on the ground (Nuclides mode): right of the beam unless a layer label or another one is there
-    if (beamGroup.visible) {
-      const layerRects = [...document.querySelectorAll("#labels .lbl-layer")].map(el => el.getBoundingClientRect()).filter(r => r.width).map(r => [r.left, r.top, r.right, r.bottom]);
-      for (const b of beams) {
-        const el = b.lab.element, bw = el.offsetWidth || 90, bh = el.offsetHeight || 22, [x, y] = screenOf(b.lab);
-        const options = [[-0.08, 0.5], [1.08, 0.5], [0.5, 1.5], [0.5, -0.5]];
-        let pick = options[0], rect = null;
-        for (const c of options) {
-          const left = x - c[0] * bw, top = y - c[1] * bh, r = [left - 3, top - 3, left + bw + 3, top + bh + 3];
-          if (!layerRects.some(q => overlaps(r, q)) && !placed.some(q => overlaps(r, q))) { pick = c; rect = r; break; }
-        }
-        if (!rect) { const left = x - pick[0] * bw, top = y - pick[1] * bh; rect = [left - 3, top - 3, left + bw + 3, top + bh + 3]; }
-        b.lab.center.set(pick[0], pick[1]);
-        placed.push(rect);
-      }
-    }
     if (!isoGroup.visible) return;
     // isoline labels yield to peak apexes and to the labels placed above
     for (const [ax2, ay2] of anchors) placed.push([ax2 - 10, ay2 - 10, ax2 + 10, ay2 + 10]);
@@ -594,7 +604,7 @@ async function main() {
     return [score, v.method === "config" ? "set as absent in the configuration" : "", "map shows noise only"].filter(Boolean).join(" · ");
   };
   function buildND(q) {
-    ndGroup.clear();
+    clearGroup(ndGroup);
     if (q.show3d) return;
     hatch.repeat.set(sW / 6, sD / 6);
     const plate = new THREE.Mesh(new THREE.PlaneGeometry(sW, sD), new THREE.MeshBasicMaterial({ map: hatch, transparent: true, opacity: 0.7, depthWrite: false, toneMapped: false }));
@@ -606,63 +616,8 @@ async function main() {
     const o = new CSS2DObject(el); o.position.set(sCx, hMax + span * 0.06, sCz); ndGroup.add(o);
   }
 
-  // ---------------------------------------------------------------- nuclide stack (Nuclides mode, story chapter 4)
-  const stackOrder = [doseQ, ...nuclideQs.filter(q => q.present).sort((a, b) => (b.verdict?.score ?? 0) - (a.verdict?.score ?? 0)),
-    ...nuclideQs.filter(q => !q.present).sort((a, b) => (b.verdict?.score ?? 0) - (a.verdict?.score ?? 0))];
-  const stackGroup = new THREE.Group(); diorama.add(stackGroup);
-  const planes = [];
-  {
-    let y = hMax + LIFT + span * 0.1;
-    stackOrder.forEach((q, i) => {
-      if (i) y += (!q.present || !stackOrder[i - 1].present) ? span * 0.085 : span * 0.125;
-      const group = new THREE.Group(); group.position.set(sCx, y, sCz); stackGroup.add(group);
-      const nd = q.isNuclide && !q.present, accent = nd ? [148, 156, 170, 255] : accentOf(q), ac = srgb(accent);
-      const glassMat = new THREE.MeshStandardMaterial({ color: 0x18202c, transparent: true, opacity: nd ? 0.16 : 0.22, roughness: 0.15, metalness: 0.1, envMapIntensity: 1.2, depthWrite: false, side: THREE.DoubleSide });
-      const glass = new THREE.Mesh(new THREE.PlaneGeometry(sW, sD), glassMat); glass.rotation.x = -Math.PI / 2; glass.renderOrder = 20 + i * 3;
-      const dataMat = new THREE.MeshBasicMaterial({ map: layerTexture(q, nd), transparent: true, opacity: nd ? 0.75 : 1, depthWrite: false, side: THREE.DoubleSide, toneMapped: false });
-      const data = new THREE.Mesh(new THREE.PlaneGeometry(sW, sD), dataMat); data.rotation.x = -Math.PI / 2; data.position.y = 0.05; data.renderOrder = 21 + i * 3;
-      glass.userData.plane = i; data.userData.plane = i;
-      const hw = sW / 2, hd = sD / 2, rimPts = [[-hw, -hd], [hw, -hd], [hw, hd], [-hw, hd], [-hw, -hd]].map(([x, z]) => new THREE.Vector3(x, 0.08, z));
-      const rimMat = nd ? new THREE.LineDashedMaterial({ color: ac, transparent: true, opacity: 0.6, dashSize: span * 0.01, gapSize: span * 0.007, toneMapped: false })
-        : new THREE.LineBasicMaterial({ color: ac, transparent: true, opacity: 0.95, toneMapped: false });
-      const rimLine = new THREE.Line(new THREE.BufferGeometry().setFromPoints(rimPts), rimMat); rimLine.computeLineDistances(); rimLine.renderOrder = 22 + i * 3;
-      group.add(glass, data, rimLine);
-      const v = q.verdict;
-      const el = document.createElement("div"); el.className = `lbl-layer${nd ? " nd" : ""}`; el.style.setProperty("--c", cssRGB(accent));
-      const chip = !q.isNuclide ? `<span class="chip meas">MEASURED</span>` : q.present ? `<span class="chip yes">DETECTED</span>` : `<span class="chip no">NOT DETECTED</span>`;
-      const stat = !q.isNuclide ? `max ${fmt(q.max)} ${esc(q.unit)}` : q.present ? `max ${fmt(q.max)} ${esc(q.unit)} · score ${fmt(v?.score)}` : `score ${fmt(v?.score)}${v?.threshold_z != null && v?.method === "auto" ? ` < ${fmt(v.threshold_z)}` : ""} · noise only`;
-      el.innerHTML = `<b>${esc(q.isNuclide ? q.name : `${q.name} (total)`)}</b>${chip}<br>${stat}`;
-      el.onclick = ev => { ev.stopPropagation(); userActed(); focusPlane(i); };
-      const lab = new CSS2DObject(el); lab.position.set(hw + span * 0.025, 0, hd * 0.55); lab.center.set(0, 0.5); group.add(lab);
-      planes.push({ q, i, group, glassMat, dataMat, rimMat, label: lab, nd, accent, explodedY: y, collapsedY: hMax + LIFT * 2 + i * 0.06, rings: [] });
-    });
-  }
-  const stackTopY = planes.length ? planes[planes.length - 1].explodedY : hMax;
-  // beams: each dose hotspot rises through the planes of the nuclides that are significant there
-  const beamGroup = new THREE.Group(); diorama.add(beamGroup);
-  const beams = doseQ.peaks.map(p => {
-    const names = new Set((p.nuclides || []).map(n => n.name));
-    const hit = planes.filter(pl => pl.q === doseQ || names.has(pl.q.name));
-    const topPlane = hit[hit.length - 1];
-    const rgba = binOf(doseQ, p.value).rgba, col = srgb(rgba).lerp(new THREE.Color(1, 1, 1), 0.35);
-    const core = new THREE.Mesh(new THREE.CylinderGeometry(span * 0.0022, span * 0.0022, 1, 10, 1, true), new THREE.MeshBasicMaterial({ color: col, toneMapped: false, transparent: true, opacity: 0.95 }));
-    const glow = new THREE.Mesh(new THREE.CylinderGeometry(span * 0.008, span * 0.008, 1, 16, 1, true), new THREE.MeshBasicMaterial({ color: col, toneMapped: false, transparent: true, opacity: 0.2, blending: THREE.AdditiveBlending, depthWrite: false }));
-    core.renderOrder = 40; glow.renderOrder = 41;
-    const base = new THREE.Mesh(new THREE.PlaneGeometry(span * 0.06, span * 0.06), new THREE.MeshBasicMaterial({ map: glowTex, color: col, transparent: true, opacity: 0.8, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
-    base.rotation.x = -Math.PI / 2; base.position.set(p.x, terrainY(p.x, p.z) + 0.3, p.z);
-    beamGroup.add(core, glow, base);
-    for (const pl of hit) {
-      const ring = new THREE.Mesh(new THREE.RingGeometry(span * 0.016, span * 0.022, 40), new THREE.MeshBasicMaterial({ color: srgb(pl.accent).multiplyScalar(1.3), transparent: true, opacity: 0.95, side: THREE.DoubleSide, depthWrite: false, toneMapped: false }));
-      ring.rotation.x = -Math.PI / 2; ring.position.set(p.x - sCx, 0.12, p.z - sCz); ring.renderOrder = 45; pl.group.add(ring); pl.rings.push(ring);
-    }
-    const el = document.createElement("div"); el.className = "lbl-ground";
-    el.innerHTML = `<span class="ix" style="display:inline-grid;width:16px;height:16px;font-size:9.5px;margin-right:5px;vertical-align:1px;background:${cssRGB(rgba)}">${p.rank}</span>${fmt(p.value)} ${esc(doseQ.unit)}`;
-    const lab = new CSS2DObject(el); lab.position.set(p.x, terrainY(p.x, p.z) + 0.5, p.z); lab.center.set(-0.08, 0.5); beamGroup.add(lab);
-    return { p, core, glow, topPlane, ground: terrainY(p.x, p.z), lab };
-  });
-
   // ---------------------------------------------------------------- UI
-  const ui = { mode: null, q: doseQ, ortho: true, glass: true, iso: true, drape: true, peaks: true, points: false, spin: !STILL && !REDUCED, focus: -1 };
+  const ui = { mode: null, q: doseQ, ortho: true, glass: true, iso: true, drape: true, peaks: true, points: false, spin: !STILL && !REDUCED };
   let userHold = false, idleTimer = 0;
   function userActed() {
     userHold = true; controls.autoRotate = false; clearTimeout(idleTimer);
@@ -671,27 +626,26 @@ async function main() {
   const verdictChip = q => !q.isNuclide ? `<span class="chip meas">MEASURED</span>` : q.present ? `<span class="chip yes">DETECTED</span>` : `<span class="chip no">NOT DETECTED</span>`;
   function renderList() {
     const box = $("quantities"); box.replaceChildren();
-    const nuc = ui.mode === "nuclides";
-    $("qhead").textContent = nuc ? "Layers (click to focus)" : "Show";
-    const items = nuc ? stackOrder.slice().reverse() : quantities;
+    $("qhead").textContent = "Show one map";
+    const items = quantities;
     for (const q of items) {
       const b = document.createElement("button"); b.className = "q" + (q.present ? "" : " nd");
       const sw = accentOf(q);
       const sub = q.isNuclide ? (q.present ? `max ${fmt(q.max)} ${q.unit} · score ${fmt(q.verdict?.score)}` : `score ${fmt(q.verdict?.score)} · noise only`) : `max ${fmt(q.max)} ${q.unit}`;
       b.innerHTML = `<span class="dot" style="background:${q.present ? cssRGB(sw) : "transparent"};${q.present ? "" : "border:1px dashed #6b7280"}"></span>
         <span class="nm">${esc(q.name)}<span class="sub">${esc(sub)}</span></span>${verdictChip(q)}`;
-      b.onclick = () => { userActed(); if (nuc) focusPlane(stackOrder.indexOf(q)); else select(q); };
+      b.onclick = () => { userActed(); select(q); };
       b.dataset.id = q.id; box.appendChild(b);
     }
     markList();
   }
   function markList() {
     for (const b of $("quantities").children) {
-      const on = ui.mode === "nuclides" ? ui.focus >= 0 && stackOrder[ui.focus].id === b.dataset.id : (pendingQ || ui.q).id === b.dataset.id;
-      b.classList.toggle("on", on);
+      const on = (pendingQ || ui.q).id === b.dataset.id;
+      b.classList.toggle("on", on); b.setAttribute("aria-pressed", String(on));
     }
   }
-  const toggleDefs = [["glass", "3D surface"], ["iso", "Isolines"], ["drape", "Ground map"], ["peaks", "Peaks"], ["points", "Points"], ["ortho", "Orthophoto"], ["spin", "Turntable"]];
+  const toggleDefs = [["glass", "Radiation height"], ["iso", "Isolines"], ["drape", "Ground map"], ["peaks", "Peaks"], ["points", "Points"], ["ortho", "Orthophoto"], ["spin", "Turntable"]];
   for (const [k, label] of toggleDefs) {
     const b = document.createElement("button"); b.className = "tg"; b.textContent = label; b.dataset.k = k;
     b.onclick = () => { ui[k] = !ui[k]; if (k === "spin") userHold = false; renderPanels(); };
@@ -703,7 +657,32 @@ async function main() {
   $("meta").textContent = `${fmt(sW, 4)} × ${fmt(sD, 4)} m survey · ${measured.toLocaleString("en-US")} points · ${fmt(step[0])} m grid · ${scene.crs || ""}`;
   $("statv").textContent = fmt(doseQ.max);
   $("statl").innerHTML = `${esc(doseQ.unit)}<br>highest measured ${esc(doseQ.name.toLowerCase())}`;
-  const terrainNote = scene.terrain?.flat ? `<span class="warn">Terrain: no DEM available, shown flat</span>` : `<b>Terrain</b> true scale 1×${relief ? `, ${fmt(relief[0], 4)}–${fmt(relief[1], 4)} m a.s.l.` : ""}`;
+  const terrainNote = () => scene.terrain?.flat ? `<span class="warn">Terrain: no DEM available, shown flat</span>`
+    : `<b>Terrain</b> ${terrainScale === 0 ? "flat view" : terrainScale === 1 ? "true scale 1×" : `relief exaggerated ${terrainScale}×`}${relief ? `, elevation ${fmt(relief[0], 4)}–${fmt(relief[1], 4)} m a.s.l.` : ""}`;
+  function setTerrainScale(value) {
+    const next = Number(value);
+    if (![0, 1, 5, 10].includes(next)) return;
+    terrainScale = scene.terrain?.flat ? 0 : next;
+    hMax = terrainMax * terrainScale;
+    for (const { geometry, base, fixedBottom } of terrainGeometries) {
+      const pos = geometry.getAttribute("position");
+      for (let i = 0; i < pos.count; i++) {
+        if (fixedBottom && i % 2 === 1) continue;
+        const x = base[3 * i], z = base[3 * i + 2];
+        pos.setY(i, base[3 * i + 1] + terrainHeight(x, z) * (terrainScale - 1));
+      }
+      pos.needsUpdate = true;
+      geometry.computeVertexNormals(); geometry.computeBoundingSphere();
+    }
+    for (const o of isoLabels) o.position.y = terrainY(o.position.x, o.position.z) + 0.8;
+    domeKey = "";
+    buildAxis(ui.q); buildPeaks(ui.q); buildND(ui.q);
+    renderPanels();
+  }
+  for (const b of $("terrain-controls").querySelectorAll("button")) {
+    b.disabled = !!scene.terrain?.flat && b.dataset.scale !== "0";
+    b.onclick = () => { userActed(); setTerrainScale(b.dataset.scale); };
+  }
   const textureNote = scene.texture?.fallback ? ` <span class="warn">No orthophoto: the ground shows the dose colours.</span>` : "";
 
   function legendHTML(q, extraNote) {
@@ -724,32 +703,28 @@ async function main() {
   }
 
   function renderPanels() {
-    const nuc = ui.mode === "nuclides", q = nuc ? (ui.focus >= 0 ? stackOrder[ui.focus] : doseQ) : ui.q;
+    const q = ui.q;
     markList();
-    for (const b of $("toggles").children) b.classList.toggle("on", !!ui[b.dataset.k]);
-    $("toggles").classList.toggle("hidden", nuc);
+    for (const b of $("toggles").children) {
+      b.classList.toggle("on", !!ui[b.dataset.k]); b.setAttribute("aria-pressed", String(!!ui[b.dataset.k]));
+    }
+    for (const b of $("terrain-controls").querySelectorAll("button")) {
+      const on = Number(b.dataset.scale) === terrainScale;
+      b.classList.toggle("on", on); b.setAttribute("aria-pressed", String(on));
+    }
+    $("terrain-note").textContent = scene.terrain?.flat ? "No elevation model available. Regenerate with a DEM to enable terrain."
+      : terrainScale > 1 ? `Terrain height exaggerated ${terrainScale}×. Radiation height uses its own scale.`
+      : terrainScale === 0 ? "Flat map. Select terrain to show ground elevation." : "Actual ground elevation. Use relief to make small slopes visible.";
     $("hint").textContent = "Drag to orbit · scroll to zoom · right-drag to pan · keys 1–9 switch layer · T turntable · R reset";
-    $("h1").textContent = nuc ? "Which nuclide causes which hotspot" : "Radiation landscape";
+    $("h1").textContent = "Radiation landscape";
     terrainMat.map = ui.ortho ? orthoTex : null; terrainMat.color.set(ui.ortho && orthoTex ? 0xffffff : 0x6c7564); terrainMat.needsUpdate = true;
-    const enc = nuc
-      ? `<b>Vertical offsets separate the layers; they are not elevation.</b> Each plane lies at its true horizontal position over the survey. Colours = the bins above. Beams rise from each dose hotspot through the layers of the detected nuclides that are significant there.`
-      : q.show3d
+    const enc = q.show3d
         ? `<b>Height of the glass surface</b> = ${q.isNuclide ? "net count rate" : "dose rate"} on a <b>log scale</b>: ×10 = +${fmt(q.K, 2)} m (true horizontal scale). Colours = the bins above. Values below ${fmt(q.v0)} ${esc(q.unit)} are not raised.`
         : `No 3D surface: ${q.present ? "values stay below the lowest map level." : "the nuclide was not detected."}`;
     $("legend").innerHTML = legendHTML(q, enc);
     // right column
     const pc = $("peaks");
-    if (nuc) {
-      const absent = nuclideQs.filter(x => !x.present);
-      pc.style.display = "";
-      pc.innerHTML = `<h2>Hotspot attribution</h2>` + (doseQ.peaks.length ? doseQ.peaks.map((p, n) => {
-        const sub = p.nuclides?.length ? p.nuclides.map(x => `${esc(x.name)} ${fmt(x.excess_cps)} counts/s (z ${fmt(x.z)})`).join("<br>") : "no detected nuclide significant here";
-        return `<button class="pk" data-n="${n}"><span class="ix" style="background:${cssRGB(binOf(doseQ, p.value).rgba)}">${p.rank}</span><span><span class="v">${fmt(p.value)} ${esc(doseQ.unit)}</span><br><span class="s">${sub}</span></span></button>`;
-      }).join("") : `<div class="pk-note">No hotspot reaches the lowest isoline level.</div>`)
-        + (absent.length ? `<div class="absent">Not detected: ${absent.map(x => esc(x.name)).join(", ")}. No beam reaches these layers.</div>` : "")
-        + `<div class="pk-note">Net count rate at the hotspot (σ-smoothed map); a nuclide counts when its significance z ≥ ${fmt(nuclideQs[0]?.verdict?.threshold_z)}.</div>`;
-      for (const b of pc.querySelectorAll(".pk")) b.onclick = () => { userActed(); flyToPeak(doseQ.peaks[+b.dataset.n], doseQ); };
-    } else if (q.peaks.length) {
+    if (q.peaks.length) {
       pc.style.display = "";
       pc.innerHTML = `<h2>Hotspots: ${esc(q.isNuclide ? q.name : q.name.toLowerCase())}</h2>` + q.peaks.map((p, n) => {
         const sub = !q.isNuclide && p.nuclides?.length ? p.nuclides.map(x => `${esc(x.name)} ${fmt(x.excess_cps, 2)} counts/s`).join(" · ") : `E ${p.easting.toFixed(0)} · N ${p.northing.toFixed(0)}`;
@@ -758,8 +733,8 @@ async function main() {
       for (const b of pc.querySelectorAll(".pk")) b.onclick = () => { userActed(); flyToPeak(q.peaks[+b.dataset.n], q); };
     } else pc.style.display = "none";
     $("notes").innerHTML = [
-      nuc ? `<b>Planes</b> = maps of the same survey area, stacked for comparison. ${terrainNote}.${textureNote}`
-        : `<b>Glass height</b> = selected value, log scale (axis at the SW corner), not terrain. ${terrainNote}.${textureNote}`,
+      `<b>Glass height</b> = selected value, log scale (axis at the SW corner), not terrain. ${terrainNote()}.${textureNote}`,
+      `Map context: ${fmt(survey.margin_m)} m beyond each survey edge. Dashed line = measured area; surroundings have no survey values.`,
       `Dose surface smoothed σ = ${fmt(doseQ.sigmaM || doseQ.smoothingM)} m for display; labels give measured maxima. Block sides are decorative. Dashed line = survey area.`,
       `Survey results, not a safety instrument.`,
       `<span class="attr">${esc(scene.attribution || "")}</span>`,
@@ -774,17 +749,16 @@ async function main() {
     top: { az: 0.0, el: 1.3, r: 2.0, t: new THREE.Vector3(0, 0, 0) },
     low: { az: -0.7, el: 0.26, r: 1.45, t: new THREE.Vector3(0, TARGET_H * 0.25, 0) },
     close: { az: -0.7, el: 0.33, r: 0.85, t: new THREE.Vector3(peakC.x, TARGET_H * 0.3, peakC.z) },
-    nuclides: { az: 0.62, el: 0.36, r: 2.25, t: new THREE.Vector3(sCx * 0.5, (hMax + stackTopY) * 0.42, sCz * 0.5) },
   };
   // narrower than 16:10 (iPad, portrait): step back so the side panels do not cover the model
   const fitK = () => clamp(1.6 / (window.innerWidth / Math.max(1, window.innerHeight)), 1, 2.2);
   const camFrom = ({ az, el, r: r0, t }, r = r0 * fitK()) => ({ pos: new THREE.Vector3(t.x + r * span * Math.cos(el) * Math.sin(az), t.y + r * span * Math.sin(el), t.z + r * span * Math.cos(el) * Math.cos(az)), target: t.clone() });
   let fly = null;
-  function flyTo(c, dur = 1.6) { if (STILL) { camera.position.copy(c.pos); controls.target.copy(c.target); return; } fly = { from: { pos: camera.position.clone(), target: controls.target.clone() }, to: c, t: 0, dur }; }
+  function flyTo(c, dur = 1.6) { if (STILL || REDUCED) { camera.position.copy(c.pos); controls.target.copy(c.target); return; } fly = { from: { pos: camera.position.clone(), target: controls.target.clone() }, to: c, t: 0, dur }; }
   function flyToPeak(p, q) {
-    const t = new THREE.Vector3(p.x, ui.mode === "nuclides" ? stackTopY * 0.4 : peakApex(q, p) * 0.55, p.z);
+    const t = new THREE.Vector3(p.x, peakApex(q, p) * 0.55, p.z);
     const dir = camera.position.clone().sub(controls.target).setY(0).normalize();
-    const dist = ui.mode === "nuclides" ? span * 0.9 : span * 0.5;
+    const dist = Math.max(sW, sD) * 0.8;
     flyTo({ pos: t.clone().add(dir.multiplyScalar(dist)).add(new THREE.Vector3(0, span * 0.32, 0)), target: t });
   }
   let viewShiftY = 0;
@@ -802,7 +776,7 @@ async function main() {
   let grow = 0, growTarget = 1, pendingQ = null;
   function select(q) {
     if (ui.q === q && !pendingQ) return;
-    if (STILL) { commit(q); return; }
+    if (STILL || REDUCED) { commit(q); return; }
     pendingQ = q; growTarget = 0; markList();
   }
   function commit(q) {
@@ -812,24 +786,6 @@ async function main() {
     growTarget = 1;
     renderPanels();
   }
-
-  // ---------------------------------------------------------------- nuclides: explode and focus
-  let expansion = 0, expansionTarget = 1;
-  function setExpansion(v, animate = !STILL) { expansionTarget = clamp01(v); if (!animate) expansion = expansionTarget; $("spread").value = String(expansionTarget); $("explode").textContent = expansionTarget > 0.5 ? "Collapse onto terrain" : "Explode layers"; }
-  function focusPlane(i) {
-    ui.focus = i;
-    if (i >= 0) {
-      const pl = planes[i], y = lerp(pl.collapsedY, pl.explodedY, ease(expansion));
-      const dir = camera.position.clone().sub(controls.target).setY(0).normalize();
-      if (!isFinite(dir.x)) dir.set(0.6, 0, 0.8);
-      const t = new THREE.Vector3(sCx, y, sCz);
-      flyTo({ pos: t.clone().add(dir.multiplyScalar(span * 0.95)).add(new THREE.Vector3(0, span * 0.62, 0)), target: t });
-    } else flyTo(camFrom(presets.nuclides));
-    renderPanels();
-  }
-  $("explode").onclick = () => { userActed(); setExpansion(expansionTarget > 0.5 ? 0 : 1); };
-  $("spread").oninput = e => { userActed(); setExpansion(Number(e.target.value), false); };
-  $("overview").onclick = () => { userActed(); focusPlane(-1); };
 
   // ---------------------------------------------------------------- story
   const detected = nuclideQs.filter(q => q.present), absent = nuclideQs.filter(q => !q.present);
@@ -862,9 +818,9 @@ async function main() {
       cam: [{ az: 0.6, el: 0.95, r: 1.35 }, { az: 0.15, el: 1.05, r: 1.25 }], ty: 0 },
     { short: "Nuclides", dur: 12, kicker: "Chapter 4 of 5 · nuclides",
       title: detected.length ? `${list(detected.map(q => q.name))} detected${absent.length ? `, ${list(absent.map(q => q.name))} not` : ""}` : "No candidate nuclide detected",
-      body: `${attributionText() ? `By hotspot, ${attributionText()}. ` : ""}${absent.length ? `${list(absent.map(q => q.name))} ${absent.length === 1 ? "stays" : "stay"} below the detection threshold: noise only, no beam reaches ${absent.length === 1 ? "its layer" : "their layers"}.` : ""}`,
-      badge: `<b>Vertical offsets</b> separate the layers; they are not elevation`,
-      cam: [{ az: -0.55, el: 0.3, r: 2.3 }, { az: 0.5, el: 0.34, r: 2.2 }], ty: (hMax + stackTopY) * 0.45 },
+      body: `${attributionText() ? `By hotspot, ${attributionText()}. ` : ""}${absent.length ? `${list(absent.map(q => q.name))} ${absent.length === 1 ? "stays" : "stay"} below the detection threshold: no confirmed detection.` : ""}`,
+      badge: `Select a nuclide in <b>Explore</b> to inspect its map and detection verdict`,
+      cam: [{ az: -0.55, el: 0.7, r: 1.65 }, { az: 0.5, el: 0.7, r: 1.65 }], ty: TARGET_H * 0.25 },
     { short: "Overview", dur: 11, kicker: "Chapter 5 of 5 · overview",
       title: peaks.length ? `Highest hotspot ${fmt(peaks[0].value)} ${unitD}${peaks[0].nuclides?.length ? `, ${peaks[0].nuclides.map(n => n.name).join(" + ")}` : ""}` : `Highest dose rate ${fmt(doseQ.max)} ${unitD}`,
       body: `All layers sit in their surveyed position (${scene.crs}) on terrain at true scale. These are survey results for orientation, not a safety instrument.`,
@@ -891,14 +847,11 @@ async function main() {
       const prev = poseOf(i - 1, 1), k = ease(f / 0.22);
       pose = { az: lerp(prev.az, pose.az, k), el: lerp(prev.el, pose.el, k), r: lerp(prev.r, pose.r, k), ty: lerp(prev.ty, pose.ty, k) };
     }
-    const s = { i, f, pose, grow: 0, drape: 0, sweep: null, pointsAlpha: 0, iso: isoLevelsDrawn.map(() => 0), isoOn: false, axis: false, peaks: false, expansion: 0, stack: false, beams: false };
+    const s = { i, f, pose, grow: 0, drape: 0, sweep: null, pointsAlpha: 0, iso: isoLevelsDrawn.map(() => 0), isoOn: false, axis: false, peaks: false };
     if (i === 0) { s.sweep = ease(clamp01(f / 0.8)); s.pointsAlpha = 1; }
     if (i === 1) { s.pointsAlpha = 1 - clamp01(f / 0.2); s.sweep = 1; s.grow = ease(clamp01((f - 0.08) / 0.5)); s.drape = 0.38 * ease(clamp01(f / 0.3)); s.axis = s.grow > 0.95; s.peaks = f > 0.62; }
     if (i === 2) { s.grow = 1; s.drape = 0.38; s.isoOn = true; s.iso = isoLevelsDrawn.map((_, k) => ease(clamp01((f - 0.06 - k * 0.12) / 0.32))); s.axis = true; s.peaks = true; }
-    if (i === 3) { s.grow = 1 - ease(clamp01(f / 0.16)); s.drape = 0.38 * (1 - ease(clamp01(f / 0.16))); s.isoOn = true; s.iso = s.iso.map(() => 1);
-      s.expansion = ease(clamp01((f - 0.14) / 0.4)); s.stack = true; s.beams = s.expansion > 0.55; }
-    if (i === 4) { s.expansion = 1 - ease(clamp01(f / 0.22)); s.stack = f < 0.22; s.grow = ease(clamp01((f - 0.18) / 0.35)); s.drape = 0.38 * ease(clamp01((f - 0.18) / 0.3));
-      s.isoOn = true; s.iso = s.iso.map(() => 1); s.axis = s.grow > 0.95; s.peaks = f > 0.5; }
+    if (i === 3 || i === 4) { s.grow = 1; s.drape = 0.38; s.isoOn = true; s.iso = s.iso.map(() => 1); s.axis = true; s.peaks = true; }
     return s;
   }
   // HUD
@@ -918,7 +871,7 @@ async function main() {
     $("badge").innerHTML = c.badge;
     const side = $("storyside");
     if (s.i === 3) {
-      side.innerHTML = `<h3>Nuclide verdicts</h3>` + stackOrder.filter(q => q.isNuclide).map(q => `<div class="q${q.present ? "" : " nd"}" style="cursor:default"><span class="dot" style="background:${q.present ? cssRGB(accentOf(q)) : "transparent"};${q.present ? "" : "border:1px dashed #6b7280"}"></span><span class="nm">${esc(q.name)}<span class="sub">score ${fmt(q.verdict?.score)}${q.verdict?.threshold_z != null ? ` (threshold ${fmt(q.verdict.threshold_z)})` : ""}</span></span>${verdictChip(q)}</div>`).join("");
+      side.innerHTML = `<h3>Nuclide verdicts</h3>` + nuclideQs.map(q => `<div class="q${q.present ? "" : " nd"}" style="cursor:default"><span class="dot" style="background:${q.present ? cssRGB(accentOf(q)) : "transparent"};${q.present ? "" : "border:1px dashed #6b7280"}"></span><span class="nm">${esc(q.name)}<span class="sub">score ${fmt(q.verdict?.score)}${q.verdict?.threshold_z != null ? ` (threshold ${fmt(q.verdict.threshold_z)})` : ""}</span></span>${verdictChip(q)}</div>`).join("");
     } else if (s.i === 0) {
       side.innerHTML = `<h3>Survey</h3><div class="bins">${[["grid step", `${fmt(step[0])} m`], ["points", measured.toLocaleString("en-US")], ["area", `${fmt(sW, 3)} × ${fmt(sD, 3)} m`], ["detector height", survey.detector_height_m != null ? `${fmt(survey.detector_height_m)} m` : "–"], ["CRS", scene.crs || "–"]].map(([a, b]) => `<div class="bin" style="grid-template-columns:110px 1fr"><span style="color:var(--muted)">${a}</span><span>${esc(b)}</span></div>`).join("")}</div>`;
     } else {
@@ -929,7 +882,7 @@ async function main() {
 
   // ---------------------------------------------------------------- applying a visual state
   function applyCommon(v) {
-    // v: {q, grow, drape, isoOn, iso, axis, peaks, nd, points, sweep, pointsAlpha, expansion, stack, beams}
+    // v: {q, grow, drape, isoOn, iso, axis, peaks, nd, points, sweep, pointsAlpha}
     applyDome(v.q, ease(clamp01(v.grow)));
     dome.visible = v.grow > 0.002 && v.q.show3d;
     setVis(axisGroup, !!v.axis && dome.visible);
@@ -943,47 +896,29 @@ async function main() {
     points.visible = v.pointsAlpha > 0.003;
     pointMat.uniforms.uAlpha.value = v.pointsAlpha;
     pointMat.uniforms.uSweep.value = v.sweep == null ? 1e9 : lerp(sx0 - span * 0.05, sx1 + span * 0.08, v.sweep);
-    // stack
-    const e = ease(clamp01(v.expansion));
-    setVis(stackGroup, !!v.stack);
-    const labelsOn = e > 0.35;
-    for (const pl of planes) {
-      pl.group.position.y = lerp(pl.collapsedY, pl.explodedY, e);
-      const dim = v.focus != null && v.focus >= 0 && v.focus !== pl.i;
-      pl.dataMat.opacity = (pl.nd ? 0.75 : 1) * (dim ? 0.22 : 1) * (v.stack ? 1 : 0);
-      pl.glassMat.opacity = (pl.nd ? 0.16 : 0.22) * (dim ? 0.4 : 1);
-      pl.rimMat.opacity = (pl.nd ? 0.6 : 0.95) * (dim ? 0.35 : 1);
-      const on = v.stack && (labelsOn || pl.i === 0);
-      pl.label.visible = on; pl.label.element.style.display = on ? "" : "none";
-      pl.label.element.classList.toggle("dim", dim);
-    }
-    setVis(beamGroup, !!v.beams && !!v.stack);
-    for (const b of beams) {
-      const top = b.topPlane ? b.topPlane.group.position.y : b.ground, h = Math.max(0.01, top - b.ground);
-      for (const m of [b.core, b.glow]) { m.scale.y = h; m.position.set(b.p.x, b.ground + h / 2, b.p.z); }
-    }
   }
 
   function explorePose() { return camFrom(presets[SHOT] || presets.hero); }
+  let exploreTerrainScale = 1;
   function setMode(mode, opts = {}) {
+    mode = mode === "story" ? "story" : "explore";
     const prev = ui.mode; ui.mode = mode;
     document.body.classList.toggle("story", mode === "story");
-    document.body.classList.toggle("nuclides", mode === "nuclides");
-    for (const b of $("modes").children) b.classList.toggle("on", b.dataset.mode === mode);
-    $("stackbar").classList.toggle("hidden", mode !== "nuclides");
+    for (const b of $("modes").children) { b.classList.toggle("on", b.dataset.mode === mode); b.setAttribute("aria-pressed", String(b.dataset.mode === mode)); }
     controls.enabled = mode !== "story";
     viewShiftY = mode === "story" ? 0.06 : 0;
     resize();
     $("tip").style.display = "none";
     if (mode === "story") {
+      if (prev !== "story") exploreTerrainScale = terrainScale;
+      setTerrainScale(1);
       shownChapter = -1;
-      story.playing = !STILL && !opts.paused;
+      story.playing = !STILL && !REDUCED && !opts.paused;
     } else {
       if (prev === "story") { // keep the current story camera as the starting view
         controls.target.copy(storyTarget);
+        setTerrainScale(exploreTerrainScale);
       }
-      if (mode === "nuclides") { setExpansion(opts.expansion ?? 1, !STILL && prev != null); if (!opts.keepCamera) flyTo(camFrom(presets.nuclides), prev ? 1.8 : 0.001); }
-      else if (prev === "nuclides" && !opts.keepCamera) flyTo(explorePose(), 1.6);
       renderList(); renderPanels();
     }
   }
@@ -992,7 +927,7 @@ async function main() {
   // ---------------------------------------------------------------- interaction
   controls.addEventListener("start", () => { fly = null; userActed(); });
   window.addEventListener("keydown", e => {
-    if (e.target.tagName === "INPUT" || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (["INPUT", "SELECT", "BUTTON"].includes(e.target.tagName) || e.metaKey || e.ctrlKey || e.altKey) return;
     const k = e.key.toLowerCase();
     if (ui.mode === "story") {
       const { i } = chapterAt(story.t);
@@ -1005,30 +940,13 @@ async function main() {
       return;
     }
     if (k === "h") { document.body.classList.toggle("hud-off"); return; }
-    if (ui.mode === "nuclides") {
-      if (k === "c") setExpansion(expansionTarget > 0.5 ? 0 : 1);
-      if (k === "o") focusPlane(-1);
-      const n = parseInt(e.key, 10);
-      if (n >= 1 && n <= planes.length) { userActed(); focusPlane(stackOrder.length - n); }
-      return;
-    }
     const n = parseInt(e.key, 10);
     if (n >= 1 && n <= quantities.length) { select(quantities[n - 1]); userActed(); }
     if (k === "t") { ui.spin = !ui.spin; userHold = false; renderPanels(); }
     if (k === "r") flyTo(camFrom(presets.hero));
     if (k === "p") flyTo(camFrom(presets.top));
   });
-  // click a plane to focus (Nuclides)
   const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
-  let downAt = null;
-  renderer.domElement.addEventListener("pointerdown", e => { downAt = [e.clientX, e.clientY]; });
-  renderer.domElement.addEventListener("pointerup", e => {
-    if (ui.mode !== "nuclides" || !downAt || Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]) > 5) return;
-    ndc.set((e.clientX / window.innerWidth) * 2 - 1, -(e.clientY / window.innerHeight) * 2 + 1);
-    ray.setFromCamera(ndc, camera);
-    const hit = ray.intersectObjects(planes.map(p => p.group.children[1]), false)[0];
-    focusPlane(hit ? hit.object.userData.plane : -1);
-  });
   // hover read-out
   const tip = $("tip");
   let hoverEvt = null;
@@ -1054,18 +972,9 @@ async function main() {
   const initialQ = quantities.find(q => q.name === params.get("q")) || doseQ;
   commit(initialQ);
   const storyTarget = new THREE.Vector3();
-  const mode0 = ["explore", "nuclides", "story"].includes(MODE_PARAM) ? MODE_PARAM : "explore";
-  if (mode0 === "nuclides") {
-    const spread = params.has("spread") ? clamp01(Number(params.get("spread"))) : 1;
-    setMode("nuclides", { expansion: spread });
-    expansion = expansionTarget;
-    const f = params.get("focus");
-    const fi = f ? stackOrder.findIndex(q => q.name === f) : -1;
-    if (fi >= 0) { ui.focus = fi; const c = (() => { const pl = planes[fi], y = lerp(pl.collapsedY, pl.explodedY, ease(expansion)), t = new THREE.Vector3(sCx, y, sCz);
-      return { pos: t.clone().add(new THREE.Vector3(0.6, 0, 0.8).multiplyScalar(span * 0.95)).add(new THREE.Vector3(0, span * 0.62, 0)), target: t }; })();
-      camera.position.copy(c.pos); controls.target.copy(c.target); renderPanels(); }
-    else { const c = camFrom(presets.nuclides); camera.position.copy(c.pos); controls.target.copy(c.target); }
-  } else if (mode0 === "story") {
+  setTerrainScale(params.has("terrain") ? Number(params.get("terrain")) : 1);
+  const mode0 = MODE_PARAM === "story" ? "story" : "explore";
+  if (mode0 === "story") {
     story.t = T_PARAM != null ? clamp((CHAPTER_PARAM ? chapters[Math.min(CHAPTER_PARAM, chapters.length) - 1].start : 0) + T_PARAM, 0, STORY_LEN - 1e-3)
       : CHAPTER_PARAM ? chapters[Math.min(CHAPTER_PARAM, chapters.length) - 1].start : 0;
     setMode("story", { paused: T_PARAM != null });
@@ -1081,12 +990,13 @@ async function main() {
   const clock = new THREE.Clock();
   let frames = 0;
   function renderStory(t) {
+    if (ui.q !== doseQ) commit(doseQ);
     const s = storyVisuals(t);
     const tgt = new THREE.Vector3(focusXZ.x, s.pose.ty, focusXZ.z);
     const c = camFrom({ az: s.pose.az, el: s.pose.el, r: s.pose.r, t: tgt });
     camera.position.copy(c.pos); camera.lookAt(tgt); storyTarget.copy(tgt);
     applyCommon({ q: doseQ, grow: s.grow, drape: s.drape, isoOn: s.isoOn, iso: s.iso, axis: s.axis, peaks: s.peaks, nd: false,
-      sweep: s.sweep, pointsAlpha: s.pointsAlpha, expansion: s.expansion, stack: s.stack, beams: s.beams, focus: -1 });
+      sweep: s.sweep, pointsAlpha: s.pointsAlpha });
     storyHUD(s);
   }
   function frame() {
@@ -1100,22 +1010,18 @@ async function main() {
         const speed = growTarget > grow ? 0.55 : 1.8;
         grow = growTarget > grow ? Math.min(growTarget, grow + dt * speed) : Math.max(growTarget, grow - dt * speed);
         if (pendingQ && grow <= 0) commit(pendingQ);
-        expansion = Math.max(0, expansion - dt * 1.4);
-      } else {
-        grow = Math.max(0, grow - dt * 1.8);
-        expansion = expansionTarget > expansion ? Math.min(expansionTarget, expansion + dt * 0.7) : Math.max(expansionTarget, expansion - dt * 0.9);
       }
-      if (STILL) { expansion = ui.mode === "nuclides" ? expansionTarget : 0; grow = ui.mode === "explore" ? 1 : 0; }
-      const ex = ui.mode === "explore", q = ui.q;
-      applyCommon({ q, grow: ex && ui.glass ? grow : ex ? 0 : grow, drape: ex ? (ui.drape ? (ui.glass && q.show3d ? 0.38 : 0.8) : 0) : 0,
-        isoOn: ui.iso && (q === doseQ || !ex), iso: [], axis: ex && ui.glass && grow > 0.95, peaks: ex && ui.peaks && grow > 0.97, nd: ex && !q.show3d,
-        sweep: null, pointsAlpha: ex && ui.points ? 1 : 0, expansion, stack: !ex || expansion > 0.01, beams: !ex && expansion > 0.5, focus: ex ? -1 : ui.focus });
+      if (STILL) grow = 1;
+      const q = ui.q;
+      applyCommon({ q, grow: ui.glass ? grow : 0, drape: ui.drape ? (ui.glass && q.show3d ? 0.38 : 0.8) : 0,
+        isoOn: ui.iso && q === doseQ, iso: [], axis: ui.glass && grow > 0.95, peaks: ui.peaks && grow > 0.97, nd: !q.show3d,
+        sweep: null, pointsAlpha: ui.points ? 1 : 0 });
       if (fly) {
         fly.t += dt / fly.dur; const k = ease(Math.min(1, fly.t));
         camera.position.lerpVectors(fly.from.pos, fly.to.pos, k); controls.target.lerpVectors(fly.from.target, fly.to.target, k);
         if (fly.t >= 1) fly = null;
       }
-      controls.autoRotate = ex && ui.spin && !userHold && !fly;
+      controls.autoRotate = ui.spin && !userHold && !fly;
       controls.update();
       updateHover();
     }
@@ -1126,46 +1032,12 @@ async function main() {
   }
   renderer.setAnimationLoop(frame);
   window.hotspotsViewer = {
-    scene: world, camera, renderer, controls, quantities, select, setMode, focusPlane, setExpansion,
+    scene: world, camera, renderer, controls, quantities, select, setMode, setTerrainScale,
+    get terrainScale() { return terrainScale; },
     story: { chapters: chapters.map(c => ({ title: c.title, start: c.start, duration: c.dur })), duration: STORY_LEN,
       renderAt(t) { story.playing = false; story.t = clamp(t, 0, STORY_LEN - 1e-3); if (ui.mode !== "story") setMode("story", { paused: true }); renderStory(story.t); declutter(); renderer.render(world, camera); labelRenderer.render(world, camera); declutter(); labelRenderer.render(world, camera); } },
   };
 
-  // ---------------------------------------------------------------- textures that depend on the data
-  function layerTexture(q, nd) {
-    const aspect = sW / sD, CW = aspect >= 1 ? 768 : Math.round(768 * aspect), CH = aspect >= 1 ? Math.round(768 / aspect) : 768;
-    const [c, g] = canvas(CW, CH);
-    const img = g.createImageData(CW, CH), d = img.data, idxs = new Int16Array(CW * CH).fill(-1);
-    const noise = q.verdict?.noise_cps || 1;
-    for (let py = 0; py < CH; py++) for (let px = 0; px < CW; px++) {
-      const x = sx0 + (px + 0.5) / CW * sW, z = sz0 + (py + 0.5) / CH * sD; // canvas top row = north
-      const v = sampleQ(q, q.smooth, x, z), o = (py * CW + px) * 4;
-      d[o] = 22; d[o + 1] = 26; d[o + 2] = 34; d[o + 3] = 60;
-      if (!isFinite(v)) continue;
-      if (nd) { const a = clamp01(Math.abs(v / noise) / 5); const l = v > 0 ? 170 : 90; d[o] = lerp(d[o], l, a); d[o + 1] = lerp(d[o + 1], l + 6, a); d[o + 2] = lerp(d[o + 2], l + 16, a); d[o + 3] = 60 + a * 90; continue; }
-      let bi = 0; for (let k = 0; k < q.bins.length; k++) if (q.bins[k].low == null || v >= q.bins[k].low) bi = k;
-      idxs[py * CW + px] = bi;
-      const rgba = q.bins[bi].rgba; if (!rgba[3]) continue;
-      const a = Math.min(1, rgba[3] / 255 * 1.15);
-      d[o] = lerp(d[o], rgba[0], a); d[o + 1] = lerp(d[o + 1], rgba[1], a); d[o + 2] = lerp(d[o + 2], rgba[2], a); d[o + 3] = Math.max(d[o + 3], a * 255);
-    }
-    if (!nd) for (let py = 0; py < CH - 1; py++) for (let px = 0; px < CW - 1; px++) { // bin edges as thin light lines
-      const k = py * CW + px, b = idxs[k];
-      if (b < 0 || (idxs[k + 1] === b && idxs[k + CW] === b) || idxs[k + 1] < 0 || idxs[k + CW] < 0) continue;
-      const o = k * 4; d[o] = 245; d[o + 1] = 245; d[o + 2] = 245; d[o + 3] = 235;
-    }
-    g.putImageData(img, 0, 0);
-    g.strokeStyle = nd ? "rgba(160,170,185,0.14)" : "rgba(255,255,255,0.07)"; g.lineWidth = 1;
-    for (let k = 1; k < 10; k++) { g.beginPath(); g.moveTo(k * CW / 10, 0); g.lineTo(k * CW / 10, CH); g.moveTo(0, k * CH / 10); g.lineTo(CW, k * CH / 10); g.stroke(); }
-    if (nd) {
-      g.strokeStyle = "rgba(170,180,195,0.16)";
-      for (let k = -CH; k < CW + CH; k += 26) { g.beginPath(); g.moveTo(k, 0); g.lineTo(k + CH, CH); g.stroke(); }
-      g.font = `700 ${Math.round(CH * 0.05)}px "Inter","Segoe UI",system-ui,sans-serif`; g.fillStyle = "rgba(220,226,235,0.6)"; g.textBaseline = "bottom";
-      g.fillText(`${q.name}: not detected, noise only`, CW * 0.03, CH * 0.97);
-    }
-    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
-    return t;
-  }
 }
 
 // ---------------------------------------------------------------- procedural textures
