@@ -1,9 +1,9 @@
 <!doctype html>
-<html lang="en">
+<html lang="__TEXT_lang__">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Gamma survey · 3D tabletop</title>
+<title>__TEXT_title__</title>
 <meta name="application-version" content="__APP_VERSION__">
 <!--
 __LIBRARY_NOTICE__
@@ -269,31 +269,31 @@ __LIBRARY_NOTICE__
 <body>
 <div id="stage"></div>
 <div id="labels"></div>
-<nav id="modes" class="card" aria-label="View mode">
-  <button data-mode="explore">Explore</button><button data-mode="story">Guided tour</button>
+<nav id="modes" class="card" aria-label="__TEXT_modes_label__">
+  <button data-mode="explore">__TEXT_mode_explore__</button><button data-mode="story">__TEXT_mode_story__</button>
 </nav>
 <div id="ui">
   <header class="card title">
-    <div class="eyebrow">Gamma survey</div>
-    <h1 id="h1">Radiation landscape</h1>
+    <div class="eyebrow">__TEXT_eyebrow__</div>
+    <h1 id="h1">__TEXT_heading__</h1>
     <div class="coords hidden" id="coords"></div>
     <div class="meta" id="meta"></div>
     <div class="stat"><b id="statv">–</b><span id="statl"></span></div>
     <div class="ctx hidden" id="ctx"></div>
   </header>
 </div>
-<aside id="layers" class="card section" aria-label="Map layers">
-  <h2 id="qhead">Map layers</h2>
+<aside id="layers" class="card section" aria-label="__TEXT_layers_label__">
+  <h2 id="qhead">__TEXT_layers_label__</h2>
   <div id="quantities"></div>
 </aside>
-<section id="togglebar" aria-label="Map display">
-  <div id="terrain-controls" class="card" role="group" aria-label="Map terrain">
-    <span>Map terrain</span>
+<section id="togglebar" aria-label="__TEXT_display_label__">
+  <div id="terrain-controls" class="card" role="group" aria-label="__TEXT_terrain_label__">
+    <span>__TEXT_terrain_label__</span>
     <div class="seg">
-      <button class="sg" data-scale="0" aria-pressed="false">Flat</button><button class="sg on" data-scale="1" aria-pressed="true">Terrain</button>
+      <button class="sg" data-scale="0" aria-pressed="false">__TEXT_terrain_flat__</button><button class="sg on" data-scale="1" aria-pressed="true">__TEXT_terrain_relief__</button>
     </div>
   </div>
-  <div id="toggles" class="card" role="group" aria-label="Map layers"></div>
+  <div id="toggles" class="card" role="group" aria-label="__TEXT_toggles_label__"></div>
 </section>
 <p id="terrain-note" class="hidden" aria-live="polite"></p>
 <div id="credit"></div>
@@ -303,20 +303,22 @@ __LIBRARY_NOTICE__
   <div id="story-bottom">
     <section id="caption" class="card"><div class="kicker" id="ckicker"></div><h2 id="ctitle"></h2><p id="cbody"></p></section>
     <div id="badge" class="card"></div>
-    <nav id="rail" class="card" aria-label="Chapters"></nav>
+    <nav id="rail" class="card" aria-label="__TEXT_chapters_label__"></nav>
   </div>
 </div>
 <div id="tip"></div>
-<div id="status" role="alert">Loading survey…</div>
+<div id="status" role="alert">__TEXT_loading__</div>
 <script id="scene-data" type="application/json">__SCENE_DATA__</script>
+<script id="viewer-text" type="application/json">__VIEWER_TEXT__</script>
 <script>
   // Visible error when the module (or its library) does not start.
   (function () {
     var status = document.getElementById("status");
+    var text = JSON.parse(document.getElementById("viewer-text").textContent).html;
     function fail(message) { if (!status.classList.contains("gone")) { status.textContent = message; status.className = "err"; } }
-    window.addEventListener("error", function (e) { fail("3D viewer could not start: " + (e.message || "script error")); });
+    window.addEventListener("error", function (e) { fail(text.start_failed.replace("{message}", e.message || text.script_error)); });
     setTimeout(function () {
-      if (!window.__viewerStarted) fail("The 3D library (Three.js) did not load. In 'cdn' mode this file needs internet access; regenerate it with view3d.library: inline for offline use.");
+      if (!window.__viewerStarted) fail(text.library_missing);
     }, 20000);
   })();
 </script>

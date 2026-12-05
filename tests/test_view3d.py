@@ -31,6 +31,7 @@ from hotspots.view3d import (
     grid_stride,
     pool_grid,
     terrain,
+    viewer_text,
 )
 
 
@@ -70,7 +71,7 @@ def test_offline_cli_step_manifest_and_nuclide_layers(config, monkeypatch):
     assert manifest["documents"]["view3d_scene"] == "view3d/scene.json"
     assert "view3d" in ctx.done
     assert data["terrain"]["flat"] and data["texture"]["fallback"]
-    assert [layer["name"] for layer in data["layers"]] == ["Dose rate", "Cs-137"]
+    assert [layer["name"] for layer in data["layers"]] == ["Dávkový příkon", "Cs-137"]
     assert data["layers"][1]["unit"] == "counts/s above baseline"
     assert [contour["level"] for contour in data["contours"]] == [1, 10, 100]
     assert not data["contours"][-1]["rings"]
@@ -416,11 +417,31 @@ def test_template_and_viewer_script_are_data_driven():
     assert not re.search(r"\b(458|5549|616|5450)\d{3}", text)  # projected coordinates of known sites
     assert "EPSG:3045" not in text
     assert "fetch(" not in text
-    for placeholder in ("__SCENE_DATA__", "__IMPORT_MAP__", "__VIEWER_JS__", "__LIBRARY_NOTICE__"):
+    for placeholder in ("__SCENE_DATA__", "__VIEWER_TEXT__", "__IMPORT_MAP__", "__VIEWER_JS__", "__LIBRARY_NOTICE__"):
         assert placeholder in (folder / "view3d.html").read_text()
     script = (folder / "view3d.js").read_text()
     for hook in ("window.__viewerReady", "window.hotspotsViewer", 'params.get("shot")', 'params.get("mode")'):
         assert hook in script
+
+
+def test_viewer_text_covers_every_visible_string(config):
+    text = viewer_text()
+    folder = Path(__file__).parents[1] / "hotspots"
+    script = (folder / "view3d.js").read_text()
+    template = (folder / "view3d.html").read_text()
+    assert set(re.findall(r"\bT\.(\w+)", script)) <= set(text["ui"])
+    assert set(re.findall(r"TEXT\.html\.(\w+)", script) + re.findall(r"\btext\.(\w+)", template)) <= set(text["html"])
+    assert set(re.findall(r"__TEXT_(\w+?)__", template)) <= set(text["html"]) | {"lang"}
+    plurals = {key: value for key, value in text["ui"].items() if isinstance(value, dict) and key != "units"}
+    assert plurals and all("other" in forms for forms in plurals.values())
+    grid = load_survey(config.input)
+    build_viewer(config, grid, grid.dose_usv_h, [], lambda _: None)
+    html = html_of(config)
+    assert '<html lang="cs">' in html
+    assert f"<title>{text['html']['title']}</title>" in html
+    assert "__TEXT_" not in html and "__VIEWER_TEXT__" not in html
+    embedded = re.search(r'<script id="viewer-text" type="application/json">(.*?)</script>', html).group(1)
+    assert json.loads(embedded) == text
 
 
 def test_viewer_hud_omits_verbose_explanatory_panels():
@@ -443,8 +464,8 @@ def test_viewer_hud_omits_verbose_explanatory_panels():
     assert "stepped colour scale of the pipeline" not in script
     assert "Drag to orbit" not in script
     assert "· noise only" not in script
-    assert "Below detection limit" in script
-    assert "Click a hotspot to focus" in script
+    assert "T.below_detection" in script
+    assert "T.hotspot_hint" in script
     for decoration in ("textPlate", "scaleBarTexture", "northTexture"):  # nothing printed on the plinth
         assert decoration not in script
     assert 'id="credit"' in html
