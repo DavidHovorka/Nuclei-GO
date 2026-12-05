@@ -62,6 +62,9 @@ public struct GeoAlignFilter: Sendable {
     }
 
     public var isInitialized: Bool { hasPosition && hasYaw }
+    public var hasPositionEstimate: Bool { hasPosition }
+    public var hasHeadingEstimate: Bool { hasYaw }
+    public var positionEstimate: EN? { hasPosition ? EN(e: state[1], n: state[2]) : nil }
     public var sigmaPos: Double {
         let east = covariance[7]
         let north = covariance[14]
@@ -321,6 +324,57 @@ public struct GeoAlignFilter: Sendable {
         return correct(innovation: [wrapped(azimuthAR - expected)],
                        rows: [[-1, north / squaredRange, -east / squaredRange, 0, 0, 0]],
                        variance: max(1e-12, sigma * sigma), gate: config.compassGate)
+    }
+
+    /// Initializes position and heading from a multi-bearing resection/initialization solution.
+    /// Keeps `isControlPointCalibrated` unchanged so ground taps and further sightings work as usual.
+    @discardableResult
+    public mutating func applyBearingInitialization(_ solution: BearingInitializationSolution, userAR: ARPlanar) -> Bool {
+        guard !isControlPointCalibrated,
+              [solution.alignment.theta, solution.alignment.t.e, solution.alignment.t.n,
+               solution.userPosition.e, solution.userPosition.n,
+               solution.referenceAR.x, solution.referenceAR.y,
+               userAR.x, userAR.y].allSatisfy(\.isFinite),
+              solution.covariance.count == 9,
+              solution.covariance.allSatisfy(\.isFinite) else { return false }
+        let position = solution.alignment.toMap(userAR)
+        guard position.e.isFinite, position.n.isFinite else { return false }
+        let deltaAR = EN(e: userAR.x - solution.referenceAR.x, n: userAR.y - solution.referenceAR.y)
+        let lever = rotated(deltaAR, solution.alignment.theta)
+        let cov = solution.covariance
+        let c00 = cov[0]
+        let c01 = cov[1] - lever.n * cov[0]
+        let c02 = cov[2] + lever.e * cov[0]
+        let c11 = cov[4] - 2 * lever.n * cov[1] + lever.n * lever.n * cov[0]
+        let c12 = cov[5] + lever.e * cov[1] - lever.n * cov[2] - lever.e * lever.n * cov[0]
+        let c22 = cov[8] + 2 * lever.e * cov[2] + lever.e * lever.e * cov[0]
+        let minor01 = c00 * c11 - c01 * c01
+        let det = c00 * (c11 * c22 - c12 * c12) - c01 * (c01 * c22 - c12 * c02) + c02 * (c01 * c12 - c11 * c02)
+        guard [c00, c01, c02, c11, c12, c22, minor01, det].allSatisfy(\.isFinite),
+              c00 > 0, c11 > 0, c22 > 0, minor01 > 0, det > 0 else { return false }
+        self.userAR = userAR
+        state[0] = wrapped(solution.alignment.theta)
+        state[1] = position.e
+        state[2] = position.n
+        for index in 0..<3 {
+            for other in 0..<6 {
+                covariance[index * 6 + other] = 0
+                covariance[other * 6 + index] = 0
+            }
+        }
+        covariance[0] = c00
+        covariance[1] = c01; covariance[6] = c01
+        covariance[2] = c02; covariance[12] = c02
+        covariance[7] = c11
+        covariance[8] = c12; covariance[13] = c12
+        covariance[14] = c22
+        hasPosition = true
+        hasYaw = true
+        clearUnheadedMotion()
+        distanceSinceControl = 0
+        gpsRejections = 0
+        compassRejections = 0
+        return true
     }
 
     /// Starts a new AR session at `timestamp` (same clock as `predict`). Movement since the last tracked pose was
