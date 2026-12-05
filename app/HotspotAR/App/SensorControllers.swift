@@ -51,6 +51,8 @@ final class ARSessionController: NSObject, @preconcurrency ARSessionDelegate {
         if reset {
             minimumTimestamp = ProcessInfo.processInfo.systemUptime
             lastTimestamp = -.infinity
+            lastTrackingDetail = ""
+            lastMapping = ""
             onReset?()
         }
         view.session.run(configuration, options: reset ? [.resetTracking, .removeExistingAnchors] : [])
