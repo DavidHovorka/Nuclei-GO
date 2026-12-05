@@ -135,3 +135,7 @@ Výstupní podadresář musí být nový nebo prázdný. Generátor používá p
 - `package-build.json`: původ, posun a SHA-256 souborů.
 
 Importujte složku, ověřte označení syntetických dat, zkalibrujte na 1055 a 539 a bod 1054 použijte pouze pro nezávislé **Ověřit**. Není třeba **Place site here**, body již leží na skutečných souřadnicích. [Úplný návod, schéma a měřená přesnost](ntk-test.md).
+
+### Offline přehled médií z terénu
+
+`python3 scripts/ipad_diagnostics.py report <stažená-složka-Diagnostics>` vytvoří ve stažené složce `media-report.html`, který páruje snímky a klipy z iPadu s událostmi diagnostiky.
