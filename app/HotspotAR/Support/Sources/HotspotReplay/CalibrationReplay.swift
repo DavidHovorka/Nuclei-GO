@@ -189,18 +189,14 @@ private struct Replayer {
             lastPoseTime = time
             // As in the app, the overlay is only smoothed once the filter has a real alignment; before that
             // the target is a placeholder and easing from it would show the site origin offset as lag.
+            lastShown = smoother.stepIfInitialized(target: session.filter.alignment, userAR: pose.planar, dt: dt,
+                                                   isInitialized: session.filter.isInitialized)?.shown
             var snapped = false
-            if session.filter.isInitialized {
-                lastShown = smoother.step(target: session.filter.alignment, userAR: pose.planar, dt: dt).shown
-                if let snap = smoother.lastSnap {
-                    snapped = true
-                    snaps[snap.rawValue, default: 0] += 1
-                    if snap == .jump { maxSnap = max(maxSnap ?? 0, smoother.lastSnapDistance) }
-                    pendingSnap = (snap.rawValue, smoother.lastSnapDistance)
-                }
-            } else {
-                smoother.reset()
-                lastShown = nil
+            if let snap = smoother.lastSnap {
+                snapped = true
+                snaps[snap.rawValue, default: 0] += 1
+                if snap == .jump { maxSnap = max(maxSnap ?? 0, smoother.lastSnapDistance) }
+                pendingSnap = (snap.rawValue, smoother.lastSnapDistance)
             }
             if snapped || time - lastPoseSample >= options.sampleInterval {
                 lastPoseSample = time
