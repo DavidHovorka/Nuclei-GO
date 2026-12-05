@@ -480,7 +480,7 @@ Zadání vyžaduje veřejný repozitář s úplným README, konfigurací, zafixo
 
 - Kód projektu je zveřejněn pod licencí MIT; viz [LICENSE](LICENSE).
 - Poskytnutá data a zadání úlohy 4 HackFJFI 2026 (autoři: Václav Štěpán, Martin Kaschner, FJFI ČVUT) jsou zveřejněna pod licencí [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). Toto README, odvozená projektová dokumentace ([docs/LICENSE](docs/LICENSE)) i vygenerované výsledky ([results/LICENSE](results/LICENSE)) jsou zveřejněny pod licencí [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
-- [AI_USE.md](AI_USE.md) průběžně zaznamenává použité nástroje AI a jejich podíl na projektu (přepis a překlad zadání i dokumentace do češtiny, rešerši orientace iPadu v terénu a dokončení analytické pipeline). Před odevzdáním ho ještě doplníme a ověříme tak, aby odpovídal konečné podobě projektu podle zadání.
+- [AI_USE.md](AI_USE.md) uvádí použité nástroje AI, k čemu jsme je používali (implementace kódu, rešerše knihoven, fyziky a metodiky, revize kódu, dokumentace a překlad) a jak jsme jejich výstupy ověřovali. Před odevzdáním ho ještě zkontrolujeme proti konečné podobě projektu.
 - Tajné údaje, podpisové materiály pro zařízení, logy s přesnou polohou zařízení a velké generované vývojové soubory do správy verzí nepatří. Požadované výstupy k odevzdání ponecháme a zachováme upozornění třetích stran.
 
 ### Poděkování
