@@ -109,6 +109,7 @@ final class FieldModel: ObservableObject {
         didSet { if let error { FieldDiagnostics.log.record("user_error", ["text": error, "shown_text": visibleError]) } }
     }
     @Published private var compassIssue: String?
+    @Published private(set) var siteFarFromGPS = false
 
     func name(_ identifier: String) -> String { pointNames.name(identifier) }
 
@@ -198,6 +199,7 @@ final class FieldModel: ObservableObject {
             }
             FieldDiagnostics.log.record("gnss", ["latitude": String(value.coordinate.latitude),
                 "longitude": String(value.coordinate.longitude), "horizontal_accuracy_m": String(value.horizontalAccuracy)])
+            self.refreshSiteProximity()
             self.accept(.gps(t: time, lat: value.coordinate.latitude, lon: value.coordinate.longitude, hAcc: value.horizontalAccuracy))
             self.nearby.update(value)
         }
@@ -279,6 +281,7 @@ final class FieldModel: ObservableObject {
 
     func deactivate() {
         isActive = false
+        siteFarFromGPS = false
         renderer?.suspend()
         nearby.suspend()
         replayTask?.cancel()
@@ -335,6 +338,7 @@ final class FieldModel: ObservableObject {
     private func resetFilter() {
         alignmentSession = FieldAlignmentSession(site: site ?? SitePackage(origin: frame.origin))
         lastFix = nil
+        siteFarFromGPS = false
         lastSelectionTime = -.infinity
         smoother = RenderSmoother(timeConstant: 0.35, maximumAngularSpeedDegrees: 30)
         tracking = "unavailable"
@@ -504,7 +508,20 @@ final class FieldModel: ObservableObject {
         refreshPointSelection()
     }
 
+    private func refreshSiteProximity() {
+        let distance = site.flatMap {
+            SiteGPSProximity.farDistance(site: $0, fix: lastFix?.utm, accuracy: lastFix?.accuracy,
+                                       age: lastFix.map { ProcessInfo.processInfo.systemUptime - $0.time })
+        }
+        let isFar = !replayLoaded && distance != nil
+        if isFar, !siteFarFromGPS, let distance {
+            FieldDiagnostics.log.record("site_far_from_gps", ["distance_m": String(format: "%.0f", distance)])
+        }
+        if siteFarFromGPS != isFar { siteFarFromGPS = isFar }
+    }
+
     private func refreshPointSelection() {
+        refreshSiteProximity()
         guard let site else { return }
         let now = ProcessInfo.processInfo.systemUptime
         var fix = replayLoaded ? nil : lastFix
