@@ -92,8 +92,14 @@ struct FieldView: View {
                     .foregroundStyle(.orange).font(.subheadline.weight(.semibold))
             }
             if let guidance = model.scanGuidance {
-                Text(guidance).font(.subheadline.weight(.semibold))
-                    .lineLimit(1).minimumScaleFactor(0.75)
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    // Marks the guidance that explains why capture is blocked, so it reads as the reason.
+                    if model.trackingText != nil {
+                        Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                    }
+                    Text(guidance).font(.subheadline.weight(.semibold))
+                        .lineLimit(2).minimumScaleFactor(0.75)
+                }
             }
             Text("Prototyp. Bezpečnost ověř dozimetrem.")
                 .font(.caption)
@@ -138,7 +144,14 @@ struct FieldView: View {
                 // One button per point: a menu Picker closes on every 10 Hz model update, so points could not be switched.
                 let blocked = model.busy || model.replayLoaded || model.tracking != "normal"
                 let selection = model.pointSelection
-                Text("Zamiř křížkem na skutečný bod. Blízké body měř na zemi, vzdálené směrem.").font(.caption)
+                if let trackingText = model.trackingText, !model.replayLoaded {
+                    // The disabled buttons below need a visible reason: capture waits for normal tracking.
+                    Label(trackingText, systemImage: "exclamationmark.triangle.fill")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.orange)
+                } else {
+                    Text("Zamiř křížkem na skutečný bod. Blízké body měř na zemi, vzdálené směrem.").font(.caption)
+                }
                 pointCards(selection.visible, selection: selection, blocked: blocked)
                 if !model.targets.isEmpty {
                     DisclosureGroup(isExpanded: $showingTargets) {

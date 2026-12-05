@@ -78,6 +78,8 @@ final class FieldModel: ObservableObject {
     @Published private(set) var site: SitePackage?
     @Published private(set) var layers: [DoseLayer] = []
     @Published private(set) var tracking = "unavailable"
+    /// Why live tracking is limited (`TrackingGuidance.Reason`), nil when normal or unknown.
+    @Published private(set) var trackingReason: String?
     @Published private(set) var locationStatus = "Location not started" {
         didSet { FieldDiagnostics.log.record("location_status", ["text": locationStatus]) }
     }
@@ -141,7 +143,7 @@ final class FieldModel: ObservableObject {
     var groundPoints: [ControlPoint] { site?.controlPoints.filter { $0.kind == .ground } ?? [] }
     var targets: [ControlPoint] { site?.controlPoints.filter { $0.kind == .distantTarget } ?? [] }
     var quality: String {
-        if tracking != "normal" { return "Aim at textured ground" }
+        if let trackingText { return trackingText }
         if let compassIssue { return compassIssue }
         if !uncertainty.isFinite { return "Waiting for GPS and heading or two control points" }
         if uncertainty > 3 { return "Calibrate ground points; sight a distant target" }
@@ -152,7 +154,7 @@ final class FieldModel: ObservableObject {
     /// Only actionable guidance belongs in the camera view; full status and estimates go to Diagnostics.
     var scanGuidance: String? {
         if replayLoaded { return "Přehrávání bez kamery" }
-        if tracking != "normal" { return "Namiř na zem" }
+        if let trackingText { return trackingText }
         if groundPoints.isEmpty { return "Přidej body na mapě" }
         if busy { return "Drž iPad klidně" }
         if let calibrationRejectionGuidance { return calibrationRejectionGuidance }
@@ -161,6 +163,11 @@ final class FieldModel: ObservableObject {
         if !filter.isControlPointCalibrated { return "AR body jsou orientační. Zaměř dvě skutečné značky." }
         if needsDriftCapture { return "Zaměř znovu blízký bod." }
         return "Ověř nezávislý bod"
+    }
+
+    /// Short reason and action while tracking is not normal (capture stays blocked meanwhile).
+    var trackingText: String? {
+        TrackingGuidance.text(tracking: tracking, reason: replayLoaded ? nil : trackingReason)
     }
 
     private var calibrationRejectionGuidance: String? {
@@ -496,6 +503,7 @@ final class FieldModel: ObservableObject {
 
     private func receive(_ sample: PoseSample) {
         guard isActive, !replayLoaded else { return }
+        if trackingReason != sample.trackingReason { trackingReason = sample.trackingReason }
         let event = SensorEvent.arPose(t: sample.timestamp, x: Double(sample.position.x), y: Double(sample.position.y), z: Double(sample.position.z), yaw: sample.headingYaw, tracking: sample.tracking)
         guard accept(event) == .pose else { return }
         if !filter.isControlPointCalibrated, sample.tracking == "normal", let ground = camera.groundHit(at: CGPoint(x: camera.view.bounds.midX, y: camera.view.bounds.height * 0.85)),
@@ -641,9 +649,15 @@ final class FieldModel: ObservableObject {
             SiteGPSProximity.farDistance(site: $0, fix: lastFix?.utm, accuracy: lastFix?.accuracy,
                                        age: lastFix.map { ProcessInfo.processInfo.systemUptime - $0.time })
         }
-        let isFar = !replayLoaded && distance != nil
-        if isFar, !siteFarFromGPS, let distance {
-            FieldDiagnostics.log.record("site_far_from_gps", ["distance_m": String(format: "%.0f", distance)])
+        // A fix that cannot decide (stale between GPS updates, inaccurate) keeps the last verdict, so the warning
+        // does not flicker off between updates.
+        let verdict: Bool? = site.flatMap {
+            SiteGPSProximity.isFar(site: $0, fix: lastFix?.utm, accuracy: lastFix?.accuracy,
+                                   age: lastFix.map { ProcessInfo.processInfo.systemUptime - $0.time })
+        }
+        let isFar: Bool = !replayLoaded && site != nil && (verdict ?? siteFarFromGPS)
+        if isFar, !siteFarFromGPS {
+            FieldDiagnostics.log.record("site_far_from_gps", ["distance_m": distance.map { String(format: "%.0f", $0) } ?? "unavailable"])
         }
         if siteFarFromGPS != isFar { siteFarFromGPS = isFar }
     }
@@ -1318,6 +1332,28 @@ extension FieldModel {
         memoryTask = nil
     }
 
+    /// Sizes of the collections that could grow during a run, so `memory_footprint` growth can be attributed.
+    private func memoryCollectionCounts() -> [String: Int] {
+        let anchors = camera.anchorCounts()
+        let nearbyCache = nearby.cacheCounts
+        let pngBytes: Int = controlPointDetails.values.reduce(0) { $0 + ($1.png?.count ?? 0) }
+        return [
+            "ar_anchors": anchors.all,
+            "ar_plane_anchors": anchors.planes,
+            "rk_scene_anchors": camera.view.scene.anchors.count,
+            "nearby_cache_entries": nearbyCache.entries,
+            "nearby_cache_candidates": nearbyCache.candidates,
+            "nearby_matches": nearby.matches.count,
+            "control_point_details": controlPointDetails.count,
+            "control_point_png_bytes": pngBytes,
+            "site_points": site?.controlPoints.count ?? 0,
+            "alignment_samples": alignmentSession.sampledPointCount,
+            "pending_bearings": alignmentSession.pendingBearingPointIDs.count,
+            "diagnostics_pending": FieldDiagnostics.log.pendingCount,
+            "recording_bytes": recordingBytes
+        ]
+    }
+
     fileprivate func recordMemoryFootprint(trigger: MemoryFootprintEvent.Trigger) {
         var rasterCount = 0
         var rasterPNGBytes = 0
@@ -1336,7 +1372,8 @@ extension FieldModel {
             rkTextures: renderCounts?.textures ?? 0,
             rkWarningMeshes: renderCounts?.warningMeshes ?? 0,
             rkMarkers: renderCounts?.markers ?? 0,
-            thermalState: ProcessInfo.processInfo.thermalState.rawValue
+            thermalState: ProcessInfo.processInfo.thermalState.rawValue,
+            collections: memoryCollectionCounts()
         )
         let event = MemoryFootprintEvent(trigger: trigger, memory: ProcessMemoryUsage.current(), counts: counts)
         FieldDiagnostics.log.record(MemoryFootprintEvent.eventName, event.fields)

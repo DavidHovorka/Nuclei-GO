@@ -144,7 +144,24 @@ Každý pokus zapisuje `bearing_sighting` do místních `Documents/Diagnostics` 
 
 **Inicializace směru ze směrů bez kompasu:** pokud kompas hlásí nepoužitelnou nejistotu (> 25°), tlačítko **Zamiř** funguje i bez inicializovaného filtru (stačí normální sledování). Aplikace ukládá směry z jednoho stanoviště (`BearingInitializer` v `HotspotCore`) a jakmile má alespoň **2 dobře rozložené směry s GPS** jako slabým odhadem polohy (nebo alespoň **3 dobře rozložené směry bez GPS**), vyřeší natočení i polohu a inicializuje EKF včetně korelované kovariance. Špatnou geometrii (úhlové rozpětí směrů pod 25°, výsledná nejistota natočení nad 15° nebo polohy nad 50 m, případně degenerace na nebezpečné kružnici) odmítne bez inicializace; při odlehlém směru a dostatečné shodě ostatních směrů odlehlý bod vyřadí (lze jej pak znovu zaměřit), jinak čeká na další směr nebo reset. V AR se stav zobrazuje jen krátkým pokynem v řádku nápovědy (např. *Kompas je nepřesný. Zamiř 2–3 vzdálené body.*, *Zamiř ještě 1 bod z jiného směru.*, *Malý úhel směrů. Zamiř bod bokem.* nebo *Směry nesedí. Zamiř další bod nebo resetuj.*). Každý pokus zapisuje událost `bearing_initialization` do místní diagnostiky bez souřadnic (stav, počty směrů, inliery/outliery, úhlové rozpětí, σ, χ²). Samotná inicializace ze směrů nezapíná zámek zemního fitu; po inicializaci lze přidat další směry nebo provést zemní kalibraci. Změna nebyla ověřena na fyzickém iPadu.
 
-**Šero:** méně obrazových detailů může zhoršit detekci vodorovných rovin i vizuální tracking ARKit. Směrové zaměření nepotřebuje nalezenou rovinu, ale vyžaduje normální tracking. Při omezeném sledování aplikace ukazuje **Namiř na zem**, blokuje zaměření a skryje překryv; pro obnovu pomalu prohlédněte osvětlenou texturovanou zem. Důvod omezení zapisuje `ar_tracking`. Změna nebyla ověřena na fyzickém iPadu za šera.
+**Šero:** méně obrazových detailů může zhoršit detekci vodorovných rovin i vizuální tracking ARKit. Směrové zaměření nepotřebuje nalezenou rovinu, ale vyžaduje normální tracking. Při omezeném sledování aplikace blokuje zaměření, skryje překryv a ukáže krátkou hlášku podle důvodu z ARKit (viz **Hlášky při omezeném sledování** níže); pro obnovu pomalu prohlédněte osvětlenou texturovanou zem. Důvod omezení zapisuje `ar_tracking`. Změna nebyla ověřena na fyzickém iPadu za šera.
+
+### Hlášky při omezeném sledování
+
+Když AR sledování není normální, zaměření zůstává zakázané a aplikace řekne proč a co udělat. Hláška je v horním panelu i při skrytém ovládání (s oranžovým trojúhelníkem) a v sekci **Body** nad kartami místo běžného pokynu, takže zakázaná tlačítka mají viditelný důvod. Výběr hlášky je v `Support/Sources/HotspotSupport/TrackingGuidance.swift` (testy `TrackingGuidanceTests.swift`):
+
+| Stav ARKit | Hláška |
+| --- | --- |
+| omezeno, málo detailů (`insufficientFeatures`, typicky tma) | Málo detailů. Posviť na zem a pomalu pohni iPadem. |
+| omezeno, rychlý pohyb (`excessiveMotion`) | Moc rychlý pohyb. Pohybuj iPadem pomaleji. |
+| omezeno, inicializace (`initializing`) | AR se spouští. Pomalu pohni iPadem nad zemí. |
+| omezeno, relokalizace (`relocalizing`) | AR hledá polohu. Namiř na místo před přerušením. |
+| omezeno, jiný nebo neznámý důvod (i v přehrávaném záznamu) | Sledování je omezené. Pomalu pohni iPadem nad zemí. |
+| nedostupné | AR zatím nesleduje. Namiř na zem a chvíli počkej. |
+
+Událost `ar_tracking` má navíc `reason_code` (kód z tabulky) a `shown_text` (zobrazená hláška).
+
+**Vzdálená lokalita:** varování „Načtená lokalita je daleko od vaší polohy.“ je v horním panelu i při skrytém ovládání a nezávisí na stavu sledování. Lokalita je daleko, když je od čerstvého fixu GPS (do 3 s, přesnost do 50 m) dál než 2 km její počátek **nebo nejbližší zemní kontrolní bod**. Dřív se porovnával jen počátek, takže lokalita s počátkem pod 2 km, ale se všemi body dál, varování nedostala. Fix, který rozhodnout nemůže (starší než 3 s mezi aktualizacemi GPS nebo nepřesný), nechá poslední verdikt, takže varování mezi fixy nebliká.
 
 Omezení fúze, přesný význam resetů a postup nezávislé kontroly při chůzi popisuje [fúze polohy a ověření v terénu](../../docs/research/fuze-polohy-gps-arkit.md). Výzkumné simulace nepředstavují měření této aplikace na iPadu.
 
@@ -318,6 +335,9 @@ Pro vyhodnocení spotřeby paměti v terénu (issue #19) zapisuje aplikace do `D
 - `thermal_state`: aktuální `ProcessInfo.ThermalState.rawValue` (0 = nominal, 1 = fair, 2 = serious, 3 = critical) pro odlišení teplotního omezení od růstu paměti.
 - `layers`, `rasters`, `raster_png_bytes`: počet načtených vrstev, rastrů a celková velikost držených komprimovaných PNG dat v bajtech.
 - `rk_entities`, `rk_textures`, `rk_warning_meshes`, `rk_markers`: levně počítané počty entit v RealityKit scéně, připojených textur rastrů, aktivních meshí výstražného pásu a 3D značek kontrolních bodů.
+- `count_*`: velikosti kolekcí, které by mohly během běhu růst, aby šel růst paměti přiřadit: `count_ar_anchors` a `count_ar_plane_anchors` (kotvy ARKit, z toho vodorovné roviny), `count_rk_scene_anchors`, `count_nearby_cache_entries`, `count_nearby_cache_candidates` a `count_nearby_matches` (cache veřejných bodů), `count_control_point_details` a `count_control_point_png_bytes` (karty bodů s výřezy), `count_site_points`, `count_alignment_samples`, `count_pending_bearings`, `count_diagnostics_pending` (řádky čekající na zápis) a `count_recording_bytes`.
+
+**Rozbor běhu 0.1.21 (14 min za tmy, 119 → 401 MiB, bez zaměření):** v kódu aplikace jsme nenašli kolekci, která by bez zaměření rostla. Diagnostický log i jeho fronta jsou omezené (2 MiB na běh, nejvýš 256 čekajících řádků), záznam senzorů se zapisuje jen při nahrávání a do souboru, cache veřejných bodů má pevný počet oblastí i kandidátů, vzorky zaměření a směry vznikají jen při zaměření a textury rastrů mají pevný rozpočet. Hlavním podezřelým je proto vnitřní stav ARKit a RealityKit (sledování, mapa světa, roviny) při dlouhém neúspěšném sledování za tmy. Nová pole `count_*` to při dalším běhu potvrdí nebo vyvrátí.
 
 Jeden řádek `memory_footprint` zabere zhruba 390 bajtů, tedy přibližně **47 KiB za hodinu** (120 vzorků/h, asi 2,2 % z limitu 2 MiB na běh). Při zavření 2D mapy (`OrthophotoMapView.dismantleUIView`) se uvolní překryvy, anotace i sledování polohy v `MKMapView`.
 

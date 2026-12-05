@@ -33,6 +33,7 @@ import Testing
     #expect(populated["rk_textures"] == "2")
     #expect(populated["rk_warning_meshes"] == "6")
     #expect(populated["rk_markers"] == "4")
+    #expect(!populated.keys.contains { $0.hasPrefix("count_") })
 
     let missing = MemoryFootprintEvent(trigger: .memoryWarning, memory: nil, counts: counts).fields
     #expect(missing["trigger"] == "memory_warning")
@@ -96,4 +97,14 @@ import Testing
     let loggedFields = try #require(row["fields"] as? [String: String])
     #expect(loggedFields["phys_footprint_bytes"] == "512000000")
     #expect(loggedFields["rk_entities"] == "2500")
+}
+
+@Test func collectionCountsAreLoggedWithAPrefix() {
+    let counts = MemoryFootprintCounts(layers: 1, rasters: 0, rasterPNGBytes: 0, rkEntities: 5, rkTextures: 0,
+                                       rkWarningMeshes: 0, rkMarkers: 2, thermalState: 0,
+                                       collections: ["ar_anchors": 12, "nearby_cache_entries": 3])
+    let fields = MemoryFootprintEvent(trigger: .periodic, memory: nil, counts: counts).fields
+    #expect(fields["count_ar_anchors"] == "12")
+    #expect(fields["count_nearby_cache_entries"] == "3")
+    #expect(fields["layers"] == "1")
 }
