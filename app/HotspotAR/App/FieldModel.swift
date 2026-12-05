@@ -119,6 +119,20 @@ final class FieldModel: ObservableObject {
     private var captureDepthDiagnostics: [String: String] {
         CaptureDepthPreference.diagnosticFields(enabled: captureDepthEnabled, supported: Self.captureDepthSupported)
     }
+    /// Field media capture (screenshots and short screen clips). Off by default: the camera may show passers-by.
+    @Published var mediaCaptureEnabled = FieldMediaCapture.isEnabled {
+        didSet {
+            guard mediaCaptureEnabled != oldValue else { return }
+            UserDefaults.standard.set(mediaCaptureEnabled, forKey: FieldMediaCapture.enabledKey)
+            FieldDiagnostics.log.record("media_capture_setting", ["enabled": String(mediaCaptureEnabled)])
+            // The camera view shows a recording indicator while this is on (see `FieldView.status`).
+            if mediaCaptureEnabled {
+                if isActive && !replayLoaded { FieldMediaCapture.shared.start() }
+            } else {
+                FieldMediaCapture.shared.stop()
+            }
+        }
+    }
     @Published var opacity = 0.65
     @Published var selectedPoint = "" {
         didSet {
@@ -246,6 +260,7 @@ final class FieldModel: ObservableObject {
 
     init() {
         FieldDiagnostics.startRun("app_launch", extra: captureDepthDiagnostics)
+        FieldMediaCapture.shared.attach(camera.view)
         FieldDiagnostics.log.record("status", ["text": status])
         NotificationCenter.default.publisher(for: ProcessInfo.thermalStateDidChangeNotification)
             .receive(on: DispatchQueue.main)
@@ -367,6 +382,7 @@ final class FieldModel: ObservableObject {
         camera.start(reset: needsReset)
         needsReset = false
         location.start()
+        FieldMediaCapture.shared.start()
     }
 
     func deactivate() {
@@ -380,6 +396,7 @@ final class FieldModel: ObservableObject {
         calibrationTask?.cancel()
         camera.pause()
         location.stop()
+        FieldMediaCapture.shared.stop()
         stopRecording()
         FieldDiagnostics.log.record("app_inactive")
         FieldDiagnostics.log.flush()
@@ -875,6 +892,8 @@ final class FieldModel: ObservableObject {
         needsReset = false
         location.stop()
         location.start()
+        // Leaving a replay resumes live media capture if it was enabled meanwhile; `start()` ignores repeats.
+        if isActive { FieldMediaCapture.shared.start() }
         status = "New run started. Import this run's layers and calibrate again. Previous recordings are saved."
     }
 
@@ -1432,6 +1451,7 @@ final class FieldModel: ObservableObject {
         replayTask?.cancel()
         camera.pause()
         location.stop()
+        FieldMediaCapture.shared.stop()
         replayLoaded = true
         replaying = true
         hideOverlay()
