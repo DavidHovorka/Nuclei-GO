@@ -64,7 +64,10 @@ public struct FieldAlignmentSession: Sendable {
             guard let tap = observations[point.id] else { continue }
             let fitted = filter.alignment.toMap(tap)
             let map = frame.local(site.relocation?.apply(point.utm) ?? point.utm)
-            let residual = hypot(fitted.e - map.e, fitted.n - map.n)
+            // A rejected fit must still refresh every retained tap's diagnostics without moving the filter.
+            // Excluded taps and unsolvable fits fall back to the alignment currently in use.
+            let candidateResidual = calibrationRejected ? calibrationCheck?.residuals[point.id] : nil
+            let residual = candidateResidual ?? hypot(fitted.e - map.e, fitted.n - map.n)
             let excluded = excludedPointIDs.contains(point.id)
             let sigma = observationSigmas[point.id] ?? max(0.1, point.sigma)
             let needsRedo = !excluded && rejectedPointIDs.contains(point.id)
@@ -249,7 +252,8 @@ public struct FieldAlignmentSession: Sendable {
                 }
                 if check.isUsable { rejectedPointIDs.removeAll() }
                 let fitted = filter.alignment.toMap(tap)
-                return .controlPoint(id: identifier, residual: hypot(fitted.e - map.e, fitted.n - map.n))
+                let candidateResidual = check.isUsable ? nil : check.residuals[identifier]
+                return .controlPoint(id: identifier, residual: candidateResidual ?? hypot(fitted.e - map.e, fitted.n - map.n))
             }
         }
     }
