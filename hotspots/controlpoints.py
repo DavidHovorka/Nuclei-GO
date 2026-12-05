@@ -891,19 +891,28 @@ def fetch_crop(options: ControlPointsConfig, candidate: Candidate) -> np.ndarray
 
 
 def write_crops(
-    options: ControlPointsConfig, points: Iterable[Candidate], out: Path, log: Callable[[str], None] = print
+    options: ControlPointsConfig,
+    points: Iterable[Candidate],
+    out: Path,
+    log: Callable[[str], None] = print,
+    *,
+    preserve_existing: bool = False,
 ) -> dict[str, str]:
     """Replace the crops in ``out/control_points`` with fresh ones of ``points``; returns ``{id: relative path}``.
 
-    A crop that cannot be fetched is left out (with a warning), so the manifest never links a missing file.
+    With preserve_existing, a working crop and its link stay until an atomic replacement succeeds. Otherwise
+    stale crops are cleared; a crop that cannot be fetched is left out, so links never reference missing files.
     """
-    for stale in (out / CROP_DIR).glob("*.png"):  # crops of an earlier run or another site
-        stale.unlink()
+    if not preserve_existing:
+        for stale in (out / CROP_DIR).glob("*.png"):  # crops of an earlier run or another site
+            stale.unlink()
     images: dict[str, str] = {}
-    if not options.orthophoto_url:
-        return images
     for candidate in points:
         path = crop_path(candidate.id)
+        if preserve_existing and (out / path).is_file():
+            images[candidate.id] = path
+        if not options.orthophoto_url:
+            continue
         try:
             rgb = fetch_crop(options, candidate)
             write_atomic(out / path, render_crop(rgb, candidate.id, options.crop_size_m))
