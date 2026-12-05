@@ -137,6 +137,65 @@ final class CalibrationSelectionTests: XCTestCase {
         XCTAssertNotEqual(ControlPointOrigin.synthetic.label, ControlPointOrigin.imported(nil).label)
     }
 
+    private func registryPoint(_ id: String, east: Double, source: String) -> ControlPoint {
+        ControlPoint(id: id, utm: UTM33(easting: origin.easting + east, northing: origin.northing),
+                     sigma: source == "OpenStreetMap" ? 3 : 0.1, kind: .ground,
+                     note: SitePackage.registryNotePrefix + source + ": mark")
+    }
+
+    func testRegistryPointsPrecedeNearerOSMIncludingAcrossTheNearbyRadius() {
+        let osm = registryPoint("lamp", east: 1, source: "OpenStreetMap")
+        let registry = registryPoint("mark", east: 100, source: "ČÚZK BodovaPole ZhB")
+        let site = SitePackage(origin: origin, controlPoints: [osm, point("manual", east: 2), registry])
+        let result = CalibrationSelection(site: site, position: origin, accuracy: 5, age: 1, retainedIDs: [])
+        XCTAssertEqual(result.visible.map(\.id), ["mark", "manual", "lamp"])
+        XCTAssertEqual(result.recommendedID, "mark")
+        XCTAssertTrue(result.hasRegistryPoints)
+        XCTAssertEqual(result.nearby.map(\.id), ["manual", "lamp"])
+        XCTAssertEqual(result.other.map(\.id), ["mark"])
+    }
+
+    func testOSMIsNotRecommendedWhenEveryRegistryPointIsRetained() {
+        let site = SitePackage(origin: origin, controlPoints: [
+            registryPoint("lamp", east: 1, source: "OpenStreetMap"),
+            registryPoint("mark", east: 10, source: "ČÚZK BodovaPole PPBP")
+        ])
+        let result = CalibrationSelection(site: site, position: origin, accuracy: 5, age: 1, retainedIDs: ["mark"])
+        XCTAssertEqual(result.visible.map(\.id), ["mark", "lamp"])
+        XCTAssertEqual(result.retained.map(\.id), ["mark"])
+        XCTAssertNil(result.recommendedID)
+    }
+
+    func testOSMStaysAvailableAndCanBeRecommendedWithoutRegistryPoints() {
+        let site = SitePackage(origin: origin, controlPoints: [registryPoint("lamp", east: 2, source: "OpenStreetMap")])
+        let result = CalibrationSelection(site: site, position: origin, accuracy: 5, age: 1, retainedIDs: [])
+        XCTAssertEqual(result.recommendedID, "lamp")
+        XCTAssertEqual(result.visible.first?.origin, .openStreetMap)
+        XCTAssertFalse(result.hasRegistryPoints)
+    }
+
+    func testRegistryOrderingWithoutGPSAndWithStaleGPSNeverRecommends() {
+        let site = SitePackage(origin: origin, controlPoints: [
+            registryPoint("a-lamp", east: 1, source: "OpenStreetMap"),
+            registryPoint("z-mark", east: 10, source: "ČÚZK BodovaPole ZPBP")
+        ])
+        let positions: [UTM33?] = [nil, origin]
+        for position in positions {
+            let result = CalibrationSelection(site: site, position: position, accuracy: 5, age: 60, retainedIDs: [])
+            XCTAssertEqual(result.visible.map(\.id), ["z-mark", "a-lamp"])
+            XCTAssertNil(result.recommendedID)
+        }
+    }
+
+    func testPipelineIdentifiersRetainTheirSourceWithoutCardMetadata() {
+        let site = SitePackage(origin: origin, controlPoints: [point("OSM-N1", east: 1), point("ZhB-539", east: 80)])
+        let result = CalibrationSelection(site: site, position: origin, accuracy: 5, age: 1, retainedIDs: [])
+        XCTAssertEqual(result.visible.map(\.id), ["ZhB-539", "OSM-N1"])
+        XCTAssertEqual(result.recommendedID, "ZhB-539")
+        let synthetic = ControlPointOrigin(point: point("ZhB-539", east: 80), siteIsSynthetic: true, source: nil)
+        XCTAssertEqual(synthetic, .synthetic)
+    }
+
     func testRoundedUpNeverShrinksMargin() {
         XCTAssertEqual(DisplayValue.roundedUp(1.21), 1.3, accuracy: 1e-12)
         XCTAssertEqual(DisplayValue.roundedUp(0.3), 0.3, accuracy: 1e-12)
