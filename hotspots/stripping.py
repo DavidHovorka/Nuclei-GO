@@ -176,9 +176,11 @@ def robust_fit(y: np.ndarray, sigma: np.ndarray, regressors: np.ndarray) -> tupl
 
 
 def strip_rates(grid: SurveyGrid, config: Config, raw: dict[str, NetRate]) -> StrippingResult:
-    """Stripped net rates of all configured nuclides (unchanged copies when stripping is disabled)."""
-    if not config.stripping.enabled or len(config.nuclides) < 2:
-        return StrippingResult(rates=dict(raw))
+    """Stripped net rates of all configured nuclides (unchanged copies when stripping is disabled).
+
+    The strong sources are determined in every case, also with a single configured nuclide or with stripping
+    disabled: the unexplained-peak scan (:mod:`hotspots.anomalies`) models its bands with them.
+    """
     sigma_m = config.spectra.detection_smoothing_sigma_m
     order = sorted(config.nuclides, key=window_energy_kev, reverse=True)
     stripped: dict[str, NetRate] = {}
@@ -190,7 +192,11 @@ def strip_rates(grid: SurveyGrid, config: Config, raw: dict[str, NetRate]) -> St
         target = raw[nuclide.name]
         sources = [s for s in strong if window_energy_kev(config.nuclide(s)) > window_energy_kev(nuclide)]
         fitted = None
-        if sources and _peak_excess(grid, target, sigma_m)[0] < SELF_STRONG_FRACTION * max(peaks[s] for s in sources):
+        if (
+            config.stripping.enabled
+            and sources
+            and _peak_excess(grid, target, sigma_m)[0] < SELF_STRONG_FRACTION * max(peaks[s] for s in sources)
+        ):
             regressors = np.stack([column for s in sources for column in _basis(stripped[s].cps, scales[s])], axis=-1)
             usable = np.isfinite(target.cps) & np.isfinite(target.sigma_cps) & np.isfinite(regressors).all(axis=-1)
             fitted = robust_fit(target.cps[usable], target.sigma_cps[usable], regressors[usable])
