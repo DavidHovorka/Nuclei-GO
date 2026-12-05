@@ -17,7 +17,9 @@ Poskytnutá radiační data jsou **simulovaná**. Také balíček pro demonstrac
 | 4: stolní 3D (5 b.) | Vlastní prohlížeč s terénem DMR5G, ortofotem ČÚZK a přepínáním dávky a nuklidů. [Postup vytvoření a ovládání](docs/prohlizec-3d.md). Požadované video `results/tabletop.mp4` zatím v repozitáři chybí. |
 | 5: AR v terénu (25 b.) | HotspotAR načítá nové výsledky bez sestavení, kalibruje polohu na známých bodech a zobrazuje rastry, izolinie a nuklidové stěny. Nezávislá kontrola před NTK dosáhla chyby **0,40 m**, podmínky a omezení níže. Video z procházky zatím není v repozitáři odkazováno. |
 
-![Dávkový příkon a izolinie poskytnutého průzkumu](results/isolines_total.png)
+![Aktuální hotspoty: dávkový příkon s izoliniemi a čisté četnosti detekovaných Cs-137 a Co-60](docs/img/hotspots.png)
+
+*Přehled ze současné konfigurace: dávka je nevyhlazený průměr CSV a GeoTIFFu, nuklidové mapy používají stripping a spektrální potvrzení. Co-57 ani Ir-192 nejsou detekovány. Obrázek neobsahuje mapový podklad; reprodukce bez sítě: `python scripts/readme_hotspots.py`. [Samostatná dávková mapa s izoliniemi](results/isolines_total.png).*
 
 ## Výsledky a metoda analýzy
 
