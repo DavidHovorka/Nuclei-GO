@@ -22,7 +22,7 @@ evidence agree at the same place, each at ``detection_z`` standard deviations or
    Ir-192, so the reference is the median, not zero) divided by the propagated counting uncertainty of the smoothed
    value. Two corrections keep this honest: the uncertainty is scaled up when neighbouring nodes scatter more than
    the counting statistics predict (over-dispersion), and a systematic term ``CROSSTALK_FRACTION`` times the
-   excess of every other nuclide at that node is added in quadrature, because pile-up and sum peaks of a very
+   largest excess of any other nuclide at that node is added in quadrature, because pile-up and sum peaks of a very
    strong source (Cs-137 662 + 662 keV lands in the Co-60 window) produce a small excess with a peak-like shape.
 2. **Spectrum.** At each of the strongest local maxima of the map, the spectra around it (weighted with the same
    Gaussian) are summed and the scaled sum of the "cold" spectra (the ``spectra.cold_quantile`` lowest dose
