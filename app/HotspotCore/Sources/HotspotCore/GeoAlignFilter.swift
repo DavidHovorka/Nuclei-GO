@@ -20,6 +20,9 @@ public struct FilterConfig: Codable, Sendable {
 
 public struct GeoAlignFilter: Sendable {
     public static let maximumCompassAccuracyDegrees = 25.0
+    /// Fastest plausible walking speed (m/s) while movement cannot be observed, e.g. between the last tracked
+    /// pose and an AR session reset after the app returned from the background.
+    public static let maximumUnobservedSpeed = 2.0
     private let config: FilterConfig
     private var state = [Double](repeating: 0, count: 6)
     private var covariance = [Double](repeating: 0, count: 36)
@@ -31,6 +34,9 @@ public struct GeoAlignFilter: Sendable {
     private var gpsRejections = 0
     private var compassRejections = 0
     private var distanceSinceControl = 0.0
+    /// AR displacement accumulated while the heading is unknown, and the variance already added for it.
+    private var unheadedDisplacement = EN(e: 0, n: 0)
+    private var unheadedVariance = 0.0
     private var controlPairs: [(ar: ARPlanar, map: EN, sigma: Double)] = []
 
     public init(config: FilterConfig = .default) {
@@ -106,15 +112,25 @@ public struct GeoAlignFilter: Sendable {
                 }
             }
         }
-        let unknownHeadingVariance = hasYaw ? 0 : distance * distance
+        // Without a heading the displacement is discarded, so the position is off by the whole displacement since
+        // the heading was lost (in an unknown direction). Add variance up to its largest squared length so far;
+        // summing per-frame squares would depend on the frame rate and badly understate a long walk.
+        let unheaded = hasYaw ? unheadedDisplacement
+            : EN(e: unheadedDisplacement.e + displacement.e, n: unheadedDisplacement.n + displacement.n)
+        let unheadedSquared = unheaded.e * unheaded.e + unheaded.n * unheaded.n
+        let unknownHeadingVariance = hasYaw ? 0 : max(0, unheadedSquared - unheadedVariance)
         let positionNoise = pow(config.vioDrift, 2) * distance * (2 * distanceSinceControl + distance) + unknownHeadingVariance
         propagated[7] += positionNoise; propagated[14] += positionNoise
         propagated[0] += pow(0.1 * .pi / 180, 2) * distance + pow(0.02 * .pi / 180, 2) * elapsed
         let biasNoise = config.sigB * config.sigB * (1 - decay * decay)
         propagated[21] += biasNoise; propagated[28] += biasNoise
         propagated[35] += pow(0.02 * .pi / 180, 2) * elapsed
-        guard propagated.allSatisfy(\.isFinite), candidate.allSatisfy(\.isFinite) else { return }
+        guard propagated.allSatisfy(\.isFinite), candidate.allSatisfy(\.isFinite), unheadedSquared.isFinite else { return }
         state = candidate; covariance = propagated
+        if !hasYaw {
+            unheadedDisplacement = unheaded
+            unheadedVariance = max(unheadedVariance, unheadedSquared)
+        }
         distanceSinceControl += distance
         self.userAR = userAR; self.lastTimestamp = timestamp
     }
@@ -167,6 +183,7 @@ public struct GeoAlignFilter: Sendable {
             }
             covariance[0] = variance + covariance[35]
             hasYaw = true
+            clearUnheadedMotion()
             compassRejections = 0
             return true
         }
@@ -217,6 +234,7 @@ public struct GeoAlignFilter: Sendable {
             covariance[2] = c02; covariance[12] = c02
             covariance[8] = c12; covariance[13] = c12
             hasPosition = true; hasYaw = true
+            clearUnheadedMotion()
             distanceSinceControl = 0
             return
         }
@@ -250,22 +268,41 @@ public struct GeoAlignFilter: Sendable {
             }
             covariance[0] = sigma * sigma
             hasYaw = true
+            clearUnheadedMotion()
             return
         }
         _ = correct(innovation: [wrapped(theta - state[0])], rows: [[1, 0, 0, 0, 0, 0]],
                     variance: max(1e-12, sigma * sigma), gate: .infinity)
     }
 
-    public mutating func onSessionReset(userAR: ARPlanar) {
-        guard userAR.x.isFinite, userAR.y.isFinite else { return }
+    /// Starts a new AR session at `timestamp` (same clock as `predict`). Movement since the last tracked pose was
+    /// not observed, so the kept position becomes as uncertain as the distance the user could have walked
+    /// meanwhile; when that time is unknown the position is dropped and the next GPS fix sets it again.
+    public mutating func onSessionReset(userAR: ARPlanar, timestamp: TimeInterval) {
+        guard userAR.x.isFinite, userAR.y.isFinite, timestamp.isFinite else { return }
+        if hasPosition {
+            let travel = (lastTimestamp ?? lastGPSTimestamp).map { Self.maximumUnobservedSpeed * max(0, timestamp - $0) }
+            if let travel, (covariance[7] + travel * travel).isFinite, (covariance[14] + travel * travel).isFinite {
+                covariance[7] += travel * travel
+                covariance[14] += travel * travel
+            } else {
+                hasPosition = false
+            }
+        }
         self.userAR = userAR
         lastTimestamp = nil
         controlPairs.removeAll()
         distanceSinceControl = 0
         hasYaw = false
+        clearUnheadedMotion()
         for index in 0..<6 { covariance[index] = 0; covariance[index * 6] = 0 }
         covariance[0] = .pi * .pi
         gpsRejections = 0; compassRejections = 0
+    }
+
+    private mutating func clearUnheadedMotion() {
+        unheadedDisplacement = EN(e: 0, n: 0)
+        unheadedVariance = 0
     }
 
     private static func identity(_ size: Int) -> [Double] {

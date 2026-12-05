@@ -61,6 +61,7 @@ public struct FilterConfig: Codable, Sendable {
 }
 public struct GeoAlignFilter: Sendable {
     public static let maximumCompassAccuracyDegrees = 25.0
+    public static let maximumUnobservedSpeed = 2.0
     public init(config: FilterConfig = .default)
     public mutating func predict(userAR: ARPlanar, timestamp: TimeInterval)
     @discardableResult
@@ -69,7 +70,7 @@ public struct GeoAlignFilter: Sendable {
     public mutating func updateCompass(trueHeadingDeg: Double, accuracyDeg: Double, deviceYawAR: Double) -> Bool
     public mutating func updateControlPoint(pointAR: ARPlanar, userAR: ARPlanar, map: EN, sigma: Double)
     public mutating func updateYaw(theta: Double, sigma: Double)
-    public mutating func onSessionReset(userAR: ARPlanar)
+    public mutating func onSessionReset(userAR: ARPlanar, timestamp: TimeInterval)
     public var alignment: Alignment { get }
     public var sigmaPos: Double { get }
     public var sigmaTheta: Double { get }

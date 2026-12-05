@@ -46,7 +46,7 @@ public struct FieldAlignmentSession: Sendable {
             lastPoseTimestamp = -.infinity
             lastGPSTimestamp = -.infinity
             lastHeadingTimestamp = -.infinity
-            filter.onSessionReset(userAR: ARPlanar(x: 0, y: 0))
+            filter.onSessionReset(userAR: ARPlanar(x: 0, y: 0), timestamp: time)
             pose = nil
             compassAccuracyDegrees = nil
             return .reset
