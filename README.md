@@ -129,3 +129,5 @@ Pro opakovatelnou demonstraci použijte [balíček NTK](docs/ntk-test.md) vytvo�
 Kód má licenci [MIT](LICENSE). Zadání, poskytnutá data a odvozená dokumentace a výsledky mají [CC BY-SA 4.0](docs/LICENSE), viz také [licence výsledků](results/LICENSE). Geodetické body a ortofoto: **© ČÚZK, CC BY 4.0**; data OSM: **© přispěvatelé OpenStreetMap, ODbL 1.0**. Three.js 0.160.1 je přiložený pod [MIT](hotspots/vendor/three/LICENSE). Autoři dat úlohy 4: Václav Štěpán a Martin Kaschner, FJFI ČVUT.
 
 Při přípravě dat byly použity nástroje projektu POSTŘEH, podpořeného Ministerstvem vnitra v programu Otevřené výzvy v bezpečnostním výzkumu 2023–2029 (OPSEC).
+
+- Ortofoto: přiblížení až na úroveň 23 (nad nativní úrovní 20 se roztáhne poslední dlaždice ČÚZK) a body z ortofota (`ORTHO-n`) lze po vytvoření přetáhnout prstem; podrobnosti v `app/HotspotAR/README.md`.

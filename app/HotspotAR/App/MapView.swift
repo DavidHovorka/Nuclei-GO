@@ -44,7 +44,7 @@ struct MapView: View {
                               showIsolines: showIsolines, nearby: nearby.matches, nearbyCenter: nearby.enabled || !nearby.matches.isEmpty ? nearby.position : nil,
                               user: userPosition, focusPoint: focusPoint,
                               centerToken: centerToken, selectedID: $selectedID, followHeading: $followHeading,
-                              onLongPress: pick)
+                              onLongPress: pick, onMovePoint: movePoint)
                 .ignoresSafeArea()
             VStack(alignment: .leading, spacing: 8) {
                 if let id = selectedID, let point = screen.content.points.first(where: { $0.id == id }) {
@@ -337,6 +337,15 @@ struct MapView: View {
             selectedID = point.id
             notice = "\(model.name(point.id)) added and saved as \(EditedSiteStore.fileName) in Documents. Sample it in AR to use it."
         }
+    }
+
+    private func movePoint(_ identifier: String, to position: GeoPoint) {
+        guard let site = model.site, !editingBlocked, let edited = try? site.moving(id: identifier, toLat: position.latitude, lon: position.longitude) else {
+            problem = "Cannot move this control point."
+            screen.rebuild(site: model.site, layers: model.layers)
+            return
+        }
+        if commit(edited) { notice = "\(model.name(identifier)) moved and saved as \(EditedSiteStore.fileName) in Documents." }
     }
 
     private func deletePoint(_ identifier: String) {

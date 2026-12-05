@@ -26,6 +26,43 @@ struct OrthophotoMapView: UIViewRepresentable {
     @Binding var selectedID: String?
     @Binding var followHeading: Bool
     let onLongPress: @MainActor (GeoPoint) -> Void
+    /// Called when a point picked on the orthophoto was dragged to a new position.
+    let onMovePoint: @MainActor (String, GeoPoint) -> Void
+
+    /// Highest zoom level the ČÚZK tile cache really has (level 21 and up answers 404).
+    static let nativeMaxZoom = 20
+    /// Closer zoom levels stretch the level-20 tile.
+    static let overzoomMaxZoom = 23
+
+    /// Tile overlay that enlarges the last available tile instead of returning an empty tile.
+    final class OverzoomTileOverlay: MKTileOverlay {
+        override func loadTile(at path: MKTileOverlayPath, result: @escaping (Data?, (any Error)?) -> Void) {
+            let native = OrthophotoMapView.nativeMaxZoom
+            guard path.z > native else { super.loadTile(at: path, result: result); return }
+            let shift = path.z - native
+            let parent = MKTileOverlayPath(x: path.x >> shift, y: path.y >> shift, z: native, contentScaleFactor: path.contentScaleFactor)
+            let divisions = 1 << shift
+            let column = path.x & (divisions - 1), row = path.y & (divisions - 1)
+            super.loadTile(at: parent) { data, error in
+                guard let data, let image = UIImage(data: data)?.cgImage else { result(nil, error); return }
+                let size = CGFloat(image.width) / CGFloat(divisions)
+                guard let crop = image.cropping(to: CGRect(x: CGFloat(column) * size, y: CGFloat(row) * size, width: size, height: size)) else {
+                    result(nil, error); return
+                }
+                let side = 256 * Int(max(path.contentScaleFactor, 1))
+                let renderer = UIGraphicsImageRenderer(size: CGSize(width: side, height: side),
+                                                       format: { let f = UIGraphicsImageRendererFormat(); f.scale = 1; return f }())
+                let output = renderer.pngData { context in
+                    context.cgContext.interpolationQuality = .medium
+                    // Flip: CGContext draws images upside down in UIKit coordinates.
+                    context.cgContext.translateBy(x: 0, y: CGFloat(side))
+                    context.cgContext.scaleBy(x: 1, y: -1)
+                    context.cgContext.draw(crop, in: CGRect(x: 0, y: 0, width: side, height: side))
+                }
+                result(output, nil)
+            }
+        }
+    }
 
     static func nearbyKey(_ identifier: String) -> String { "nearby:" + identifier }
 
@@ -38,8 +75,8 @@ struct OrthophotoMapView: UIViewRepresentable {
         map.showsCompass = true
         map.showsScale = true
         map.pointOfInterestFilter = .excludingAll
-        // Orthophoto tiles end at zoom 20; closer zoom would show empty tiles.
-        map.cameraZoomRange = MKMapView.CameraZoomRange(minCenterCoordinateDistance: 40)
+        // Tiles end at level 20; closer levels are stretched by `OverzoomTileOverlay`.
+        map.cameraZoomRange = MKMapView.CameraZoomRange(minCenterCoordinateDistance: 4)
         let press = UILongPressGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.longPress(_:)))
         press.minimumPressDuration = 0.6
         map.addGestureRecognizer(press)
@@ -53,6 +90,7 @@ struct OrthophotoMapView: UIViewRepresentable {
         coordinator.onSelect = { identifier in if selection.wrappedValue != identifier { selection.wrappedValue = identifier } }
         coordinator.onFollowChange = { value in if follow.wrappedValue != value { follow.wrappedValue = value } }
         coordinator.onLongPress = onLongPress
+        coordinator.onMovePoint = onMovePoint
         // Focus first: once it has centered on the user or the selected point, the whole-site framing is skipped.
         coordinator.focus(map: map, user: user, point: focusPoint, centerToken: centerToken)
         coordinator.update(map: map, content: content, sampled: sampled, recommendedID: recommendedID,
@@ -67,6 +105,7 @@ struct OrthophotoMapView: UIViewRepresentable {
         coordinator.onSelect = { _ in }
         coordinator.onFollowChange = { _ in }
         coordinator.onLongPress = { _ in }
+        coordinator.onMovePoint = { _, _ in }
         map.showsUserLocation = false
         map.removeOverlays(map.overlays)
         map.removeAnnotations(map.annotations)
@@ -98,6 +137,7 @@ struct OrthophotoMapView: UIViewRepresentable {
         var onSelect: @MainActor (String?) -> Void = { _ in }
         var onFollowChange: @MainActor (Bool) -> Void = { _ in }
         var onLongPress: @MainActor (GeoPoint) -> Void = { _ in }
+        var onMovePoint: @MainActor (String, GeoPoint) -> Void = { _, _ in }
         private var content = SurveyMapContent()
         private var sampled: Set<String> = []
         private var recommendedID: String?
@@ -203,9 +243,9 @@ struct OrthophotoMapView: UIViewRepresentable {
         func update(map: MKMapView, content: SurveyMapContent, sampled: Set<String>, recommendedID: String?,
                     orthophoto: Bool, showIsolines: Bool) {
             if orthophoto, tiles == nil {
-                let overlay = MKTileOverlay(urlTemplate: OrthophotoMapView.tileTemplate)
+                let overlay = OverzoomTileOverlay(urlTemplate: OrthophotoMapView.tileTemplate)
                 overlay.canReplaceMapContent = true
-                overlay.maximumZ = 20
+                overlay.maximumZ = OrthophotoMapView.overzoomMaxZoom
                 map.insertOverlay(overlay, at: 0, level: .aboveLabels)
                 tiles = overlay
             } else if !orthophoto, let overlay = tiles {
@@ -323,6 +363,22 @@ struct OrthophotoMapView: UIViewRepresentable {
             view.titleVisibility = .visible
             view.displayPriority = .required
             view.canShowCallout = false
+            // Only points picked on the orthophoto can be dragged, and only before any sample depends on the calibration.
+            view.isDraggable = point.picked && sampled.isEmpty
+        }
+
+        func mapView(_ mapView: MKMapView, annotationView view: MKAnnotationView, didChange newState: MKAnnotationView.DragState,
+                     fromOldState oldState: MKAnnotationView.DragState) {
+            switch newState {
+            case .ending:
+                view.setDragState(.none, animated: true)
+                guard let point = view.annotation as? SitePointAnnotation else { return }
+                let coordinate = point.coordinate
+                onMovePoint(point.key, GeoPoint(latitude: coordinate.latitude, longitude: coordinate.longitude))
+            case .canceling:
+                view.setDragState(.none, animated: true)
+            default: break
+            }
         }
 
         private static func isolineColor(_ level: Double?) -> UIColor {
