@@ -16,7 +16,10 @@ For each nuclide (whatever its verdict, so a missed detection never means a miss
    figure refer to this **excess above the baseline**; ``baseline_cps`` is stored with them.
 4. The **noise** of the smoothed map is the median counting-statistics standard deviation of the smoothed map
    over measured nodes, ``sqrt(smooth_variance(sigma^2))`` with the count quantum included and scaled by the
-   over-dispersion factor of the map, i.e. the noise of a background node after smoothing.
+   over-dispersion factor of the map, i.e. the noise of a background node after smoothing. It is never below the
+   noise of a single count quantum at every node after the same smoothing: a node with no counts in the window has
+   zero computed variance, so on a survey whose background windows are mostly empty the median would be zero and
+   no automatic level could be placed, hiding even a clearly detected source.
 5. **Levels** (``maps.levels_cps: auto``): a 1-2-5 series starting at the first value at or above
    ``maps.auto_min_sigma`` x noise and ending at the maximum of the smoothed excess (at most
    :data:`MAX_LEVELS` levels; the series is thinned to 1-10 or decades for strong sources). The lowest level is
@@ -168,6 +171,15 @@ def baseline_and_noise(smoothed: np.ndarray, smoothed_sd: np.ndarray) -> tuple[f
     return half_sample_mode(smoothed), float(np.median(sd)) if sd.size else math.nan
 
 
+def _single_count_noise(grid: SurveyGrid, config: Config, rate: NetRate, sigma_m: float) -> float:
+    """Median smoothed standard deviation of one count quantum per node (the floor of the map noise)."""
+    quantum_cps = grid.count_scale_factor() / config.spectrum.live_time_s
+    variance = np.where(np.isfinite(rate.cps), quantum_cps**2, np.nan)
+    floor = np.sqrt(smooth_variance(variance, sigma_m, grid.step_m)) * overdispersion(rate)
+    floor = floor[np.isfinite(floor)]
+    return float(np.median(floor)) if floor.size else 0.0
+
+
 def remove_islands(
     values: np.ndarray,
     sd: np.ndarray,
@@ -213,6 +225,7 @@ def compute_nuclide_map(
     smoothed = smooth(rate.cps, sigma_m, grid.step_m)
     sd = np.sqrt(smooth_variance(rate.sigma_cps**2, sigma_m, grid.step_m)) * overdispersion(rate)
     baseline, noise = baseline_and_noise(smoothed, sd)
+    noise = max(noise, _single_count_noise(grid, config, rate, sigma_m)) if math.isfinite(noise) else noise
     excess = smoothed - baseline if math.isfinite(baseline) else smoothed
     finite = excess[np.isfinite(excess)]
     top = float(finite.max()) if finite.size else math.nan
