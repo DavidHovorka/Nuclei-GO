@@ -13,10 +13,13 @@ import UIKit
 /// them only on demand. iPadOS asks once per session for permission to record the screen; refusing it
 /// keeps screenshots working. Media stays in `Documents/Diagnostics/Media`, is excluded from backups,
 /// is never uploaded, and is pruned oldest first above `maximumBytes`.
+///
+/// Capture is off by default because the camera image can show passers-by; the field tester enables it
+/// for a test in "Data a nastavení". Clip buffering pauses while the device is thermally serious or critical.
 @MainActor
 final class FieldMediaCapture {
     static let shared = FieldMediaCapture()
-    /// `UserDefaults` switch; media capture is on unless this key is set to `false`.
+    /// `UserDefaults` switch; media capture is off unless this key is set to `true`.
     static let enabledKey = "fieldMediaCapture"
     nonisolated static let maximumBytes: Int64 = 600 * 1024 * 1024
     static let clipDuration: TimeInterval = 15
@@ -32,8 +35,15 @@ final class FieldMediaCapture {
     private var active = false
     private var buffering = false
     private var clipPending = false
+    private var thermalPaused = false
+    private var thermalObserver: NSObjectProtocol?
 
-    private var enabled: Bool { UserDefaults.standard.object(forKey: Self.enabledKey) as? Bool ?? true }
+    static var isEnabled: Bool { UserDefaults.standard.bool(forKey: enabledKey) }
+    private var enabled: Bool { Self.isEnabled }
+    private static var thermallyLimited: Bool {
+        let state = ProcessInfo.processInfo.thermalState
+        return state == .serious || state == .critical
+    }
     private var now: Double { ProcessInfo.processInfo.systemUptime }
 
     /// Diagnostics observer. Runs on the recording thread, so it filters before hopping to the main actor.
@@ -49,20 +59,53 @@ final class FieldMediaCapture {
         active = true
         policy.reset(now: now)
         prepareDirectory()
-        startBuffering()
+        thermalPaused = Self.thermallyLimited
+        if thermalPaused {
+            FieldDiagnostics.log.record("media_clip_paused", ["reason": "thermal_state",
+                "state": String(ProcessInfo.processInfo.thermalState.rawValue)])
+        } else {
+            startBuffering()
+        }
         timer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.tick() }
         }
+        thermalObserver = NotificationCenter.default.addObserver(
+            forName: ProcessInfo.thermalStateDidChangeNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.thermalStateChanged() }
+        }
+    }
+
+    /// Pauses clip buffering while the iPad is thermally serious or critical and resumes once it cools down.
+    private func thermalStateChanged() {
+        guard active else { return }
+        let state = String(ProcessInfo.processInfo.thermalState.rawValue)
+        if Self.thermallyLimited, !thermalPaused {
+            thermalPaused = true
+            stopBuffering()
+            FieldDiagnostics.log.record("media_clip_paused", ["reason": "thermal_state", "state": state])
+        } else if !Self.thermallyLimited, thermalPaused {
+            thermalPaused = false
+            FieldDiagnostics.log.record("media_clip_resumed", ["state": state])
+            startBuffering()
+        }
+    }
+
+    private func stopBuffering() {
+        guard buffering else { return }
+        buffering = false
+        RPScreenRecorder.shared().stopClipBuffering { _ in }
     }
 
     func stop() {
         guard active else { return }
         active = false
+        thermalPaused = false
         timer?.invalidate()
         timer = nil
-        guard buffering else { return }
-        buffering = false
-        RPScreenRecorder.shared().stopClipBuffering { _ in }
+        if let thermalObserver { NotificationCenter.default.removeObserver(thermalObserver) }
+        thermalObserver = nil
+        stopBuffering()
     }
 
     private func handle(event: String, fields: [String: String]) {
@@ -99,7 +142,7 @@ final class FieldMediaCapture {
                     FieldDiagnostics.log.record("media_clip_unavailable", ["reason": "start_failed", "code": code])
                     return
                 }
-                guard self.active else {
+                guard self.active, !self.thermalPaused else {
                     RPScreenRecorder.shared().stopClipBuffering { _ in }
                     return
                 }
@@ -138,12 +181,12 @@ final class FieldMediaCapture {
     }
 
     private func clip(reason: String) {
-        guard buffering, !clipPending else { return }
+        guard buffering, !thermalPaused, !clipPending else { return }
         clipPending = true
         Task { @MainActor [weak self] in
             try? await Task.sleep(for: Self.clipDelay)
             guard let self else { return }
-            guard self.buffering, let url = self.fileURL(kind: "clip", reason: reason, extension: "mp4") else {
+            guard self.buffering, !self.thermalPaused, let url = self.fileURL(kind: "clip", reason: reason, extension: "mp4") else {
                 self.clipPending = false
                 return
             }

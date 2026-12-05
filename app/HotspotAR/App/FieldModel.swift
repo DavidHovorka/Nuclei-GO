@@ -35,6 +35,8 @@ final class FieldModel: ObservableObject {
     private var lastSelectionTime = -Double.infinity
     private var lastDiagnosticsTime = -Double.infinity
     private var lastDiagnosticQuality = ""
+    private var memoryTask: Task<Void, Never>?
+    private var memorySchedule = MemorySamplingSchedule()
     private var lifecycleObservers: Set<AnyCancellable> = []
     let camera = ARSessionController()
     /// Public control points near the device, looked up while live location runs (map or AR screen).
@@ -101,11 +103,27 @@ final class FieldModel: ObservableObject {
     }
     @Published private(set) var pointResiduals: [String: ControlPointResidual] = [:]
     @Published private(set) var sampledPoints: [String: Double] = [:]
+    @Published private(set) var bearingInitialization: BearingInitializationResult?
+    @Published private(set) var pendingBearingPointIDs: Set<String> = []
     /// Human labels ("Survey mark A") shown instead of raw point ids such as registry codes.
     @Published private(set) var pointNames = ControlPointNames()
     private static let captureDepthKey = "capture.useSceneDepth"
     @Published var captureDepthEnabled = UserDefaults.standard.bool(forKey: FieldModel.captureDepthKey) {
         didSet { UserDefaults.standard.set(captureDepthEnabled, forKey: Self.captureDepthKey) }
+    }
+    /// Field media capture (screenshots and short screen clips). Off by default: the camera may show passers-by.
+    @Published var mediaCaptureEnabled = FieldMediaCapture.isEnabled {
+        didSet {
+            guard mediaCaptureEnabled != oldValue else { return }
+            UserDefaults.standard.set(mediaCaptureEnabled, forKey: FieldMediaCapture.enabledKey)
+            FieldDiagnostics.log.record("media_capture_setting", ["enabled": String(mediaCaptureEnabled)])
+            if mediaCaptureEnabled {
+                status = "Snímky a klipy obrazovky se ukládají jen do iPadu (Diagnostics/Media). Mohou zachytit kolemjdoucí."
+                if isActive && !replayLoaded { FieldMediaCapture.shared.start() }
+            } else {
+                FieldMediaCapture.shared.stop()
+            }
+        }
     }
     @Published var opacity = 0.65
     @Published var selectedPoint = "" {
@@ -132,6 +150,8 @@ final class FieldModel: ObservableObject {
         return (selection.nearby + selection.retained + selection.other).first { $0.id == identifier }?.distance
     }
 
+    /// A ground fit owns the alignment, so the GPS preparation banner has nothing left to say.
+    var isControlPointCalibrated: Bool { filter.isControlPointCalibrated }
     var groundPoints: [ControlPoint] { site?.controlPoints.filter { $0.kind == .ground } ?? [] }
     var targets: [ControlPoint] { site?.controlPoints.filter { $0.kind == .distantTarget } ?? [] }
     var quality: String {
@@ -150,6 +170,8 @@ final class FieldModel: ObservableObject {
         if groundPoints.isEmpty { return "Přidej body na mapě" }
         if busy { return "Drž iPad klidně" }
         if let calibrationRejectionGuidance { return calibrationRejectionGuidance }
+        if alignmentSession.isAlignmentFrozen { return "Zarovnání je zmrazené, překalibruj body." }
+        if let bearingInitializationGuidance { return bearingInitializationGuidance }
         if !filter.isControlPointCalibrated { return "AR body jsou orientační. Zaměř dvě skutečné značky." }
         if needsDriftCapture { return "Zaměř znovu blízký bod." }
         return "Ověř nezávislý bod"
@@ -163,13 +185,37 @@ final class FieldModel: ObservableObject {
         return "Vrať poslední bod nebo resetuj."
     }
 
+    private var bearingInitializationGuidance: String? {
+        guard !filter.isInitialized else { return nil }
+        if let result = bearingInitialization {
+            switch result.status {
+            case .insufficientBearings:
+                let remaining = max(1, result.minimumRequired - result.observationCount)
+                return remaining == 1
+                    ? "Zamiř ještě 1 bod z jiného směru."
+                    : "Zamiř ještě \(remaining) body z různých směrů."
+            case .poorGeometry:
+                return "Malý úhel směrů. Zamiř bod bokem."
+            case .inconsistent:
+                return "Směry nesedí. Zamiř další bod nebo resetuj."
+            case .initialized:
+                return nil
+            }
+        }
+        if compassIssue != nil {
+            return "Kompas je nepřesný. Zamiř 2–3 vzdálené body."
+        }
+        return nil
+    }
+
     var visibleError: String {
         guard let error else { return "" }
         if error == GroundSampling.noGroundText(distance: nil, farHit: nil) { return error }
+        if error == Self.sitePlacementNeedsGPSText { return "Přesun lokality potřebuje GPS a kompas. Dva body zaměříš i bez nich." }
         if error.hasPrefix("Ground unavailable") { return "Zem nenalezena. Zamiř na skutečný bod a klepni na Zamiř." }
         if error.hasPrefix("Bearing already") { return "Směr už je uložen. Pro nové zaměření resetuj kalibraci." }
         if error.hasPrefix("Sighting point") { return "Bod je pro směrové zaměření příliš blízko. Ustup nebo vyber přesnější bod." }
-        if error.hasPrefix("Sighting requires normal") { return "Počkej na sledování, GPS a směr. Miř na osvětlenou texturovanou zem." }
+        if error.hasPrefix("Sighting requires normal") { return "Počkej na normální sledování. Miř na osvětlenou texturovanou zem." }
         if error.hasPrefix("Sighting requires a less") { return "Miř na skutečný bod pod menším sklonem." }
         if error.hasPrefix("Sighting disagrees") { return "Směr nesedí. Ověř skutečný bod a zkus znovu." }
         if error.hasPrefix("Ground samples moved") { return "Drž iPad klidně a zkus bod znovu." }
@@ -202,8 +248,11 @@ final class FieldModel: ObservableObject {
             }.store(in: &lifecycleObservers)
         NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)
             .receive(on: DispatchQueue.main)
-            .sink { _ in
-                MainActor.assumeIsolated { FieldDiagnostics.log.record("memory_warning") }
+            .sink { [weak self] _ in
+                MainActor.assumeIsolated {
+                    FieldDiagnostics.log.record("memory_warning")
+                    self?.recordMemoryFootprint(trigger: .memoryWarning)
+                }
             }.store(in: &lifecycleObservers)
         renderer = OverlayRenderer(view: camera.view)
         camera.onPose = { [weak self] sample in self?.receive(sample) }
@@ -254,6 +303,8 @@ final class FieldModel: ObservableObject {
         } catch { self.error = "Cannot load the bundled demo. Reinstall the app or import valid site data." }
     }
 
+    deinit { memoryTask?.cancel() }
+
     private func loadFromDocuments() -> Bool {
         if restoreSession() { return true }
         guard let directory = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else { return false }
@@ -303,6 +354,7 @@ final class FieldModel: ObservableObject {
         isActive = true
         renderer?.resume()
         nearby.resume()
+        startMemorySampling()
         guard !replayLoaded else { return }
         camera.start(reset: needsReset)
         needsReset = false
@@ -315,6 +367,7 @@ final class FieldModel: ObservableObject {
         siteFarFromGPS = false
         renderer?.suspend()
         nearby.suspend()
+        stopMemorySampling()
         replayTask?.cancel()
         replaying = false
         calibrationTask?.cancel()
@@ -383,6 +436,8 @@ final class FieldModel: ObservableObject {
         compassIssue = nil
         sampledPoints = [:]
         pointResiduals = [:]
+        bearingInitialization = nil
+        pendingBearingPointIDs = []
         refreshPointSelection()
     }
 
@@ -473,7 +528,10 @@ final class FieldModel: ObservableObject {
         guard worldID == nil || worldID == alignmentSession.worldID else { return .ignored }
         if record { append(.sensor(event)) }
         let previous = filter.alignment
+        let wasInitialized = filter.isInitialized
         let wasCalibrated = filter.isControlPointCalibrated
+        let hadPosition = filter.hasPositionEstimate
+        let hadHeading = filter.hasHeadingEstimate
         let previousRMS: Double?
         if case .arPose = event { previousRMS = nil } else { previousRMS = calibrationRMS }
         if case let .controlTap(_, identifier, x, _, z, _) = event {
@@ -493,6 +551,13 @@ final class FieldModel: ObservableObject {
         let recommendCapture = alignmentSession.driftGuidance.shouldRecommendCapture(
             positionSigma: filter.sigmaPos, calibrated: filter.isControlPointCalibrated)
         if needsDriftCapture != recommendCapture { needsDriftCapture = recommendCapture }
+        syncBearingInitializationState()
+        if !wasInitialized, filter.isInitialized,
+           let initResult = alignmentSession.bearingInitialization, initResult.status == .initialized {
+            logBearingInitialization(initResult)
+            smoother = RenderSmoother(timeConstant: 0.35, maximumAngularSpeedDegrees: 30)
+            logAlignmentChange(from: previous, previousRMS: previousRMS, trigger: "bearing_initialization")
+        }
         if result == .pose {
             let nextTracking = alignmentSession.pose?.tracking ?? "unavailable"
             if tracking != nextTracking { tracking = nextTracking }
@@ -520,11 +585,8 @@ final class FieldModel: ObservableObject {
                     ? "Sample a second point to fix the rotation."
                     : "Orange markers show where the remaining points should lie\(remaining.isEmpty ? "." : ": " + remaining.map(name).joined(separator: ", ") + ".")"))
         }
-        switch result {
-        case .gps: logAlignmentChange(from: previous, previousRMS: previousRMS, trigger: "gps")
-        case .heading: logAlignmentChange(from: previous, previousRMS: previousRMS, trigger: "heading")
-        case .controlPoint: logAlignmentChange(from: previous, previousRMS: previousRMS, trigger: "control_point")
-        default: break
+        if let trigger = AlignmentChangeTrigger.name(for: result, hadPosition: hadPosition, hadHeading: hadHeading) {
+            logAlignmentChange(from: previous, previousRMS: previousRMS, trigger: trigger)
         }
         return result
     }
@@ -542,12 +604,22 @@ final class FieldModel: ObservableObject {
         let deltaPosition: Double = hypot(newPosition.e - oldPosition.e, newPosition.n - oldPosition.n)
         let deltaTheta: Double = filter.alignment.theta - previous.theta
         let deltaHeadingDeg: Double = atan2(sin(deltaTheta), cos(deltaTheta)) * 180 / Double.pi
-        FieldDiagnostics.log.record("alignment_update", ["trigger": trigger,
+        var fields: [String: String] = ["trigger": trigger,
             "delta_position_at_user_m": String(deltaPosition),
             "delta_heading_deg": String(deltaHeadingDeg),
             "old_residual_rms_m": previousRMS.map { String($0) } ?? "unavailable",
             "new_residual_rms_m": calibrationRMS.map { String($0) } ?? "unavailable",
-            "control_point_locked": String(filter.isControlPointCalibrated)])
+            "control_point_locked": String(filter.isControlPointCalibrated),
+            "initialized": String(filter.isInitialized),
+            "alignment_frozen": String(alignmentSession.isAlignmentFrozen)]
+        // A re-sighted point replaces its earlier sample; older samples count less the farther the user walked.
+        let replacement: ControlPointReplacement? = trigger == "control_point" ? alignmentSession.lastReplacement : nil
+        fields["replaced_sample"] = String(replacement != nil)
+        fields["replaced_point_id"] = replacement?.pointID ?? "none"
+        fields["replaced_shift_m"] = replacement.map { String($0.shiftMetres) } ?? "unavailable"
+        fields["replaced_walked_m"] = replacement.map { String($0.walkedSinceReplacedMetres) } ?? "unavailable"
+        fields["oldest_sample_walked_m"] = alignmentSession.oldestSampleWalkedMetres.map { String($0) } ?? "unavailable"
+        FieldDiagnostics.log.record("alignment_update", fields)
     }
 
     private func updatePointResiduals() {
@@ -564,7 +636,21 @@ final class FieldModel: ObservableObject {
         logAlignment("calibration_result")
         let acceptedIDs = alignmentSession.acceptedPointIDs
         sampledPoints = pointResiduals.filter { acceptedIDs.contains($0.key) }.mapValues(\.metres)
+        syncBearingInitializationState()
         refreshPointSelection()
+    }
+
+    private func syncBearingInitializationState() {
+        let latest = alignmentSession.bearingInitialization
+        if bearingInitialization != latest { bearingInitialization = latest }
+        let pending = alignmentSession.pendingBearingPointIDs
+        if pendingBearingPointIDs != pending { pendingBearingPointIDs = pending }
+    }
+
+    private func logBearingInitialization(_ result: BearingInitializationResult) {
+        var fields = result.diagnosticFields
+        fields["world_id"] = alignmentSession.worldID.uuidString
+        FieldDiagnostics.log.record("bearing_initialization", fields)
     }
 
     private func refreshSiteProximity() {
@@ -584,9 +670,11 @@ final class FieldModel: ObservableObject {
         guard let site else { return }
         let now = ProcessInfo.processInfo.systemUptime
         var fix = replayLoaded ? nil : lastFix
-        // Once calibrated, the filter knows the user position better than raw GPS, so distances to the points
-        // (and the "walk to the point" guidance) use it instead.
-        if !replayLoaded, filter.isInitialized, let pose, tracking == "normal", filter.sigmaPos.isFinite,
+        // Once calibrated by ground points, the filter knows the user position better than raw GPS, so distances
+        // to the points (and the "walk to the point" guidance) use it instead. An uncalibrated filter only echoes
+        // GPS: repeated weak fixes shrink its sigma without making it right, so it must not upgrade the quality
+        // that decides between ground capture and bearings.
+        if !replayLoaded, filter.isControlPointCalibrated, let pose, tracking == "normal", filter.sigmaPos.isFinite,
            filter.sigmaPos < (fix?.accuracy ?? .infinity) {
             let user = filter.alignment.toMap(ARPlanar(arX: Double(pose.position.x), arZ: Double(pose.position.z)))
             fix = (frame.utm(user), max(1, filter.sigmaPos), now)
@@ -621,7 +709,9 @@ final class FieldModel: ObservableObject {
             try alignmentSession.excludeControlPoint(identifier)
             updatePointResiduals()
             logAlignmentChange(from: previous, previousRMS: previousRMS, trigger: "exclude_point")
-            status = calibrationRejectionGuidance ?? "\(name(identifier)) excluded. Alignment refitted using the remaining sampled points."
+            status = calibrationRejectionGuidance ?? (alignmentSession.isAlignmentFrozen
+                ? "\(name(identifier)) excluded. Too few consistent points remain: the last alignment is kept frozen. Sample points again."
+                : "\(name(identifier)) excluded. Alignment refitted using the remaining sampled points.")
             if let pose { refresh(time: pose.timestamp) }
         } catch { self.error = "Cannot exclude this point. Keep at least two distinct sampled points and normal tracking." }
     }
@@ -645,8 +735,13 @@ final class FieldModel: ObservableObject {
             updatePointResiduals()
             logAlignmentChange(from: previous, previousRMS: previousRMS, trigger: "remove_point")
             if !filter.isControlPointCalibrated { groundTime = -.infinity }
-            status = calibrationRejectionGuidance ?? ("\(name(identifier)) sample removed. "
-                + (sampledPoints.count < 2 ? "Sample two points to fix the rotation." : "Alignment refitted from the remaining points."))
+            let next: String
+            if alignmentSession.isAlignmentFrozen {
+                next = "Too few consistent points remain: the last alignment is kept frozen. Sample points again."
+            } else {
+                next = sampledPoints.count < 2 ? "Sample two points to fix the rotation." : "Alignment refitted from the remaining points."
+            }
+            status = calibrationRejectionGuidance ?? ("\(name(identifier)) sample removed. " + next)
             if let pose { refresh(time: pose.timestamp) }
         } catch { self.error = "Cannot undo this sample now. Wait for normal tracking and try again." }
     }
@@ -657,6 +752,7 @@ final class FieldModel: ObservableObject {
         let user = ARPlanar(arX: Double(pose.position.x), arZ: Double(pose.position.z))
         // Before initialization the filter alignment is a placeholder; easing from it would crawl across the
         // whole site origin offset after the first GPS fix, so the overlay snaps once the filter is ready.
+        smoother.setResponse(alignmentSession.renderResponse)
         let shown = smoother.stepIfInitialized(target: filter.alignment, userAR: user, dt: time - lastPoseTime,
                                               isInitialized: filter.isInitialized)
             ?? (shown: filter.alignment, needsCrossfade: false)
@@ -745,8 +841,16 @@ final class FieldModel: ObservableObject {
         failedGroundPointIDs = []
         FieldDiagnostics.startRun("ar_reset")
         lastDiagnosticsTime = -.infinity
+        memorySchedule.reset()
+        if isActive, memorySchedule.shouldRecord(at: ProcessInfo.processInfo.systemUptime) {
+            recordMemoryFootprint(trigger: .periodic)
+        }
         let record = FieldRecord.reset(t: time, clearCalibration: clearCalibration)
+        let previous = filter.alignment
+        let previousRMS = calibrationRMS
         guard alignmentSession.apply(record) == .reset else { return }
+        logAlignmentChange(from: previous, previousRMS: previousRMS,
+                           trigger: clearCalibration == true ? "calibration_reset" : "ar_reset")
         if clearCalibration == true { lastFix = nil }
         calibrationTask?.cancel()
         busy = false
@@ -755,6 +859,8 @@ final class FieldModel: ObservableObject {
         compassIssue = nil
         sampledPoints = [:]
         pointResiduals = [:]
+        bearingInitialization = nil
+        pendingBearingPointIDs = []
         groundHeight = nil
         groundTime = -.infinity
         tracking = "unavailable"
@@ -768,21 +874,60 @@ final class FieldModel: ObservableObject {
     @Published private(set) var failedGroundPointIDs: Set<String> = []
 
     func usesBearing(_ point: ControlPoint) -> Bool {
-        if failedGroundPointIDs.contains(point.id) { return true }
-        guard let distance = distance(to: point.id) else { return false }
-        return distance > GroundSampling.maximumRange || (distance > GroundSampling.comfortableRange
-            && BearingSighting.angularSigma(pointSigma: point.sigma, distance: distance) != nil)
+        captureMode(for: point) == .bearing
     }
 
-    func hasSighted(_ id: String) -> Bool { alignmentSession.sightedPointIDs.contains(id) }
+    /// A missing, stale or weak GPS fix never turns "Zaměřit" into a bearing sight (issue #80, `PointCaptureMode`).
+    func captureMode(for point: ControlPoint) -> PointCaptureMode {
+        let selection = pointSelection
+        let failed: Bool = failedGroundPointIDs.contains(point.id)
+        return PointCaptureMode.decide(distance: distance(to: point.id), quality: selection.quality,
+                                       accuracy: selection.accuracy, pointSigma: point.sigma, groundFailed: failed)
+    }
+
+    /// Distance shown on a point card: only a usable position may tell the user to walk to a point.
+    func displayDistance(_ entry: CalibrationSelection.Entry) -> Double? {
+        pointSelection.quality == .usable ? entry.distance : nil
+    }
+
+    /// Why a capture cannot start now, or nil. GPS is never a reason: two ground samples calibrate without it.
+    private var captureBlockedReason: String? {
+        if busy { return "busy" }
+        if replayLoaded { return "replaying" }
+        if tracking != "normal" { return "tracking_not_normal" }
+        return nil
+    }
+
+    /// GPS preparation and filter state, logged with every capture and sighting attempt (issue #80).
+    private var gpsAttemptFields: [String: String] {
+        let preparation = location.gpsPreparation
+        let selection = pointSelection
+        return ["gps_phase": String(describing: preparation.phase),
+                "gps_accuracy_m": preparation.accuracy.map { String($0) } ?? "unknown",
+                "gps_selection_quality": selection.quality.rawValue,
+                "filter_initialized": String(filter.isInitialized),
+                "control_point_locked": String(filter.isControlPointCalibrated),
+                "tracking": tracking]
+    }
+
+    func hasSighted(_ id: String) -> Bool {
+        alignmentSession.sightedPointIDs.contains(id) || pendingBearingPointIDs.contains(id)
+    }
     func hasCoarseBearing(_ id: String) -> Bool { alignmentSession.sightedPointPrecisions[id] == .coarse }
 
     func calibrateGround() {
         let identifier = selectedPoint
-        FieldDiagnostics.log.record("capture_attempt", ["point_id": identifier, "point_name": name(identifier)])
-        guard !busy, !replayLoaded, tracking == "normal", groundPoints.contains(where: { $0.id == selectedPoint }) else {
+        let selected: ControlPoint? = groundPoints.first { $0.id == identifier }
+        let blockedReason: String? = captureBlockedReason ?? (selected == nil ? "point_not_selected" : nil)
+        var attempt: [String: String] = gpsAttemptFields
+        attempt["point_id"] = identifier
+        attempt["point_name"] = name(identifier)
+        attempt["capture_mode"] = selected.map { captureMode(for: $0).rawValue } ?? "none"
+        attempt["blocked_reason"] = blockedReason ?? "none"
+        FieldDiagnostics.log.record("capture_attempt", attempt)
+        guard blockedReason == nil else {
             FieldDiagnostics.log.record("capture_result", ["point_id": identifier, "point_name": name(identifier),
-                "outcome": "blocked", "reason": "busy_replay_tracking_or_selection", "source": "none",
+                "outcome": "blocked", "reason": blockedReason ?? "unknown", "source": "none",
                 "sample_count": "0", "sample_spread_max_from_median_m": "unavailable"])
             return
         }
@@ -877,37 +1022,42 @@ final class FieldModel: ObservableObject {
         var reason = "unavailable_pose_or_point"
         var accepted = false
         defer {
-            FieldDiagnostics.log.record("bearing_sighting", ["point_id": identifier,
-                "distance_m": range.map { String($0) } ?? "unknown",
-                "angular_sigma_rad": angularSigma.map { String($0) } ?? "unknown",
-                "precision": precision?.rawValue ?? "unavailable",
-                "accepted": String(accepted), "reason": reason])
+            var fields: [String: String] = ["point_id": identifier, "accepted": String(accepted), "reason": reason]
+            fields["distance_m"] = range.map { String($0) } ?? "unknown"
+            fields["angular_sigma_rad"] = angularSigma.map { String($0) } ?? "unknown"
+            fields["precision"] = precision?.rawValue ?? "unavailable"
+            fields.merge(gpsAttemptFields) { current, _ in current }
+            FieldDiagnostics.log.record("bearing_sighting", fields)
         }
         let blockedReason: String?
         if busy { blockedReason = "busy" }
         else if replayLoaded { blockedReason = "replaying" }
         else if tracking != "normal" { blockedReason = "tracking_not_normal" }
-        else if !filter.isInitialized { blockedReason = "filter_uninitialized" }
         else { blockedReason = nil }
         if let blockedReason {
             reason = blockedReason
-            error = "Sighting requires normal tracking, GPS and heading."
+            error = "Sighting requires normal tracking."
             return
         }
         guard let site, let pose, let point = site.controlPoints.first(where: { $0.id == identifier }) else { return }
         let time = ProcessInfo.processInfo.systemUptime
         guard abs(time - pose.timestamp) < 1 else {
             reason = "stale_pose"
-            error = "Sighting requires normal tracking, GPS and heading."
+            error = "Sighting requires normal tracking."
             return
         }
-        let user = filter.alignment.toMap(ARPlanar(arX: Double(pose.position.x), arZ: Double(pose.position.z)))
+        let wasInitialized = filter.isInitialized
         let target = frame.local(site.relocation?.apply(point.utm) ?? point.utm)
-        let distance = hypot(target.e - user.e, target.n - user.n)
-        range = distance.isFinite ? distance : nil
-        if distance.isFinite, distance > 0 {
-            angularSigma = hypot(BearingSighting.aimSigmaRad, atan(point.sigma / distance))
-            precision = angularSigma.flatMap { BearingSighting.precision(angularSigma: $0) }
+        let userEstimate: EN? = wasInitialized
+            ? filter.alignment.toMap(ARPlanar(arX: Double(pose.position.x), arZ: Double(pose.position.z)))
+            : filter.positionEstimate
+        let distance: Double? = userEstimate.map { hypot(target.e - $0.e, target.n - $0.n) }
+        if let distance, distance.isFinite {
+            range = distance
+            if distance > 0 {
+                angularSigma = hypot(BearingSighting.aimSigmaRad, atan(point.sigma / distance))
+                precision = angularSigma.flatMap { BearingSighting.precision(angularSigma: $0) }
+            }
         }
         guard !hasSighted(identifier) else {
             reason = "already_sighted"
@@ -919,10 +1069,19 @@ final class FieldModel: ObservableObject {
             error = "Sighting disagrees with the alignment. Check the physical point and try again."
             return
         }
-        guard BearingSighting.angularSigma(pointSigma: point.sigma, distance: distance) != nil else {
-            reason = "point_angular_uncertainty"
-            error = "Sighting point is too close for its coordinate accuracy. Use a more accurate point or stand farther away."
-            return
+        if wasInitialized {
+            guard let distance, BearingSighting.angularSigma(pointSigma: point.sigma, distance: distance) != nil else {
+                reason = "point_angular_uncertainty"
+                error = "Sighting point is too close for its coordinate accuracy. Use a more accurate point or stand farther away."
+                return
+            }
+        } else if let distance, distance.isFinite, filter.sigmaPos.isFinite {
+            let minimum = BearingSighting.minimumDistance(pointSigma: point.sigma)
+            guard distance + 2 * filter.sigmaPos >= minimum else {
+                reason = "point_angular_uncertainty"
+                error = "Sighting point is too close for its coordinate accuracy. Use a more accurate point or stand farther away."
+                return
+            }
         }
         guard let ray = camera.sightRay(), hypot(ray.x, ray.z) > 0.2 else {
             reason = "missing_or_steep_ray"
@@ -939,13 +1098,32 @@ final class FieldModel: ObservableObject {
             return
         }
         accepted = true
-        reason = "accepted"
         append(record)
-        updatePointResiduals()
-        logAlignmentChange(from: previous, previousRMS: previousRMS, trigger: "bearing_sighting")
-        status = precision == .coarse
-            ? "Uložen hrubý směr. Ověř nezávislý bod."
-            : "Bearing recorded. Sight another well-separated point, then verify independently."
+        if !wasInitialized {
+            if let initResult = alignmentSession.bearingInitialization {
+                logBearingInitialization(initResult)
+                reason = initResult.status.rawValue
+            } else {
+                reason = "accepted"
+            }
+            syncBearingInitializationState()
+            if filter.isInitialized {
+                smoother = RenderSmoother(timeConstant: 0.35, maximumAngularSpeedDegrees: 30)
+                updatePointResiduals()
+                logAlignmentChange(from: previous, previousRMS: previousRMS, trigger: "bearing_initialization")
+                refresh(time: time)
+                status = "Heading initialized from bearings. Verify on an independent point or sample two ground points."
+            } else {
+                status = bearingInitializationGuidance ?? "Bearing stored for heading initialization."
+            }
+        } else {
+            reason = "accepted"
+            updatePointResiduals()
+            logAlignmentChange(from: previous, previousRMS: previousRMS, trigger: "bearing_sighting")
+            status = precision == .coarse
+                ? "Uložen hrubý směr. Ověř nezávislý bod."
+                : "Bearing recorded. Sight another well-separated point, then verify independently."
+        }
         error = nil
     }
 
@@ -953,13 +1131,18 @@ final class FieldModel: ObservableObject {
     /// goes to the current GPS fix and the second lies in the camera direction. GPS and compass only set this rough
     /// placement; sampling the taped ground points afterwards fixes the overlay to them.
     func placeSiteHere() {
-        guard !recording, !busy, !replayLoaded, let site, groundPoints.count >= 2 else { return }
+        guard !recording, !busy, !replayLoaded, let site, groundPoints.count >= 2 else {
+            logSitePlacement(blockedReason: "busy_recording_replay_or_points"); return
+        }
         guard tracking == "normal", filter.isInitialized, filter.sigmaTheta * 180 / .pi < 30, let pose else {
-            error = "Wait for tracking, GPS and compass heading before placing the site."; return
+            logSitePlacement(blockedReason: tracking != "normal" ? "tracking_not_normal" : "filter_not_initialized")
+            error = Self.sitePlacementNeedsGPSText; return
         }
         guard let fix = lastFix, fix.accuracy <= 25, pose.timestamp - fix.time < 15 else {
-            error = "Waiting for a recent GPS fix (25 m or better)."; return
+            logSitePlacement(blockedReason: "no_recent_gps_fix")
+            error = Self.sitePlacementNeedsGPSText; return
         }
+        logSitePlacement(blockedReason: nil)
         guard let ray = camera.sightRay(), hypot(ray.x, ray.z) > 0.2 else {
             error = "Aim the camera along the ground toward the second point."; return
         }
@@ -977,6 +1160,16 @@ final class FieldModel: ObservableObject {
             status = String(format: "Site placed: %@ at your GPS position (±%.0f m), %@ toward bearing %.0f°. Now sample %@ and %@ on the tape.",
                             name(anchor), fix.accuracy, name(toward), (bearing + 360).truncatingRemainder(dividingBy: 360), name(anchor), name(toward))
         } catch { self.error = "Cannot place the site here. Check that the site has two distinct ground points." }
+    }
+
+    /// Moving the site for a test away from it needs GPS and the compass; calibrating at the real site does not.
+    static let sitePlacementNeedsGPSText = "Site placement needs GPS and compass. Calibrating with two points works without them."
+
+    private func logSitePlacement(blockedReason: String?) {
+        var fields: [String: String] = gpsAttemptFields
+        fields["outcome"] = blockedReason == nil ? "started" : "blocked"
+        fields["blocked_reason"] = blockedReason ?? "none"
+        FieldDiagnostics.log.record("site_placement_attempt", fields)
     }
 
     /// Single entry point for swapping in an edited copy of the current site (control points added or removed),
@@ -1100,7 +1293,10 @@ final class FieldModel: ObservableObject {
                     shouldRefresh = self.accept(event, record: false) == .pose
                 case let .reset(time, clearCalibration): self.sessionReset(at: time, clearCalibration: clearCalibration)
                 case .bearing:
-                    if self.alignmentSession.apply(record) == .bearing { self.updatePointResiduals() }
+                    if self.alignmentSession.apply(record) == .bearing {
+                        self.updatePointResiduals()
+                        shouldRefresh = true
+                    }
                 case .yaw: self.alignmentSession.apply(record)
                 case .context: break
                 }
@@ -1115,6 +1311,54 @@ final class FieldModel: ObservableObject {
 }
 
 extension FieldModel {
+    fileprivate func startMemorySampling() {
+        memoryTask?.cancel()
+        memoryTask = Task { @MainActor [weak self] in
+            while !Task.isCancelled {
+                // Keep the owner weak across sleep so teardown can cancel this task in deinit.
+                guard let delay = self?.sampleMemoryIfNeeded() else { return }
+                do { try await Task.sleep(for: .seconds(delay)) } catch { return }
+            }
+        }
+    }
+
+    private func sampleMemoryIfNeeded() -> TimeInterval {
+        let now = ProcessInfo.processInfo.systemUptime
+        if memorySchedule.shouldRecord(at: now) {
+            recordMemoryFootprint(trigger: .periodic)
+        }
+        return memorySchedule.nextDelay(at: now)
+    }
+
+    fileprivate func stopMemorySampling() {
+        memoryTask?.cancel()
+        memoryTask = nil
+    }
+
+    fileprivate func recordMemoryFootprint(trigger: MemoryFootprintEvent.Trigger) {
+        var rasterCount = 0
+        var rasterPNGBytes = 0
+        for layer in layers {
+            if let raster = layer.raster {
+                rasterCount += 1
+                rasterPNGBytes += raster.png.count
+            }
+        }
+        let renderCounts = renderer?.diagnosticsCounts()
+        let counts = MemoryFootprintCounts(
+            layers: layers.count,
+            rasters: rasterCount,
+            rasterPNGBytes: rasterPNGBytes,
+            rkEntities: renderCounts?.entities ?? 0,
+            rkTextures: renderCounts?.textures ?? 0,
+            rkWarningMeshes: renderCounts?.warningMeshes ?? 0,
+            rkMarkers: renderCounts?.markers ?? 0,
+            thermalState: ProcessInfo.processInfo.thermalState.rawValue
+        )
+        let event = MemoryFootprintEvent(trigger: trigger, memory: ProcessMemoryUsage.current(), counts: counts)
+        FieldDiagnostics.log.record(MemoryFootprintEvent.eventName, event.fields)
+    }
+
     /// Looks up a recorded raster in the remembered results folders and accepts only the identical file.
     fileprivate func rasterResolver() -> (RecordedLayer.RasterReference) -> Data? {
         let folders = resultsFolders

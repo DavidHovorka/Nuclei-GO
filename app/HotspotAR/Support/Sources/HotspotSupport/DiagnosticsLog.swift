@@ -9,6 +9,12 @@ public final class DiagnosticsLog: @unchecked Sendable {
     private let maximumBytes: Int
     private let maximumFiles: Int
     private let queue = DispatchQueue(label: "HotspotAR.diagnostics", qos: .utility)
+    private let fileNameFormatter = ISO8601DateFormatter()
+    private let timestampFormatter: ISO8601DateFormatter = {
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return formatter
+    }()
     private let pendingLock = NSLock()
     private var pending = 0
     private var handle: FileHandle?
@@ -42,7 +48,7 @@ public final class DiagnosticsLog: @unchecked Sendable {
                 var values = URLResourceValues()
                 values.isExcludedFromBackup = true
                 try localDirectory.setResourceValues(values)
-                let stamp = ISO8601DateFormatter().string(from: Date()).replacingOccurrences(of: ":", with: "-")
+                let stamp = self.fileNameFormatter.string(from: Date()).replacingOccurrences(of: ":", with: "-")
                 let url = directory.appendingPathComponent("diag-\(stamp)-\(self.runID).jsonl")
                 var attributes: [FileAttributeKey: Any] = [:]
                 #if os(iOS)
@@ -90,16 +96,15 @@ public final class DiagnosticsLog: @unchecked Sendable {
 
     private func write(event: String, fields: [String: String]) {
         guard let handle, !capped else { return }
-        let formatter = ISO8601DateFormatter()
-        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        let line: [String: Any] = ["timestamp": formatter.string(from: Date()), "run_id": runID,
+        let now = timestampFormatter.string(from: Date())
+        let line: [String: Any] = ["timestamp": now, "run_id": runID,
                                    "event": event, "fields": fields]
         guard var data = try? JSONSerialization.data(withJSONObject: line, options: [.sortedKeys]) else { return }
         data.append(0x0A)
         if bytes + data.count > maximumBytes - 512 {
             // Reserve enough room for one final marker so the collector can distinguish a capped run.
             capped = true
-            let marker = "{\"timestamp\":\"\(formatter.string(from: Date()))\",\"run_id\":\"\(runID)\",\"event\":\"log_limit\",\"fields\":{}}\n"
+            let marker = "{\"timestamp\":\"\(now)\",\"run_id\":\"\(runID)\",\"event\":\"log_limit\",\"fields\":{}}\n"
             try? handle.write(contentsOf: Data(marker.utf8))
             try? handle.close()
             self.handle = nil

@@ -15,6 +15,9 @@ final class OverlayRenderer {
     private var warningBands: [WarningBand] = []
     /// One unit box shared by every isoline outline segment (scaled per segment) instead of one mesh per segment.
     private let segmentMesh = MeshResource.generateBox(size: 1)
+    /// Shared meshes reused by every ground-point marker pole and base.
+    private let markerPoleMesh = MeshResource.generateBox(size: SIMD3<Float>(0.04, 0.9, 0.04))
+    private let markerBaseMesh = MeshResource.generateBox(size: SIMD3<Float>(0.3, 0.01, 0.3))
     private let warningMaterial: UnlitMaterial = {
         var material = UnlitMaterial(color: UIColor.systemCyan.withAlphaComponent(0.12))
         material.faceCulling = .none
@@ -27,6 +30,7 @@ final class OverlayRenderer {
     private var textureTask: Task<Void, Never>?
     private var textureGeneration = 0
     private var loadedTextures: Set<Int> = []
+    private var attachedTextures: Set<Int> = []
     private var suspended = false
     private let warningHeight: Float = 0.025
     private let markerRoot = Entity()
@@ -38,6 +42,13 @@ final class OverlayRenderer {
     private var lastMarkerVisibility = ""
     private let outlineHeight: Float = 0.05
     var visibleLayers: Set<Int> = []
+
+    struct DiagnosticsCounts {
+        let entities: Int
+        let textures: Int
+        let warningMeshes: Int
+        let markers: Int
+    }
 
     struct Marker {
         let id: String
@@ -66,6 +77,7 @@ final class OverlayRenderer {
         cancelTextures()
         self.layers = layers
         loadedTextures.removeAll()
+        attachedTextures.removeAll()
         visibleLayers = Set(layers.indices)
         pivot = layers.first?.polygons.first?.first?.first ?? EN(e: 0, n: 0)
         // Dropping every reference releases the old meshes, materials and textures together with their entities.
@@ -150,7 +162,10 @@ final class OverlayRenderer {
                 let entity = await GroundTexture.entity(raster, pivot: pivot,
                     height: -0.02 + Float(index) / Float(max(1, snapshot.count)) * 0.01, rasterCount: count)
                 guard let self, !Task.isCancelled, self.textureGeneration == generation else { return }
-                if let entity { self.entities[index].addChild(entity) }
+                if let entity {
+                    self.entities[index].addChild(entity)
+                    self.attachedTextures.insert(index)
+                }
                 self.loadedTextures.insert(index)
             }
             guard let self, self.textureGeneration == generation else { return }
@@ -236,9 +251,9 @@ final class OverlayRenderer {
         for marker in markers {
             let holder = Entity()
             holder.position = SIMD3(Float(marker.map.e), 0, -Float(marker.map.n))
-            let pole = ModelEntity(mesh: .generateBox(size: SIMD3(0.04, 0.9, 0.04)), materials: [UnlitMaterial(color: .systemOrange)])
+            let pole = ModelEntity(mesh: markerPoleMesh, materials: [UnlitMaterial(color: .systemOrange)])
             pole.position = SIMD3(0, 0.45, 0)
-            let base = ModelEntity(mesh: .generateBox(size: SIMD3(0.3, 0.01, 0.3)), materials: [UnlitMaterial(color: .systemOrange)])
+            let base = ModelEntity(mesh: markerBaseMesh, materials: [UnlitMaterial(color: .systemOrange)])
             base.position = SIMD3(0, 0.005, 0)
             holder.addChild(pole)
             holder.addChild(base)
@@ -287,6 +302,20 @@ final class OverlayRenderer {
         lastMarkerVisibility = state
         FieldDiagnostics.log.record("ar_marker_visibility", ["visible": String(visible), "reason": reason,
             "placement": calibrated ? "control_fit" : "approximate", "count": String(markerVisuals.count)])
+    }
+
+    func diagnosticsCounts() -> DiagnosticsCounts {
+        let layerChildren = entities.reduce(0) { $0 + $1.children.count }
+        let markerChildren = markerRoot.children.reduce(0) { $0 + 1 + $1.children.count }
+        // anchor + root + layer holders + layer children + warning root + warning entities + marker root + markers.
+        let totalEntities = 4 + entities.count + layerChildren + warningEntities.count + markerChildren
+        let warningMeshes = warningEntities.reduce(0) { $0 + ($1.model?.mesh == nil ? 0 : 1) }
+        return DiagnosticsCounts(
+            entities: totalEntities,
+            textures: attachedTextures.count,
+            warningMeshes: warningMeshes,
+            markers: markerVisuals.count
+        )
     }
 
     func toggle(_ index: Int) {
