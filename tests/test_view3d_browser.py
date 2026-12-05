@@ -85,6 +85,10 @@ def test_terrain_changes_geometry_without_changing_radiation_values(viewer):
         assert current["surface"][1::3] == pytest.approx(expected, abs=1e-4)
     assert current["isolines"] == original["isolines"]
     assert page.locator('#terrain-controls [aria-pressed="true"]').count() == 1
+    assert page.locator("#notes").count() == 0
+    assert page.locator("#terrain-note").text_content() == ""
+    assert page.locator("#legend .enc").count() == 0
+    assert page.locator("#peaks .pk-note").text_content() == "Click a hotspot to focus"
 
 
 def test_terrain_changes_keep_disabled_peak_labels_hidden(viewer):
