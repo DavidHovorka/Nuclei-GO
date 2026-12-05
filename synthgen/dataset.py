@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import hashlib
 import io
+import lzma
 import zipfile
+import zlib
 from dataclasses import dataclass
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 import numpy as np
 import pandas as pd
@@ -17,6 +19,10 @@ from synthgen.geotiff import Raster, read_raster
 CSV_NAME = "Hackathon_data.csv"
 TIF_NAME = "Complete_dose_map.tif"
 GRID_TOLERANCE_M = 1e-3  # Absolute floor; the tolerance also scales with the step (1 %).
+# X and Y are written with 15 significant digits: 10 digits lose millimetres at large
+# coordinates (for example 10000001.333 m), which breaks the 1 mm grid check of
+# hotspots.dataset. 15 digits print short decimal values unchanged.
+COORD_FLOAT_FORMAT = "%.15g"
 
 
 @dataclass(frozen=True)
@@ -71,6 +77,9 @@ class Dataset:
 
 def infer_axis(values: np.ndarray, name: str) -> tuple[float, float, int]:
     """Start, step and count of a regular axis; raises SynthgenError otherwise."""
+    values = np.asarray(values, dtype=float)
+    if values.size == 0 or not np.isfinite(values).all():
+        raise SynthgenError(f"Coordinate {name} must be finite and non-empty.")
     unique = np.unique(np.round(values, 6))
     if len(unique) == 1:
         return float(unique[0]), 1.0, 1
@@ -78,9 +87,10 @@ def infer_axis(values: np.ndarray, name: str) -> tuple[float, float, int]:
     # rounded to 10 significant digits make individual gaps uneven (for example
     # 0.333 and 0.334 m), and a step taken from one gap drifts along the axis.
     step = float((unique[-1] - unique[0]) / (len(unique) - 1))
-    index = np.rint((unique - unique[0]) / step)
     tolerance = max(GRID_TOLERANCE_M, 0.01 * step)
-    if np.abs(unique - (unique[0] + index * step)).max() > tolerance or len(unique) != index[-1] + 1:
+    # Sorted distinct values must sit on consecutive grid lines: the k-th one at start + k * step.
+    expected = unique[0] + np.arange(len(unique)) * step
+    if not (np.abs(unique - expected) <= tolerance).all():
         raise SynthgenError(f"Coordinate {name} does not form a regular grid.")
     return float(unique[0]), step, len(unique)
 
@@ -108,16 +118,24 @@ def _parse_csv(data: bytes) -> tuple[np.ndarray, ...]:
     expected = [f"ch_{k}" for k in range(len(channels))]
     if channels != expected:
         raise SynthgenError("Spectrum columns must be ch_0 to ch_N in order.")
+    if frame.empty:
+        raise SynthgenError("CSV contains no data rows.")
     spectra = frame[channels].to_numpy()
     if not np.issubdtype(spectra.dtype, np.integer):
         raise SynthgenError("Spectrum columns must contain integer counts.")
-    return (
-        frame["X"].to_numpy(float),
-        frame["Y"].to_numpy(float),
-        frame["Z"].to_numpy(float),
-        frame["H10"].to_numpy(float),
-        spectra.astype(np.int64),
-    )
+    # pandas reads counts beyond the int64 range as uint64; a cast would wrap them around.
+    if np.issubdtype(spectra.dtype, np.unsignedinteger) and (spectra >= 2**63).any():
+        raise SynthgenError("Spectrum counts are too large.")
+    spectra = spectra.astype(np.int64)
+    if (spectra < 0).any():
+        raise SynthgenError("Spectrum counts must not be negative.")
+    try:
+        x, y, z, h10 = (frame[c].to_numpy(float) for c in ("X", "Y", "Z", "H10"))
+    except (ValueError, TypeError):  # The message would quote the offending cell.
+        raise SynthgenError("Columns X, Y, Z and H10 must contain numbers.") from None
+    if not all(np.isfinite(a).all() for a in (x, y, z, h10)):
+        raise SynthgenError("Columns X, Y, Z and H10 must contain finite numbers.")
+    return x, y, z, h10, spectra
 
 
 def load_dataset(path: str | Path) -> Dataset:
@@ -131,13 +149,19 @@ def load_dataset(path: str | Path) -> Dataset:
     elif zipfile.is_zipfile(path):
         try:
             with zipfile.ZipFile(path) as archive:
-                names = {Path(name).name: name for name in archive.namelist()}
+                names: dict[str, list[str]] = {}
+                for info in archive.infolist():
+                    if not info.is_dir():  # Some Windows tools store "\\" as the separator.
+                        base = PurePosixPath(info.filename.replace("\\", "/")).name
+                        names.setdefault(base, []).append(info.filename)
                 if CSV_NAME not in names:
                     raise SynthgenError(f"Archive does not contain {CSV_NAME}.")
-                csv_bytes = archive.read(names[CSV_NAME])
+                if len(names[CSV_NAME]) > 1 or len(names.get(TIF_NAME, [])) > 1:
+                    raise SynthgenError("Archive contains more than one copy of a dataset file.")
+                csv_bytes = archive.read(names[CSV_NAME][0])
                 if TIF_NAME in names:
-                    tif_bytes = archive.read(names[TIF_NAME])
-        except (zipfile.BadZipFile, EOFError, NotImplementedError, RuntimeError):
+                    tif_bytes = archive.read(names[TIF_NAME][0])
+        except (zipfile.BadZipFile, zlib.error, lzma.LZMAError, EOFError, NotImplementedError, RuntimeError, OSError):
             # Messages from zipfile name archive members, so they are not passed on.
             raise SynthgenError("Dataset archive is damaged or unsupported.") from None
     else:

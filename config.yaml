@@ -1,0 +1,95 @@
+# Analysis settings for the provided task 4 dataset.
+# Relative paths are resolved against the directory of this file.
+# To analyse another dataset, copy this file and change the input section.
+
+input:
+  # Optional ZIP archive. When set, csv and geotiff name members inside it.
+  archive: assignments/4/Dataset.zip
+  csv: Hackathon_data.csv
+  geotiff: Complete_dose_map.tif
+  # Coordinate reference system of X/Y and of the GeoTIFF.
+  crs: EPSG:3045
+
+output_dir: results
+
+spectrum:
+  live_time_s: 180
+  # Channel k covers [offset_kev + k * channel_width_kev, offset_kev + (k + 1) * channel_width_kev) keV.
+  channel_width_kev: 3.0
+  offset_kev: 0
+  # NaI(Tl) resolution: relative FWHM at 662 keV; FWHM scales with sqrt(E).
+  fwhm_662_rel: 0.07
+
+dose:
+  # csv: H10 column at the measurement points; geotiff: the provided raster.
+  source: csv
+  # Gaussian smoothing in metres before contouring. 0 keeps the raw values,
+  # because smoothing lowers hotspot peaks and can remove whole isoline islands.
+  smoothing_sigma_m: 0
+
+isolines:
+  # 1, 10 and 100 are required by the assignment; 2 and 5 separate the hotspots.
+  levels_uSv_h: [1, 2, 5, 10, 100]
+
+# Level 0: contextily provider for the basemap of rough.png; null draws the raster without a basemap (offline).
+overview:
+  basemap: Esri.WorldImagery
+
+# Level 2: summary spectra and automatic verdicts.
+spectra:
+  hot_quantile: 0.95       # points above this dose quantile form the "hot" summed spectrum
+  cold_quantile: 0.30      # points below this dose quantile form the "cold" summed spectrum
+  detection_z: 5           # significance needed for an automatic "present" verdict
+  detection_smoothing_sigma_m: 2
+
+# Candidate nuclides. present: auto (default) lets the pipeline decide; true/false overrides the automatic
+# verdict. A map is written for every nuclide listed here, whatever the verdict.
+# Each window is [low, high] keV: peak range and continuum side bands left/right. The net count is the peak
+# counts minus a continuum interpolated linearly between the side-band centres; a nuclide's windows are summed.
+# Window choice and measured numbers: docs/windows.md.
+nuclides:
+  Cs-137:
+    present: auto
+    lines_keV: [661.7]
+    windows:
+      # Left band below Tl-208 583 / Bi-214 609 and above the Cs-137 Compton edge (477 keV).
+      - {peak: [615, 711], left: [510, 546], right: [729, 765]}
+  Co-60:
+    present: auto
+    lines_keV: [1173.2, 1332.5]
+    windows:
+      # One window per line sharing the valley band; the left band sits below the 1332 keV Compton edge
+      # (1118 keV), the right band beyond K-40 1461 keV. A combined window with a band at 990-1050 keV
+      # would read Co-60's own Compton continuum as background and lose 10 % of the signal.
+      - {peak: [1110, 1236], left: [1059, 1110], right: [1239, 1269]}
+      - {peak: [1269, 1395], left: [1239, 1269], right: [1527, 1587]}
+  Co-57:
+    present: auto
+    lines_keV: [122.1, 136.5]
+    windows:
+      # Bands chosen so the scattered Cs-137 continuum cancels (0 cps at a Cs-137 hot spot instead of +32 cps).
+      - {peak: [108, 147], left: [93, 105], right: [159, 177]}
+  Ir-192:
+    present: auto
+    lines_keV: [296.0, 308.5, 316.5, 468.1]
+    windows:
+      # The 296/308/316 keV group only. A 468 keV window sits on the Cs-137 Compton edge (477 keV) and shows
+      # +65 cps at a Cs-137 hot spot without any Ir-192, so it is not used.
+      - {peak: [285, 333], left: [255, 282], right: [336, 363]}
+
+# Level 3: net count rate maps.
+maps:
+  smoothing_sigma_m: 1     # Gaussian smoothing for contours and overlays; GeoTIFFs keep the raw values
+  levels_cps: auto         # list of levels in counts per second, or auto
+  auto_min_sigma: 5        # auto: the lowest level is at least this many standard deviations of the noise
+  min_polygon_area_m2: 5   # drop contour islands smaller than this (noise)
+
+# Rigid move of all layers for the AR demonstration; null shows them at the surveyed site.
+relocation: null
+#  anchor_source: {easting: 458178.03, northing: 5549533.63}   # a point of the dataset (input.crs)
+#  anchor_target: {lat: 50.0, lon: 14.0}                       # where that point is shown (WGS 84)
+#  rotation_deg: 0                                             # clockwise rotation about the anchor
+
+outputs:
+  kmz: true
+  png_overlays: true

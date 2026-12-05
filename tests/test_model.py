@@ -12,9 +12,11 @@ from synthgen.model import (
     PlacedSource,
     decreasing_fit,
     estimate_count_scale,
+    estimate_dose_noise,
     fit_kernels,
     make_monotone,
     model_from_coefficients,
+    pearson_chi2,
     radial_basis,
 )
 
@@ -370,3 +372,148 @@ def test_model_rejects_non_finite_background_dose(toy_model):
             count_scale=6,
             dose_noise=0.04,
         )
+
+
+def _model_kwargs(toy_model, **changes):
+    kwargs = {
+        "nuclides": toy_model.nuclides,
+        "background_spectrum": toy_model.background_spectrum,
+        "background_dose_usv_h": 0.12,
+        "spectrum_kernels": toy_model.spectrum_kernels,
+        "dose_kernels": toy_model.dose_kernels,
+        "count_scale": 6,
+        "dose_noise": 0.04,
+    }
+    kwargs.update(changes)
+    return kwargs
+
+
+@pytest.mark.parametrize(
+    ("change", "message"),
+    [
+        ({"nuclides": ("Co-60", "Cs-137", "Cs-137")}, "more than once"),
+        ({"count_scale": True}, "count scale"),
+        ({"count_scale": 2.0}, "count scale"),
+        ({"background_dose_usv_h": -0.1}, "negative"),
+        ({"background_spectrum": np.ones((2, 1024))}, "shapes"),
+        ({"background_spectrum": np.ones(0)}, "shapes"),
+        ({"background_spectrum": np.ones(1024, dtype=complex)}, "real numbers"),
+        ({"background_spectrum": np.ones(1024, dtype=bool)}, "real numbers"),
+        ({"background_spectrum": np.full(1024, -1.0)}, "negative"),
+        ({"dose_kernels": {"Co-60": np.ones(len(NODES_M)), "Cs-137": np.ones(1)}}, "shapes"),
+    ],
+)
+def test_model_rejects_inconsistent_contents(toy_model, change, message):
+    with pytest.raises(SynthgenError, match=message):
+        KernelModel(**_model_kwargs(toy_model, **change))
+
+
+def test_model_rejects_kernels_that_would_broadcast(toy_model):
+    # Regression: a (nodes, 1) spectral kernel broadcast over all channels instead of failing.
+    kernels = dict(toy_model.spectrum_kernels, **{"Cs-137": np.ones((len(NODES_M), 1))})
+    with pytest.raises(SynthgenError, match="shapes"):
+        KernelModel(**_model_kwargs(toy_model, spectrum_kernels=kernels))
+
+
+def _rewrite_model(path, **meta_changes):
+    import json
+
+    with np.load(path) as data:
+        arrays = {k: data[k] for k in data.files}
+    meta = json.loads(str(arrays.pop("meta")))
+    meta.update(meta_changes)
+    np.savez(path, meta=np.array(json.dumps(meta)), **arrays)
+
+
+@pytest.mark.parametrize(
+    ("change", "message"),
+    [
+        ({"count_scale": 6.5}, "not a valid"),
+        ({"count_scale": "6"}, "not a valid"),
+        ({"format_version": 1.0}, "version"),
+    ],
+)
+def test_model_file_with_non_integer_meta_is_rejected(toy_model, tmp_path, change, message):
+    path = tmp_path / "model.npz"
+    toy_model.save(path)
+    _rewrite_model(path, **change)
+    with pytest.raises(SynthgenError, match=message):
+        KernelModel.load(path)
+
+
+def test_model_file_with_corrupt_compressed_member_fails_cleanly(toy_model, tmp_path):
+    import zipfile
+
+    path = tmp_path / "model.npz"
+    toy_model.save(path)
+    with np.load(path) as data:
+        arrays = {k: data[k] for k in data.files}
+    np.savez_compressed(path, **arrays)
+    raw = bytearray(path.read_bytes())
+    with zipfile.ZipFile(path) as archive:
+        info = archive.getinfo("background_spectrum.npy")
+    start = info.header_offset + 30 + len(info.filename) + len(info.extra)
+    raw[start : start + 32] = b"\xff" * 32  # Invalid deflate data: zlib.error.
+    path.write_bytes(bytes(raw))
+    with pytest.raises(SynthgenError, match="not a valid synthgen model"):
+        KernelModel.load(path)
+
+
+def test_negative_fitted_background_dose_is_clamped():
+    k = len(NODES_M)
+    spec_coef = np.ones((1 + k, 4))
+    dose_coef = np.concatenate([[-0.01], np.linspace(1, 0, k)])
+    model = model_from_coefficients(("Cs-137",), spec_coef, dose_coef, 1, 0.0)
+    assert model.background_dose_usv_h == 0.0
+
+
+def test_dose_noise_ignores_zero_and_missing_values():
+    from synthgen.geotiff import Raster, RasterTransform
+
+    e, n = np.arange(4.0), np.zeros(4)
+    raster = Raster(np.array([[1.1e-7, np.nan, 2e-7, 1e-7]]), RasterTransform(0.0, 0.0, 1.0, 1.0), None)
+    csv = np.array([1e-7, 1e-7, 0.0, 1e-7])
+    dataset = Dataset(e=e, n=n, z=np.ones(4), h10_sv_h=csv, spectra=np.ones((4, 2), int), raster=raster, sha256="")
+    noise, method = estimate_dose_noise(dataset, np.ones(4))
+    assert method == "csv_vs_geotiff"
+    assert noise == pytest.approx(np.std([0.1, 0.0]) / np.sqrt(2))
+    dataset.h10_sv_h = np.zeros(4)
+    with pytest.raises(SynthgenError, match="dose noise"):
+        estimate_dose_noise(dataset, np.ones(4))
+
+
+def test_pearson_chi2_without_valid_channels_is_zero():
+    assert pearson_chi2(np.ones((2, 3)), np.zeros((2, 3)), 1) == 0.0
+
+
+def test_decreasing_fit_edge_cases():
+    assert decreasing_fit(np.array([])).shape == (0,)
+    with pytest.raises(ValueError, match="positive weights"):
+        decreasing_fit(np.array([1.0, 2.0]), np.array([1.0, 0.0]))
+
+
+def _ring_dataset():
+    angles = np.linspace(0, 2 * np.pi, 8, endpoint=False)
+    radii = [r for r in NODES_M if r >= 1] + [25.0, 30.0, 40.0]
+    e = np.array([0.0, 0.5] + [r * np.cos(a) for r in radii for a in angles])
+    n = np.array([0.0, 0.0] + [r * np.sin(a) for r in radii for a in angles])
+    profile = radial_basis(np.hypot(e, n)) @ (100.0 / (1 + np.maximum(NODES_M, 1.0) ** 2))
+    spectra = 10.0 + np.outer(profile, [1.0, 2.0, 3.0, 4.0])
+    dose = 0.1 + profile / 50
+    return Dataset(e=e, n=n, z=np.full(len(e), 1.05), h10_sv_h=dose * 1e-6, spectra=spectra, raster=None, sha256="")
+
+
+def test_fit_support_does_not_depend_on_source_strength():
+    # Regression: node support summed strength-weighted basis values, so a weaker
+    # reference source left every spectral node "unsupported".
+    dataset = _ring_dataset()
+    _, unit_spec, unit_dose = fit_kernels(dataset, [PlacedSource("Cs-137", 0.0, 0.0)])
+    _, weak_spec, weak_dose = fit_kernels(dataset, [PlacedSource("Cs-137", 0.0, 0.0, strength=0.1)])
+    np.testing.assert_allclose(weak_spec[1:], 10 * unit_spec[1:], rtol=1e-6)
+    np.testing.assert_allclose(weak_dose[1:], 10 * unit_dose[1:], rtol=1e-6)
+
+
+@pytest.mark.parametrize("strength", [0.0, -1.0, float("nan")])
+def test_fit_rejects_non_positive_strength(strength):
+    with pytest.raises(SynthgenError, match="strengths must be positive"):
+        fit_kernels(_ring_dataset(), [PlacedSource("Cs-137", 0.0, 0.0, strength=strength)])
