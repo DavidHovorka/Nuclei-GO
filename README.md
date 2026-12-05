@@ -36,6 +36,17 @@ Postup spuštění a testování nativní iPad aplikace je v [`app/HotspotAR/REA
 3. Vrstvy mají vlastní přepínače, názvy, úrovně a jednotky: dávka `level_uSv_h` v µSv/h, nuklidy `level_cps` v counts/s. Prázdné nuklidové obrysy zůstávají v seznamu. **GeoJSON layer** umožňuje vybrat více souborů a přidává je místo nahrazování kolekce; dosavadní viditelnost se zachová.
 4. Pro druhý dataset vymažte vrstvy a vyberte jeho výsledkovou složku. Počátek se odvodí z `grid.centre_lonlat`, nové sestavení aplikace není potřeba. Kalibraci proveďte znovu. Import nového `site.json` záměrně mění lokalitu a vrstvy vymaže.
 
+### Test v terénu mimo skutečnou lokalitu
+
+Data z poskytnutého datasetu leží na Letné. Pro test jinde aplikace celou lokalitu (kontrolní body i všechny vrstvy) přesune tuhou transformací bez změny měřítka:
+
+1. `python -m scripts.make_field_test_site --side 5 --out site-field-5m.json` vytvoří `site.json` s rovnostranným trojúhelníkem A, B, C o straně `--side` metrů. A leží 25 m jižně od středu mřížky (`--south`), mimo hlavní hotspot; B je východně od A a C severně od úsečky AB, směrem k hotspotu. Skript bere střed mřížky z `results/manifest.json` a vyžaduje EPSG:3045.
+2. Na volné ploše vyznačte stejný trojúhelník páskou: AB = BC = CA = strana. C leží **vlevo** od směru A → B. Pro plný 100 × 100 m dataset je potřeba velká volná plocha; menší plocha stačí na test části mapy kolem bodů.
+3. V aplikaci: **Import → Site / calibration JSON** (soubor z kroku 1), počkejte na GPS a kompas, postavte se na A, zamiřte kamerou podél pásky na B a stiskněte **Place site here**. `SitePackage.placed(anchor:toward:at:bearingDeg:)` nastaví `relocation` tak, aby A leželo na aktuální poloze GPS a směr A → B odpovídal směru kamery podle filtru. Pak **Import → Analysis results folder / manifest**; vrstvy převezmou stejný přesun. Při stisku po importu vrstev se přesunou i ony.
+4. Zaměřte A a B tlačítky **Sample**. Tím se mapa přichytí k pásce a chyba GPS a kompasu z kroku 3 přestane hrát roli. Oranžová značka C ukáže nezávislou kontrolu přesnosti.
+
+GPS (jednotky metrů) a kompas (10–20°) určují jen hrubé první umístění; po zaměření dvou bodů filtr kompas ignoruje a GPS jen pomalu doplňuje polohu. Na fyzickém iPadu venku zatím nebylo ověřeno.
+
 ### Jak import funguje a kde je kód
 
 - `app/HotspotCore/Sources/HotspotCore/AnalysisManifest.swift`: parser schématu 1 načítá `geojson.path` a `overlay.path`, kontroluje jednotky, úrovně, rohy a relativní odkazy. Manifest je atomický; neúspěšný import nesmaže předchozí kolekci. Více vybraných GeoJSON souborů se zpracovává jednotlivě a předchozí úspěšné importy zůstávají.
@@ -276,6 +287,7 @@ Ověření postupu 5. 12. 2026: na macOS s Pythonem 3.14.5 byla vytvořena čist
 | `assignments/` | Zadání úloh od organizátorů, u úlohy 4 i dataset (`assignments/4/Dataset.zip`) |
 | `AI_USE.md` | Prohlášení o použití AI |
 | `AGENTS.md`, `CLAUDE.md` | Pokyny pro AI agenty (oba soubory musí být shodné) |
+| `.claude/skills/fr-design/` | Skill pro frontend design, přes který jde veškerý návrh rozhraní (licence Apache 2.0, [`LICENSE.txt`](.claude/skills/fr-design/LICENSE.txt)) |
 | `LICENSE` | Licence MIT (kód); pro odvozené výsledky a dokumentaci platí CC BY-SA 4.0 ([`results/LICENSE`](results/LICENSE), [`docs/LICENSE`](docs/LICENSE)) |
 
 ## Rozsah a výstupy
@@ -506,7 +518,7 @@ Zadání vyžaduje veřejný repozitář s úplným README, konfigurací, zafixo
 
 - Kód projektu je zveřejněn pod licencí MIT; viz [LICENSE](LICENSE).
 - Poskytnutá data a zadání úlohy 4 HackFJFI 2026 (autoři: Václav Štěpán, Martin Kaschner, FJFI ČVUT) jsou zveřejněna pod licencí [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). Toto README, odvozená projektová dokumentace ([docs/LICENSE](docs/LICENSE)) i vygenerované výsledky ([results/LICENSE](results/LICENSE)) jsou zveřejněny pod licencí [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
-- [AI_USE.md](AI_USE.md) průběžně zaznamenává použité nástroje AI a jejich podíl na projektu (přepis a překlad zadání i dokumentace do češtiny, rešerši orientace iPadu v terénu a dokončení analytické pipeline). Před odevzdáním ho ještě doplníme a ověříme tak, aby odpovídal konečné podobě projektu podle zadání.
+- [AI_USE.md](AI_USE.md) uvádí použité nástroje AI, k čemu jsme je používali (implementace kódu, rešerše knihoven, fyziky a metodiky, revize kódu, dokumentace a překlad) a jak jsme jejich výstupy ověřovali. Před odevzdáním ho ještě zkontrolujeme proti konečné podobě projektu.
 - Tajné údaje, podpisové materiály pro zařízení, logy s přesnou polohou zařízení a velké generované vývojové soubory do správy verzí nepatří. Požadované výstupy k odevzdání ponecháme a zachováme upozornění třetích stran.
 
 ### Poděkování
