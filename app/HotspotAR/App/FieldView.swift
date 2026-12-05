@@ -142,6 +142,12 @@ struct FieldView: View {
                 if let geometry = model.calibrationGeometryQuality {
                     geometryStatus(geometry)
                 }
+                Toggle("LiDAR při zaměření (do 5 m)", isOn: $model.captureDepthEnabled)
+                    .font(.subheadline)
+                    .disabled(model.busy || !FieldModel.captureDepthSupported)
+                if !FieldModel.captureDepthSupported {
+                    Text("Toto zařízení nemá LiDAR.").font(.caption).foregroundStyle(.secondary)
+                }
                 pointCards(selection.visible, selection: selection, blocked: blocked)
                 if !model.targets.isEmpty {
                     DisclosureGroup(isExpanded: $showingTargets) {
@@ -195,11 +201,6 @@ struct FieldView: View {
     private var setup: some View {
         DisclosureGroup(isExpanded: $showingSettings) {
             imports
-            Toggle("LiDAR při zaměření", isOn: $model.captureDepthEnabled)
-                .disabled(model.busy)
-            Text("Experimentální. Jen při zaměření bodu do 5 m; jinak použije roviny. Vyšší spotřeba paměti.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
             if model.groundPoints.count >= 2 {
                 // Field test away from the surveyed site: move the whole site so the first ground point is here.
                 Button("Přesunout lokalitu sem") {
