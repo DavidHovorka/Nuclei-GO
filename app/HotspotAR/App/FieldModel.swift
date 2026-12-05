@@ -104,7 +104,15 @@ final class FieldModel: ObservableObject {
     /// Human labels ("Survey mark A") shown instead of raw point ids such as registry codes.
     @Published private(set) var pointNames = ControlPointNames()
     @Published var opacity = 0.65
-    @Published var selectedPoint = ""
+    @Published var selectedPoint = "" {
+        didSet {
+            guard selectedPoint != oldValue else { return }
+            FieldDiagnostics.log.record("point_target", [
+                "point_index": site?.controlPoints.firstIndex(where: { $0.id == selectedPoint }).map { String($0) } ?? "none",
+                "recommended": String(selectedPoint == pointSelection.recommendedID),
+                "visible_count": String(pointSelection.visible.count)])
+        }
+    }
     @Published var error: String? {
         didSet { if let error { FieldDiagnostics.log.record("user_error", ["text": error, "shown_text": visibleError]) } }
     }
@@ -135,7 +143,7 @@ final class FieldModel: ObservableObject {
         if tracking != "normal" { return "Namiř na zem" }
         if groundPoints.isEmpty { return "Přidej body na mapě" }
         if busy { return "Drž iPad klidně" }
-        if sampledPoints.count < 2 { return "Zaměř dva známé body" }
+        if sampledPoints.count < 2 { return "AR body jsou orientační. Zaměř dvě skutečné značky." }
         return "Ověř nezávislý bod"
     }
 
@@ -486,7 +494,11 @@ final class FieldModel: ObservableObject {
         if pointSelection != selection {
             pointSelection = selection
             FieldDiagnostics.log.record("point_selection", ["gps_quality": String(describing: selection.quality),
-                "accuracy_m": selection.accuracy.map { String($0) } ?? "unknown"])
+                "accuracy_m": selection.accuracy.map { String($0) } ?? "unknown",
+                "visibility": "all_ground_points", "visible_count": String(selection.visible.count),
+                "nearby_count": String(selection.nearby.count), "far_or_uncertain_count": String(selection.other.count),
+                "retained_count": String(selection.retained.count),
+                "recommended_index": site.controlPoints.firstIndex(where: { $0.id == selection.recommendedID }).map { String($0) } ?? "none"])
             for entry in (selection.nearby + selection.retained + selection.other.filter { $0.id == selectedPoint }).prefix(40) {
                 FieldDiagnostics.log.record("point_distance", ["point_id": entry.id,
                     "distance_m": entry.distance.map { String($0) } ?? "unknown"])
@@ -556,7 +568,8 @@ final class FieldModel: ObservableObject {
                          enabled: !replayLoaded && tracking == "normal" && filter.isInitialized && !shown.needsCrossfade)
         // Markers are calibration feedback, so they follow the filter directly instead of the smoothed overlay.
         renderer?.updateMarkers(alignment: filter.alignment, groundHeight: ground, sampled: Set(sampledPoints.keys),
-                                enabled: !replayLoaded && tracking == "normal" && sampledPoints.count >= 2)
+                                enabled: !replayLoaded && tracking == "normal" && filter.isInitialized,
+                                recommendedID: pointSelection.recommendedID, calibrated: sampledPoints.count >= 2)
     }
 
     private func logAlignment(_ event: String) {
