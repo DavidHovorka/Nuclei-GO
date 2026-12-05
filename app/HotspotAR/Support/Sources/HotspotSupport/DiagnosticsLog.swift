@@ -71,6 +71,13 @@ public final class DiagnosticsLog: @unchecked Sendable {
         enqueue { self.write(event: String(event.prefix(80)), fields: limited) }
     }
 
+    /// Lines waiting for the writer queue (bounded at 256), for memory diagnostics.
+    public var pendingCount: Int {
+        pendingLock.lock()
+        defer { pendingLock.unlock() }
+        return pending
+    }
+
     /// Waits for already enqueued lines, for tests and orderly lifecycle transitions.
     public func flush() { queue.sync {} }
 
