@@ -35,7 +35,7 @@ final class FieldModel: ObservableObject {
     let camera = ARSessionController()
     /// Public control points near the device, looked up while live location runs (map or AR screen).
     let nearby = NearbyControlPointService()
-    private let location = LocationController()
+    let location = LocationController()
     private var renderer: OverlayRenderer?
     private var alignmentSession = FieldAlignmentSession(site: SitePackage(origin: UTM33(easting: 500000, northing: 5540000)))
     private var filter: GeoAlignFilter { alignmentSession.filter }
@@ -210,6 +210,7 @@ final class FieldModel: ObservableObject {
     }
 
     func activate() {
+        guard !isActive else { return }
         isActive = true
         guard !replayLoaded else { return }
         camera.start(reset: needsReset)
