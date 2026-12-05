@@ -283,7 +283,7 @@ public struct FieldAlignmentSession: Sendable {
                     bearingInitialization = nil
                 }
                 return accepted ? .heading : .ignored
-            case let .controlTap(_, identifier, east, height, south, range):
+            case let .controlTap(_, identifier, east, height, south, range, captureSigma):
                 guard let point = site.controlPoints.first(where: { $0.id == identifier && $0.kind == .ground }),
                       let pose, pose.tracking == "normal", abs(time - pose.timestamp) < 1,
                       [east, height, south].allSatisfy(\.isFinite), (range ?? 0).isFinite else { return .ignored }
@@ -291,7 +291,7 @@ public struct FieldAlignmentSession: Sendable {
                 let tap = ARPlanar(arX: east, arZ: south)
                 // A far raycast hit is less precise, so the sample counts less. The range is recorded with the tap;
                 // older recordings without it keep the original point sigma.
-                let sigma = GroundSampling.sigma(pointSigma: point.sigma, range: range ?? 0)
+                let sigma = GroundSampling.sigma(pointSigma: point.sigma, range: range ?? 0, captureSigma: captureSigma)
                 let wasRejected = calibrationRejected
                 observations[identifier] = tap
                 observationSigmas[identifier] = sigma
