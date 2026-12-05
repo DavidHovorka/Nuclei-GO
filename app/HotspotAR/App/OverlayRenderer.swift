@@ -11,8 +11,23 @@ final class OverlayRenderer {
     private var entities: [Entity] = []
     private var warning = Entity()
     private var warningEntities: [ModelEntity] = []
+    /// Radius-independent band per layer; a radius change rewrites vertex positions in the existing mesh resource.
+    private var warningBands: [WarningBand] = []
+    /// One unit box shared by every isoline outline segment (scaled per segment) instead of one mesh per segment.
+    private let segmentMesh = MeshResource.generateBox(size: 1)
+    private let warningMaterial: UnlitMaterial = {
+        var material = UnlitMaterial(color: UIColor.systemCyan.withAlphaComponent(0.12))
+        material.faceCulling = .none
+        return material
+    }()
     private var layers: [DoseLayer] = []
     private var lastRadius = -1.0
+    private var lastOpacity: Double?
+    private var lastVisibleLayers: Set<Int>?
+    private var textureTask: Task<Void, Never>?
+    private var textureGeneration = 0
+    private var loadedTextures: Set<Int> = []
+    private var suspended = false
     private let warningHeight: Float = 0.025
     private let markerRoot = Entity()
     private var markerVisuals: [String: [ModelEntity]] = [:]
@@ -41,15 +56,22 @@ final class OverlayRenderer {
     }
 
     func load(_ layers: [DoseLayer]) {
+        // Re-applying the same collection keeps the existing entities, textures and layer visibility.
+        guard self.layers != layers else { return }
+        cancelTextures()
         self.layers = layers
+        loadedTextures.removeAll()
         visibleLayers = Set(layers.indices)
         pivot = layers.first?.polygons.first?.first?.first ?? EN(e: 0, n: 0)
+        // Dropping every reference releases the old meshes, materials and textures together with their entities.
         root.children.removeAll()
-        entities = []
+        entities.removeAll()
+        warning.children.removeAll()
+        warningEntities.removeAll()
+        warningBands.removeAll()
         for (index, layer) in layers.enumerated() {
             let entity = Entity()
-            if let raster = layer.raster, let texture = GroundTexture.entity(raster, pivot: pivot,
-                height: -0.02 + Float(index) / Float(max(1, layers.count)) * 0.01) { entity.addChild(texture) }
+            let outlineMaterial = UnlitMaterial(color: Self.color(layer.levelMicroSvPerHour))
             for polygon in layer.raster == nil ? layer.polygons : [] {
                 let vertices = OverlayGeometry.triangles(rings: polygon)
                 if !vertices.isEmpty {
@@ -66,7 +88,7 @@ final class OverlayRenderer {
                 }
                 for ring in polygon {
                     for (start, end) in zip(ring, ring.dropFirst()) {
-                        entity.addChild(segment(start, end, width: 0.08, color: Self.color(layer.levelMicroSvPerHour)))
+                        if let segment = segment(start, end, width: 0.08, material: outlineMaterial) { entity.addChild(segment) }
                     }
                 }
             }
@@ -74,21 +96,68 @@ final class OverlayRenderer {
             entities.append(entity)
         }
         warning = Entity()
-        warningEntities = layers.map { _ in
+        warningBands = layers.map { WarningBand(rings: $0.polygons.flatMap { $0 }) }
+        warningEntities = warningBands.map { _ in
             let entity = ModelEntity()
             warning.addChild(entity)
             return entity
         }
         root.addChild(warning)
         lastRadius = -1
+        lastOpacity = nil
+        lastVisibleLayers = nil
         root.isEnabled = false
+        startTextures()
     }
 
-    private func segment(_ start: EN, _ end: EN, width: Double, color: UIColor) -> Entity {
+    deinit { textureTask?.cancel() }
+
+    /// Stops texture work while the app is inactive; rasters not yet loaded are decoded again on `resume`.
+    func suspend() {
+        suspended = true
+        cancelTextures()
+    }
+
+    func resume() {
+        suspended = false
+        startTextures()
+    }
+
+    private func cancelTextures() {
+        textureGeneration += 1
+        textureTask?.cancel()
+        textureTask = nil
+    }
+
+    /// Decodes rasters one at a time off the main actor (see `RasterImageDecoder`) and attaches them when ready.
+    /// A load, clear or suspend bumps the generation, so a late result from an older task is dropped.
+    private func startTextures() {
+        guard !suspended, textureTask == nil else { return }
+        let pending = layers.indices.filter { layers[$0].raster != nil && !loadedTextures.contains($0) }
+        guard !pending.isEmpty else { return }
+        let generation = textureGeneration
+        let layers = layers
+        let pivot = pivot
+        let count = layers.filter { $0.raster != nil }.count
+        textureTask = Task { [weak self] in
+            for index in pending {
+                guard let raster = layers[index].raster else { continue }
+                let entity = await GroundTexture.entity(raster, pivot: pivot,
+                    height: -0.02 + Float(index) / Float(max(1, layers.count)) * 0.01, rasterCount: count)
+                guard let self, !Task.isCancelled, self.textureGeneration == generation else { return }
+                if let entity { self.entities[index].addChild(entity) }
+                self.loadedTextures.insert(index)
+            }
+            guard let self, self.textureGeneration == generation else { return }
+            self.textureTask = nil
+        }
+    }
+
+    private func segment(_ start: EN, _ end: EN, width: Double, material: UnlitMaterial) -> ModelEntity? {
         let length = hypot(end.e - start.e, end.n - start.n)
-        guard length > 0.0001, length < 10000 else { return Entity() }
-        let mesh = MeshResource.generateBox(size: SIMD3(Float(length), 0.015, Float(width)))
-        let entity = ModelEntity(mesh: mesh, materials: [UnlitMaterial(color: color)])
+        guard length > 0.0001, length < 10000 else { return nil }
+        let entity = ModelEntity(mesh: segmentMesh, materials: [material])
+        entity.scale = SIMD3(Float(length), 0.015, Float(width))
         entity.position = SIMD3(Float((start.e + end.e) / 2 - pivot.e), outlineHeight, -Float((start.n + end.n) / 2 - pivot.n))
         entity.orientation = simd_quatf(angle: Float(atan2(end.n - start.n, end.e - start.e)), axis: SIMD3(0, 1, 0))
         return entity
@@ -102,35 +171,54 @@ final class OverlayRenderer {
         root.isEnabled = true
         root.position = SIMD3(Float(position.x), groundHeight + 0.025, -Float(position.y))
         root.orientation = simd_quatf(angle: -Float(alignment.theta), axis: SIMD3(0, 1, 0))
-        for (index, entity) in entities.enumerated() {
-            entity.isEnabled = visibleLayers.contains(index)
-            entity.components.set(OpacityComponent(opacity: Float(opacity)))
+        if lastVisibleLayers != visibleLayers {
+            for (index, entity) in entities.enumerated() { entity.isEnabled = visibleLayers.contains(index) }
+            for (index, entity) in warningEntities.enumerated() { entity.isEnabled = visibleLayers.contains(index) }
+            lastVisibleLayers = visibleLayers
         }
-        for (index, entity) in warningEntities.enumerated() {
-            entity.isEnabled = visibleLayers.contains(index)
+        if lastOpacity != opacity {
+            for entity in entities { entity.components.set(OpacityComponent(opacity: Float(opacity))) }
+            warning.components.set(OpacityComponent(opacity: Float(opacity)))
+            lastOpacity = opacity
         }
         if lastRadius != renderedRadius {
-            for (index, layer) in layers.enumerated() {
-                let vertices = OverlayGeometry.boundaryBand(rings: layer.polygons.flatMap { $0 }, radius: renderedRadius)
-                guard !vertices.isEmpty else { warningEntities[index].model = nil; continue }
-                var descriptor = MeshDescriptor(name: "warning-\(index)")
-                let height = warningHeight + Float(index) / Float(max(1, layers.count)) * 0.01
-                descriptor.positions = MeshBuffers.Positions(vertices.map { SIMD3(Float($0.e - pivot.e), height, -Float($0.n - pivot.n)) })
-                descriptor.normals = MeshBuffers.Normals(Array(repeating: SIMD3<Float>(0, 1, 0), count: vertices.count))
-                descriptor.primitives = .triangles(vertices.indices.map { UInt32($0) })
-                guard let mesh = try? MeshResource.generate(from: [descriptor]) else {
+            for (index, band) in warningBands.enumerated() {
+                guard updateWarning(warningEntities[index], band: band, index: index, radius: renderedRadius) else {
                     root.isEnabled = false
                     return
                 }
-                var material = UnlitMaterial(color: UIColor.systemCyan.withAlphaComponent(0.12))
-                material.faceCulling = .none
-                warningEntities[index].model = ModelComponent(mesh: mesh, materials: [material])
             }
             lastRadius = renderedRadius
         }
-        warning.components.set(OpacityComponent(opacity: Float(opacity)))
     }
 
+    /// Writes the band for `radius` into the layer's warning mesh. The first call creates the mesh resource, later
+    /// calls replace its contents in place, so changing the radius does not allocate new resources per layer.
+    private func updateWarning(_ entity: ModelEntity, band: WarningBand, index: Int, radius: Double) -> Bool {
+        let vertices = band.vertices(radius: radius)
+        guard !vertices.isEmpty else {
+            entity.model = nil
+            return true
+        }
+        let height = warningHeight + Float(index) / Float(max(1, layers.count)) * 0.01
+        var part = MeshResource.Part(id: "band", materialIndex: 0)
+        part.positions = MeshBuffers.Positions(vertices.map { SIMD3(Float($0.e - pivot.e), height, -Float($0.n - pivot.n)) })
+        part.normals = MeshBuffers.Normals(Array(repeating: SIMD3<Float>(0, 1, 0), count: vertices.count))
+        part.triangleIndices = MeshBuffers.TriangleIndices(vertices.indices.map { UInt32($0) })
+        var contents = MeshResource.Contents()
+        contents.models = MeshModelCollection([MeshResource.Model(id: "warning", parts: [part])])
+        contents.instances = MeshInstanceCollection([MeshResource.Instance(id: "warning", model: "warning")])
+        do {
+            if let mesh = entity.model?.mesh {
+                try mesh.replace(with: contents)
+            } else {
+                entity.model = ModelComponent(mesh: try MeshResource.generate(from: contents), materials: [warningMaterial])
+            }
+        } catch {
+            return false
+        }
+        return true
+    }
 
     /// Builds one pole and base per known ground point, in the site frame (origin at the site origin).
     func loadMarkers(_ markers: [Marker]) {

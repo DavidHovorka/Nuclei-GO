@@ -1,6 +1,6 @@
 import Foundation
 
-public struct GroundRaster: Sendable {
+public struct GroundRaster: Equatable, Sendable {
     public let png: Data
     public let corners: [EN]
     /// Path of the PNG relative to its results folder, when known, so sensor recordings can reference it.

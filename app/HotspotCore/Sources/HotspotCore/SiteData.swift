@@ -1,6 +1,6 @@
 import Foundation
 
-public struct DoseLayer: Sendable {
+public struct DoseLayer: Equatable, Sendable {
     public let id: String
     public let levelMicroSvPerHour: Double?
     public let polygons: [[[EN]]]
