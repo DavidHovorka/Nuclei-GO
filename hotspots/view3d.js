@@ -291,22 +291,6 @@ async function main() {
     new THREE.MeshStandardMaterial({ color: 0x1c212b, roughness: 0.78, metalness: 0.08, envMapIntensity: 0.35 }));
   plinth.position.y = plinthTop - P / 2; plinth.castShadow = true; plinth.receiveShadow = true; world.add(plinth);
   {
-    const sv = survey.bounds_projected;
-    const left = `${doseQ.name} · ${nuclideQs.length} nuclide map${nuclideQs.length === 1 ? "" : "s"}`;
-    const mid = sv ? `E ${((sv[0] + sv[2]) / 2).toFixed(0)}  N ${((sv[1] + sv[3]) / 2).toFixed(0)}  ${scene.crs || ""}` : scene.crs || "";
-    const pw = W + 2 * M - 2 * Math.min(P * 0.35, M * 0.4), ph = P * 0.62;
-    const plate = new THREE.Mesh(new THREE.PlaneGeometry(pw, ph), new THREE.MeshStandardMaterial({ map: textPlate(pw, ph, [left, mid, scene.attribution || ""]), transparent: true, roughness: 0.5, metalness: 0.6 }));
-    plate.position.set(0, plinthTop - P / 2, D / 2 + M + 0.02); world.add(plate);
-  }
-  {
-    const nice = v => { const p = Math.pow(10, Math.floor(log10(v))); const m = v / p; return (m >= 5 ? 5 : m >= 2 ? 2 : 1) * p; };
-    const L = nice(span / 5), bh = M * 0.42;
-    const bar = new THREE.Mesh(new THREE.PlaneGeometry(L * 1.3, bh), new THREE.MeshBasicMaterial({ map: scaleBarTexture(L), transparent: true, depthWrite: false }));
-    bar.rotation.x = -Math.PI / 2; bar.position.set(-W / 2 + L * 0.65, plinthTop + 0.02, D / 2 + M * 0.5); world.add(bar);
-    const na = new THREE.Mesh(new THREE.PlaneGeometry(M * 0.8, M * 0.8), new THREE.MeshBasicMaterial({ map: northTexture(), transparent: true, depthWrite: false }));
-    na.rotation.x = -Math.PI / 2; na.position.set(W / 2 - M * 0.2, plinthTop + 0.02, D / 2 + M * 0.5); world.add(na);
-  }
-  {
     const floor = new THREE.Mesh(new THREE.CircleGeometry(span * 9, 96), new THREE.MeshStandardMaterial({ map: floorTexture(), roughness: 0.9, metalness: 0, envMapIntensity: 0.15 }));
     floor.rotation.x = -Math.PI / 2; floor.position.y = floorY; floor.receiveShadow = true; world.add(floor);
     const cs = new THREE.Mesh(new THREE.PlaneGeometry((W + 2 * M) * 1.35, (D + 2 * M) * 1.35), new THREE.MeshBasicMaterial({ map: contactShadowTexture(), transparent: true, depthWrite: false, color: 0x000000 }));
@@ -654,6 +638,7 @@ async function main() {
     coordsEl.textContent = `${Math.abs(lat).toFixed(5)}° ${lat >= 0 ? "N" : "S"}, ${Math.abs(lon).toFixed(5)}° ${lon >= 0 ? "E" : "W"}`;
     coordsEl.classList.remove("hidden");
   }
+  $("credit").textContent = scene.attribution || "";
   $("meta").textContent = `${fmt(sW, 4)} × ${fmt(sD, 4)} m · ${measured.toLocaleString("en-US")} points · ${fmt(step[0])} m grid`;
   $("statv").textContent = fmt(doseQ.max);
   $("statl").innerHTML = `${esc(doseQ.unit)}<br>highest measured ${esc(doseQ.name.toLowerCase())}`;
@@ -1057,40 +1042,6 @@ function makeStrataTexture() {
   g.fillStyle = grd; g.fillRect(0, 0, 64, 256);
   g.fillStyle = "rgba(226,232,240,0.08)"; g.fillRect(0, 0, 64, 3);
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.flipY = false;
-  return t;
-}
-
-function textPlate(w, h, [left, mid, right]) {
-  const px = 2048, py = Math.max(32, Math.round(px * h / w));
-  const [c, g] = canvas(px, py);
-  const fs = Math.round(py * 0.36), pad = py * 0.8;
-  g.font = `600 ${fs}px "Inter","Segoe UI",system-ui,sans-serif`; g.textBaseline = "middle"; g.fillStyle = "rgba(205,210,220,0.78)";
-  if (g.letterSpacing !== undefined) g.letterSpacing = `${fs * 0.06}px`;
-  g.textAlign = "left"; g.fillText(left, pad, py / 2);
-  g.textAlign = "center"; g.fillText(mid, px / 2, py / 2);
-  g.textAlign = "right"; g.font = `500 ${fs}px "Inter","Segoe UI",system-ui,sans-serif`; g.fillText(right, px - pad, py / 2);
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
-  return t;
-}
-
-function scaleBarTexture(L) {
-  const [c, g] = canvas(1024, 256);
-  const x0 = 1024 * (0.15 / 1.3), x1 = 1024 * (1.15 / 1.3), y = 150, h = 26;
-  for (let i = 0; i < 4; i++) { g.fillStyle = i % 2 ? "rgba(30,30,32,1)" : "rgba(235,236,240,0.92)"; g.fillRect(x0 + (x1 - x0) * i / 4, y, (x1 - x0) / 4, h); }
-  g.strokeStyle = "rgba(235,236,240,0.92)"; g.lineWidth = 3; g.strokeRect(x0, y, x1 - x0, h);
-  g.fillStyle = "rgba(235,236,240,0.92)"; g.font = `700 70px "Inter",system-ui,sans-serif`; g.textAlign = "center"; g.textBaseline = "bottom";
-  g.fillText("0", x0, y - 12); g.fillText(`${L} m`, x1, y - 12); g.fillText(`${L / 2}`, (x0 + x1) / 2, y - 12);
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
-  return t;
-}
-
-function northTexture() {
-  const [c, g] = canvas(256, 256);
-  g.strokeStyle = "rgba(218,225,236,0.75)"; g.lineWidth = 4; g.beginPath(); g.arc(128, 140, 88, 0, 7); g.stroke();
-  g.fillStyle = "rgba(218,225,236,0.92)"; g.beginPath(); g.moveTo(128, 60); g.lineTo(154, 166); g.lineTo(128, 148); g.lineTo(102, 166); g.closePath(); g.fill();
-  g.fillStyle = "rgba(218,225,236,0.92)"; g.font = `700 52px "Inter",system-ui,sans-serif`; g.textAlign = "center"; g.textBaseline = "middle";
-  g.fillText("N", 128, 30);
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
   return t;
 }
 
