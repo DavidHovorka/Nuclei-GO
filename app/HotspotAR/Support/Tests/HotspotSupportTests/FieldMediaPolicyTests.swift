@@ -17,14 +17,14 @@ import Testing
 @Test func alignmentJumpThresholdsIgnoreInitializationAndSmallSteps() {
     var policy = FieldMediaPolicy()
     #expect(policy.decide(event: "alignment_update",
-                          fields: ["delta_position_at_user_m": "1950.6", "trigger": "gps"], now: 0).isEmpty)
+                          fields: ["delta_position_at_user_m": "1950.6", "trigger": "gps", "control_point_locked": "true"], now: 0).isEmpty)
     #expect(policy.decide(event: "alignment_update",
-                          fields: ["delta_position_at_user_m": "0.2", "trigger": "gps"], now: 10).isEmpty)
+                          fields: ["delta_position_at_user_m": "0.2", "trigger": "gps", "control_point_locked": "true"], now: 10).isEmpty)
     #expect(policy.decide(event: "alignment_update",
-                          fields: ["delta_position_at_user_m": "0.7", "trigger": "gps"], now: 20)
+                          fields: ["delta_position_at_user_m": "0.7", "trigger": "gps", "control_point_locked": "true"], now: 20)
         == [.snapshot(reason: "jump_gps")])
     #expect(policy.decide(event: "alignment_update",
-                          fields: ["delta_position_at_user_m": "3.8", "trigger": "gps"], now: 30)
+                          fields: ["delta_position_at_user_m": "3.8", "trigger": "gps", "control_point_locked": "true"], now: 30)
         == [.snapshot(reason: "jump_gps"), .clip(reason: "jump_gps")])
     #expect(policy.decide(event: "alignment_update",
                           fields: ["delta_position_at_user_m": "unavailable"], now: 40).isEmpty)
@@ -77,4 +77,16 @@ import Testing
     #expect(events.count == 1)
     #expect(events.first?.0 == "capture_result")
     #expect(events.first?.1["outcome"]?.count == 1024)
+}
+
+@Test func gpsStepsBeforeControlPointLockSaveNoMedia() {
+    var policy = FieldMediaPolicy()
+    #expect(policy.decide(event: "alignment_update",
+                          fields: ["delta_position_at_user_m": "3.8", "trigger": "gps", "control_point_locked": "false"],
+                          now: 0).isEmpty)
+    #expect(policy.decide(event: "alignment_update",
+                          fields: ["delta_position_at_user_m": "3.8", "trigger": "gps_initialization"], now: 10).isEmpty)
+    #expect(policy.decide(event: "alignment_update",
+                          fields: ["delta_position_at_user_m": "1.2", "trigger": "control_point", "control_point_locked": "true"],
+                          now: 20) == [.snapshot(reason: "jump_control_point"), .clip(reason: "jump_control_point")])
 }
