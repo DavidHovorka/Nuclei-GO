@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Gamma survey · 3D tabletop</title>
+<meta name="application-version" content="__APP_VERSION__">
 <!--
 __LIBRARY_NOTICE__
 -->
@@ -104,11 +105,17 @@ __LIBRARY_NOTICE__
   .pk .s { color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
   .absent { color: var(--muted); font-size: 11.5px; margin: 8px 6px 0; padding-top: 8px; border-top: 1px solid var(--line); }
 
-  /* nuclides mode: explode control */
-  #stackbar { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); z-index: 5; display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 6px 12px; padding: 8px 14px 7px; width: max-content; max-width: calc(100vw - 640px); }
-  #stackbar .hint { flex-basis: 100%; margin: 0; }
-  #stackbar input { width: 160px; accent-color: var(--accent); }
-  #stackbar label { color: var(--muted); font-size: 12px; display: flex; align-items: center; gap: 8px; }
+  /* Terrain controls describe ground elevation independently of the data surface. */
+  #terrain-controls { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px;
+    border-bottom: 1px solid var(--line); padding-bottom: 8px; margin-bottom: 8px; }
+  #terrain-controls span { color: var(--text); font-weight: 600; margin-right: 4px; }
+  #terrain-controls button { border-radius: 6px; }
+  #terrain-controls button:disabled { opacity: 0.4; cursor: default; }
+  #terrain-note { color: var(--muted); font-size: 11px; text-align: center; margin: 0 0 8px; }
+  #togglebar { width: 500px; }
+  #ui { max-height: calc(100vh - 340px); overflow-y: auto; }
+  #peaks { overflow-y: auto; max-height: 45vh; }
+  #legend { max-height: 310px; overflow-y: auto; }
 
   /* story mode */
   #story { position: fixed; inset: 0; z-index: 5; pointer-events: none; }
@@ -128,7 +135,7 @@ __LIBRARY_NOTICE__
   #storyside { position: absolute; right: 32px; top: 76px; width: 250px; padding: 14px 16px; }
   #storyside h3 { margin: 0 0 8px; font-size: 13px; font-weight: 650; }
   #storykeys { position: absolute; right: 36px; bottom: 112px; color: var(--faint); font-size: 11.5px; text-align: right; }
-  body.story #ui, body.story #right, body.story #legend, body.story #stackbar, body.story #togglebar, body.nuclides #togglebar { display: none; }
+  body.story #ui, body.story #right, body.story #legend, body.story #togglebar { display: none; }
   body:not(.story) #story { display: none; }
   body.hud-off #story > *, body.hud-off #modes { opacity: 0; pointer-events: none; }
   body.hud-off #story #caption { opacity: 1; }
@@ -162,20 +169,11 @@ __LIBRARY_NOTICE__
   .lbl-nd .big { font-size: 22px; font-weight: 800; letter-spacing: 0.1em; color: #e5e7eb; padding: 8px 16px; border: 2px dashed rgba(229,231,235,0.6);
     border-radius: 12px; background: rgba(15,16,20,0.8); white-space: nowrap; }
   .lbl-nd .sm { margin-top: 6px; font-size: 12px; color: #c4c9d2; white-space: nowrap; text-shadow: 0 1px 4px #000; }
-  .lbl-layer { pointer-events: auto; cursor: pointer; padding: 7px 11px; border-radius: 10px; background: rgba(12,13,16,0.84); border: 1px solid rgba(255,255,255,0.16);
-    border-left: 4px solid var(--c, #888); white-space: nowrap; font-size: 11.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
-  .lbl-layer b { color: var(--text); font-size: 14px; margin-right: 8px; }
-  .lbl-layer.nd { border-left-style: dashed; opacity: 0.85; }
-  .lbl-layer .chip { margin-left: 6px; vertical-align: 1px; }
-  .lbl-layer.dim { opacity: 0.3; }
-  .lbl-ground { font-size: 11.5px; font-weight: 700; padding: 3px 8px; border-radius: 7px; background: rgba(10,11,14,0.84); border: 1px solid rgba(255,255,255,0.2); white-space: nowrap; font-variant-numeric: tabular-nums; pointer-events: none; }
-
   @media (max-width: 900px) {
     #ui { width: 240px; left: 10px; top: 64px; }
     #legend { left: 10px; bottom: 10px; width: 240px; }
     #peaks, #attrib, .hint { display: none; }
     #togglebar { bottom: auto; top: 58px; left: auto; right: 10px; transform: none; max-width: calc(100vw - 270px); }
-    #stackbar { max-width: calc(100vw - 20px); }
     #right { right: 10px; top: auto; bottom: 10px; width: 46vw; }
     #modes { top: 10px; }
     #caption { left: 12px; bottom: 96px; width: calc(100vw - 24px); }
@@ -183,7 +181,17 @@ __LIBRARY_NOTICE__
     #rail { left: 12px; right: 12px; bottom: 12px; overflow-x: auto; }
     #rail button { width: auto; flex: 1; }
     #storyside, #storykeys { display: none; }
-    #stackbar { bottom: auto; top: 58px; }
+  }
+  @media (max-width: 600px) {
+    #ui { width: 180px; max-height: calc(100vh - 340px); }
+    #ui .title { display: none; }
+    #legend { width: 180px; max-height: 220px; }
+    #togglebar { max-width: calc(100vw - 210px); max-height: calc(100vh - 180px); overflow-y: auto; }
+    #terrain-controls { align-items: stretch; }
+    #terrain-controls span { flex-basis: 100%; text-align: center; }
+    #right { display: none; }
+    .q { grid-template-columns: 8px 1fr; gap: 6px; }
+    .q .chip { grid-column: 2; justify-self: start; }
   }
   @media (max-height: 880px) {
     .title .meta { display: none; }
@@ -203,7 +211,7 @@ __LIBRARY_NOTICE__
 <div id="stage"></div>
 <div id="labels"></div>
 <nav id="modes" class="card" aria-label="View mode">
-  <button data-mode="explore">Explore</button><button data-mode="nuclides">Nuclides</button><button data-mode="story">Story</button>
+  <button data-mode="explore">Explore</button><button data-mode="story">Story</button>
 </nav>
 <div id="ui">
   <header class="card title">
@@ -217,15 +225,19 @@ __LIBRARY_NOTICE__
     <div id="quantities"></div>
   </section>
 </div>
-<section id="togglebar" class="card"><div id="toggles"></div><div class="hint" id="hint"></div></section>
+<section id="togglebar" class="card" aria-label="Map display">
+  <div id="terrain-controls" role="group" aria-label="Ground elevation">
+    <span>Map terrain</span>
+    <button class="tg" data-scale="0" aria-pressed="false">Flat</button>
+    <button class="tg on" data-scale="1" aria-pressed="true">Terrain 1×</button>
+    <button class="tg" data-scale="5" aria-pressed="false">Relief 5×</button>
+    <button class="tg" data-scale="10" aria-pressed="false">Relief 10×</button>
+  </div>
+  <p id="terrain-note" aria-live="polite"></p>
+  <div id="toggles"></div><div class="hint" id="hint"></div>
+</section>
 <aside class="card" id="legend"></aside>
 <div id="right"><aside class="card" id="peaks"></aside><aside class="card" id="notes"></aside></div>
-<div id="stackbar" class="card hidden">
-  <button class="tg on" id="explode">Collapse onto terrain</button>
-  <label>Layer spacing <input id="spread" type="range" min="0" max="1" step="0.01" value="1"></label>
-  <button class="tg" id="overview">Overview</button>
-  <div class="hint" id="stackhint">Drag to orbit · scroll to zoom · click a plane or its label to focus · C collapse/explode · O overview</div>
-</div>
 <div id="story">
   <div id="badge" class="card"></div>
   <aside id="storyside" class="card"></aside>
