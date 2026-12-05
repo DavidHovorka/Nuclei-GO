@@ -6,7 +6,8 @@ public enum FieldRecord: Codable, Sendable {
     /// so recordings without them keep the original version 1 format and older readers ignore the extra key.
     case context(version: Int, site: SitePackage, geoJSON: Data, layers: [RecordedLayer]? = nil)
     case sensor(SensorEvent)
-    case reset(t: Double)
+    /// Explicit calibration resets also discard the fitted position. Missing in older recordings and interruptions.
+    case reset(t: Double, clearCalibration: Bool? = nil)
     case yaw(t: Double, theta: Double, sigma: Double)
 
     public var timestamp: Double? {
@@ -17,7 +18,7 @@ public enum FieldRecord: Codable, Sendable {
             case let .arPose(time, _, _, _, _, _), let .gps(time, _, _, _),
                  let .heading(time, _, _), let .controlTap(time, _, _, _, _, _): time
             }
-        case let .reset(time), let .yaw(time, _, _): time
+        case let .reset(time, _), let .yaw(time, _, _): time
         }
     }
 }

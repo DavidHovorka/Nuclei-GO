@@ -282,3 +282,47 @@ private func normalPose(_ time: Double, east: Double = 0) -> FieldRecord {
     #expect(session.rejectedPointIDs.isEmpty)
     #expect(!session.calibrationRejected)
 }
+
+@Test func explicitCalibrationResetDropsFittedPositionAndReplaysIdentically() throws {
+    var live = FieldAlignmentSession(site: testSite)
+    live.apply(normalPose(1))
+    live.apply(.sensor(.gps(t: 1, lat: 49, lon: 15, hAcc: 4)))
+    live.apply(.sensor(.heading(t: 1, trueDeg: 0, accDeg: 5)))
+    live.apply(.sensor(.controlTap(t: 1, pointId: "ground", x: 20, y: 0, z: 0)))
+    #expect(live.filter.isInitialized)
+    #expect(live.sampledPointCount == 1)
+    var replay = live
+    let previousWorld = live.worldID
+    let reset = FieldRecord.reset(t: 2, clearCalibration: true)
+    let decoded = try JSONDecoder().decode(FieldRecord.self, from: FieldRecording.line(reset))
+    #expect(live.apply(reset) == .reset)
+    #expect(replay.apply(decoded) == .reset)
+    #expect(live.worldID != previousWorld)
+    #expect(live.sampledPointCount == 0)
+    #expect(live.filter.sigmaPos == FieldAlignmentSession(site: testSite).filter.sigmaPos)
+    for record in [normalPose(2.1), .sensor(.heading(t: 2.1, trueDeg: 0, accDeg: 5))] {
+        live.apply(record)
+        replay.apply(record)
+    }
+    // Compass alone must not revive a position from the discarded control-point fit.
+    #expect(!live.filter.isInitialized)
+    let gps = FieldRecord.sensor(.gps(t: 2.1, lat: 49.001, lon: 15, hAcc: 4))
+    #expect(live.apply(gps) == .gps)
+    #expect(replay.apply(gps) == .gps)
+    #expect(live.filter.isInitialized)
+    #expect(live.filter.alignment.t == replay.filter.alignment.t)
+    #expect(live.filter.alignment.theta == replay.filter.alignment.theta)
+    #expect(live.filter.sigmaPos == replay.filter.sigmaPos)
+}
+
+@Test func legacyResetRetainsInterruptionRecoverySemantics() throws {
+    var session = FieldAlignmentSession(site: testSite)
+    session.apply(normalPose(1))
+    session.apply(.sensor(.gps(t: 1, lat: 49, lon: 15, hAcc: 4)))
+    session.apply(.sensor(.heading(t: 1, trueDeg: 0, accDeg: 5)))
+    let legacy = try JSONDecoder().decode(FieldRecord.self, from: Data(#"{"reset":{"t":2}}"#.utf8))
+    #expect(session.apply(legacy) == .reset)
+    session.apply(normalPose(2.1))
+    session.apply(.sensor(.heading(t: 2.1, trueDeg: 0, accDeg: 5)))
+    #expect(session.filter.isInitialized)
+}
