@@ -234,8 +234,9 @@ final class FieldModel: ObservableObject {
         if error == CaptureGeometry.grazingText || error == Self.sightingNeedsCaptureText { return error }
         if error == Self.sitePlacementNeedsGPSText { return "Přesun lokality potřebuje GPS a kompas. Dva body zaměříš i bez nich." }
         if error.hasPrefix("Ground unavailable. Walk closer to the check point") { return "Přibliž se ke kontrolnímu bodu a namiř na skutečnou značku." }
-        if error.hasPrefix("Ground unavailable") { return "Zem nenalezena. Zamiř na skutečný bod a klepni na Zamiř." }
-        if error.hasPrefix("Bearing already") { return "Směr už je uložen. Pro nové zaměření resetuj kalibraci." }
+        if error.hasPrefix("Ground unavailable") { return "Zem nenalezena. Přibliž se a namiř níž, nebo zamiř směr." }
+        if error.hasPrefix("Bearing already") { return "Směr už je uložen. Vrať ho a zamiř znovu." }
+        if error.hasPrefix("Cannot undo this bearing") { return "Směr teď nejde vrátit. Počkej na normální sledování." }
         if error.hasPrefix("Sighting point") { return "Bod je pro směrové zaměření příliš blízko. Ustup nebo vyber přesnější bod." }
         if error.hasPrefix("Sighting requires normal") { return "Počkej na normální sledování. Miř na osvětlenou texturovanou zem." }
         if error.hasPrefix("Sighting requires a less") { return "Miř na skutečný bod pod menším sklonem." }
@@ -449,7 +450,6 @@ final class FieldModel: ObservableObject {
     }
 
     private func resetFilter() {
-        failedGroundPointIDs = []
         alignmentSession = FieldAlignmentSession(site: site ?? SitePackage(origin: frame.origin))
         lastFix = nil
         siteFarFromGPS = false
@@ -605,6 +605,12 @@ final class FieldModel: ObservableObject {
             FieldDiagnostics.log.record("check_point_verification", fields)
         }
         if case let .controlPoint(identifier, residual) = result {
+            if alignmentSession.lastReplacedBearingID == identifier {
+                // The ground sample is more precise, so it replaced the stored bearing of this point.
+                syncBearingInitializationState()
+                FieldDiagnostics.log.record("bearing_replaced_by_ground", ["point_id": identifier,
+                    "point_name": name(identifier), "remaining_bearings": String(alignmentSession.bearingPointIDs.count)])
+            }
             updatePointResiduals()
             // The first accepted fit replaces a coarse GPS estimate immediately. Later deliberate refits settle
             // quickly through the same smoother for both markers and layers instead of making the markers jump.
@@ -892,7 +898,6 @@ final class FieldModel: ObservableObject {
     }
 
     private func sessionReset(at time: Double, clearCalibration: Bool? = nil) {
-        failedGroundPointIDs = []
         FieldDiagnostics.startRun("ar_reset", extra: captureDepthDiagnostics)
         lastDiagnosticsTime = -.infinity
         memorySchedule.reset()
@@ -926,23 +931,23 @@ final class FieldModel: ObservableObject {
         hideOverlay()
     }
 
-    @Published private(set) var failedGroundPointIDs: Set<String> = []
-    /// Outcome of the last bearing sighting, so a capture attempt that became a bearing can log its result.
+    /// Outcome of the last bearing sighting, so the "Zamiř směr" attempt can log its result.
     private var lastSighting: (accepted: Bool, reason: String)?
     /// Shown when a bearing cannot start the alignment on its own.
     static let sightingNeedsCaptureText = "Nejdřív zaměř jeden bod kamerou."
 
-    func usesBearing(_ point: ControlPoint) -> Bool {
-        captureMode(for: point) == .bearing
+    /// The card shows a short hint toward a bearing; both "Zaměřit" and "Zamiř směr" stay available (issue #100).
+    func suggestsBearing(_ point: ControlPoint) -> Bool {
+        recommendedCapture(for: point) == .bearing
     }
 
-    /// A missing, stale or weak GPS fix never turns "Zaměřit" into a bearing sight (issue #80, `PointCaptureMode`).
-    func captureMode(for point: ControlPoint) -> PointCaptureMode {
+    /// Only a usable position may recommend a bearing (issue #80, `PointCaptureMode`). A missed ground capture does
+    /// not change it: the next ground attempt is always allowed. Check points are only ever measured on the ground.
+    func recommendedCapture(for point: ControlPoint) -> PointCaptureMode {
         if point.isCheckPoint { return .ground }
         let selection = pointSelection
-        let failed: Bool = failedGroundPointIDs.contains(point.id)
-        return PointCaptureMode.decide(distance: distance(to: point.id), quality: selection.quality,
-                                       accuracy: selection.accuracy, pointSigma: point.sigma, groundFailed: failed)
+        return PointCaptureMode.recommended(distance: distance(to: point.id), quality: selection.quality,
+                                            accuracy: selection.accuracy, pointSigma: point.sigma)
     }
 
     /// Distance shown on a point card: only a usable position may tell the user to walk to a point.
@@ -973,7 +978,55 @@ final class FieldModel: ObservableObject {
     }
 
     func hasSighted(_ id: String) -> Bool {
-        alignmentSession.sightedPointIDs.contains(id) || pendingBearingPointIDs.contains(id)
+        alignmentSession.bearingPointIDs.contains(id)
+    }
+
+    /// "Zamiř směr" on a ground point card. Logged as a capture attempt with source "bearing", so every card action
+    /// has a `capture_attempt` and a `capture_result`.
+    func sightBearing(_ id: String) {
+        selectedPoint = id
+        var attempt: [String: String] = gpsAttemptFields
+        attempt["point_id"] = id
+        attempt["point_name"] = name(id)
+        attempt["capture_mode"] = "bearing"
+        attempt["suggested_mode"] = groundPoints.first { $0.id == id }.map { recommendedCapture(for: $0).rawValue } ?? "none"
+        attempt["had_bearing"] = String(hasSighted(id))
+        attempt["blocked_reason"] = captureBlockedReason ?? "none"
+        FieldDiagnostics.log.record("capture_attempt", attempt)
+        lastSighting = nil
+        sightTarget()
+        let sighting: (accepted: Bool, reason: String) = lastSighting ?? (accepted: false, reason: "unavailable")
+        FieldDiagnostics.log.record("capture_result", ["point_id": id, "point_name": name(id),
+            "outcome": sighting.accepted ? "accepted" : "rejected", "reason": sighting.reason, "source": "bearing",
+            "sample_count": "0", "sample_spread_max_from_median_m": "unavailable"])
+    }
+
+    /// "Vrátit směr": withdraws the stored bearing of a point and rebuilds the filter from the remaining bearings,
+    /// without resetting the calibration. Recorded, so a replay withdraws it at the same moment.
+    func undoBearing(_ identifier: String) {
+        guard !busy, !replayLoaded, tracking == "normal", hasSighted(identifier) else {
+            error = "Cannot undo this bearing now. Wait for normal tracking and try again."
+            return
+        }
+        let record = FieldRecord.removeBearing(t: ProcessInfo.processInfo.systemUptime, pointId: identifier)
+        let previous = filter.alignment
+        let previousRMS = calibrationRMS
+        guard alignmentSession.apply(record) == .bearingRemoved(id: identifier) else {
+            error = "Cannot undo this bearing now. Wait for normal tracking and try again."
+            return
+        }
+        append(record)
+        syncBearingInitializationState()
+        updatePointResiduals()
+        logAlignmentChange(from: previous, previousRMS: previousRMS, trigger: "remove_bearing")
+        FieldDiagnostics.log.record("bearing_removed", ["point_id": identifier, "point_name": name(identifier),
+            "remaining_bearings": String(alignmentSession.bearingPointIDs.count),
+            "dropped_bearings": alignmentSession.lastWithdrawalDroppedIDs.sorted().joined(separator: ","),
+            "filter_initialized": String(filter.isInitialized),
+            "control_point_locked": String(filter.isControlPointCalibrated)])
+        status = "Směr \(name(identifier)) vrácen."
+        error = nil
+        if let pose { refresh(time: pose.timestamp) }
     }
     func hasCoarseBearing(_ id: String) -> Bool { alignmentSession.sightedPointPrecisions[id] == .coarse }
 
@@ -986,21 +1039,14 @@ final class FieldModel: ObservableObject {
         var attempt: [String: String] = gpsAttemptFields
         attempt["point_id"] = identifier
         attempt["point_name"] = name(identifier)
-        attempt["capture_mode"] = selected.map { captureMode(for: $0).rawValue } ?? "none"
+        attempt["capture_mode"] = selected == nil ? "none" : "ground"
+        attempt["suggested_mode"] = selected.map { recommendedCapture(for: $0).rawValue } ?? "none"
+        attempt["had_bearing"] = String(hasSighted(identifier))
         attempt["blocked_reason"] = blockedReason ?? "none"
         FieldDiagnostics.log.record("capture_attempt", attempt)
         guard blockedReason == nil else {
             FieldDiagnostics.log.record("capture_result", ["point_id": identifier, "point_name": name(identifier),
                 "outcome": "blocked", "reason": blockedReason ?? "unknown", "source": "none",
-                "sample_count": "0", "sample_spread_max_from_median_m": "unavailable"])
-            return
-        }
-        if let point = groundPoints.first(where: { $0.id == identifier }), usesBearing(point) {
-            sightTarget()
-            // The camera capture became a bearing; close the attempt in the log like every other capture.
-            let sighting = lastSighting ?? (accepted: false, reason: "unavailable")
-            FieldDiagnostics.log.record("capture_result", ["point_id": identifier, "point_name": name(identifier),
-                "outcome": sighting.accepted ? "accepted" : "rejected", "reason": sighting.reason, "source": "bearing",
                 "sample_count": "0", "sample_spread_max_from_median_m": "unavailable"])
             return
         }
@@ -1071,11 +1117,10 @@ final class FieldModel: ObservableObject {
                     reason = "grazing_or_far_extrapolated_plane"
                     self.error = CaptureGeometry.grazingText
                 } else {
-                    self.failedGroundPointIDs.insert(identifier)
                     reason = "insufficient_ground_hits"
                     self.error = selected?.isCheckPoint == true
                         ? "Ground unavailable. Walk closer to the check point and aim at the physical mark."
-                        : "Ground unavailable. Aim at the physical point and tap Zamiř for a bearing."
+                        : "Ground unavailable. Walk closer and aim lower, or sight a bearing instead."
                 }
                 return
             }
@@ -1169,7 +1214,7 @@ final class FieldModel: ObservableObject {
         }
         guard !hasSighted(identifier) else {
             reason = "already_sighted"
-            error = "Bearing already recorded. Reset calibration to sight this point again."
+            error = "Bearing already recorded. Undo the bearing to sight this point again."
             return
         }
         guard !alignmentSession.calibrationRejected, alignmentSession.controlPointResiduals[identifier] == nil else {
@@ -1435,6 +1480,12 @@ final class FieldModel: ObservableObject {
                         shouldRefresh = true
                     }
                 case .yaw: self.alignmentSession.apply(record)
+                case .removeBearing:
+                    if case .bearingRemoved = self.alignmentSession.apply(record) {
+                        self.syncBearingInitializationState()
+                        self.updatePointResiduals()
+                        shouldRefresh = true
+                    }
                 case .context: break
                 }
                 let deliveryTime = max(previous ?? time, time)
