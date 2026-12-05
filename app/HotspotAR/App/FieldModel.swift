@@ -8,6 +8,8 @@ import HotspotSupport
 @MainActor
 final class FieldModel: ObservableObject {
     let camera = ARSessionController()
+    /// Public control points near the device, looked up while live location runs (map or AR screen).
+    let nearby = NearbyControlPointService()
     private let location = LocationController()
     private var renderer: OverlayRenderer?
     private var alignmentSession = FieldAlignmentSession(site: SitePackage(origin: UTM33(easting: 500000, northing: 5540000)))
@@ -96,6 +98,7 @@ final class FieldModel: ObservableObject {
                 self.lastFix = (Projection.utm33(lat: value.coordinate.latitude, lon: value.coordinate.longitude), value.horizontalAccuracy, time)
             }
             self.accept(.gps(t: time, lat: value.coordinate.latitude, lon: value.coordinate.longitude, hAcc: value.horizontalAccuracy))
+            self.nearby.update(value)
         }
         location.onHeading = { [weak self] value, time in
             guard let self, self.isActive, !self.replayLoaded else { return }
@@ -488,6 +491,11 @@ final class FieldModel: ObservableObject {
         saveSession()
         camera.start(reset: true)
         status = "Control points edited. Calibration restarted: sample the ground points again."
+    }
+
+    /// Card details (source, description sheet) for a point added from a nearby registry; kept in memory only.
+    func rememberDetail(_ detail: ControlPointDetail, for identifier: String) {
+        controlPointDetails[identifier] = detail
     }
 
     func layerVisible(_ index: Int) -> Bool { renderer?.visibleLayers.contains(index) ?? false }

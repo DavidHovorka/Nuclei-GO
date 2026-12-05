@@ -144,6 +144,36 @@ Kde nejsou katastrální ani geodetické body, lze bod vybrat přímo na ortofot
 
 Úpravy jsou neměnné kopie: `SitePackage.adding`, `removing`, `pickedPoint` a `encodedJSON` v `HotspotCore/SiteEditing.swift` vracejí nový balíček a jsou pokryté testy (přidání, odebrání, jedinečné id, převod lat/lon → EPSG:3045 tam a zpět i s přesunem, shoda kódování se `SitePackage.load`). Do aplikace je přebírá jediná metoda `FieldModel.replaceSite`, která zachová načtené vrstvy. Během záznamu senzorů, kalibrace nebo přehrávání jsou úpravy zablokované.
 
+### Veřejné kontrolní body do 50 m od iPadu (automaticky na zařízení)
+
+iPad si sám podle aktuální GPS polohy hledá veřejně dohledatelné body v okolí, bez přípravy `site.json` na Macu (`App/NearbyControlPointService.swift`, výpočetní část `HotspotCore/NearbyControlPoints.swift`).
+
+**Kdy a co se posílá.** Hledání běží, když je zapnutý přepínač **Look up public points within 50 m** na mapě (výchozí stav zapnuto, volba se pamatuje v `UserDefaults`) a aplikace má polohu s přesností 30 m nebo lepší. Polohu dodává živé AR sezení i otevřená mapa. Službám se neposílá přesná poloha: střed dotazu se zaokrouhlí na mřížku 0,0002° × 0,0003° (asi 22 × 21 m) a dotaz má poloměr 100 m. Aplikace to na mapě trvale uvádí a v textu oprávnění k poloze (`Info.plist`). Výsledky drží jen v paměti, používá `URLSessionConfiguration.ephemeral` bez diskové cache a nic nezapisuje do logu ani souboru. Vypnutím přepínače se rozběhnutý dotaz zruší.
+
+**Kdy se dotazuje znovu.** Výsledek dotazu pokrývá 50m okruh, dokud se uživatel od zaokrouhleného středu nevzdálí asi o 35 m (`NearbyCache.queryRadius − 50 m − zaokrouhlení`) a dokud není starší 30 minut. Mezi dvěma automatickými dotazy je nejméně 20 s, po selhání 60 s; tlačítko **Refresh** obejde cache, ale ne častěji než po 5 s. Najednou běží nejvýš jeden dotaz; Overpass servery se zkoušejí postupně, ne paralelně. Starší a neúplné výsledky zůstávají v paměti a bez sítě se dál zobrazují (filtrované na aktuální polohu); stav na mapě uvádí, který zdroj selhal a proč (bez sítě, timeout, přetížený server…).
+
+**Zdroje skutečně dotazované z iPadu:**
+
+| Zdroj | Dotaz | σ v aplikaci |
+| --- | --- | --- |
+| ČÚZK BodovaPole: PPBP (vrstva 42), ZPBP (18), ZhB (38) | ArcGIS REST `query` s `geometryType=esriGeometryPoint`, `inSR=4326`, `distance=100`, `outSR=4326`, `datumTransformation=1623`; pole podle vrstvy (`CISLO`, `CISLO_KU`/`ZTLTL`, `PRESNOST`, `GEODETICKE_UDAJE`, `NAZEV_KU`) | √(σ značky² + 1 m²): PPBP třída 3 → 1,01 m, ZPBP/ZhB → 1,00 m |
+| OpenStreetMap přes Overpass API (`overpass-api.de`, záložně `overpass.private.coffee`, `maps.mail.ru`) | uzly `man_made=survey_point`, `manhole=*`, `emergency=fire_hydrant`, `highway=street_lamp`, `power=pole/tower`, `historic=boundary_stone/wayside_cross` v okruhu 100 m | 3 m (odhad, OSM uvádí přesnost jen výjimečně) |
+
+**Transformace a přesnost.** Body ČÚZK jsou v S-JTSK (EPSG:5514). Na iPadu není PROJ ani opravná tabulka S-JTSK/05, proto souřadnice převádí server ČÚZK Helmertovou transformací EPSG 1623 „S-JTSK to ETRS89 (1)“ s udávanou přesností 1 m; tu vyžadujeme výslovně parametrem `datumTransformation`. Ověřeno 5. 12. 2026 na bodu PPBP 727181-963: výstup serveru se shoduje s `pyproj` (stejná transformace) na < 1 cm a od přesné transformace s opravnou tabulkou (0,035 m) se liší o 0,11 m. Do σ bodu se přesto započítává celý 1 m, takže body ČÚZK z iPadu mají σ ≈ 1 m (na mapě šedé), zatímco body z Python kroku `controlpoints` s opravnou tabulkou mají centimetry. Zeměpisné souřadnice se pak převádějí do EPSG:3045 stejnou projekcí jako zbytek aplikace (`Projection.utm33`, test proti `pyproj` na 1 cm). OSM data jsou ve WGS 84; rozdíl proti ETRS89 (asi 0,9 m v roce 2026) je v σ 3 m zahrnutý. Body OSM jsou dobrovolnická data, karta na to výslovně upozorňuje a výpis řadí body ČÚZK vždy před OSM.
+
+**Výběr 50 m.** `NearbySelection.within` počítá skutečnou vzdálenost po kouli od polohy GPS (ne obdélník): bod 45 m severně a 45 m východně (63,6 m) se nezobrazí. Okruh se měří od GPS polohy s chybou několika metrů, proto jsou body blízko hranice nejisté. Aplikace nezaručuje, že se v okruhu nějaký bod najde; prázdný stav to vysvětlí a nabídne alternativy (popojít, dlouhý stisk na ortofotu, vzdálený cíl).
+
+**Postup v terénu.**
+
+1. Otevřete **Map**. Modrý přerušovaný kruh ukazuje 50 m kolem vaší polohy, **Near me** na něj mapu přiblíží. Modré značky s trojúhelníkem jsou body ČÚZK, fialové s otazníkem body OSM. Dokud žádný bod nevyberete, vlevo dole je seznam nejbližších bodů se vzdáleností.
+2. Klepnutím na bod se ukáže karta: zdroj, identifikátor, σ, navigace („12 m, 30° right“), poznámka a odkaz na **Description sheet** (místopis ČÚZK) nebo uzel OSM.
+3. **Use for calibration** přidá bod do lokality jako zemní kontrolní bod (`SitePackage.registryPoint`): identifikátor shodný s Python krokem (`PPBP-<k.ú.>-<číslo>`, `ZPBP-<ZTLTL>-<číslo>`, `OSM-<id uzlu>`), σ včetně transformace a poznámka začínající „Added on iPad from …“. Bod, který už v lokalitě je, se znovu nepřidá. Jsou-li již nějaké body zaměřené, aplikace se nejdřív zeptá, protože úprava bodů restartuje kalibraci; síťové obnovení samo kalibraci ani záznam nikdy neresetuje. Během záznamu, kalibrace a přehrávání je přidání zablokované.
+4. Dojděte k bodu podle karty a místopisu, na kartě bodu stiskněte **Sample <id> in AR**, v AR namiřte zaměřovač na značku a v sekci Calibration stiskněte **Sample**. Body přidané z registru jde na mapě smazat stejně jako body z ortofota.
+
+**Lokalita a radiační data se nepřesouvají.** Přidání bodu nemění `origin` ani `relocation` (`hasSamePlacement` zůstává pravda) a vrstvy zůstávají, kde byly. Bod drží svou skutečnou polohu; u přesunuté lokality (**Place site here**) se uloží souřadnice před přesunem, takže se zobrazí na skutečném místě, a karta upozorní, že vrstvy jsou zobrazené v přesunuté poloze. Bod dál než 10 km od (případně přesunutého) počátku lokality aplikace odmítne s vysvětlením, že radiační vrstvy zůstávají na místě měření a kalibrace u vás by je nepřinesla.
+
+**Omezení:** na fyzickém iPadu zatím neověřeno (ověřeny jsou živé dotazy na ČÚZK a Overpass z Macu stejným kódem, nativní build a unit testy). Body ČÚZK z iPadu mají kvůli Helmertově transformaci σ ≈ 1 m, tedy hůř než body z Python kroku; přesnější cesta je dál `python -m hotspots --steps controlpoints` s opravnou tabulkou. Lomové body katastru (VFK) se na iPadu nestahují (archiv celého k. ú. má desítky MB), rohy budov z OSM a automatické rozpoznání z ortofota se nepoužívají. Přítomnost bodu v databázi neznamená, že je v terénu vidět; ověřte místopis. Karty přidaných bodů ukazují zdroj a odkaz jen do restartu aplikace (poznámka se zdrojem zůstává uložena v lokalitě).
+
 ## Záznam senzorů a offline přehrávání
 
 - **Record sensors** spustí záznam do souboru `sensors-<UUID>.jsonl` (JSON Lines) z čistého stavu filtru a resetovaného AR sezení. Export je možný přes **Export recording** (`ShareLink`).
