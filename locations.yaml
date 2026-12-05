@@ -1,0 +1,16 @@
+# Presentation locations. Coordinates: latitude,longitude (WGS 84) or E,N (EPSG:3045).
+locations:
+  - name: ntk-technicka
+    center: "50.1035069,14.3900936"
+    size: 36
+    control_points: synthetic/ntk_control_points.json
+    verified: true
+  - name: letna
+    center: "458178.028,5549533.632"
+    results: results
+    verified: true
+  - name: karlovo-namesti
+    center: "50.0758,14.4190"
+    size: 36
+    verified: false
+    # Approximate park centre. Verify walkable placement and control points when building the package on the Mac.
