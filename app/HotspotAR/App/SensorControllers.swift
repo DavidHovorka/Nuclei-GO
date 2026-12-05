@@ -32,7 +32,7 @@ final class ARSessionController: NSObject, @preconcurrency ARSessionDelegate {
     private var depthCaptureID: UUID?
     private var depthStartedAt: Double?
     private var lastDepthTimestamp = -Double.infinity
-    private var depthUnavailableReason = "disabled"
+    private var depthUnavailableReason = "unsupported"
     private var depthSampleCount = 0
     private var depthHitCount = 0
     private var depthFractionSum = 0.0
@@ -128,7 +128,7 @@ final class ARSessionController: NSObject, @preconcurrency ARSessionDelegate {
     }
 
     /// A token prevents a cancelled task's defer from disabling a later capture's depth configuration.
-    func beginGroundCapture(useDepth: Bool) -> UUID {
+    func beginGroundCapture() -> UUID {
         cancelGroundCapture(reason: "superseded")
         let id = UUID()
         depthCaptureID = id
@@ -140,8 +140,6 @@ final class ARSessionController: NSObject, @preconcurrency ARSessionDelegate {
         depthDistanceCount = 0
         depthFallbackReasons = []
         lastDepthTimestamp = -.infinity
-        depthUnavailableReason = "disabled"
-        guard useDepth else { return id }
         depthUnavailableReason = "unsupported"
         guard ARWorldTrackingConfiguration.supportsFrameSemantics(.sceneDepth) else { return id }
         depthUnavailableReason = "session_unavailable"
