@@ -5,7 +5,9 @@ Steps (all offline, nothing is downloaded):
 1. ``synthgen`` generates the survey of ``synthetic/scenarios/ntk_forecourt.json`` 1:1 at its true place (no scaling,
    no relocation) into ``<out>/dataset``.
 2. ``site.json`` is written into the iPad folder with the real ČÚZK control points of
-   ``synthetic/ntk_control_points.json`` at their true coordinates plus a separate independent check point.
+   ``synthetic/ntk_control_points.json`` at their true coordinates plus a separate independent check point, and
+   ``control_points.geojson`` with the link to each point's description sheet (místopis) and the committed
+   orthophoto crops of ``synthetic/ntk_crops/`` (refreshed online by ``scripts/refresh_control_point_crops.py``).
 3. The analysis pipeline (overview, isolines, spectra, maps, export) writes the layers and ``manifest.json``.
 4. Every layer, the manifest and ``site.json`` are flagged synthetic; a notice, the known truth and a zip are added.
 
@@ -21,13 +23,16 @@ import dataclasses
 import hashlib
 import json
 import math
+import re
 import shutil
 import zipfile
 from pathlib import Path
 from typing import Any
 
 from hotspots.config import InputConfig, load_config
-from hotspots.geo import write_json
+from hotspots.controlpoints import CROP_DIR, crop_path
+from hotspots.export import control_point_links
+from hotspots.geo import LONLAT_DECIMALS, feature_collection, to_lonlat_transformer, write_json
 from hotspots.pipeline import run
 from synthgen.cli import DEFAULT_REFERENCE, _learn
 from synthgen.generation import generate
@@ -37,6 +42,7 @@ from synthgen.scene import Scene, load_scene
 ROOT = Path(__file__).resolve().parents[1]
 SCENARIO = ROOT / "synthetic/scenarios/ntk_forecourt.json"
 CONTROL_POINTS = ROOT / "synthetic/ntk_control_points.json"
+CROPS = ROOT / "synthetic/ntk_crops"
 OUTPUT_ROOT = ROOT / "synthetic/output"
 PACKAGE_NAME = "NTK-SYNTHETIC-DATA"
 STEPS = ["overview", "isolines", "spectra", "maps", "export"]
@@ -103,6 +109,61 @@ def site_document(scene: Scene, calibration: list[dict], check: dict) -> dict[st
     }
 
 
+def description_url(note: str) -> str | None:
+    """The ČÚZK description sheet (místopis) link that the frozen notes end with."""
+    match = re.search(r"https://\S+", note)
+    return match.group(0) if match else None
+
+
+def write_control_points(package: Path, calibration: list[dict], check: dict, crops: Path = CROPS) -> int:
+    """``control_points.geojson`` with notes, description sheet links and crops for the cards in the app.
+
+    Crops are copied from ``crops/control_points`` (committed, so the package still builds offline); a point
+    without a crop simply has no image. Returns the number of copied crops.
+    """
+    to_lonlat = to_lonlat_transformer("EPSG:3045")
+    features = []
+    copied = 0
+    for point in [*calibration, check]:
+        east, north = _point_xy(point)
+        path = crop_path(point["id"])
+        image = None
+        if (crops / path).is_file():
+            (package / CROP_DIR).mkdir(exist_ok=True)
+            shutil.copyfile(crops / path, package / path)
+            image, copied = path, copied + 1
+        lon, lat = to_lonlat.transform(east, north)
+        note = point.get("note") or ""
+        properties = {
+            "id": point["id"],
+            "kind": point["kind"],
+            "source": "ČÚZK",
+            "sigma_m": point["sigma"],
+            "note": note,
+            "description_url": description_url(note),
+            "easting": east,
+            "northing": north,
+            "selected": True,
+            "image": image,
+        }
+        features.append(
+            {
+                "type": "Feature",
+                "id": point["id"],
+                "properties": properties,
+                "geometry": {
+                    "type": "Point",
+                    "coordinates": [round(float(lon), LONLAT_DECIMALS), round(float(lat), LONLAT_DECIMALS)],
+                },
+            }
+        )
+    write_json(
+        package / "control_points.geojson",
+        feature_collection(features, crs_projected="EPSG:3045", licence="ČÚZK data: CC BY 4.0"),
+    )
+    return copied
+
+
 def flag_synthetic(package: Path) -> None:
     """Mark every GeoJSON feature and the manifest so the app shows its synthetic banner and people see it too."""
     for path in sorted(package.rglob("*.geojson")):
@@ -120,6 +181,11 @@ def flag_synthetic(package: Path) -> None:
         # The app also reads an adjacent site.json, but an explicit link makes the package self-describing.
         manifest["site"] = "site.json"
         manifest.setdefault("documents", {})["site"] = "site.json"
+    # The network step controlpoints does not run, so export did not link the frozen points' cards.
+    links = control_point_links(package)
+    if "control_points" in links:
+        manifest["control_points"] = links["control_points"]
+        manifest.setdefault("documents", {})["control_points"] = links["control_points"]["geojson"]
     for layer in manifest["layers"]:
         if not layer["title"].startswith(TITLE_PREFIX):
             layer["title"] = TITLE_PREFIX + layer["title"]
@@ -181,6 +247,7 @@ def build_package(
     package.mkdir(parents=True)
     # Before the pipeline, so the export step links it in manifest.json ("site": "site.json").
     write_json(package / "site.json", site_document(scene, calibration, check))
+    write_control_points(package, calibration, check)
     base = load_config(ROOT / "config.yaml")
     config = dataclasses.replace(
         base,
