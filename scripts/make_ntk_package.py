@@ -24,24 +24,24 @@ from __future__ import annotations
 
 import argparse
 import dataclasses
-import hashlib
 import json
 import math
 import re
 import shutil
-import zipfile
 from pathlib import Path
 from typing import Any
 
 from hotspots.config import InputConfig, load_config
 from hotspots.controlpoints import CROP_DIR, crop_path
-from hotspots.export import control_point_links
 from hotspots.geo import LONLAT_DECIMALS, feature_collection, to_lonlat_transformer, write_json
 from hotspots.pipeline import run
+from scripts.package_common import _sha256, flag_synthetic, grid_centre, site_document, test_marker, write_zip
 from synthgen.cli import DEFAULT_REFERENCE, _learn
 from synthgen.generation import generate
 from synthgen.model import KernelModel
 from synthgen.scene import Scene, load_scene
+
+__all__ = ["flag_synthetic", "grid_centre", "site_document", "test_marker", "write_zip"]
 
 ROOT = Path(__file__).resolve().parents[1]
 SCENARIO = ROOT / "synthetic/scenarios/ntk_forecourt.json"
@@ -100,10 +100,6 @@ def load_control_points(path: Path, centre: tuple[float, float]) -> tuple[list[d
     return calibration, check, document.get("provenance", {})
 
 
-def grid_centre(scene: Scene) -> tuple[float, float]:
-    return scene.grid.x0 + scene.grid.width_m / 2, scene.grid.y0 + scene.grid.height_m / 2
-
-
 def centred_scene(scene: Scene, centre: tuple[float, float]) -> Scene:
     """``scene`` moved so its grid centre is ``centre``; sources move with the grid, nothing is scaled or turned."""
     if not all(math.isfinite(value) for value in centre):
@@ -117,35 +113,6 @@ def centred_scene(scene: Scene, centre: tuple[float, float]) -> Scene:
     d_e, d_n = x0 - scene.grid.x0, y0 - scene.grid.y0
     sources = tuple(dataclasses.replace(source, e=source.e + d_e, n=source.n + d_n) for source in scene.sources)
     return dataclasses.replace(scene, grid=dataclasses.replace(scene.grid, x0=x0, y0=y0), sources=sources)
-
-
-def test_marker(scene: Scene) -> dict[str, Any]:
-    """The visible TEST marker on the grid centre: shown in AR and on the map, never used for calibration."""
-    east, north = grid_centre(scene)
-    return {
-        "id": TEST_MARKER_ID,
-        "name": TEST_MARKER_ID,
-        "utm": {"easting": round(east, 4), "northing": round(north, 4)},
-        "note": "Synthetic grid centre (team test point). Not a control point: do not capture it.",
-    }
-
-
-def site_document(scene: Scene, calibration: list[dict], check: dict) -> dict[str, Any]:
-    """site.json for the iPad: grid centre as origin, real points at true coordinates, no relocation.
-
-    The TEST marker sits in its own ``markers`` list so no consumer of ``controlPoints`` (calibration, capture list,
-    pipeline) ever sees it.
-    """
-    east, north = grid_centre(scene)
-    keys = ("id", "utm", "sigma", "kind", "note")
-    return {
-        "schemaVersion": 1,
-        "origin": {"easting": round(east, 4), "northing": round(north, 4)},
-        "controlPoints": [{key: point[key] for key in keys if key in point} for point in [*calibration, check]],
-        "markers": [test_marker(scene)],
-        "relocation": None,
-        "synthetic": True,
-    }
 
 
 def description_url(note: str) -> str | None:
@@ -211,34 +178,6 @@ def write_control_points(package: Path, calibration: list[dict], check: dict, cr
     return copied
 
 
-def flag_synthetic(package: Path) -> None:
-    """Mark every GeoJSON feature and the manifest so the app shows its synthetic banner and people see it too."""
-    for path in sorted(package.rglob("*.geojson")):
-        document = json.loads(path.read_text(encoding="utf-8"))
-        document["synthetic"] = True
-        for feature in document.get("features", []):
-            properties = feature.get("properties") or {}
-            properties.update(synthetic=True, synthetic_notice=NOTICE)
-            feature["properties"] = properties
-        write_json(path, document)
-    manifest_path = package / "manifest.json"
-    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-    manifest.update(synthetic=True, synthetic_notice=NOTICE)
-    if (package / "site.json").is_file():
-        # The app also reads an adjacent site.json, but an explicit link makes the package self-describing.
-        manifest["site"] = "site.json"
-        manifest.setdefault("documents", {})["site"] = "site.json"
-    # The network step controlpoints does not run, so export did not link the frozen points' cards.
-    links = control_point_links(package)
-    if "control_points" in links:
-        manifest["control_points"] = links["control_points"]
-        manifest.setdefault("documents", {})["control_points"] = links["control_points"]["geojson"]
-    for layer in manifest["layers"]:
-        if not layer["title"].startswith(TITLE_PREFIX):
-            layer["title"] = TITLE_PREFIX + layer["title"]
-    write_json(manifest_path, manifest)
-
-
 def notice_text(scene: Scene, calibration: list[dict], check: dict) -> str:
     lines = [
         "SYNTHETIC DATA - NOT A MEASUREMENT",
@@ -258,21 +197,6 @@ def notice_text(scene: Scene, calibration: list[dict], check: dict) -> str:
         "The orange SYNTHETIC DEMO banner must appear; otherwise do not use the data.",
     ]
     return "\n".join(lines) + "\n"
-
-
-def write_zip(folder: Path, target: Path) -> None:
-    """Deterministic zip of ``folder`` (fixed timestamps, sorted entries) for transfer through the Files app."""
-    with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as archive:
-        for path in sorted(folder.rglob("*")):
-            if path.is_file():
-                info = zipfile.ZipInfo(str(Path(folder.name) / path.relative_to(folder)), ZIP_DATE)
-                info.compress_type = zipfile.ZIP_DEFLATED
-                info.external_attr = 0o644 << 16
-                archive.writestr(info, path.read_bytes())
-
-
-def _sha256(path: Path) -> str:
-    return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
 def build_package(
