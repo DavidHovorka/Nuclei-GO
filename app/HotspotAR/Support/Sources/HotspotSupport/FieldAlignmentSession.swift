@@ -125,14 +125,18 @@ public struct FieldAlignmentSession: Sendable {
         guard let time = record.timestamp, time.isFinite, time >= minimumTimestamp else { return .ignored }
         switch record {
         case .context: return .ignored
-        case .reset:
+        case let .reset(_, clearCalibration):
             guard time >= lastPoseTimestamp else { return .ignored }
             worldID = UUID()
             minimumTimestamp = time
             lastPoseTimestamp = -.infinity
             lastGPSTimestamp = -.infinity
             lastHeadingTimestamp = -.infinity
-            filter.onSessionReset(userAR: ARPlanar(x: 0, y: 0), timestamp: time)
+            if clearCalibration == true {
+                filter = FieldAlignmentSession(site: site).filter
+            } else {
+                filter.onSessionReset(userAR: ARPlanar(x: 0, y: 0), timestamp: time)
+            }
             pose = nil
             compassAccuracyDegrees = nil
             observations = [:]
