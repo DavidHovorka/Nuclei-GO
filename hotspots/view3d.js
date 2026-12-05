@@ -198,7 +198,7 @@ async function main() {
   const labelRenderer = new CSS2DRenderer({ element: $("labels") });
 
   const world = new THREE.Scene();
-  world.background = new THREE.Color("#0c0d10");
+  world.background = new THREE.Color("#151921");
   const pmrem = new THREE.PMREMGenerator(renderer);
   world.environment = pmrem.fromScene(new RoomEnvironment(renderer), 0.04).texture;
   const camera = new THREE.PerspectiveCamera(34, 1, span / 500, span * 60);
@@ -208,20 +208,20 @@ async function main() {
   controls.maxPolarAngle = Math.PI * 0.47;
   controls.rotateSpeed = 0.6; controls.zoomSpeed = 0.8; controls.autoRotateSpeed = 0.45;
 
-  world.add(new THREE.HemisphereLight(0xdfe8ff, 0x2a2219, 0.9));
-  const key = new THREE.DirectionalLight(0xfff1de, 2.6);
-  key.position.set(-0.75 * span, 1.35 * span, 0.85 * span);
+  world.add(new THREE.HemisphereLight(0xe8eef6, 0x353c48, 1.05));
+  const key = new THREE.DirectionalLight(0xffffff, 1.85);
+  key.position.set(-0.75 * span, 1.45 * span, 0.85 * span);
   key.castShadow = !LITE;
   key.shadow.mapSize.set(2048, 2048);
   Object.assign(key.shadow.camera, { left: -span, right: span, top: span, bottom: -span, near: span * 0.3, far: span * 4 });
-  key.shadow.bias = -0.0004; key.shadow.normalBias = 0.02; key.shadow.radius = 6;
+  key.shadow.bias = -0.0004; key.shadow.normalBias = 0.02; key.shadow.radius = 5;
   world.add(key);
-  const rim = new THREE.DirectionalLight(0x9db8ff, 1.1);
+  const rim = new THREE.DirectionalLight(0xdce4f0, 0.55);
   rim.position.set(0.6 * span, 0.5 * span, -1.2 * span);
   world.add(rim);
 
-  // ---------------------------------------------------------------- diorama block
-  const T = 0.085 * span, M = 0.065 * span, P = 0.04 * span;
+  // ---------------------------------------------------------------- topographic base block
+  const T = 0.068 * span, M = 0.058 * span, P = 0.026 * span;
   const plinthTop = -T, floorY = -T - P;
   const diorama = new THREE.Group(); world.add(diorama);
   const terrainGeo = new THREE.BufferGeometry();
@@ -250,7 +250,7 @@ async function main() {
   await Promise.all(quantities.map(async q => { q.tex = q.layer.image ? await loadTex(q.layer.image) : null; }));
 
   const strataTex = makeStrataTexture(); strataTex.wrapS = THREE.RepeatWrapping;
-  const wallMat = new THREE.MeshStandardMaterial({ map: strataTex, roughness: 0.95, metalness: 0, envMapIntensity: 0.4, side: THREE.DoubleSide });
+  const wallMat = new THREE.MeshStandardMaterial({ map: strataTex, roughness: 0.92, metalness: 0.02, envMapIntensity: 0.25, side: THREE.DoubleSide });
   function wall(points) {
     const pos = [], uv = [], idx = []; let s = 0;
     points.forEach(([x, z], k) => {
@@ -271,19 +271,19 @@ async function main() {
   const southE = edge(NE, t => [(-0.5 + t) * W, D / 2]), eastE = edge(NE, t => [W / 2, (0.5 - t) * D]);
   const northE = edge(NE, t => [(0.5 - t) * W, -D / 2]), westE = edge(NE, t => [-W / 2, (-0.5 + t) * D]);
   for (const e of [southE, eastE, northE, westE]) diorama.add(wall(e));
-  { const cap = new THREE.Mesh(new THREE.PlaneGeometry(W, D), new THREE.MeshStandardMaterial({ color: 0x2b241d }));
+  { const cap = new THREE.Mesh(new THREE.PlaneGeometry(W, D), new THREE.MeshStandardMaterial({ color: 0x1b2028 }));
     cap.rotation.x = Math.PI / 2; cap.position.y = -T + 0.01; cap.castShadow = true; diorama.add(cap); }
   { const ring = [...southE, ...eastE.slice(1), ...northE.slice(1), ...westE.slice(1)].map(([x, z]) => new THREE.Vector3(x, terrainY(x, z) + 0.03, z));
-    diorama.add(new THREE.Line(attachToTerrain(new THREE.BufferGeometry().setFromPoints(ring)), new THREE.LineBasicMaterial({ color: 0xfff4e0, transparent: true, opacity: 0.55 }))); }
+    diorama.add(new THREE.Line(attachToTerrain(new THREE.BufferGeometry().setFromPoints(ring)), new THREE.LineBasicMaterial({ color: 0xdbe4f0, transparent: true, opacity: 0.35 }))); }
   // survey rectangle (the margin around it is context only)
   { const y = (x, z) => terrainY(x, z) + 0.06, pts = [];
     for (const [ax, az, bx, bz] of [[sx0, sz1, sx1, sz1], [sx1, sz1, sx1, sz0], [sx1, sz0, sx0, sz0], [sx0, sz0, sx0, sz1]])
       for (let k = 0; k <= 40; k++) { const x = lerp(ax, bx, k / 40), z = lerp(az, bz, k / 40); pts.push(new THREE.Vector3(x, y(x, z), z)); }
-    const l = new THREE.Line(attachToTerrain(new THREE.BufferGeometry().setFromPoints(pts)), new THREE.LineDashedMaterial({ color: 0xffffff, dashSize: span * 0.012, gapSize: span * 0.008, transparent: true, opacity: 0.45 }));
+    const l = new THREE.Line(attachToTerrain(new THREE.BufferGeometry().setFromPoints(pts)), new THREE.LineDashedMaterial({ color: 0xe2e8f0, dashSize: span * 0.012, gapSize: span * 0.008, transparent: true, opacity: 0.5 }));
     l.computeLineDistances(); diorama.add(l); }
 
-  const plinth = new THREE.Mesh(new RoundedBoxGeometry(W + 2 * M, P, D + 2 * M, 4, Math.min(P * 0.35, M * 0.4)),
-    new THREE.MeshStandardMaterial({ color: 0x17181c, roughness: 0.38, metalness: 0.25, envMapIntensity: 0.9 }));
+  const plinth = new THREE.Mesh(new RoundedBoxGeometry(W + 2 * M, P, D + 2 * M, 3, Math.min(P * 0.18, M * 0.18)),
+    new THREE.MeshStandardMaterial({ color: 0x1c212b, roughness: 0.78, metalness: 0.08, envMapIntensity: 0.35 }));
   plinth.position.y = plinthTop - P / 2; plinth.castShadow = true; plinth.receiveShadow = true; world.add(plinth);
   {
     const sv = survey.bounds_projected;
@@ -394,16 +394,16 @@ async function main() {
         vec3 N = normalize(vN); vec3 V = normalize(cameraPosition - vW);
         if (!gl_FrontFacing) N = -N;
         vec3 L = normalize(uLight);
-        float diff = 0.62 + 0.5 * max(dot(N, L), 0.0);
-        float fres = pow(1.0 - clamp(abs(dot(N, V)), 0.0, 1.0), 2.2);
-        float spec = pow(max(dot(N, normalize(L + V)), 0.0), 70.0) * 0.55;
+        float diff = 0.76 + 0.28 * max(dot(N, L), 0.0);
+        float fres = pow(1.0 - clamp(abs(dot(N, V)), 0.0, 1.0), 2.6);
+        float spec = pow(max(dot(N, normalize(L + V)), 0.0), 40.0) * 0.12;
         vec3 base = binColor(vValue);
-        float line = 0.0; float w = max(fwidth(lv), 1e-4) * 1.1;
+        float line = 0.0; float w = max(fwidth(lv), 1e-4) * 1.0;
         for (int i = 0; i < ${MAXL}; i++) { if (i >= uNL) break; float d = abs(lv - log(uLev[i]) / 2.302585); line = max(line, 1.0 - smoothstep(0.0, w, d)); }
-        vec3 col = base * diff + base * fres * 0.6 + vec3(spec);
-        col = mix(col, vec3(1.0), line * 0.85);
-        float a = uOpacity * mix(0.72, 1.0, fres) + spec * 0.4;
-        a = max(a, line * 0.95);
+        vec3 col = base * diff + base * fres * 0.14 + vec3(spec);
+        col = mix(col, vec3(1.0), line * 0.42);
+        float a = uOpacity * mix(0.76, 0.94, fres);
+        a = max(a, line * 0.85);
         gl_FragColor = vec4(col, clamp(a, 0.0, 1.0) * fade);
       }`,
   });
@@ -436,15 +436,13 @@ async function main() {
   }
 
   // ---------------------------------------------------------------- isoline tubes (pipeline contours)
-  const glowTex = radialTexture();
   const isoGroup = new THREE.Group(); isoGroup.name = "isolines"; diorama.add(isoGroup);
   const isoLabels = [], isoLevelsDrawn = [];
   isoContours.forEach((c, li) => {
     if (!c.reached || !c.rings?.length) return;
-    const col = srgb(c.color), r = Math.max(0.12, span * 0.0016);
+    const col = srgb(c.color), r = Math.max(0.11, span * 0.0014);
     const mat = new THREE.MeshBasicMaterial({ color: col, toneMapped: false, transparent: true });
-    const glow = new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.22, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
-    const entry = { level: c.level, tubes: [], label: null, mat, glow };
+    const entry = { level: c.level, tubes: [], label: null, mat };
     let longest = null;
     for (const ring of c.rings) {
       if (ring.length < 4) continue;
@@ -453,11 +451,9 @@ async function main() {
       if (pts3.length < 3) continue;
       const curve = new THREE.CatmullRomCurve3(pts3, true, "centripetal");
       const seg = Math.min(1200, pts3.length * 3);
-      for (const [rad, m, ro] of [[r, mat, 0], [r * 3.2, glow, 3]]) {
-        const tube = new THREE.Mesh(attachToTerrain(new THREE.TubeGeometry(curve, seg, rad, 6, true)), m);
-        tube.renderOrder = ro; isoGroup.add(tube);
-        entry.tubes.push({ mesh: tube, count: tube.geometry.index.count, unit: 6 * 6 });
-      }
+      const tube = new THREE.Mesh(attachToTerrain(new THREE.TubeGeometry(curve, seg, r, 6, true)), mat);
+      tube.renderOrder = 3; isoGroup.add(tube);
+      entry.tubes.push({ mesh: tube, count: tube.geometry.index.count, unit: 6 * 6 });
       if (!longest || pts3.length > longest.length) longest = pts3;
     }
     if (longest) {
@@ -549,13 +545,17 @@ async function main() {
   const peakApex = (q, p, g = 1) => terrainY(p.x, p.z) + LIFT + heightOf(q, sampleQ(q, q.smooth, p.x, p.z) || 0) * g;
   function buildPeaks(q) {
     clearGroup(peakGroup); peakLabels.length = 0;
+    const pinMat = new THREE.MeshBasicMaterial({ color: 0xdce4f0, transparent: true, opacity: 0.65, toneMapped: false });
     q.peaks.forEach((p, n) => {
-      const rgba = binOf(q, p.value).rgba, c = srgb(rgba), top = peakApex(q, p);
-      const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: c, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, opacity: 0.9 }));
-      const sz = span * (0.035 + 0.02 * Math.min(3, Math.max(0, log10(p.value / q.v0))));
-      s.scale.set(sz, sz, 1); s.position.set(p.x, top, p.z); s.renderOrder = 12; peakGroup.add(s);
-      const g = new THREE.Mesh(new THREE.PlaneGeometry(sz * 2.4, sz * 2.4), new THREE.MeshBasicMaterial({ map: glowTex, color: c, transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
-      g.rotation.x = -Math.PI / 2; g.position.set(p.x, terrainY(p.x, p.z) + 0.3, p.z); g.renderOrder = 4; peakGroup.add(g);
+      const rgba = binOf(q, p.value).rgba, c = srgb(rgba), base = terrainY(p.x, p.z) + LIFT, top = peakApex(q, p);
+      const stemH = Math.max(0.1, top - base);
+      const pin = new THREE.Mesh(new THREE.CylinderGeometry(span * 0.0009, span * 0.0009, 1, 8), pinMat);
+      pin.scale.set(1, stemH, 1); pin.position.set(p.x, base + stemH / 2, p.z); pin.renderOrder = 11;
+      pin.userData.peakPin = { p, base }; peakGroup.add(pin);
+      const dot = new THREE.Mesh(new THREE.SphereGeometry(span * 0.0042, 14, 14), new THREE.MeshBasicMaterial({ color: c, toneMapped: false }));
+      dot.position.set(p.x, top, p.z); dot.renderOrder = 12; dot.userData.peakDot = p; peakGroup.add(dot);
+      const ring = new THREE.Mesh(new THREE.RingGeometry(span * 0.006, span * 0.009, 28), new THREE.MeshBasicMaterial({ color: c, side: THREE.DoubleSide, transparent: true, opacity: 0.75, depthWrite: false, toneMapped: false }));
+      ring.rotation.x = -Math.PI / 2; ring.position.set(p.x, base + 0.08, p.z); ring.renderOrder = 5; peakGroup.add(ring);
       const el = document.createElement("div"); el.className = "lbl-peak";
       const nucl = !q.isNuclide && p.nuclides?.length ? `<div class="n">${p.nuclides.map(x => esc(x.name)).join(" + ")}</div>` : "";
       el.style.zIndex = String(50 - n);
@@ -646,7 +646,7 @@ async function main() {
   }
 
   // ---------------------------------------------------------------- UI
-  const ui = { mode: null, q: doseQ, ortho: true, glass: true, iso: true, drape: true, peaks: true, points: false, spin: !STILL && !REDUCED };
+  const ui = { mode: null, q: doseQ, ortho: true, glass: true, iso: true, drape: true, peaks: true, points: false, spin: false };
   let userHold = false, idleTimer = 0;
   function userActed() {
     userHold = true; controls.autoRotate = false; clearTimeout(idleTimer);
@@ -916,7 +916,10 @@ async function main() {
     setVis(isoGroup, !!v.isoOn);
     if (v.isoOn) drawIso(v.iso);
     for (const L of peakLabels) L.o.position.y = peakApex(v.q, L.p, ease(clamp01(v.grow)));
-    for (const o of peakGroup.children) if (o.isSprite) { const L = peakLabels.find(l => l.p.x === o.position.x && l.p.z === o.position.z); if (L) o.position.y = L.o.position.y; }
+    for (const o of peakGroup.children) {
+      if (o.userData.peakDot) { const L = peakLabels.find(l => l.p === o.userData.peakDot); if (L) o.position.y = L.o.position.y; }
+      else if (o.userData.peakPin) { const L = peakLabels.find(l => l.p === o.userData.peakPin.p); if (L) { const b = o.userData.peakPin.base, h = Math.max(0.05, L.o.position.y - b); o.scale.y = h; o.position.y = b + h / 2; } }
+    }
     if (peakGroup.visible !== !!v.peaks) setVis(peakGroup, !!v.peaks);
     setVis(ndGroup, !!v.nd);
     points.visible = v.pointsAlpha > 0.003;
@@ -1007,9 +1010,7 @@ async function main() {
   } else {
     setMode("explore");
     const c = explorePose();
-    if (!STILL && !REDUCED) c.pos.sub(c.target).multiplyScalar(1.35).add(c.target).add(new THREE.Vector3(0, span * 0.25, 0));
     camera.position.copy(c.pos); controls.target.copy(c.target);
-    if (!STILL && !REDUCED) flyTo(explorePose(), 3.2);
   }
   if (STILL || REDUCED) grow = 1;
 
@@ -1070,20 +1071,13 @@ async function main() {
 function canvas(w, h) { const c = document.createElement("canvas"); c.width = w; c.height = h; return [c, c.getContext("2d")]; }
 
 function makeStrataTexture() {
-  const [c, g] = canvas(1024, 512);
-  const W = c.width, H = c.height;
-  let seed = 7; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647); // deterministic
-  const bands = [[0.0, "#2a2117"], [0.035, "#47331f"], [0.15, "#6e4f33"], [0.33, "#8a7258"], [0.45, "#94704b"], [0.70, "#5b5650"], [1.01, "#000"]];
-  const wave = (x, k) => Math.sin((x / W) * Math.PI * 2 * (2 + k) + k * 1.7) * 6 + Math.sin((x / W) * Math.PI * 2 * (5 + k * 2) + k) * 3;
-  for (let x = 0; x < W; x++) for (let b = 0; b < bands.length - 1; b++) {
-    const y0 = b === 0 ? 0 : bands[b][0] * H + wave(x, b), y1 = bands[b + 1][0] * H + (b + 1 < bands.length - 1 ? wave(x, b + 1) : 0);
-    g.fillStyle = bands[b][1]; g.fillRect(x, y0, 1, y1 - y0 + 1);
-  }
-  for (let i = 0; i < 14000; i++) { const x = rnd() * W, y = rnd() * H, a = rnd() * 0.12; g.fillStyle = rnd() > 0.5 ? `rgba(255,240,220,${a})` : `rgba(0,0,0,${a * 1.4})`; g.fillRect(x, y, 1 + rnd() * 1.5, 1 + rnd() * 1.5); }
-  for (let i = 0; i < 260; i++) { const x = rnd() * W, y = H * (0.34 + rnd() * 0.1), r = 1.5 + rnd() * 3.5; g.fillStyle = `rgba(${170 + rnd() * 50},${160 + rnd() * 40},${140 + rnd() * 40},0.75)`; g.beginPath(); g.ellipse(x, y, r * 1.3, r, rnd() * 3, 0, 7); g.fill(); }
-  const grd = g.createLinearGradient(0, 0, 0, H);
-  grd.addColorStop(0, "rgba(0,0,0,0)"); grd.addColorStop(0.75, "rgba(0,0,0,0.1)"); grd.addColorStop(1, "rgba(0,0,0,0.5)");
-  g.fillStyle = grd; g.fillRect(0, 0, W, H);
+  const [c, g] = canvas(64, 256);
+  const grd = g.createLinearGradient(0, 0, 0, 256);
+  grd.addColorStop(0, "#313844");
+  grd.addColorStop(0.08, "#282e39");
+  grd.addColorStop(1, "#1b2028");
+  g.fillStyle = grd; g.fillRect(0, 0, 64, 256);
+  g.fillStyle = "rgba(226,232,240,0.08)"; g.fillRect(0, 0, 64, 3);
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.flipY = false;
   return t;
 }
@@ -1114,9 +1108,9 @@ function scaleBarTexture(L) {
 
 function northTexture() {
   const [c, g] = canvas(256, 256);
-  g.strokeStyle = "rgba(235,236,240,0.85)"; g.lineWidth = 5; g.beginPath(); g.arc(128, 140, 92, 0, 7); g.stroke();
-  g.fillStyle = "rgba(255,209,102,0.95)"; g.beginPath(); g.moveTo(128, 58); g.lineTo(160, 170); g.lineTo(128, 150); g.lineTo(96, 170); g.closePath(); g.fill();
-  g.fillStyle = "rgba(235,236,240,0.95)"; g.font = `800 56px "Inter",system-ui,sans-serif`; g.textAlign = "center"; g.textBaseline = "middle";
+  g.strokeStyle = "rgba(218,225,236,0.75)"; g.lineWidth = 4; g.beginPath(); g.arc(128, 140, 88, 0, 7); g.stroke();
+  g.fillStyle = "rgba(218,225,236,0.92)"; g.beginPath(); g.moveTo(128, 60); g.lineTo(154, 166); g.lineTo(128, 148); g.lineTo(102, 166); g.closePath(); g.fill();
+  g.fillStyle = "rgba(218,225,236,0.92)"; g.font = `700 52px "Inter",system-ui,sans-serif`; g.textAlign = "center"; g.textBaseline = "middle";
   g.fillText("N", 128, 30);
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
   return t;
@@ -1125,7 +1119,7 @@ function northTexture() {
 function floorTexture() {
   const [c, g] = canvas(1024, 1024);
   const grd = g.createRadialGradient(512, 512, 0, 512, 512, 512);
-  grd.addColorStop(0, "#3a3d44"); grd.addColorStop(0.12, "#2a2c31"); grd.addColorStop(0.45, "#141519"); grd.addColorStop(1, "#0c0d10");
+  grd.addColorStop(0, "#232934"); grd.addColorStop(0.22, "#1c212b"); grd.addColorStop(0.6, "#161b23"); grd.addColorStop(1, "#151921");
   g.fillStyle = grd; g.fillRect(0, 0, 1024, 1024);
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
   return t;
@@ -1133,17 +1127,9 @@ function floorTexture() {
 
 function contactShadowTexture() {
   const [c, g] = canvas(512, 512);
-  g.filter = "blur(22px)"; g.fillStyle = "rgba(0,0,0,0.85)";
+  g.filter = "blur(20px)"; g.fillStyle = "rgba(5,8,14,0.55)";
   const m = 512 * (0.175 / 1.35) + 8;
   g.fillRect(m, m, 512 - 2 * m, 512 - 2 * m); g.filter = "none";
-  return new THREE.CanvasTexture(c);
-}
-
-function radialTexture() {
-  const [c, g] = canvas(256, 256);
-  const grd = g.createRadialGradient(128, 128, 0, 128, 128, 128);
-  grd.addColorStop(0, "rgba(255,255,255,1)"); grd.addColorStop(0.18, "rgba(255,255,255,0.65)"); grd.addColorStop(0.5, "rgba(255,255,255,0.14)"); grd.addColorStop(1, "rgba(255,255,255,0)");
-  g.fillStyle = grd; g.fillRect(0, 0, 256, 256);
   return new THREE.CanvasTexture(c);
 }
 
