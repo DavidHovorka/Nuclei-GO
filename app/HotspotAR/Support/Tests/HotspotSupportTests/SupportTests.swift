@@ -116,6 +116,57 @@ private func area(_ vertices: [EN]) -> Double {
     #expect(OverlayGeometry.triangles(rings: []).isEmpty)
 }
 
+@Test func triangulationPreservesAdjacentDoubleSlabs() {
+    let polygon = ring([(0, 0), (1, 1), (0, 1.0.nextUp), (0, 0)])
+    for boundary in [polygon, Array(polygon.reversed())] {
+        let vertices = OverlayGeometry.triangles(rings: [boundary])
+        #expect(!vertices.isEmpty)
+        #expect(abs(area(vertices) - 0.5 * 1.0.nextUp) < 1e-15)
+    }
+}
+
+private func contains(_ point: EN, triangles: [EN]) -> Bool {
+    stride(from: 0, to: triangles.count, by: 3).contains { index in
+        let triangle = Array(triangles[index..<index + 3])
+        let signs = zip(triangle, [triangle[1], triangle[2], triangle[0]]).map { start, end in
+            (end.e - start.e) * (point.n - start.n) - (end.n - start.n) * (point.e - start.e)
+        }
+        return signs.allSatisfy { $0 >= -1e-12 } || signs.allSatisfy { $0 <= 1e-12 }
+    }
+}
+
+@Test func warningBandCoversCornersAndHoleBoundariesRegardlessOfWinding() {
+    let outer = ring([(0, 0), (10, 0), (10, 10), (0, 10), (0, 0)])
+    let hole = ring([(3, 3), (3, 7), (7, 7), (7, 3), (3, 3)])
+    for rings in [[outer, hole], [Array(outer.reversed()), Array(hole.reversed())]] {
+        let vertices = OverlayGeometry.boundaryBand(rings: rings, radius: 1)
+        for point in ring([(-0.5, -0.5), (10.7, 10.7), (3.5, 3.5), (5, -0.9), (3.5, 6.5)]) {
+            #expect(contains(point, triangles: vertices))
+        }
+        #expect(!contains(EN(e: -1.1, n: -1.1), triangles: vertices))
+    }
+}
+
+@Test func warningBandCoversAcuteAndShortEdges() {
+    let boundary = ring([(0, 0), (0.01, 0), (5, 0.1), (0, 0)])
+    let vertices = OverlayGeometry.boundaryBand(rings: [boundary], radius: 1)
+    for point in ring([(-0.7, -0.7), (5.7, 0.8), (0.5, -0.5)]) {
+        #expect(contains(point, triangles: vertices))
+    }
+}
+
+@Test func warningRadiusNeverUnderstatesRequest() throws {
+    for requested in [0, 0.01, 1, 1.01, 1.49, 1.5, 1.51, 2, 1.01, 0.5, 20] {
+        let rendered = try #require(OverlayGeometry.warningRadius(requested))
+        #expect(rendered >= requested)
+        #expect(rendered - requested <= 0.25)
+    }
+    for invalid in [-1, Double.nan, .infinity, -.infinity] {
+        #expect(OverlayGeometry.warningRadius(invalid) == nil)
+        #expect(OverlayGeometry.boundaryBand(rings: [], radius: invalid).isEmpty)
+    }
+}
+
 @Test func marginUsesActualLayerDistanceAndRenderLag() {
     let target = Alignment(theta: 0, t: EN(e: 0, n: 0))
     let shown = Alignment(theta: 0, t: EN(e: 3, n: 0))

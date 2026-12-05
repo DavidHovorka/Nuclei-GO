@@ -20,6 +20,10 @@ Nativní aplikace pro iPad (minimálně iPadOS 18.0, Swift 6.0) v projektu Xcode
 
 ## Import dat bez nového sestavení
 
+Při spuštění aplikace nejprve zkusí dvojici `site.json` a `isolines.geojson` v jejím `Documents`. Oba soubory musejí existovat, každý se vejít do 32 MiB a projít validací; jinak použije vestavěné syntetické demo a zobrazí chybu. Volitelné `synthetic: true` v `site.json` se zachovává i v senzorových záznamech a označuje syntetický původ také u prázdné mapy pozadí. Stejné upozornění vyvolá vlastnost `synthetic` v GeoJSON vrstvách.
+
+V noci 5. 12. byly na zařízení nahrány aktualizované exporty všech 10 scénářů z generátoru s opravou `c9b68c5`. Najdete je v aplikaci **Files → On My iPad → HotspotAR → scenarios-night-20261205-0010**. Aktivní je `moved`. Pro přepnutí zvolte **Import → Site / calibration JSON**, otevřete `site.json` z vybrané podsložky a pak přes **Import → GeoJSON layer** načtěte její `all-layers.geojson` (nebo jednotlivou vrstvu). V `background_only` použijte prázdné `isolines.geojson`; nepřítomnost kontur je u tohoto syntetického scénáře očekávaná. Python generátor samotný běží na Macu, aplikace zobrazuje jeho výstupy.
+
 Aplikace umí načítat nová data přímo za běhu přes **Import** (výběr souborů přes Apple Files, bez úpravy kódu a bez překompilování):
 
 1. Nejprve nahrajte **Site / calibration JSON** (`site.json`). Načtení nové lokality vymaže předchozí vrstvy.
@@ -86,4 +90,6 @@ xcodebuild -project app/HotspotAR/HotspotAR.xcodeproj -scheme HotspotAR -configu
 - Aplikace používá lokální aproximaci roviny země z ARKit raycastu; **neobsahuje** 3D model terénu (DMR), ortofoto, rastr dávky ani stolní (tabletop) náhled.
 - Analytická pipeline v Pythonu v tomto repozitáři zatím není implementovaná.
 - Kód `HotspotCore` a `HotspotAR` nevychází z odstraněného `prototype/`.
-- Podepsání a běh na fyzickém iPadu ani terénní měření skutečných senzorů zatím nebyly na zařízení ověřeny.
+- Dne 5. 12. kolem 00:14 Europe/Prague bylo ověřeno podepsané sestavení, instalace aktualizace bez odinstalování a úspěšné spuštění na fyzickém iPadu Pro 11″ (3. generace). Po instalaci zůstaly všechny tři senzorové záznamy zachovány. Kontrola vzhledu AR člověkem na zařízení, chůze s touto verzí a absolutní přesnost proti nezávislým bodům zatím ověřeny nejsou.
+- Nový záznam z 00:03 obsahuje kompas s nahlášenou nejistotou přibližně 36°. Filtr podle stávajícího limitu 25° správně odmítne azimut a bez kontrolních bodů se neinicializuje; aplikace nyní tento důvod zobrazuje. Limit nebyl uvolněn kvůli demonstraci.
+- Výstražný pás má konzervativní čtvercové spoje rohů a poloměr zaokrouhlený nahoru po 0,25 m. Výplně, pásy a obrysy jsou v oddělených výškových pásmech. Pás používá jednu mesh na vrstvu, nikoli novou entitu pro každou hranu při změně poloměru; výkon RealityKit na fyzickém zařízení ale zatím nebyl změřen.

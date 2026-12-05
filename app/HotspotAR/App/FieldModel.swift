@@ -10,10 +10,16 @@ final class FieldModel: ObservableObject {
     let camera = ARSessionController()
     private let location = LocationController()
     private var renderer: OverlayRenderer?
-    private var filter = GeoAlignFilter()
+    private var alignmentSession = FieldAlignmentSession(site: SitePackage(origin: UTM33(easting: 500000, northing: 5540000)))
+    private var filter: GeoAlignFilter { alignmentSession.filter }
     private var smoother = RenderSmoother()
-    private var pose: PoseSample?
-    private var frame = SiteFrame(origin: UTM33(easting: 500000, northing: 5540000))
+    private var pose: PoseSample? {
+        alignmentSession.pose.map {
+            PoseSample(timestamp: $0.timestamp, position: SIMD3(Float($0.position.x), Float($0.position.y), Float($0.position.z)),
+                       headingYaw: $0.headingYaw, tracking: $0.tracking)
+        }
+    }
+    private var frame: SiteFrame { alignmentSession.frame }
     private var rawGeoJSON = Data()
     private var file: FileHandle?
     private var recordingBytes = 0
@@ -23,7 +29,6 @@ final class FieldModel: ObservableObject {
     private var groundHeight: Float?
     private var groundTime = -Double.infinity
     private var lastPoseTime = -Double.infinity
-    private var gridConvergenceDeg = 0.0
     private var needsReset = true
     private var isActive = false
 
@@ -44,11 +49,13 @@ final class FieldModel: ObservableObject {
     @Published var opacity = 0.65
     @Published var selectedPoint = ""
     @Published var error: String?
+    @Published private var compassIssue: String?
 
     var groundPoints: [ControlPoint] { site?.controlPoints.filter { $0.kind == .ground } ?? [] }
     var targets: [ControlPoint] { site?.controlPoints.filter { $0.kind == .distantTarget } ?? [] }
     var quality: String {
         if tracking != "normal" { return "Aim at textured ground" }
+        if let compassIssue { return compassIssue }
         if !uncertainty.isFinite { return "Waiting for GPS and heading or two control points" }
         if uncertainty > 3 { return "Calibrate ground points; sight a distant target" }
         if uncertainty > 1 { return "Check another known point" }
@@ -61,10 +68,11 @@ final class FieldModel: ObservableObject {
         camera.onFailure = { [weak self] message in
             guard let self else { return }
             self.status = message
+            self.alignmentSession.invalidatePose()
             self.tracking = "unavailable"
             self.hideOverlay()
         }
-        camera.onReset = { [weak self] in self?.sessionReset() }
+        camera.onReset = { [weak self] in self?.sessionReset(at: ProcessInfo.processInfo.systemUptime) }
         camera.shouldResumeAfterInterruption = { [weak self] in
             guard let self else { return false }
             return self.isActive && !self.replayLoaded
@@ -78,6 +86,7 @@ final class FieldModel: ObservableObject {
             self.accept(.heading(t: time, trueDeg: value.trueHeading, accDeg: value.headingAccuracy))
         }
         location.onStatus = { [weak self] value in self?.locationStatus = value }
+        if loadFromDocuments() { return }
         do {
             guard let siteURL = Bundle.main.url(forResource: "site", withExtension: "json"),
                   let layerURL = Bundle.main.url(forResource: "isolines", withExtension: "geojson") else {
@@ -86,6 +95,27 @@ final class FieldModel: ObservableObject {
             try configure(site: SitePackage.load(Data(contentsOf: siteURL)), geoJSON: Data(contentsOf: layerURL))
             status = "SYNTHETIC DEMO — not a measured radiation map. Import your own site."
         } catch { self.error = "Cannot load bundled demo: \(error.localizedDescription)" }
+    }
+
+    private func loadFromDocuments() -> Bool {
+        guard let directory = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else { return false }
+        let siteURL = directory.appendingPathComponent("site.json")
+        let layerURL = directory.appendingPathComponent("isolines.geojson")
+        guard FileManager.default.fileExists(atPath: siteURL.path), FileManager.default.fileExists(atPath: layerURL.path) else { return false }
+        do {
+            for url in [siteURL, layerURL] {
+                guard try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0 <= FieldRecording.maximumBytes else {
+                    throw RecordingError.oversizedRecording
+                }
+            }
+            try configure(site: SitePackage.load(Data(contentsOf: siteURL)), geoJSON: Data(contentsOf: layerURL))
+            status = "Loaded site.json + isolines.geojson from Documents: \(layers.count) layers."
+            print("HotspotAR: \(status)")
+            return true
+        } catch {
+            self.error = "Cannot load Documents data: \(error.localizedDescription). Using bundled synthetic demo."
+            return false
+        }
     }
 
     func activate() {
@@ -104,6 +134,7 @@ final class FieldModel: ObservableObject {
         camera.pause()
         location.stop()
         stopRecording()
+        alignmentSession.invalidatePose()
         tracking = "unavailable"
         needsReset = true
         hideOverlay()
@@ -113,7 +144,7 @@ final class FieldModel: ObservableObject {
         let sourceFrame = SiteFrame(origin: site.origin)
         let loaded = try GeoJSONLoader.loadIsolines(geoJSON, frame: sourceFrame)
         let count = loaded.reduce(0) { $0 + $1.polygons.flatMap { $0 }.reduce(0) { $0 + $1.count } }
-        guard count <= 4000 else { throw RecordingError.oversizedRecording }
+        guard count <= GeoJSONLoader.maximumVertices else { throw RecordingError.oversizedRecording }
         let relocation = site.relocation
         let effectiveOrigin = relocation?.apply(site.origin) ?? site.origin
         let effectiveFrame = SiteFrame(origin: effectiveOrigin)
@@ -126,26 +157,25 @@ final class FieldModel: ObservableObject {
         let allPoints = transformed.flatMap { $0.polygons.flatMap { $0.flatMap { $0 } } }
         guard allPoints.allSatisfy({ hypot($0.e, $0.n) < 10000 }) else { throw RecordingError.invalidContext }
         self.site = site
-        frame = effectiveFrame
         rawGeoJSON = geoJSON
         layers = transformed
-        let geographic = Projection.latLon(effectiveOrigin)
-        gridConvergenceDeg = Projection.gridConvergenceDeg(lat: geographic.lat, lon: geographic.lon)
+        demo = site.synthetic == true || transformed.contains { $0.properties["synthetic"] == "true" }
         resetFilter()
         selectedPoint = site.controlPoints.first?.id ?? ""
         renderer?.load(transformed)
     }
 
     private func resetFilter() {
-        filter = GeoAlignFilter(config: FilterConfig(gridConvergenceDeg: gridConvergenceDeg))
+        alignmentSession = FieldAlignmentSession(site: site ?? SitePackage(origin: frame.origin))
         smoother = RenderSmoother()
-        pose = nil
+        tracking = "unavailable"
         groundHeight = nil
         groundTime = -.infinity
         lastPoseTime = -.infinity
         uncertainty = .infinity
         sigmaPosition = .infinity
         sigmaDegrees = .infinity
+        compassIssue = nil
     }
 
     func importFile(_ url: URL, kind: ImportKind) {
@@ -161,7 +191,6 @@ final class FieldModel: ObservableObject {
             if kind == .site {
                 let newSite = try SitePackage.load(data)
                 try configure(site: newSite, geoJSON: Data("{\"type\":\"FeatureCollection\",\"features\":[]}".utf8))
-                demo = false
                 status = "Site loaded. Import a GeoJSON layer next; previous layers were cleared."
             } else {
                 guard let site else { throw RecordingError.invalidContext }
@@ -174,9 +203,8 @@ final class FieldModel: ObservableObject {
 
     private func receive(_ sample: PoseSample) {
         guard isActive, !replayLoaded else { return }
-        pose = sample
         let event = SensorEvent.arPose(t: sample.timestamp, x: Double(sample.position.x), y: Double(sample.position.y), z: Double(sample.position.z), yaw: sample.headingYaw, tracking: sample.tracking)
-        accept(event)
+        guard accept(event) == .pose else { return }
         if sample.tracking == "normal", let ground = camera.groundHit(at: CGPoint(x: camera.view.bounds.midX, y: camera.view.bounds.height * 0.85)),
            simd_distance(ground, sample.position) < 8, ground.y < sample.position.y - 0.3 {
             groundHeight = ground.y
@@ -185,26 +213,21 @@ final class FieldModel: ObservableObject {
         refresh(time: sample.timestamp)
     }
 
-    private func accept(_ event: SensorEvent, record: Bool = true) {
+    @discardableResult
+    private func accept(_ event: SensorEvent, record: Bool = true) -> FieldAlignmentSession.Outcome {
         if record { append(.sensor(event)) }
-        switch event {
-        case let .arPose(time, east, height, south, yaw, state):
-            tracking = state
-            if replayLoaded { pose = PoseSample(timestamp: time, position: SIMD3(Float(east), Float(height), Float(south)), headingYaw: yaw, tracking: state) }
-            if state == "normal" { filter.predict(userAR: ARPlanar(arX: east, arZ: south), timestamp: time) }
-        case let .gps(time, latitude, longitude, accuracy):
-            guard let pose, tracking == "normal", abs(time - pose.timestamp) < 1 else { return }
-            _ = filter.updateGPS(frame.local(lat: latitude, lon: longitude), horizontalAccuracy: accuracy, timestamp: time)
-        case let .heading(time, heading, accuracy):
-            guard let pose, tracking == "normal", let yaw = pose.headingYaw, abs(time - pose.timestamp) < 0.5 else { return }
-            _ = filter.updateCompass(trueHeadingDeg: heading, accuracyDeg: accuracy, deviceYawAR: yaw)
-        case let .controlTap(_, identifier, east, _, south):
-            guard let site, let point = site.controlPoints.first(where: { $0.id == identifier }), let pose else { return }
-            let map = frame.local(site.relocation?.apply(point.utm) ?? point.utm)
-            filter.updateControlPoint(pointAR: ARPlanar(arX: east, arZ: south), userAR: ARPlanar(arX: Double(pose.position.x), arZ: Double(pose.position.z)), map: map, sigma: max(0.1, point.sigma))
-            let fitted = filter.alignment.toMap(ARPlanar(arX: east, arZ: south))
-            status = String(format: "Point %@: fitted residual %.2f m (not independent accuracy)", identifier, hypot(fitted.e - map.e, fitted.n - map.n))
+        let result = alignmentSession.apply(.sensor(event))
+        if result == .pose { tracking = alignmentSession.pose?.tracking ?? "unavailable" }
+        let issue = alignmentSession.compassAccuracyDegrees.flatMap { accuracy in
+            accuracy > GeoAlignFilter.maximumCompassAccuracyDegrees
+                ? String(format: "Compass uncertainty %.0f° exceeds %.0f°. Move away from magnetic interference or use known control points.", accuracy, GeoAlignFilter.maximumCompassAccuracyDegrees)
+                : nil
         }
+        if compassIssue != issue { compassIssue = issue }
+        if case let .controlPoint(identifier, residual) = result {
+            status = String(format: "Point %@: fitted residual %.2f m (not independent accuracy)", identifier, residual)
+        }
+        return result
     }
 
     private func refresh(time: Double) {
@@ -237,12 +260,12 @@ final class FieldModel: ObservableObject {
         status = "Live mode restarted. Recalibrate heading and verify control points."
     }
 
-    private func sessionReset() {
+    private func sessionReset(at time: Double) {
+        guard alignmentSession.apply(.reset(t: time)) == .reset else { return }
         calibrationTask?.cancel()
-        append(.reset(t: ProcessInfo.processInfo.systemUptime))
-        filter.onSessionReset(userAR: ARPlanar(x: 0, y: 0))
+        append(.reset(t: time))
         smoother = RenderSmoother()
-        pose = nil
+        compassIssue = nil
         groundHeight = nil
         groundTime = -.infinity
         tracking = "unavailable"
@@ -286,8 +309,9 @@ final class FieldModel: ObservableObject {
         guard distance > 30, hypot(ray.x, ray.z) > 0.2 else { error = "Choose a target over 30 m away and avoid steep sight lines."; return }
         let theta = YawSighting.theta(userMap: user, targetMap: target, rayAR: ARPlanar(arX: Double(ray.x), arZ: Double(ray.z)))
         let sigma = hypot(.pi / 180, hypot(filter.sigmaPos, point.sigma) / distance)
-        filter.updateYaw(theta: theta, sigma: sigma)
-        append(.yaw(t: ProcessInfo.processInfo.systemUptime, theta: theta, sigma: sigma))
+        let record = FieldRecord.yaw(t: ProcessInfo.processInfo.systemUptime, theta: theta, sigma: sigma)
+        guard alignmentSession.apply(record) == .yaw else { return }
+        append(record)
         status = "Distant target applied. Verify on an independent point."
     }
 
@@ -361,10 +385,9 @@ final class FieldModel: ObservableObject {
                 var shouldRefresh = false
                 switch record {
                 case let .sensor(event):
-                    self.accept(event, record: false)
-                    if case .arPose = event { shouldRefresh = true }
-                case .reset: self.sessionReset()
-                case let .yaw(_, theta, sigma): self.filter.updateYaw(theta: theta, sigma: sigma)
+                    shouldRefresh = self.accept(event, record: false) == .pose
+                case let .reset(time): self.sessionReset(at: time)
+                case .yaw: self.alignmentSession.apply(record)
                 case .context: break
                 }
                 let deliveryTime = max(previous ?? time, time)

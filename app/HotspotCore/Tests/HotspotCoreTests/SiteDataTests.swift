@@ -3,9 +3,18 @@ import XCTest
 import HotspotCore
 
 final class SiteDataTests: XCTestCase {
+    func testSyntheticSiteMetadataSurvivesRecordingRoundTrip() throws {
+        let package = SitePackage(origin: UTM33(easting: 500000, northing: 5500000), synthetic: true)
+        let decoded = try SitePackage.load(JSONEncoder().encode(package))
+        XCTAssertEqual(decoded.synthetic, true)
+        XCTAssertTrue(decoded.controlPoints.isEmpty)
+        let legacy = SitePackage(origin: package.origin)
+        XCTAssertNil(try SitePackage.load(JSONEncoder().encode(legacy)).synthetic)
+    }
+
     private let frame = SiteFrame(origin: Projection.utm33(lat: 49, lon: 15))
     private let multiPolygon = """
-    {"type":"FeatureCollection","features":[{"type":"Feature","id":"synthetic","properties":{"level_uSv_h":1.0,"name":"Test area","flag":true},"geometry":{"type":"MultiPolygon","coordinates":[[[[15,49],[15.001,49],[15.001,49.001],[15,49]],[[15.0002,49.0002],[15.0003,49.0002],[15.0003,49.0003],[15.0002,49.0002]]],[[[15.002,49],[15.003,49],[15.003,49.001],[15.002,49]]]]}}]}
+    {"type":"FeatureCollection","features":[{"type":"Feature","id":"synthetic","properties":{"level_uSv_h":1.0,"name":"Test area","flag":true},"geometry":{"type":"MultiPolygon","coordinates":[[[[15,49],[15.001,49],[15.001,49.001],[15,49.001],[15,49]],[[15.0002,49.0002],[15.0003,49.0002],[15.0003,49.0003],[15.0002,49.0002]]],[[[15.002,49],[15.003,49],[15.003,49.001],[15.002,49]]]]}}]}
     """
 
     func testMultiPolygonPreservesRingsAndProperties() throws {
