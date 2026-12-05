@@ -49,8 +49,12 @@ view3d:
   attribution: "Terrain and orthophoto: ČÚZK; survey: CC BY-SA 4.0"
   margin_m: 20
   resolution: 128
-  texture_size: 768
+  texture_size: 1536        # orthophoto pixels on the longer side
   timeout_s: 10
+  library: inline           # inline = vendored Three.js inside the HTML (works offline); cdn = jsDelivr
+  texture_format: jpeg      # orthophoto inside the HTML: jpeg (small) or png (lossless)
+  max_grid_nodes: 65536     # larger value grids are pooled by an integer stride before embedding
+  max_peaks: 6              # at most this many dose hotspots are labelled in the viewer
 
 # Level 2: summary spectra and automatic verdicts.
 spectra:

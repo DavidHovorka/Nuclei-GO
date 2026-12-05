@@ -3,7 +3,9 @@
 import base64
 import io
 import json
+import re
 from dataclasses import replace
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -16,7 +18,19 @@ from hotspots.colors import DOSE_SCALE
 from hotspots.config import ConfigError, parse_config
 from hotspots.dataset import load_survey
 from hotspots.pipeline import run
-from hotspots.view3d import build_viewer, drape, draped_ring, terrain
+from hotspots.view3d import (
+    SIZE_TARGET_BYTES,
+    THREE_MODULES,
+    build_viewer,
+    decode_grid,
+    drape,
+    draped_ring,
+    encode_grid,
+    find_peaks,
+    grid_stride,
+    pool_grid,
+    terrain,
+)
 
 
 @pytest.fixture
@@ -181,7 +195,7 @@ def test_html_is_embedded_and_escapes_config_text(config):
     grid = load_survey(config.input)
     build_viewer(config, grid, grid.dose_usv_h, [], lambda _: None)
     html = (config.output_dir / "view3d/index.html").read_text()
-    assert "three@0.160.1" in html
+    assert "Three.js 0.160.1" in html and "MIT License" in html
     assert "fetch(" not in html
     assert "data:image/png;base64," in html
     assert '</script><script>alert("unsafe")' not in html
@@ -201,8 +215,241 @@ def test_html_is_embedded_and_escapes_config_text(config):
         {"orthophoto_url": 7},
         {"unknown": True},
         {"orthophoto_layer": ""},
+        {"library": "unpkg"},
+        {"texture_format": "webp"},
+        {"max_grid_nodes": 1000},
+        {"max_grid_nodes": 2.5},
+        {"max_peaks": -1},
+        {"max_peaks": True},
     ],
 )
 def test_invalid_viewer_config_is_rejected(options, tmp_path):
     with pytest.raises(ConfigError, match="view3d"):
         parse_config({"input": {"csv": "data.csv"}, "view3d": options}, tmp_path)
+
+
+def test_new_viewer_options_are_parsed(tmp_path):
+    parsed = parse_config(
+        {
+            "input": {"csv": "data.csv"},
+            "view3d": {"library": "cdn", "texture_format": "png", "max_grid_nodes": 4096, "max_peaks": 0},
+        },
+        tmp_path,
+    )
+    assert (parsed.view3d.library, parsed.view3d.texture_format) == ("cdn", "png")
+    assert (parsed.view3d.max_grid_nodes, parsed.view3d.max_peaks) == (4096, 0)
+    defaults = parse_config({"input": {"csv": "data.csv"}}, tmp_path).view3d
+    assert (defaults.library, defaults.texture_format) == ("inline", "jpeg")
+
+
+def html_of(config):
+    return (config.output_dir / "view3d/index.html").read_text()
+
+
+def import_map(html):
+    return json.loads(html.split('<script type="importmap">')[1].split("</script>")[0])["imports"]
+
+
+def test_scene_contract_v2_keys_and_survey(config):
+    run(config, ["view3d"], log=lambda _: None)
+    data = scene_data(config)
+    assert data["schema_version"] == 2
+    for key in ("heights", "orthophoto", "layers", "contours", "points", "grids", "peaks", "thresholds", "survey"):
+        assert key in data
+    assert data["heights_row_order"] == "south-to-north"
+    assert data["frame"] == {"x": "east", "y": "up", "z": "-north", "origin": "centre of bounds_projected", "unit": "m"}
+    survey = data["survey"]
+    assert survey["shape"] == [7, 9] and survey["step_m"] == [2.0, 2.0]
+    assert survey["row_order"] == "north-to-south" and survey["margin_m"] == 5
+    west, south, east, north = survey["bounds_projected"]
+    assert (east - west, north - south) == pytest.approx((18.0, 14.0))
+    outer = data["bounds_projected"]
+    assert outer[0] == pytest.approx(west - 5) and outer[3] == pytest.approx(north + 5)
+    assert survey["local_rect"] == pytest.approx([-9.0, -7.0, 9.0, 7.0])
+    assert [g["id"] for g in data["grids"]] == ["dose", "nuclide-0"]
+    assert [g["kind"] for g in data["grids"]] == ["dose", "nuclide"]
+    assert data["grids"][0]["scale"] == DOSE_SCALE.to_json()
+    assert all(contour["grid"] == "dose" for contour in data["contours"])
+    assert data["thresholds"][0]["kind"] == "background"
+    assert [t["value"] for t in data["thresholds"] if t["kind"] == "isoline"] == [1, 10, 100]
+    metadata = json.loads((config.output_dir / "view3d/scene.json").read_text())
+    assert metadata["schema_version"] == 2 and metadata["library"]["mode"] == "inline"
+    assert metadata["sizes"]["html_bytes"] == len(html_of(config).encode("utf-8"))
+    assert "grids" not in metadata and "heights" not in metadata
+
+
+def test_grid_round_trip_is_north_up_and_keeps_nan(config):
+    grid = load_survey(config.input)
+    dose = np.arange(63, dtype=float).reshape(7, 9)
+    dose[0, 0] = np.nan  # south-west node
+    build_viewer(config, grid, dose, [], lambda _: None)
+    entry = scene_data(config)["grids"][0]
+    assert entry["encoding"] == "f32-le-b64" and entry["row_order"] == "north-to-south"
+    assert entry["shape"] == [7, 9] and entry["stride"] == 1
+    decoded = decode_grid(entry["data"], tuple(entry["shape"]))
+    np.testing.assert_array_equal(decoded, dose[::-1].astype(np.float32))
+    assert np.isnan(decoded[-1, 0]) and decoded[0, 0] == 54  # row 0 = north
+    assert (entry["min"], entry["max"]) == (1, 62)
+    raw = base64.b64decode(entry["data"])
+    assert np.frombuffer(raw[:4], "<f4")[0] == 54
+
+
+def test_encode_grid_and_pooling():
+    values = np.array([[1.0, 2.0], [3.0, np.nan]])
+    np.testing.assert_array_equal(decode_grid(encode_grid(values), (2, 2)), values[::-1])
+    np.testing.assert_array_equal(decode_grid(encode_grid(values, north_up=True), (2, 2)), values)
+    assert grid_stride((101, 101), 65536) == 1
+    assert grid_stride((301, 301), 65536) == 2
+    assert grid_stride((301, 301), 10000) == 4
+    north_up = np.array([[1, 5, 2], [np.nan, 3, 9], [4, 0, 1]], dtype=float)
+    np.testing.assert_array_equal(pool_grid(north_up, 2, "max"), [[5, 9], [4, 1]])
+    np.testing.assert_allclose(pool_grid(north_up, 2, "mean"), [[3, 5.5], [2, 1]])
+    assert np.isnan(pool_grid(np.full((2, 2), np.nan), 2, "max")).all()
+
+
+def test_large_grid_is_pooled_and_within_size_budget(tmp_path):
+    frame, _ = survey_frame(ncols=301, nrows=301, step=1, channels=4, shuffle=False)
+    x, y = frame["X"] - frame["X"].min(), frame["Y"] - frame["Y"].min()
+    rng = np.random.default_rng(1)
+    blobs = 40 * np.exp(-((x - 90) ** 2 + (y - 200) ** 2) / 200) + 8 * np.exp(-((x - 220) ** 2 + (y - 80) ** 2) / 400)
+    frame["H10"] = (0.15 + blobs) * rng.uniform(0.95, 1.05, len(frame)) * 1e-6
+    frame.to_csv(tmp_path / "data.csv", index=False)
+    config = parse_config(
+        {
+            "input": {"csv": "data.csv"},
+            "view3d": {"resolution": 128, "texture_size": 1024, "margin_m": 20},
+            "isolines": {"levels_uSv_h": [1, 2, 5]},
+        },
+        tmp_path,
+    )
+    grid = load_survey(config.input)
+    build_viewer(config, grid, grid.dose_usv_h, [], lambda _: None)
+    html = html_of(config)
+    entry = scene_data(config)["grids"][0]
+    assert entry["stride"] == 2 and entry["shape"] == [151, 151] and entry["pooling"] == "max"
+    assert np.nanmax(decode_grid(entry["data"], (151, 151))) == pytest.approx(np.nanmax(grid.dose_usv_h), rel=1e-6)
+    assert len(html.encode("utf-8")) < SIZE_TARGET_BYTES
+
+
+def test_peak_is_placed_on_its_node_and_on_the_drape(config):
+    grid = load_survey(config.input)
+    dose = np.full(grid.shape, 0.1)
+    dose[3, 6] = 50.0  # pipeline order: row 0 = south
+    dose[1, 1] = 3.0
+    build_viewer(config, grid, dose, [], lambda _: None)
+    data = scene_data(config)
+    peaks = data["peaks"]
+    assert [p["rank"] for p in peaks] == [1, 2]
+    first = peaks[0]
+    assert first["value"] == 50.0 and first["unit"] == "uSv/h"
+    assert first["easting"] == pytest.approx(grid.easting[6]) and first["northing"] == pytest.approx(grid.northing[3])
+    assert (first["row"], first["col"]) == (7 - 1 - 3, 6)
+    decoded = decode_grid(data["grids"][0]["data"], (7, 9))
+    assert decoded[first["row"], first["col"]] == 50.0
+    expected = drape(
+        np.array([[first["easting"], first["northing"]]]), np.array(data["heights"]), data["bounds_projected"]
+    )[0]
+    np.testing.assert_allclose(first["local"], expected, atol=1e-3)
+    centre_e = (data["bounds_projected"][0] + data["bounds_projected"][2]) / 2
+    centre_n = (data["bounds_projected"][1] + data["bounds_projected"][3]) / 2
+    assert first["local"][0] == pytest.approx(first["easting"] - centre_e, abs=1e-3)
+    assert first["local"][2] == pytest.approx(centre_n - first["northing"], abs=1e-3)  # z = -north
+    assert peaks[1]["value"] == 3.0 and peaks[1]["nuclides"] == []
+
+
+def test_find_peaks_merges_close_maxima_and_respects_threshold():
+    values = np.zeros((40, 40))
+    values[10, 10], values[10, 12] = 9.0, 8.0  # 2 m apart: one hotspot
+    values[30, 30] = 5.0
+    values[20, 35] = 0.5  # below threshold
+    peaks = find_peaks(values, (1.0, 1.0), 1.0, 10)
+    assert [(r, c, v) for r, c, v in peaks] == [(10, 10, 9.0), (30, 30, 5.0)]
+    assert find_peaks(values, (1.0, 1.0), 1.0, 1) == [(10, 10, 9.0)]
+    assert find_peaks(values, (1.0, 1.0), 1.0, 0) == []
+    assert find_peaks(np.full((3, 3), np.nan), (1.0, 1.0), 1.0, 5) == []
+
+
+def test_configured_absent_nuclide_has_config_verdict(config):
+    nuclides = {
+        "Cs-137": {
+            "present": False,
+            "lines_keV": [12],
+            "windows": [{"peak": [9, 15], "left": [3, 9], "right": [15, 21]}],
+        }
+    }
+    config = parse_config(
+        {
+            "input": {"csv": "data.csv"},
+            "overview": {"basemap": None},
+            "view3d": {"resolution": 16, "texture_size": 32, "margin_m": 5},
+            "isolines": {"levels_uSv_h": [1, 10, 100]},
+            "nuclides": nuclides,
+        },
+        config.input.base_dir,
+    )
+    run(config, ["view3d"], log=lambda _: None)
+    entry = scene_data(config)["grids"][1]
+    assert entry["name"] == "Cs-137" and entry["kind"] == "nuclide" and entry["unit"] == "counts/s"
+    verdict = entry["verdict"]
+    assert verdict["present"] is False and verdict["method"] == "config"
+    assert verdict["lines_keV"] == [12] and verdict["threshold_z"] == config.spectra.detection_z
+    assert {"score", "baseline_cps", "noise_cps", "levels", "levels_reached"} <= set(verdict)
+    assert entry["peaks"] == []
+    assert all(n["name"] != "Cs-137" for p in scene_data(config)["peaks"] for n in p["nuclides"])
+
+
+def test_template_and_viewer_script_are_data_driven():
+    folder = Path(__file__).parents[1] / "hotspots"
+    text = (folder / "view3d.html").read_text() + (folder / "view3d.js").read_text()
+    for name in ("Cs-137", "Co-60", "Co-57", "Ir-192", "Am-241", "K-40"):
+        assert name not in text
+    assert not re.search(r"\b(458|5549|616|5450)\d{3}", text)  # projected coordinates of known sites
+    assert "EPSG:3045" not in text
+    assert "fetch(" not in text
+    for placeholder in ("__SCENE_DATA__", "__IMPORT_MAP__", "__VIEWER_JS__", "__LIBRARY_NOTICE__"):
+        assert placeholder in (folder / "view3d.html").read_text()
+    script = (folder / "view3d.js").read_text()
+    for hook in ("window.__viewerReady", "window.hotspotsViewer", 'params.get("shot")', 'params.get("mode")'):
+        assert hook in script
+
+
+def test_inline_library_is_offline_and_cdn_mode_is_pinned(config, monkeypatch):
+    def forbidden(*args, **kwargs):
+        pytest.fail("offline viewer attempted a network request")
+
+    monkeypatch.setattr("hotspots.view3d.urlopen", forbidden)
+    grid = load_survey(config.input)
+    build_viewer(config, grid, grid.dose_usv_h, [], lambda _: None)
+    html = html_of(config)
+    imports = import_map(html)
+    assert set(imports) == set(THREE_MODULES)
+    assert all(url.startswith("data:text/javascript;base64,") for url in imports.values())
+    assert not re.search(r"""(src|href)=["']?https?://""", html)
+    assert "https://cdn" not in html
+    assert "Copyright" in html and "three.js authors" in html
+    for specifier, url in imports.items():
+        code = base64.b64decode(url.split(",", 1)[1]).decode("utf-8")
+        relative = re.findall(r"""from\s*["'](\.[^"']*)["']""", code)
+        assert not relative, (specifier, relative)
+    config = replace(config, view3d=replace(config.view3d, library="cdn"))
+    build_viewer(config, grid, grid.dose_usv_h, [], lambda _: None)
+    imports = import_map(html_of(config))
+    assert imports["three"] == "https://cdn.jsdelivr.net/npm/three@0.160.1/build/three.module.min.js"
+    assert imports["three/addons/"] == "https://cdn.jsdelivr.net/npm/three@0.160.1/examples/jsm/"
+    assert json.loads((config.output_dir / "view3d/scene.json").read_text())["library"]["mode"] == "cdn"
+
+
+def test_orthophoto_is_jpeg_by_default(config, monkeypatch):
+    options = replace(config.view3d, orthophoto_url="https://example.test/wms")
+    config = replace(config, view3d=options)
+
+    def response(url, params, timeout):
+        buffer = io.BytesIO()
+        Image.new("RGB", (options.texture_size, options.texture_size), (40, 100, 25)).save(buffer, format="PNG")
+        return buffer.getvalue()
+
+    monkeypatch.setattr("hotspots.view3d.download", response)
+    grid = load_survey(config.input)
+    result = build_viewer(config, grid, grid.dose_usv_h, [], lambda _: None)
+    assert scene_data(config)["orthophoto"].startswith("data:image/jpeg;base64,")
+    assert result["texture"]["format"] == "jpeg"

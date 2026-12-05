@@ -103,6 +103,18 @@ class View3DConfig:
     resolution: int = 128
     texture_size: int = 768
     timeout_s: float = 10.0
+    # "inline" embeds the vendored Three.js in the HTML (works offline); "cdn" loads it from jsDelivr.
+    library: str = "inline"
+    # Value grids above this many nodes are pooled by an integer stride (dose: max, nuclides: mean).
+    max_grid_nodes: int = 65536
+    # At most this many dose peaks are labelled in the viewer.
+    max_peaks: int = 6
+    # Orthophoto encoding inside the HTML: "jpeg" (small) or "png" (lossless).
+    texture_format: str = "jpeg"
+
+
+VIEW3D_LIBRARIES = ("inline", "cdn")
+VIEW3D_TEXTURE_FORMATS = ("jpeg", "png")
 
 
 def _view3d(raw: dict[str, Any], base_dir: Path) -> View3DConfig:
@@ -130,6 +142,16 @@ def _view3d(raw: dict[str, Any], base_dir: Path) -> View3DConfig:
     )
     options["margin_m"] = _positive("view3d", "margin_m", values.get("margin_m", defaults.margin_m), True)
     options["timeout_s"] = _positive("view3d", "timeout_s", values.get("timeout_s", defaults.timeout_s))
+    for key, choices in (("library", VIEW3D_LIBRARIES), ("texture_format", VIEW3D_TEXTURE_FORMATS)):
+        value = values.get(key, getattr(defaults, key))
+        if value not in choices:
+            raise ConfigError(f"'view3d.{key}' must be one of: {', '.join(choices)}")
+        options[key] = value
+    for key, lower, upper in (("max_grid_nodes", 1024, 4_194_304), ("max_peaks", 0, 50)):
+        value = values.get(key, getattr(defaults, key))
+        if isinstance(value, bool) or not isinstance(value, int) or not lower <= value <= upper:
+            raise ConfigError(f"'view3d.{key}' must be an integer between {lower} and {upper}")
+        options[key] = value
     return View3DConfig(**options)
 
 
