@@ -50,6 +50,17 @@ function decodeF32(b64) {
   return out;
 }
 
+function decodeSurface(sf) { // u16 heights above the DEM minimum, rows from the south edge
+  if (!sf?.data || !sf.shape) return null;
+  const [R, C] = sf.shape, bin = atob(sf.data), n = R * C;
+  if (bin.length !== 2 * n || R < 2 || C < 2) return null;
+  const h = new Float32Array(n), k = (sf.max_m || 0) / 65535;
+  for (let i = 0; i < n; i++) h[i] = (bin.charCodeAt(2 * i) | (bin.charCodeAt(2 * i + 1) << 8)) * k;
+  const southFirst = (sf.row_order || "south-to-north") === "south-to-north";
+  let max = 0; for (const v of h) max = Math.max(max, v);
+  return { R, C, max, at: (rs, c) => h[(southFirst ? rs : R - 1 - rs) * C + c] };
+}
+
 function gaussian(src, nr, nc, sigma) {
   if (!(sigma > 0.25)) return Float32Array.from(src);
   const r = Math.ceil(sigma * 3), k = [];
@@ -138,16 +149,25 @@ async function main() {
   const southFirst = (scene.heights_row_order || "south-to-north") === "south-to-north";
   const hAt = (rs, c) => (southFirst ? Hs[rs][c] : Hs[HR - 1 - rs][c]); // rs counts rows from the south edge
   // Same SW-SE-NW / SE-NE-NW triangles as the terrain mesh and the pipeline's drape().
-  let terrainScale = 1;
-  function terrainHeight(x, z) {
-    const c = clamp((x / W + 0.5) * (HC - 1), 0, HC - 1), r = clamp((0.5 - z / D) * (HR - 1), 0, HR - 1);
-    const c0 = Math.min(Math.floor(c), HC - 2), r0 = Math.min(Math.floor(r), HR - 2), fe = c - c0, fn = r - r0;
-    const sw = hAt(r0, c0), se = hAt(r0, c0 + 1), nw = hAt(r0 + 1, c0), ne = hAt(r0 + 1, c0 + 1);
-    return fe + fn <= 1 ? sw + fe * (se - sw) + fn * (nw - sw) : ne + (1 - fe) * (nw - ne) + (1 - fn) * (se - ne);
+  function fieldSampler(R, C, at) {
+    return (x, z) => {
+      const c = clamp((x / W + 0.5) * (C - 1), 0, C - 1), r = clamp((0.5 - z / D) * (R - 1), 0, R - 1);
+      const c0 = Math.min(Math.floor(c), C - 2), r0 = Math.min(Math.floor(r), R - 2), fe = c - c0, fn = r - r0;
+      const sw = at(r0, c0), se = at(r0, c0 + 1), nw = at(r0 + 1, c0), ne = at(r0 + 1, c0 + 1);
+      return fe + fn <= 1 ? sw + fe * (se - sw) + fn * (nw - sw) : ne + (1 - fe) * (nw - ne) + (1 - fn) * (se - ne);
+    };
   }
+  const groundHeight = fieldSampler(HR, HC, hAt);
+  // Surface model: the ground with buildings and other structures (same datum and origin as the DEM heights);
+  // vegetation is cut out of it and drawn as tree models.
+  const surf = decodeSurface(scene.surface);
+  const surfaceHeight = surf ? fieldSampler(surf.R, surf.C, surf.at) : groundHeight;
+  // terrainScale multiplies relief (0 = flat, 1 = true scale); surfaceOn swaps the bare ground for the surface model.
+  let terrainScale = 1, surfaceOn = false;
+  const terrainHeight = (x, z) => (surfaceOn ? surfaceHeight(x, z) : groundHeight(x, z));
   const terrainY = (x, z) => terrainHeight(x, z) * terrainScale;
   let hMax = 0; for (const row of Hs) for (const v of row) hMax = Math.max(hMax, v);
-  const terrainMax = hMax;
+  const terrainMax = hMax, surfaceMax = surf ? surf.max : hMax;
   const terrainGeometries = [];
   function attachToTerrain(geometry, fixedBottom = false) {
     const pos = geometry.getAttribute("position");
@@ -249,6 +269,34 @@ async function main() {
   const overlayMat = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.6, depthWrite: false, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
   const overlay = new THREE.Mesh(terrainGeo, overlayMat);
   overlay.renderOrder = 2; diorama.add(overlay);
+  let surfaceMesh = null, surfaceOverlay = null;
+  if (surf) {
+    const g = new THREE.BufferGeometry(), pos = new Float32Array(surf.R * surf.C * 3), uv = new Float32Array(surf.R * surf.C * 2), idx = [];
+    for (let r = 0; r < surf.R; r++) for (let c = 0; c < surf.C; c++) { // r counted from the south edge
+      const k = r * surf.C + c;
+      pos[3 * k] = (c / (surf.C - 1) - 0.5) * W; pos[3 * k + 1] = surf.at(r, c); pos[3 * k + 2] = (0.5 - r / (surf.R - 1)) * D;
+      uv[2 * k] = c / (surf.C - 1); uv[2 * k + 1] = r / (surf.R - 1);
+      if (r < surf.R - 1 && c < surf.C - 1) idx.push(k, k + 1, k + surf.C, k + 1, k + surf.C + 1, k + surf.C);
+    }
+    g.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+    g.setAttribute("uv", new THREE.BufferAttribute(uv, 2));
+    g.setIndex(idx); g.computeVertexNormals();
+    // Baked occlusion: walls and the ground at their foot darken, so structures read as solid volumes.
+    const nrm = g.getAttribute("normal"), col = new Float32Array(surf.R * surf.C * 3);
+    for (let r = 0; r < surf.R; r++) for (let c = 0; c < surf.C; c++) {
+      const k = r * surf.C + c, x = pos[3 * k], z = pos[3 * k + 2];
+      const above = Math.max(0, pos[3 * k + 1] - groundHeight(x, z));
+      const steep = 1 - Math.abs(nrm.getY(k));
+      const ao = above < 0.3 ? 1 : clamp(0.55 + 0.45 * Math.min(1, above / 9), 0.5, 1) * (1 - 0.35 * steep);
+      col[3 * k] = col[3 * k + 1] = col[3 * k + 2] = ao;
+    }
+    g.setAttribute("color", new THREE.BufferAttribute(col, 3));
+    const surfaceMat = terrainMat.clone(); surfaceMat.vertexColors = true;
+    surfaceMesh = new THREE.Mesh(g, surfaceMat);
+    surfaceMesh.name = "surface"; surfaceMesh.receiveShadow = true; surfaceMesh.visible = false; diorama.add(surfaceMesh);
+    surfaceOverlay = new THREE.Mesh(g, overlayMat);
+    surfaceOverlay.renderOrder = 2; surfaceOverlay.visible = false; diorama.add(surfaceOverlay);
+  }
   // Realistic 3D branching trees placed at detected DSM positions with sampled orthophoto foliage colours.
   const treeDefs = Array.isArray(scene.trees) ? scene.trees : [];
   let treeGroup = null, updateTrees = () => {};
@@ -369,7 +417,7 @@ async function main() {
   const G = doseQ, SUB = G.nr * G.nc > 20000 ? 1 : 2;
   const nxv = (G.nc - 1) * SUB + 1, nzv = (G.nr - 1) * SUB + 1, nV = nxv * nzv;
   const domeGeo = new THREE.BufferGeometry();
-  const vx = new Float32Array(nV), vz = new Float32Array(nV), vy0 = new Float32Array(nV);
+  const vx = new Float32Array(nV), vz = new Float32Array(nV), vy0 = new Float32Array(nV); // vy0: base of the dome
   {
     const idx = [], edgeA = new Float32Array(nV);
     for (let b = 0; b < nzv; b++) for (let a = 0; a < nxv; a++) {
@@ -444,11 +492,11 @@ async function main() {
   const posAttr = domeGeo.getAttribute("position"), valAttr = domeGeo.getAttribute("aValue");
   let domeKey = "";
   function applyDome(q, g) {
-    const keyNow = `${q.id}:${g.toFixed(4)}:${terrainScale}`;
+    const keyNow = `${q.id}:${g.toFixed(4)}:${terrainScale}:${surfaceOn}`;
     if (keyNow === domeKey) return;
     domeKey = keyNow;
     const p = posAttr.array;
-    for (let k = 0; k < nV; k++) { p[3 * k] = vx[k]; p[3 * k + 1] = (vy0[k] - LIFT) * terrainScale + LIFT + q.vH[k] * g; p[3 * k + 2] = vz[k]; }
+    for (let k = 0; k < nV; k++) { p[3 * k] = vx[k]; p[3 * k + 1] = vy0[k] + q.vH[k] * g; p[3 * k + 2] = vz[k]; }
     posAttr.needsUpdate = true; domeGeo.computeVertexNormals();
     domeMat.uniforms.uGrow.value = Math.min(1, g * 3);
   }
@@ -721,31 +769,42 @@ async function main() {
     $("ctx").innerHTML = rows.map(([v, t]) => `<div><b>${esc(v)}</b><span>${esc(t)}</span></div>`).join("");
     $("ctx").classList.toggle("hidden", !rows.length);
   }
+  const maxLevel = scene.terrain?.flat ? 0 : surf ? 2 : 1;
+  const levelNow = () => (terrainScale === 0 ? 0 : surfaceOn ? 2 : 1);
+  // Level 0 = flat, 1 = bare-earth terrain, 2 = surface model (buildings, structures). Everything anchored to the
+  // ground (walls, ground map, isolines, points, hotspots, radiation surface) follows the shown surface.
   function setTerrainScale(value) {
-    const next = scene.terrain?.flat ? 0 : Number(value);
-    if (![0, 1].includes(next)) return;
-    terrainScale = next;
-    hMax = terrainMax * terrainScale;
+    const level = scene.terrain?.flat ? 0 : Number(value);
+    if (![0, 1, 2].includes(level) || level > maxLevel) return;
+    terrainScale = level > 0 ? 1 : 0; surfaceOn = level === 2;
+    hMax = (surfaceOn ? surfaceMax : terrainMax) * terrainScale;
     wallGroup.visible = hMax > 0.01;
+    terrain.visible = !surfaceOn;
+    if (surfaceMesh) surfaceMesh.visible = surfaceOn;
     for (const { geometry, base, fixedBottom } of terrainGeometries) {
       const pos = geometry.getAttribute("position");
       for (let i = 0; i < pos.count; i++) {
         if (fixedBottom && i % 2 === 1) continue;
         const x = base[3 * i], z = base[3 * i + 2];
-        pos.setY(i, base[3 * i + 1] + terrainHeight(x, z) * (terrainScale - 1));
+        pos.setY(i, base[3 * i + 1] - groundHeight(x, z) + terrainY(x, z)); // base positions sit on the DEM
       }
       pos.needsUpdate = true;
       geometry.computeVertexNormals(); geometry.computeBoundingSphere();
     }
+    for (let k = 0; k < nV; k++) vy0[k] = terrainY(vx[k], vz[k]) + LIFT;
     for (const o of isoLabels) o.position.y = terrainY(o.position.x, o.position.z) + 0.8;
     updateTrees();
     domeKey = "";
     buildAxis(ui.q); buildPeaks(ui.q); buildND(ui.q);
     renderPanels();
   }
-  for (const b of $("terrain-controls").querySelectorAll("button")) {
-    b.disabled = !!scene.terrain?.flat && b.dataset.scale !== "0";
-    b.onclick = () => { userActed(); setTerrainScale(b.dataset.scale); };
+  {
+    const box = $("terrain-controls").querySelector(".seg");
+    if (surf) box.insertAdjacentHTML("beforeend", `<button class="sg" data-scale="2" aria-pressed="false" title="Terrain with buildings and trees in 3D">3D</button>`);
+    for (const b of box.querySelectorAll("button")) {
+      b.disabled = Number(b.dataset.scale) > maxLevel;
+      b.onclick = () => { userActed(); setTerrainScale(b.dataset.scale); };
+    }
   }
 
   function legendHTML(q, extraNote) {
@@ -773,13 +832,15 @@ async function main() {
       b.classList.toggle("on", !!ui[b.dataset.k]); b.setAttribute("aria-pressed", String(!!ui[b.dataset.k]));
     }
     for (const b of $("terrain-controls").querySelectorAll("button")) {
-      const on = Number(b.dataset.scale) === terrainScale;
+      const on = Number(b.dataset.scale) === levelNow();
       b.classList.toggle("on", on); b.setAttribute("aria-pressed", String(on));
     }
     const terrainMsg = scene.terrain?.flat ? "No elevation model available. Regenerate with a DEM to enable terrain." : "";
     $("terrain-note").textContent = terrainMsg;
     $("terrain-note").classList.toggle("hidden", !terrainMsg);
-    terrainMat.map = ui.ortho ? orthoTex : null; terrainMat.color.set(ui.ortho && orthoTex ? 0xffffff : 0x6c7564); terrainMat.needsUpdate = true;
+    for (const m of [terrainMat, surfaceMesh?.material].filter(Boolean)) {
+      m.map = ui.ortho ? orthoTex : null; m.color.set(ui.ortho && orthoTex ? 0xffffff : 0x6c7564); m.needsUpdate = true;
+    }
     if (treeGroup) treeGroup.visible = !!ui.trees;
     const enc = q.show3d
       ? ""
@@ -937,7 +998,9 @@ async function main() {
     applyDome(v.q, ease(clamp01(v.grow)));
     dome.visible = v.grow > 0.002 && v.q.show3d;
     setVis(axisGroup, !!v.axis && dome.visible);
-    overlay.visible = v.drape > 0.003 && !!v.q.tex; overlayMat.opacity = v.drape;
+    const drapeOn = v.drape > 0.003 && !!v.q.tex;
+    overlay.visible = drapeOn && !surfaceOn; overlayMat.opacity = v.drape;
+    if (surfaceOverlay) surfaceOverlay.visible = drapeOn && surfaceOn;
     setVis(isoGroup, !!v.isoOn);
     if (v.isoOn) drawIso(v.iso);
     for (const L of peakLabels) L.o.position.y = peakApex(v.q, L.p, ease(clamp01(v.grow)));
@@ -954,7 +1017,7 @@ async function main() {
   }
 
   function explorePose() { return camFrom(presets[SHOT] || presets.hero); }
-  let exploreTerrainScale = 1;
+  let exploreLevel = maxLevel;
   function setMode(mode, opts = {}) {
     mode = mode === "story" ? "story" : "explore";
     const prev = ui.mode; ui.mode = mode;
@@ -965,14 +1028,14 @@ async function main() {
     resize();
     $("tip").style.display = "none";
     if (mode === "story") {
-      if (prev !== "story") exploreTerrainScale = terrainScale;
-      setTerrainScale(1);
+      if (prev !== "story") exploreLevel = levelNow();
+      setTerrainScale(maxLevel);
       shownChapter = -1;
       story.playing = !STILL && !REDUCED && !opts.paused;
     } else {
       if (prev === "story") { // keep the current story camera as the starting view
         controls.target.copy(storyTarget);
-        setTerrainScale(exploreTerrainScale);
+        setTerrainScale(exploreLevel);
       }
       renderList(); renderPanels();
     }
@@ -1013,7 +1076,7 @@ async function main() {
     if (ui.mode === "story") { tip.style.display = "none"; return; }
     ndc.set((e.clientX / window.innerWidth) * 2 - 1, -(e.clientY / window.innerHeight) * 2 + 1);
     ray.setFromCamera(ndc, camera);
-    const hit = ray.intersectObject(terrain, false)[0];
+    const hit = ray.intersectObject(surfaceOn && surfaceMesh ? surfaceMesh : terrain, false)[0];
     if (!hit) { tip.style.display = "none"; return; }
     const { x, z } = hit.point;
     if (!isFinite(sampleQ(doseQ, doseQ.raw, x, z))) { tip.style.display = "none"; return; }
@@ -1027,7 +1090,7 @@ async function main() {
   const initialQ = quantities.find(q => q.name === params.get("q")) || doseQ;
   commit(initialQ);
   const storyTarget = new THREE.Vector3();
-  setTerrainScale(params.has("terrain") ? Number(params.get("terrain")) : 1);
+  setTerrainScale(params.has("terrain") ? Number(params.get("terrain")) : maxLevel);
   const mode0 = MODE_PARAM === "story" ? "story" : "explore";
   if (mode0 === "story") {
     story.t = T_PARAM != null ? clamp((CHAPTER_PARAM ? chapters[Math.min(CHAPTER_PARAM, chapters.length) - 1].start : 0) + T_PARAM, 0, STORY_LEN - 1e-3)
@@ -1087,6 +1150,7 @@ async function main() {
   window.hotspotsViewer = {
     scene: world, camera, renderer, controls, quantities, select, setMode, setTerrainScale,
     get terrainScale() { return terrainScale; },
+    get terrainLevel() { return levelNow(); },
     story: { chapters: chapters.map(c => ({ title: c.title, start: c.start, duration: c.dur })), duration: STORY_LEN,
       renderAt(t) { story.playing = false; story.t = clamp(t, 0, STORY_LEN - 1e-3); if (ui.mode !== "story") setMode("story", { paused: true }); renderStory(story.t); declutter(); renderer.render(world, camera); labelRenderer.render(world, camera); declutter(); labelRenderer.render(world, camera); } },
   };
