@@ -245,6 +245,15 @@ def test_archive_member_with_dot_slash_prefix_is_found(tmp_path):
     np.testing.assert_allclose(np.sort(grid.dose_usv_h.ravel()), np.sort(dose.ravel() * 1e6))
 
 
+def test_archive_written_with_backslash_separators_is_found(tmp_path):
+    # Some Windows tools (e.g. Compress-Archive of Windows PowerShell 5.1) store "Dataset\\data.csv".
+    frame, dose = survey_frame()
+    _write_zip(tmp_path / "set.zip", [("Dataset\\data.csv", frame.to_csv(index=False))])
+    for csv in ("data.csv", "Dataset/data.csv"):
+        grid = load_survey(_config(tmp_path, archive="set.zip", csv=csv).input)
+        np.testing.assert_allclose(np.sort(grid.dose_usv_h.ravel()), np.sort(dose.ravel() * 1e6))
+
+
 def test_corrupt_compressed_member_raises_dataset_error(tmp_path):
     frame, _ = survey_frame()
     path = tmp_path / "set.zip"

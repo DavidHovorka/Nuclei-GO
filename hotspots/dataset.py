@@ -120,8 +120,9 @@ _ZIP_ERRORS = (zipfile.BadZipFile, zlib.error, lzma.LZMAError, EOFError, Runtime
 
 
 def _norm_member(path: str) -> str:
-    """Archive member name without a leading ``/`` or ``./`` prefixes (``.data.csv`` stays as it is)."""
-    path = path.lstrip("/")
+    """Archive member name with ``/`` separators, without a leading ``/`` or ``./`` prefixes (``.data.csv`` stays as
+    it is). Some Windows tools store ``\\`` as the separator."""
+    path = path.replace("\\", "/").lstrip("/")
     while path.startswith("./"):
         path = path[2:].lstrip("/")
     return path
@@ -141,7 +142,9 @@ def open_member(cfg: InputConfig, name: str) -> Iterator[IO[bytes]]:
                 if exact:
                     member = exact[0]
                 else:
-                    by_base = [info.filename for info in infos if info.filename.rsplit("/", 1)[-1] == target]
+                    by_base = [
+                        info.filename for info in infos if _norm_member(info.filename).rsplit("/", 1)[-1] == target
+                    ]
                     if len(by_base) != 1:
                         raise DatasetError("input file is not in the archive (input.csv or input.geotiff)")
                     member = by_base[0]
