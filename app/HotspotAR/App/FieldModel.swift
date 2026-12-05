@@ -31,6 +31,7 @@ final class FieldModel: ObservableObject {
     private var lastPoseTime = -Double.infinity
     private var needsReset = true
     private var isActive = false
+    private var preserveSiteOnImport = false
 
     @Published private(set) var site: SitePackage?
     @Published private(set) var layers: [DoseLayer] = []
@@ -46,6 +47,7 @@ final class FieldModel: ObservableObject {
     @Published private(set) var busy = false
     @Published private(set) var demo = true
     @Published private(set) var exportURL: URL?
+    @Published private(set) var sampledPoints: [String: Double] = [:]
     @Published var opacity = 0.65
     @Published var selectedPoint = ""
     @Published var error: String?
@@ -139,29 +141,32 @@ final class FieldModel: ObservableObject {
         hideOverlay()
     }
 
-    private func configure(site: SitePackage, geoJSON: Data) throws {
+    private func configure(site: SitePackage, geoJSON: Data, append: Bool = false, imported: [DoseLayer]? = nil) throws {
         let sourceFrame = SiteFrame(origin: site.origin)
-        let loaded = try GeoJSONLoader.loadIsolines(geoJSON, frame: sourceFrame)
+        let loaded = try imported ?? GeoJSONLoader.loadIsolines(geoJSON, frame: sourceFrame)
         let count = loaded.reduce(0) { $0 + $1.polygons.flatMap { $0 }.reduce(0) { $0 + $1.count } }
         guard count <= GeoJSONLoader.maximumVertices else { throw RecordingError.oversizedRecording }
-        let relocation = site.relocation
-        let effectiveOrigin = relocation?.apply(site.origin) ?? site.origin
-        let effectiveFrame = SiteFrame(origin: effectiveOrigin)
-        let transformed = loaded.map { layer in
-            DoseLayer(id: layer.id, levelMicroSvPerHour: layer.levelMicroSvPerHour,
-                polygons: layer.polygons.map { polygon in polygon.map { ring in ring.map { point in
-                    effectiveFrame.local(relocation?.apply(sourceFrame.utm(point)) ?? sourceFrame.utm(point))
-                } } }, properties: layer.properties)
-        }
+        let transformed = try LayerCollection.adding(loaded.map { site.placed($0) }, to: append ? layers : [])
         let allPoints = transformed.flatMap { $0.polygons.flatMap { $0.flatMap { $0 } } }
         guard allPoints.allSatisfy({ hypot($0.e, $0.n) < 10000 }) else { throw RecordingError.invalidContext }
+        let combinedGeoJSON = append ? try LayerImport.merged(rawGeoJSON, geoJSON) : geoJSON
+        let previousVisibility = layers.indices.filter { !layerVisible($0) }
         self.site = site
-        rawGeoJSON = geoJSON
+        rawGeoJSON = combinedGeoJSON
         layers = transformed
         demo = site.synthetic == true || transformed.contains { $0.properties["synthetic"] == "true" }
         resetFilter()
         selectedPoint = site.controlPoints.first?.id ?? ""
         renderer?.load(transformed)
+        if append { for index in previousVisibility { renderer?.toggle(index) } }
+        let markerFrame = SiteFrame(origin: site.relocation?.apply(site.origin) ?? site.origin)
+        renderer?.loadMarkers(markerPoints(for: site, frame: markerFrame, relocation: site.relocation))
+    }
+
+    private func markerPoints(for site: SitePackage, frame: SiteFrame, relocation: SitePackage.Relocation?) -> [OverlayRenderer.Marker] {
+        site.controlPoints.filter { $0.kind == .ground }.map { point in
+            OverlayRenderer.Marker(id: point.id, map: frame.local(relocation?.apply(point.utm) ?? point.utm))
+        }
     }
 
     private func resetFilter() {
@@ -175,6 +180,7 @@ final class FieldModel: ObservableObject {
         sigmaPosition = .infinity
         sigmaDegrees = .infinity
         compassIssue = nil
+        sampledPoints = [:]
     }
 
     func importFile(_ url: URL, kind: ImportKind) {
@@ -182,6 +188,14 @@ final class FieldModel: ObservableObject {
         let access = url.startAccessingSecurityScopedResource()
         defer { if access { url.stopAccessingSecurityScopedResource() } }
         do {
+            if kind == .results {
+                guard !replayLoaded else { throw RecordingError.invalidContext }
+                let package = try LayerImport.results(url, site: preserveSiteOnImport || !layers.isEmpty ? site : nil)
+                try configure(site: package.site, geoJSON: LayerImport.empty, append: !layers.isEmpty, imported: package.layers)
+                status = "Analysis layers added. Clear layers before changing dataset or relocation."
+                camera.start(reset: true)
+                return
+            }
             let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
             guard size <= FieldRecording.maximumBytes else { throw RecordingError.oversizedRecording }
             let data = try Data(contentsOf: url)
@@ -190,10 +204,11 @@ final class FieldModel: ObservableObject {
             if kind == .site {
                 let newSite = try SitePackage.load(data)
                 try configure(site: newSite, geoJSON: Data("{\"type\":\"FeatureCollection\",\"features\":[]}".utf8))
+                preserveSiteOnImport = true
                 status = "Site loaded. Import a GeoJSON layer next; previous layers were cleared."
             } else {
                 guard let site else { throw RecordingError.invalidContext }
-                try configure(site: site, geoJSON: data)
+                try configure(site: site, geoJSON: LayerImport.tagged(data, title: url.deletingPathExtension().lastPathComponent), append: true)
                 status = "Loaded \(layers.count) layers. Calibrate using known control points."
             }
             camera.start(reset: true)
@@ -224,7 +239,15 @@ final class FieldModel: ObservableObject {
         }
         if compassIssue != issue { compassIssue = issue }
         if case let .controlPoint(identifier, residual) = result {
-            status = String(format: "Point %@: fitted residual %.2f m (not independent accuracy)", identifier, residual)
+            sampledPoints[identifier] = residual
+            // A control point is a deliberate calibration step, so the overlay jumps to the new fit at once.
+            // Smoothing it in at 1°/s left the map up to several metres off for minutes after a large rotation fix.
+            smoother = RenderSmoother()
+            let remaining = groundPoints.map(\.id).filter { sampledPoints[$0] == nil }
+            status = String(format: "Point %@ recorded (fit residual %.1f cm, not independent accuracy). ", identifier, residual * 100)
+                + (sampledPoints.count < 2
+                    ? "Sample a second point to fix the rotation."
+                    : "Orange markers show where the remaining points should lie\(remaining.isEmpty ? "." : ": " + remaining.joined(separator: ", ") + ".")")
         }
         return result
     }
@@ -242,10 +265,14 @@ final class FieldModel: ObservableObject {
         let ground = time - groundTime < 3 ? groundHeight : nil
         renderer?.update(alignment: shown.shown, groundHeight: ground, radius: uncertainty, opacity: opacity,
                          enabled: !replayLoaded && tracking == "normal" && filter.isInitialized && !shown.needsCrossfade)
+        // Markers are calibration feedback, so they follow the filter directly instead of the smoothed overlay.
+        renderer?.updateMarkers(alignment: filter.alignment, groundHeight: ground, sampled: Set(sampledPoints.keys),
+                                enabled: !replayLoaded && tracking == "normal" && sampledPoints.count >= 2)
     }
 
     private func hideOverlay() {
         renderer?.update(alignment: filter.alignment, groundHeight: nil, radius: .infinity, opacity: opacity, enabled: false)
+        renderer?.updateMarkers(alignment: filter.alignment, groundHeight: nil, sampled: [], enabled: false)
     }
 
     func resetLive() {
@@ -265,6 +292,7 @@ final class FieldModel: ObservableObject {
         append(.reset(t: time))
         smoother = RenderSmoother()
         compassIssue = nil
+        sampledPoints = [:]
         groundHeight = nil
         groundTime = -.infinity
         tracking = "unavailable"
@@ -317,7 +345,20 @@ final class FieldModel: ObservableObject {
     func layerVisible(_ index: Int) -> Bool { renderer?.visibleLayers.contains(index) ?? false }
     func toggleLayer(_ index: Int) { renderer?.toggle(index); objectWillChange.send() }
 
+    func clearLayers() {
+        guard !recording, !busy, !replayLoaded else { return }
+        layers = []
+        rawGeoJSON = LayerImport.empty
+        preserveSiteOnImport = false
+        renderer?.load([])
+        status = "Layers cleared. Import another dataset without rebuilding."
+    }
+
     func startRecording() {
+        guard !layers.contains(where: { $0.properties["analysis_manifest"] == "true" }) else {
+            error = "Analysis layers are not embedded in sensor recordings. Clear them and import GeoJSON to record."
+            return
+        }
         guard !recording, !replayLoaded, !busy, let site, pose != nil, tracking == "normal" else {
             error = "Start live tracking before recording."; return
         }
@@ -399,4 +440,4 @@ final class FieldModel: ObservableObject {
     }
 }
 
-enum ImportKind { case site, layer, replay }
+enum ImportKind { case site, layer, replay, results }

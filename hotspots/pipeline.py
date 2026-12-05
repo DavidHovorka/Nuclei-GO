@@ -14,11 +14,12 @@ Steps share data only through :class:`Context`, whose properties load or compute
 
 Steps, in run order:
 
-``overview``  L0: ``rough.png``, dose raster on a basemap
+``overview``  L0: ``rough.png`` and optional independent GeoTIFF overview and aligned raster export
 ``isolines``  L1: ``isolines_total.geojson``, ``isolines_total.png`` and its summary
 ``spectra``   L2: ``summary_spectrum.png``, ``hot_vs_cold_spectra.png``, ``nuclide_fits.png``, ``nuclides.{md,json}``
               (verdicts, dose anomaly and unexplained local peaks, :mod:`hotspots.anomalies`)
 ``maps``      L3: ``maps/<nuclide>_cps.{tif,geojson,png}`` for every configured nuclide, ``maps/nuclide_maps.png``
+``view3d``    L4: embedded ``view3d/index.html`` tabletop scene and ``view3d/scene.json`` provenance
 ``export``    ``dose_uSv_h.{tif,png}``, ``results.kmz``, ``manifest.json`` for the AR viewer (runs ``isolines``,
               ``spectra`` and ``maps`` first when they were not selected; lists only documents of this run)
 """
@@ -51,12 +52,13 @@ from .nuclide_report import (
     render_summary,
     summary_spectra,
 )
-from .overview import plot_overview
+from .overview import SOURCE_LABELS, plot_overview
 from .raster import write_geotiff
 from .smoothing import smooth
 from .spectra import NetRate, nuclide_net_rate
 from .stripping import StrippingResult, strip_rates
 from .verdicts import NuclideVerdict, compute_verdicts, spectral_reference, spectral_test
+from .view3d import build_viewer
 
 
 @dataclass
@@ -242,8 +244,32 @@ def step_isolines(ctx: Context) -> None:
 def step_overview(ctx: Context) -> None:
     cfg = ctx.config
     out = cfg.output_dir / "rough.png"
-    drawn = plot_overview(out, ctx.grid, ctx.dose, cfg.input.crs, cfg.overview.basemap, ctx.log, ctx.dose_source)
+    drawn = plot_overview(
+        out,
+        ctx.grid,
+        ctx.dose,
+        cfg.input.crs,
+        cfg.overview.basemap,
+        ctx.log,
+        source_label=SOURCE_LABELS.get(ctx.dose_source, ctx.dose_source),
+    )
     ctx.log(f"overview: written {out.name} ({'with' if drawn else 'without'} basemap)")
+    if cfg.overview.geotiff and cfg.input.geotiff is not None and ctx.raster is not None:
+        raster = ctx.raster.values_usv_h
+        plot_overview(
+            cfg.output_dir / "overview_geotiff.png",
+            ctx.grid,
+            raster,
+            cfg.input.crs,
+            cfg.overview.basemap,
+            ctx.log,
+            source_label="provided GeoTIFF (Sv/h converted to µSv/h)",
+        )
+        write_geotiff(
+            cfg.output_dir / "overview_geotiff_uSv_h.tif", raster, ctx.grid.easting, ctx.grid.northing, cfg.input.crs
+        )
+        ctx.done.add("overview_geotiff")
+        ctx.log("overview: written overview_geotiff.png and overview_geotiff_uSv_h.tif")
     ctx.done.add("overview")
 
 
@@ -320,6 +346,11 @@ def step_maps(ctx: Context) -> None:
     ctx.done.add("maps")
 
 
+def step_view3d(ctx: Context) -> None:
+    ctx.summary["view3d"] = build_viewer(ctx.config, ctx.grid, ctx.dose, nuclide_maps(ctx), ctx.log)
+    ctx.done.add("view3d")
+
+
 def step_export(ctx: Context) -> None:
     """Dose raster, KMZ and manifest. Runs the isolines, spectra and maps steps first when not already run; the
     overview is not run implicitly (it may download basemap tiles), so it is listed only when it ran too."""
@@ -357,6 +388,7 @@ STEPS: dict[str, Callable[[Context], None]] = {
     "isolines": step_isolines,
     "spectra": step_spectra,
     "maps": step_maps,
+    "view3d": step_view3d,
     "export": step_export,  # must stay last: the manifest lists the files of the other steps
 }
 
