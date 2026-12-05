@@ -21,16 +21,27 @@ const REDUCED = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 const $ = id => document.getElementById(id);
 const status = $("status");
 
+// ---------------------------------------------------------------- text (all visible strings come from the embedded text file)
+const TEXT = JSON.parse($("viewer-text").textContent);
+const T = TEXT.ui, LOCALE = TEXT.locale;
+const tr = (template, values = {}) => template.replace(/\{(\w+)\}/g, (m, k) => (k in values ? String(values[k]) : m));
+const pluralRules = new Intl.PluralRules(LOCALE);
+const plural = (forms, n, values = {}) => tr(forms[pluralRules.select(n)] ?? forms.other, { n: num(n), ...values });
+
 // ---------------------------------------------------------------- helpers
-const fmt = (v, d = 3) => {
-  if (v == null || !isFinite(v)) return "–";
+// "min2": four-digit numbers stay ungrouped (1173 keV), longer ones are grouped (10 201), as Czech style prefers.
+const num = (v, options = {}) => v.toLocaleString(LOCALE, { maximumFractionDigits: 20, useGrouping: "min2", ...options });
+const capitalize = s => s.charAt(0).toLocaleUpperCase(LOCALE) + s.slice(1);
+// Nuclide names (letters, hyphen, mass number) must not break at the hyphen in wrapped captions.
+const noBreak = s => s.replace(/([A-Za-z])-(\d)/g, "$1\u2011$2");
+const fixed = (v, d) => num(v, { minimumFractionDigits: d, maximumFractionDigits: d, useGrouping: false });
+const roundTo = (v, d = 3) => {
   const a = Math.abs(v);
-  if (a >= 1000) return Math.round(v).toLocaleString("en-US");
-  if (a >= 100) return v.toFixed(0);
-  return Number(v.toPrecision(d)).toString();
+  return a >= 100 ? Math.round(v) : Number(v.toPrecision(d));
 };
+const fmt = (v, d = 3) => (v == null || !isFinite(v) ? "–" : num(roundTo(v, d)));
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-const unitPretty = u => (u || "").replace(/^uSv/, "µSv").replace(/^u/, "µ");
+const unitPretty = u => T.units[u] ?? (u || "").replace(/^uSv/, "µSv").replace(/^u/, "µ");
 const srgb = rgba => new THREE.Color().setRGB(rgba[0] / 255, rgba[1] / 255, rgba[2] / 255, THREE.SRGBColorSpace);
 const cssRGBA = (rgba, a) => `rgba(${rgba[0]},${rgba[1]},${rgba[2]},${a ?? rgba[3] / 255})`;
 const cssRGB = rgba => `rgb(${rgba[0]},${rgba[1]},${rgba[2]})`;
@@ -40,7 +51,11 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const clamp01 = v => clamp(v, 0, 1);
 const lerp = (a, b, t) => a + (b - a) * t;
 const ease = t => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
-const list = names => names.length <= 1 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+// Decimal commas make a comma-separated list of numbers ambiguous; such lists are separated by semicolons.
+const list = names => {
+  const sep = names.some(n => /\d,\d/.test(n)) ? "; " : ", ";
+  return names.length <= 1 ? names.join("") : `${names.slice(0, -1).join(sep)}${T.and}${names[names.length - 1]}`;
+};
 
 function decodeF32(b64) {
   const bin = atob(b64), n = bin.length >> 2, view = new DataView(new ArrayBuffer(bin.length));
@@ -94,7 +109,7 @@ function setVis(group, v) {
 // ---------------------------------------------------------------- data adapter (the only place reading the scene)
 function loadScene() {
   const scene = JSON.parse($("scene-data").textContent);
-  if (!scene.grids?.length) throw new Error("The scene has no value grids (schema_version 2 is required).");
+  if (!scene.grids?.length) throw new Error(T.no_grids);
   const quantities = scene.grids.map(g => {
     const layer = scene.layers?.[g.layer] || {};
     const [nr, nc] = g.shape;
@@ -197,7 +212,7 @@ async function main() {
   try {
     renderer = new THREE.WebGLRenderer({ antialias: !LITE, preserveDrawingBuffer: true, powerPreference: "high-performance" });
   } catch (e) {
-    throw new Error("WebGL is not available in this browser. Enable hardware acceleration or use a current Chrome, Firefox or Safari.");
+    throw new Error(T.no_webgl);
   }
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, STILL || LITE ? 1 : 1.5));
   renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -662,9 +677,9 @@ async function main() {
   const hatch = hatchTexture();
   const verdictWhy = q => {
     const v = q.verdict || {};
-    if (q.present) return "no signal above the lowest map level";
-    const score = v.score != null ? `detection score ${fmt(v.score)}${v.threshold_z != null && v.method === "auto" ? ` < threshold ${fmt(v.threshold_z)}` : ""}` : "";
-    return [score, v.method === "config" ? "set as absent in the configuration" : "", "map shows noise only"].filter(Boolean).join(" · ");
+    if (q.present) return T.why_no_signal;
+    const score = v.score != null ? `${tr(T.why_score, { score: fmt(v.score) })}${v.threshold_z != null && v.method === "auto" ? tr(T.why_threshold, { threshold: fmt(v.threshold_z) }) : ""}` : "";
+    return [score, v.method === "config" ? T.why_config : "", T.why_noise].filter(Boolean).join(" · ");
   };
   function buildND(q) {
     clearGroup(ndGroup);
@@ -675,7 +690,7 @@ async function main() {
     const frame = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.PlaneGeometry(sW, sD)), new THREE.LineDashedMaterial({ color: 0xe5e7eb, dashSize: 2, gapSize: 1.4, toneMapped: false }));
     frame.rotation.x = -Math.PI / 2; frame.position.copy(plate.position); frame.computeLineDistances(); ndGroup.add(frame);
     const el = document.createElement("div"); el.className = "lbl-nd";
-    el.innerHTML = `<div class="big">${esc(q.name)} · ${q.present ? "NO SIGNAL" : "NOT DETECTED"}</div><div class="sm">${esc(verdictWhy(q))}</div>`;
+    el.innerHTML = `<div class="big">${esc(q.name)} · ${esc(q.present ? T.no_signal_plate : T.not_detected_plate)}</div><div class="sm">${esc(verdictWhy(q))}</div>`;
     const o = new CSS2DObject(el); o.position.set(sCx, hMax + span * 0.06, sCz); ndGroup.add(o);
   }
 
@@ -686,17 +701,16 @@ async function main() {
     userHold = true; controls.autoRotate = false; clearTimeout(idleTimer);
     idleTimer = setTimeout(() => { userHold = false; }, 12000);
   }
-  const verdictChip = q => !q.isNuclide ? `<span class="chip meas">MEASURED</span>` : q.present ? `<span class="chip yes">DETECTED</span>` : `<span class="chip no">NOT DETECTED</span>`;
+  const verdictChip = q => !q.isNuclide ? `<span class="chip meas">${esc(T.chip_measured)}</span>` : q.present ? `<span class="chip yes">${esc(T.chip_detected)}</span>` : `<span class="chip no">${esc(T.chip_not_detected)}</span>`;
   let expandedId = doseQ.peaks.length ? doseQ.id : null;
   function renderList() {
     const box = $("quantities"); box.replaceChildren();
-    $("qhead").textContent = "Map layers";
     const items = quantities;
     for (const q of items) {
       const wrap = document.createElement("div"); wrap.className = "layer"; wrap.dataset.layer = q.id;
       const b = document.createElement("button"); b.className = "q" + (q.present ? "" : " nd");
       const sw = accentOf(q);
-      const sub = q.isNuclide && !q.present ? "Below detection limit" : `Peak ${fmt(q.max)} ${q.unit}`;
+      const sub = q.isNuclide && !q.present ? T.below_detection : tr(T.layer_peak, { value: fmt(q.max), unit: q.unit });
       b.innerHTML = `<span class="dot" style="background:${q.present ? cssRGB(sw) : "transparent"};${q.present ? "" : "border:1px dashed #6b7280"}"></span>
         <span class="nm">${esc(q.name)}<span class="sub">${esc(sub)}</span></span>${verdictChip(q)}<span class="chev${q.peaks.length ? "" : " none"}" aria-hidden="true">›</span>`;
       b.onclick = () => {
@@ -712,11 +726,11 @@ async function main() {
       if (q.peaks.length) {
         const listEl = document.createElement("div"); listEl.className = "pk-list";
         const timed = !q.isNuclide && limitRef && doseQ.unit === "µSv/h";
-        listEl.innerHTML = `<div class="pk-head"><span>Hotspots</span>${timed ? `<span>to ${esc(limitLabel)}</span>` : ""}</div>` + q.peaks.map((p, n) => {
-          const subPk = !q.isNuclide && p.nuclides?.length ? `${p.nuclides.map(x => `${esc(x.name)} ${fmt(x.excess_cps, 2)}`).join(" · ")} cps` : `E ${p.easting.toFixed(0)} · N ${p.northing.toFixed(0)}`;
+        listEl.innerHTML = `<div class="pk-head"><span>${esc(T.hotspots_heading)}</span>${timed ? `<span>${esc(tr(T.time_to_limit, { limit: limitLabel }))}</span>` : ""}</div>` + q.peaks.map((p, n) => {
+          const subPk = !q.isNuclide && p.nuclides?.length ? `${p.nuclides.map(x => `${esc(x.name)} ${fmt(x.excess_cps, 2)}`).join(" · ")} ${esc(unitPretty("counts/s"))}` : `E ${fixed(p.easting, 0)} · N ${fixed(p.northing, 0)}`;
           const rgba = binOf(q, p.value).rgba;
           return `<button class="pk" data-n="${n}"><span class="ix" style="background:${cssRGB(rgba)};color:${inkOn(rgba)}">${p.rank ?? n + 1}</span><span><span class="v">${fmt(p.value)} <small>${esc(q.unit)}</small></span><span class="s">${subPk}</span></span>${timed ? `<span class="t">${esc(duration(toLimitH(p.value)))}</span>` : ""}</button>`;
-        }).join("") + `<div class="pk-note">Click a hotspot to focus</div>`;
+        }).join("") + `<div class="pk-note">${esc(T.hotspot_hint)}</div>`;
         for (const pkBtn of listEl.querySelectorAll(".pk")) pkBtn.onclick = () => { userActed(); flyToPeak(q.peaks[+pkBtn.dataset.n], q); };
         wrap.appendChild(listEl);
       }
@@ -739,7 +753,7 @@ async function main() {
       if (hasPeaks) b.setAttribute("aria-expanded", String(open));
     }
   }
-  const toggleDefs = [["glass", "Radiation height"], ["iso", "Isolines"], ["drape", "Ground map"], ["peaks", "Peaks"], ["points", "Points"], ...(treeGroup ? [["trees", "Trees"]] : []), ["ortho", "Orthophoto"], ["spin", "Turntable"]];
+  const toggleDefs = [["glass", T.toggle_surface], ["iso", T.toggle_isolines], ["drape", T.toggle_drape], ["peaks", T.toggle_peaks], ["points", T.toggle_points], ...(treeGroup ? [["trees", T.toggle_trees]] : []), ["ortho", T.toggle_ortho], ["spin", T.toggle_spin]];
   for (const [k, label] of toggleDefs) {
     const b = document.createElement("button"); b.className = "tg"; b.textContent = label; b.dataset.k = k;
     b.onclick = () => { ui[k] = !ui[k]; if (k === "spin") userHold = false; renderPanels(); };
@@ -748,29 +762,29 @@ async function main() {
   const step = survey.step_m || [doseQ.dx, doseQ.dy];
   const doseMedian = median(doseQ.raw);
   const limitRef = (scene.thresholds || []).find(t => t.kind === "public_annual_limit" && t.unit === "uSv" && t.value > 0);
-  const limitLabel = limitRef ? `${fmt(limitRef.value / 1000)} mSv` : "";
+  const limitLabel = limitRef ? `${fmt(limitRef.value / 1000)}\u00a0mSv` : "";
   const toLimitH = v => (limitRef && doseQ.unit === "µSv/h" && v > 0 ? limitRef.value / v : null);
-  const duration = h => h == null ? "–" : h < 1 ? `${Math.max(1, Math.round(h * 60))} min` : h < 48 ? `${fmt(h, 2)} h` : `${fmt(h / 24, 2)} days`;
+  const duration = h => h == null ? "–" : h < 1 ? tr(T.minutes, { n: Math.max(1, Math.round(h * 60)) }) : h < 48 ? tr(T.hours, { n: fmt(h, 2) }) : plural(T.days, roundTo(h / 24, 2));
   const siteName = typeof survey.location_name === "string" && survey.location_name.trim() ? survey.location_name.trim() : "";
   const measured = survey.measured_nodes ?? doseQ.raw.filter(Number.isFinite).length;
   const relief = scene.terrain?.height_range_m;
-  $("h1").textContent = siteName || "Radiation landscape";
+  $("h1").textContent = siteName || TEXT.html.heading;
   const coordsEl = $("coords");
   const centreLonLat = survey.centre_lonlat;
   if (Array.isArray(centreLonLat) && centreLonLat.length === 2 && centreLonLat.every(Number.isFinite)) {
     const [lon, lat] = centreLonLat;
-    coordsEl.textContent = `${Math.abs(lat).toFixed(5)}° ${lat >= 0 ? "N" : "S"}, ${Math.abs(lon).toFixed(5)}° ${lon >= 0 ? "E" : "W"}`;
+    coordsEl.textContent = tr(T.coords, { lat: fixed(Math.abs(lat), 5), ns: lat >= 0 ? T.north : T.south, lon: fixed(Math.abs(lon), 5), ew: lon >= 0 ? T.east : T.west });
     coordsEl.classList.remove("hidden");
   }
   $("credit").textContent = scene.attribution || "";
-  $("meta").textContent = `${fmt(sW, 4)} × ${fmt(sD, 4)} m · ${measured.toLocaleString("en-US")} points · ${fmt(step[0])} m grid`;
+  $("meta").textContent = tr(T.meta, { width: fmt(sW, 4), depth: fmt(sD, 4), points: plural(T.points, measured), step: fmt(step[0]) });
   $("statv").textContent = fmt(doseQ.max);
-  $("statl").innerHTML = `${esc(doseQ.unit)}<br>highest measured ${esc(doseQ.name.toLowerCase())}`;
+  $("statl").innerHTML = `${esc(doseQ.unit)}<br>${esc(T.stat_label)}`;
   {
     const rows = [];
-    if (doseMedian > 0 && doseQ.max > doseMedian) rows.push([`${fmt(doseQ.max / doseMedian, 2)}×`, `the survey median of ${fmt(doseMedian)} ${doseQ.unit}`]);
+    if (doseMedian > 0 && doseQ.max > doseMedian) rows.push([tr(T.ratio_value, { ratio: fmt(doseQ.max / doseMedian, 2) }), tr(T.ratio_text, { median: fmt(doseMedian), unit: doseQ.unit })]);
     const h = toLimitH(doseQ.max);
-    if (h != null) rows.push([duration(h), `at the peak reaches ${limitLabel}, the annual limit for the public`]);
+    if (h != null) rows.push([duration(h), tr(T.limit_text, { limit: limitLabel })]);
     $("ctx").innerHTML = rows.map(([v, t]) => `<div><b>${esc(v)}</b><span>${esc(t)}</span></div>`).join("");
     $("ctx").classList.toggle("hidden", !rows.length);
   }
@@ -813,16 +827,17 @@ async function main() {
     const v = q.verdict;
     let verdict = "";
     if (q.isNuclide) {
-      const score = v?.score != null ? ` · score ${fmt(v.score)}${v.threshold_z != null ? ` (threshold ${fmt(v.threshold_z)}, ${esc(v.method)})` : ""}` : "";
-      verdict = q.present ? `<div class="verdict yes"><b>DETECTED</b>${score}${v?.lines_keV?.length ? `<br>lines ${v.lines_keV.map(fmt).join(", ")} keV` : ""}</div>`
-        : `<div class="verdict no"><b>NOT DETECTED</b>${score}<br>The map shows statistical noise only.</div>`;
+      const method = v?.method === "auto" ? T.method_auto : v?.method === "config" ? T.method_config : v?.method ?? "";
+      const score = v?.score != null ? ` · ${esc(v.threshold_z != null ? tr(T.score_threshold, { score: fmt(v.score), threshold: fmt(v.threshold_z), method }) : tr(T.score, { score: fmt(v.score) }))}` : "";
+      verdict = q.present ? `<div class="verdict yes"><b>${esc(T.detected)}</b>${score}${v?.lines_keV?.length ? `<br>${esc(tr(T.lines, { lines: list(v.lines_keV.map(x => fmt(x))) }))}` : ""}</div>`
+        : `<div class="verdict no"><b>${esc(T.not_detected)}</b>${score}<br>${esc(T.noise_only)}</div>`;
     }
     const binLabel = b => b.low == null ? `< ${fmt(b.high)}` : b.high == null ? `≥ ${fmt(b.low)}` : `${fmt(b.low)}–${fmt(b.high)}`;
     const bins = q.bins.slice().reverse().map(b => {
       const reached = b.low == null || q.max >= b.low, hidden = b.rgba[3] === 0;
       return `<div class="bin${reached && !hidden ? "" : " off"}${b.faint ? " faint" : ""}"><i style="background:${hidden ? "repeating-linear-gradient(45deg,#3a3f48 0 3px,transparent 3px 6px)" : cssRGBA(b.rgba, 1)}"></i><span>${binLabel(b)}</span></div>`;
     }).join("");
-    const unitLabel = q.isNuclide ? `net ${q.unit}` : q.unit;
+    const unitLabel = q.isNuclide ? tr(T.net_unit, { unit: q.unit }) : q.unit;
     const note = extraNote ? `<div class="enc">${extraNote}</div>` : "";
     return `<div class="lg-head"><h3>${esc(q.name)}</h3><span class="lg-unit">${esc(unitLabel)}</span></div>${verdict}<div class="bins${q.bins.length > 7 ? " two" : ""}">${bins}</div>${note}`;
   }
@@ -832,20 +847,20 @@ async function main() {
     markList();
     for (const b of $("toggles").children) {
       b.classList.toggle("on", !!ui[b.dataset.k]); b.setAttribute("aria-pressed", String(!!ui[b.dataset.k]));
-      if (b.dataset.k === "trees") { b.disabled = terrainScale === 0; b.title = b.disabled ? "Trees are shown on terrain only" : ""; }
+      if (b.dataset.k === "trees") { b.disabled = terrainScale === 0; b.title = b.disabled ? T.trees_on_relief_only : ""; }
     }
     for (const b of $("terrain-controls").querySelectorAll("button")) {
       const on = Number(b.dataset.scale) === levelNow();
       b.classList.toggle("on", on); b.setAttribute("aria-pressed", String(on));
     }
-    const terrainMsg = scene.terrain?.flat ? "No elevation model available. Regenerate with a DEM to enable terrain." : "";
+    const terrainMsg = scene.terrain?.flat ? T.no_dem : "";
     $("terrain-note").textContent = terrainMsg;
     $("terrain-note").classList.toggle("hidden", !terrainMsg);
     terrainMat.map = ui.ortho ? orthoTex : null; terrainMat.color.set(ui.ortho && orthoTex ? 0xffffff : 0x6c7564); terrainMat.needsUpdate = true;
     if (treeGroup) treeGroup.visible = !!ui.trees && terrainScale > 0;
     const enc = q.show3d
       ? ""
-      : `No 3D surface: ${q.present ? "values stay below the lowest map level." : "the nuclide was not detected."}`;
+      : esc(q.present ? T.no_surface_below : T.no_surface_absent);
     $("legend").innerHTML = legendHTML(q, enc);
   }
 
@@ -903,41 +918,50 @@ async function main() {
   const attributionText = () => {
     if (!peaks.length) return "";
     const groups = new Map();
-    for (const p of peaks) { const k = p.nuclides?.length ? p.nuclides.map(n => n.name).join(" + ") : "no detected nuclide"; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(p.rank); }
-    return [...groups].map(([k, ranks]) => `hotspot${ranks.length > 1 ? "s" : ""} ${list(ranks.map(String))}: ${k}`).join("; ");
+    for (const p of peaks) { const k = p.nuclides?.length ? p.nuclides.map(n => n.name).join(" + ") : T.no_nuclide; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(p.rank); }
+    return [...groups].map(([k, ranks]) => plural(T.hotspot_group, ranks.length, { ranks: list(ranks.map(String)), nuclides: k })).join("; ");
   };
   const unitD = doseQ.unit;
   function overviewBody() {
     const h = peaks.length ? toLimitH(peaks[0].value) : null;
-    if (h == null) return "All layers aligned on true-scale terrain. Switch to Explore to inspect individual maps.";
-    const rest = peaks.slice(1).map(p => duration(toLimitH(p.value)));
-    return `Standing at hotspot 1 for ${duration(h)} gives ${limitLabel}, the annual dose limit for the public${rest.length ? `; at ${rest.length > 1 ? "hotspots" : "hotspot"} ${list(peaks.slice(1).map(p => String(p.rank)))} it takes ${list(rest)}` : ""}.`;
+    if (h == null) return tr(T.overview_body_no_limit, { explore: TEXT.html.mode_explore });
+    const rest = peaks.slice(1).map(p => tr(T.overview_other, { rank: p.rank, duration: duration(toLimitH(p.value)) })).join("");
+    return tr(T.overview_body, { rank: peaks[0].rank, limit: limitLabel, duration: duration(h), rest });
   }
+  const badge = (title, text) => `<b>${esc(title)}</b> · ${esc(text)}`;
+  const kicker = (n, name) => tr(T.chapter_kicker, { n: `0${n}`, total: "05", name });
+  const isoBody = () => {
+    const rest = unreachedC.length ? tr(T.iso_unreached, { levels: list(unreachedC.map(c => fmt(c.level))), unit: unitD }) : "";
+    if (!reachedC.length) return tr(T.iso_body_none, { rest });
+    return plural(T.iso_body, reachedC.length, { levels: list(reachedC.map(c => fmt(c.level))), unit: unitD, rest });
+  };
   const chapters = [
-    { short: "Site", dur: 9, kicker: "01 / 05 · Site",
-      title: `${survey.shape ? `${survey.shape[1]} × ${survey.shape[0]}` : ""} grid · ${fmt(step[0])} m step`,
-      body: `${measured.toLocaleString("en-US")} spectra over ${fmt(sW, 3)} × ${fmt(sD, 3)} m.${scene.terrain?.flat ? " Shown on a flat plane." : ` Elevation ${fmt(relief?.[0], 4)}–${fmt(relief?.[1], 4)} m a.s.l.`}`,
-      badge: scene.terrain?.flat ? `<b>Site</b> · flat ground and survey grid` : `<b>Site</b> · true-scale terrain (${fmt(relief[1] - relief[0], 2)} m relief)`,
+    { short: T.site_short, dur: 9, kicker: kicker(1, T.site_kicker),
+      title: survey.shape ? tr(T.site_title, { cols: survey.shape[1], rows: survey.shape[0], step: fmt(step[0]) }) : tr(T.site_title_no_shape, { step: fmt(step[0]) }),
+      body: tr(T.site_body, { spectra: plural(T.spectra, measured), width: fmt(sW, 3), depth: fmt(sD, 3) }) + (scene.terrain?.flat ? T.site_flat : tr(T.site_elevation, { min: fmt(relief?.[0], 4), max: fmt(relief?.[1], 4) })),
+      badge: badge(T.site_badge_title, scene.terrain?.flat ? T.site_badge_flat : tr(T.site_badge_relief, { relief: fmt(relief[1] - relief[0], 2) })),
       cam: [{ az: -0.75, el: 0.72, r: 2.15 }, { az: -0.15, el: 0.6, r: 1.85 }], ty: 0 },
-    { short: "Dose", dur: 10, kicker: "02 / 05 · Dose rate",
-      title: `Peak ${fmt(doseQ.max)} ${unitD} across ${peaks.length || "no"} hotspot${peaks.length === 1 ? "" : "s"}`,
-      body: `${doseMedian > 0 && doseQ.max > doseMedian ? `${fmt(doseQ.max / doseMedian, 2)}× the survey median of ${fmt(doseMedian)} ${unitD}` : `Median ${fmt(doseMedian)} ${unitD}`}${background ? ` (natural background < ${fmt(background.value)} ${unitD})` : ""}.${peaks.length > 1 ? ` Other hotspots: ${peaks.slice(1).map(p => fmt(p.value)).join(", ")} ${unitD}.` : ""}`,
-      badge: `<b>Dose rate</b> · surface height on a log scale`,
+    { short: T.dose_short, dur: 10, kicker: kicker(2, T.dose_kicker),
+      title: tr(T.dose_title, { value: fmt(doseQ.max), unit: unitD, hotspots: peaks.length ? plural(T.hotspot_count, peaks.length) : T.no_hotspots }),
+      body: (doseMedian > 0 && doseQ.max > doseMedian ? tr(T.dose_ratio, { ratio: fmt(doseQ.max / doseMedian, 2), median: fmt(doseMedian), unit: unitD }) : tr(T.dose_median, { median: fmt(doseMedian), unit: unitD }))
+        + (background ? tr(T.dose_background, { value: fmt(background.value), unit: unitD }) : "") + "."
+        + (peaks.length > 1 ? plural(T.dose_others, peaks.length - 1, { values: list(peaks.slice(1).map(p => fmt(p.value))), unit: unitD }) : ""),
+      badge: badge(T.dose_badge_title, T.dose_badge),
       cam: [{ az: 0.05, el: 0.52, r: 1.55 }, { az: 0.55, el: 0.42, r: 1.3 }], ty: TARGET_H * 0.25 },
-    { short: "Isolines", dur: 10, kicker: "03 / 05 · Isolines",
-      title: `${reachedC.length} of ${isoContours.length} dose levels reached`,
-      body: `Contours at ${list(reachedC.map(c => fmt(c.level)))} ${unitD} mapped on the ground${unreachedC.length ? `; ${list(unreachedC.map(c => fmt(c.level)))} ${unitD} not reached` : ""}.`,
-      badge: `<b>Isolines</b> · dose contours projected on the ground`,
+    { short: T.iso_short, dur: 10, kicker: kicker(3, T.iso_kicker),
+      title: tr(T.iso_title, { reached: reachedC.length, total: isoContours.length }),
+      body: isoBody(),
+      badge: badge(T.iso_badge_title, T.iso_badge),
       cam: [{ az: 0.6, el: 0.95, r: 1.35 }, { az: 0.15, el: 1.05, r: 1.25 }], ty: 0 },
-    { short: "Nuclides", dur: 12, kicker: "04 / 05 · Nuclides",
-      title: detected.length ? `${list(detected.map(q => q.name))} detected` : "No candidate nuclide detected",
-      body: `${attributionText() ? `${attributionText()}. ` : ""}${absent.length ? `${list(absent.map(q => q.name))} below detection limit.` : ""}`,
-      badge: `<b>Nuclides</b> · detected isotopes per hotspot`,
+    { short: T.nuclides_short, dur: 12, kicker: kicker(4, T.nuclides_kicker),
+      title: detected.length ? tr(T.nuclides_title, { names: list(detected.map(q => q.name)) }) : T.nuclides_title_none,
+      body: [attributionText() ? `${capitalize(attributionText())}.` : "", absent.length ? plural(T.nuclides_absent, absent.length, { names: list(absent.map(q => q.name)) }) : ""].filter(Boolean).join(" "),
+      badge: badge(T.nuclides_badge_title, T.nuclides_badge),
       cam: [{ az: -0.55, el: 0.7, r: 1.65 }, { az: 0.5, el: 0.7, r: 1.65 }], ty: TARGET_H * 0.25 },
-    { short: "Overview", dur: 11, kicker: "05 / 05 · Overview",
-      title: peaks.length ? `Top hotspot ${fmt(peaks[0].value)} ${unitD}${peaks[0].nuclides?.length ? ` · ${peaks[0].nuclides.map(n => n.name).join(" + ")}` : ""}` : `Peak dose rate ${fmt(doseQ.max)} ${unitD}`,
+    { short: T.overview_short, dur: 11, kicker: kicker(5, T.overview_kicker),
+      title: peaks.length ? tr(T.overview_title, { value: fmt(peaks[0].value), unit: unitD, nuclides: peaks[0].nuclides?.length ? ` · ${peaks[0].nuclides.map(n => n.name).join(" + ")}` : "" }) : tr(T.overview_title_no_peaks, { value: fmt(doseQ.max), unit: unitD }),
       body: overviewBody(),
-      badge: `<b>Overview</b> · all survey layers combined`,
+      badge: badge(T.overview_badge_title, T.overview_badge),
       cam: [{ az: 0.3, el: 0.5, r: 1.95 }, { az: 0.8, el: 0.46, r: 1.85 }], ty: 0 },
   ];
   let acc = 0; for (const c of chapters) { c.start = acc; acc += c.dur; }
@@ -980,13 +1004,13 @@ async function main() {
     if (shownChapter === s.i) return;
     shownChapter = s.i;
     const c = chapters[s.i];
-    $("ckicker").textContent = c.kicker; $("ctitle").textContent = c.title; $("cbody").textContent = c.body;
+    $("ckicker").textContent = c.kicker; $("ctitle").textContent = noBreak(c.title); $("cbody").textContent = noBreak(c.body);
     $("badge").innerHTML = c.badge;
     const side = $("storyside");
     if (s.i === 3) {
-      side.innerHTML = `<div class="lg-head"><h3>Nuclides</h3><span class="lg-unit">verdicts</span></div>` + nuclideQs.map(q => `<div class="s-nucl${q.present ? "" : " nd"}"><span class="dot" style="background:${q.present ? cssRGB(accentOf(q)) : "transparent"};${q.present ? "" : "border:1px dashed #6b7280"}"></span><span class="nm">${esc(q.name)}</span>${verdictChip(q)}</div>`).join("");
+      side.innerHTML = `<div class="lg-head"><h3>${esc(T.side_nuclides)}</h3><span class="lg-unit">${esc(T.side_verdicts)}</span></div>` + nuclideQs.map(q => `<div class="s-nucl${q.present ? "" : " nd"}"><span class="dot" style="background:${q.present ? cssRGB(accentOf(q)) : "transparent"};${q.present ? "" : "border:1px dashed #6b7280"}"></span><span class="nm">${esc(q.name)}</span>${verdictChip(q)}</div>`).join("");
     } else if (s.i === 0) {
-      side.innerHTML = `<div class="lg-head"><h3>Survey</h3><span class="lg-unit">${fmt(sW, 3)} × ${fmt(sD, 3)} m</span></div>` + [["Grid", `${fmt(step[0])} m`], ["Points", measured.toLocaleString("en-US")], ["Detector", survey.detector_height_m != null ? `${fmt(survey.detector_height_m)} m` : "–"]].map(([a, b]) => `<div class="kv"><span>${a}</span><span>${esc(b)}</span></div>`).join("");
+      side.innerHTML = `<div class="lg-head"><h3>${esc(T.side_survey)}</h3><span class="lg-unit">${fmt(sW, 3)} × ${fmt(sD, 3)} m</span></div>` + [[T.side_grid, `${fmt(step[0])} m`], [T.side_points, num(measured)], [T.side_detector, survey.detector_height_m != null ? `${fmt(survey.detector_height_m)} m` : "–"]].map(([a, b]) => `<div class="kv"><span>${esc(a)}</span><span>${esc(b)}</span></div>`).join("");
     } else {
       const bins = doseQ.bins.slice().reverse().map(b => `<div class="bin${b.low == null || doseQ.max >= b.low ? "" : " off"}${b.faint ? " faint" : ""}"><i style="background:${cssRGBA(b.rgba, 1)}"></i><span>${b.low == null ? `< ${fmt(b.high)}` : b.high == null ? `≥ ${fmt(b.low)}` : `${fmt(b.low)}–${fmt(b.high)}`}</span></div>`).join("");
       side.innerHTML = `<div class="lg-head"><h3>${esc(doseQ.name)}</h3><span class="lg-unit">${esc(unitD)}</span></div><div class="bins">${bins}</div>`;
@@ -1080,8 +1104,8 @@ async function main() {
     if (!hit) { tip.style.display = "none"; return; }
     const { x, z } = hit.point;
     if (!isFinite(sampleQ(doseQ, doseQ.raw, x, z))) { tip.style.display = "none"; return; }
-    const rows = quantities.map(q => `<div class="r"><span>${esc(q.name)}${q.isNuclide && !q.present ? " (not detected)" : ""}</span><span>${fmt(sampleQ(q, q.raw, x, z))} ${esc(q.unit)}</span></div>`).join("");
-    tip.innerHTML = `<div class="h">E ${(x + cE).toFixed(1)} · N ${(cN - z).toFixed(1)} · interpolated grid values</div>${rows}`;
+    const rows = quantities.map(q => `<div class="r"><span>${esc(q.name)}${q.isNuclide && !q.present ? esc(T.tip_not_detected) : ""}</span><span>${fmt(sampleQ(q, q.raw, x, z))} ${esc(q.unit)}</span></div>`).join("");
+    tip.innerHTML = `<div class="h">${esc(tr(T.tip_heading, { easting: fixed(x + cE, 1), northing: fixed(cN - z, 1) }))}</div>${rows}`;
     tip.style.display = "block";
     tip.style.left = Math.min(window.innerWidth - 220, e.clientX + 16) + "px"; tip.style.top = (e.clientY + 16) + "px";
   }
@@ -1332,6 +1356,6 @@ function hatchTexture() {
 
 main().catch(err => {
   console.error(err);
-  status.textContent = `3D viewer could not start: ${err.message}`;
+  status.textContent = tr(TEXT.html.start_failed, { message: err.message });
   status.className = "err";
 });
