@@ -16,6 +16,15 @@ public struct ControlPointResidual: Equatable, Sendable {
     public let needsRedo: Bool
 }
 
+/// A new tap of an already sampled point that replaced its previous sample instead of adding another one.
+public struct ControlPointReplacement: Equatable, Sendable {
+    public let pointID: String
+    /// Horizontal AR distance between the replaced tap and the new one: the drift corrected locally.
+    public let shiftMetres: Double
+    /// Tracked distance walked between capturing the replaced sample and the new one.
+    public let walkedSinceReplacedMetres: Double
+}
+
 public struct FieldAlignmentSession: Sendable {
     public enum Outcome: Equatable, Sendable {
         case ignored, pose, gps, heading, reset, yaw, bearing
@@ -50,6 +59,22 @@ public struct FieldAlignmentSession: Sendable {
     private var observations: [String: ARPlanar] = [:]
     /// Measurement sigma of each observation: the point sigma inflated by the raycast range (`GroundSampling`).
     private var observationSigmas: [String: Double] = [:]
+    /// Odometer reading (`walkedDistance`) when each observation was captured, for `ControlSampleAging`.
+    private var observationWalked: [String: Double] = [:]
+    /// Tracked AR distance walked in this AR world, summed between consecutive normal poses.
+    public private(set) var walkedDistance = 0.0
+    private var lastWalkedPosition: ARPlanar?
+    /// Set by the latest control tap when it replaced an earlier sample of the same point, otherwise nil.
+    public private(set) var lastReplacement: ControlPointReplacement?
+    /// Largest tracked distance walked since any retained, non-excluded sample was captured.
+    public var oldestSampleWalkedMetres: Double? {
+        var oldest: Double?
+        for (id, walkedAt) in observationWalked where !excludedPointIDs.contains(id) {
+            let age: Double = max(0, walkedDistance - walkedAt)
+            oldest = max(oldest ?? 0, age)
+        }
+        return oldest
+    }
     public private(set) var excludedPointIDs: Set<String> = []
     /// Retained observations that failed a check, kept for undo or resampling but never shown as good points.
     public private(set) var rejectedPointIDs: Set<String> = []
@@ -72,7 +97,7 @@ public struct FieldAlignmentSession: Sendable {
             let candidateResidual = calibrationRejected ? calibrationCheck?.residuals[point.id] : nil
             let residual = candidateResidual ?? hypot(fitted.e - map.e, fitted.n - map.n)
             let excluded = excludedPointIDs.contains(point.id)
-            let sigma = observationSigmas[point.id] ?? max(0.1, point.sigma)
+            let sigma = agedSigma(point)
             let needsRedo = !excluded && rejectedPointIDs.contains(point.id)
             results[point.id] = ControlPointResidual(metres: residual, excluded: excluded,
                 suspicious: needsRedo || (!excluded && sampledPointCount >= 3 && residual > 3 * sigma),
@@ -100,8 +125,11 @@ public struct FieldAlignmentSession: Sendable {
         guard observations[id] != nil, !excludedPointIDs.contains(id),
               let pose, pose.tracking == "normal" else { throw CoreError.invalidValue }
         let excluded = excludedPointIDs.union([id])
-        let pairs = retainedPairs(excluding: excluded)
-        _ = try RigidFit.solve(pairs: pairs)
+        let pairs = retainedSamples(excluding: excluded)
+        let agedPairs: [(ar: ARPlanar, map: EN, sigma: Double)] = pairs.map { sample in
+            (ar: sample.ar, map: sample.map, sigma: sample.agedSigma)
+        }
+        _ = try RigidFit.solve(pairs: agedPairs)
         let check = consistency(excluding: excluded)
         let replacement = rebuiltFilter(pairs: check.isUsable ? pairs : [], pose: pose)
         guard replacement.isInitialized || !check.isUsable else { throw CoreError.degenerateGeometry }
@@ -120,40 +148,52 @@ public struct FieldAlignmentSession: Sendable {
         guard observations[id] != nil, let pose, pose.tracking == "normal" else { throw CoreError.invalidValue }
         var remaining = excludedPointIDs
         remaining.insert(id)
-        let pairs = retainedPairs(excluding: remaining)
+        let pairs = retainedSamples(excluding: remaining)
         let check = consistency(excluding: remaining)
         filter = rebuiltFilter(pairs: check.isUsable ? pairs : [], pose: pose)
         sightedPointIDs = []
         calibrationCheck = check
         observations[id] = nil
         observationSigmas[id] = nil
+        observationWalked[id] = nil
+        if lastReplacement?.pointID == id { lastReplacement = nil }
         excludedPointIDs.remove(id)
         rejectedPointIDs.remove(id)
         if check.isUsable { rejectedPointIDs.removeAll() }
     }
 
-    private func retainedPairs(excluding excluded: Set<String>) -> [(ar: ARPlanar, map: EN, sigma: Double)] {
-        site.controlPoints.compactMap { point -> (ar: ARPlanar, map: EN, sigma: Double)? in
+    private func walkedSinceCapture(_ id: String) -> Double {
+        max(0, walkedDistance - (observationWalked[id] ?? walkedDistance))
+    }
+
+    /// Measurement sigma of a retained observation, inflated by the distance walked since it was captured.
+    private func agedSigma(_ point: ControlPoint) -> Double {
+        let base: Double = observationSigmas[point.id] ?? max(0.1, point.sigma)
+        return ControlSampleAging.sigma(base, walkedSinceCapture: walkedSinceCapture(point.id))
+    }
+
+    /// Older samples carry their walked distance, so drift since their capture is not mistaken for an inconsistent tap.
+    private func consistency(excluding excluded: Set<String>) -> CalibrationCheck {
+        CalibrationCheck.evaluate(retainedSamples(excluding: excluded))
+    }
+
+    private func retainedSamples(excluding excluded: Set<String>) -> [CalibrationSample] {
+        site.controlPoints.compactMap { point -> CalibrationSample? in
             guard !excluded.contains(point.id), let tap = observations[point.id] else { return nil }
-            return (tap, frame.local(site.relocation?.apply(point.utm) ?? point.utm),
-                    observationSigmas[point.id] ?? max(0.1, point.sigma))
+            let map: EN = frame.local(site.relocation?.apply(point.utm) ?? point.utm)
+            let sigma: Double = observationSigmas[point.id] ?? max(0.1, point.sigma)
+            return CalibrationSample(id: point.id, ar: tap, map: map, sigma: sigma,
+                                     walkedSinceCapture: walkedSinceCapture(point.id))
         }
     }
 
-    private func consistency(excluding excluded: Set<String>) -> CalibrationCheck {
-        CalibrationCheck.evaluate(site.controlPoints.compactMap { point -> CalibrationSample? in
-            guard !excluded.contains(point.id), let tap = observations[point.id] else { return nil }
-            return CalibrationSample(id: point.id, ar: tap, map: frame.local(site.relocation?.apply(point.utm) ?? point.utm),
-                                     sigma: observationSigmas[point.id] ?? max(0.1, point.sigma))
-        })
-    }
-
     /// A fresh filter prevents any influence from a dropped observation through EKF state or covariance.
-    private func rebuiltFilter(pairs: [(ar: ARPlanar, map: EN, sigma: Double)], pose: FieldPose) -> GeoAlignFilter {
+    private func rebuiltFilter(pairs: [CalibrationSample], pose: FieldPose) -> GeoAlignFilter {
         var replacement = FieldAlignmentSession(site: site).filter
         replacement.predict(userAR: pose.planar, timestamp: pose.timestamp)
         for pair in pairs {
-            replacement.updateControlPoint(pointAR: pair.ar, userAR: pose.planar, map: pair.map, sigma: pair.sigma)
+            replacement.updateControlPoint(pointAR: pair.ar, userAR: pose.planar, map: pair.map, sigma: pair.sigma,
+                                           walkedSinceCapture: pair.walkedSinceCapture)
         }
         return replacement
     }
@@ -195,6 +235,10 @@ public struct FieldAlignmentSession: Sendable {
             sightedPointIDs = []
             observations = [:]
             observationSigmas = [:]
+            observationWalked = [:]
+            walkedDistance = 0
+            lastWalkedPosition = nil
+            lastReplacement = nil
             excludedPointIDs = []
             rejectedPointIDs = []
             calibrationCheck = nil
@@ -226,7 +270,10 @@ public struct FieldAlignmentSession: Sendable {
                 lastPoseTimestamp = time
                 let current = FieldPose(timestamp: time, position: SIMD3(east, height, south), headingYaw: yaw, tracking: state)
                 pose = current
-                if state == "normal" { filter.predict(userAR: current.planar, timestamp: time) }
+                if state == "normal" {
+                    filter.predict(userAR: current.planar, timestamp: time)
+                    recordWalk(to: current.planar)
+                }
                 return .pose
             case let .gps(time, latitude, longitude, accuracy):
                 guard time > lastGPSTimestamp, (-90...90).contains(latitude), (-180...180).contains(longitude),
@@ -253,8 +300,10 @@ public struct FieldAlignmentSession: Sendable {
                 // older recordings without it keep the original point sigma.
                 let sigma = GroundSampling.sigma(pointSigma: point.sigma, range: range ?? 0)
                 let wasRejected = calibrationRejected
+                lastReplacement = replacementInfo(of: identifier, by: tap)
                 observations[identifier] = tap
                 observationSigmas[identifier] = sigma
+                observationWalked[identifier] = walkedDistance
                 excludedPointIDs.remove(identifier)
                 let check = consistency(excluding: excludedPointIDs)
                 calibrationCheck = check
@@ -264,7 +313,7 @@ public struct FieldAlignmentSession: Sendable {
                     if let suspect = check.suspectID { rejectedPointIDs.insert(suspect) }
                 } else if wasRejected {
                     // Earlier rejected taps never reached the filter, so rebuild from every retained tap.
-                    filter = rebuiltFilter(pairs: retainedPairs(excluding: excludedPointIDs), pose: pose)
+                    filter = rebuiltFilter(pairs: retainedSamples(excluding: excludedPointIDs), pose: pose)
                     sightedPointIDs = []
                 } else {
                     filter.updateControlPoint(pointAR: tap, userAR: pose.planar, map: map, sigma: sigma)
@@ -276,5 +325,21 @@ public struct FieldAlignmentSession: Sendable {
                 return .controlPoint(id: identifier, residual: candidateResidual ?? hypot(fitted.e - map.e, fitted.n - map.n))
             }
         }
+    }
+
+    /// Sums tracked movement like `GeoAlignFilter.predict`: between consecutive normal poses of one AR world.
+    private mutating func recordWalk(to position: ARPlanar) {
+        if let last = lastWalkedPosition {
+            let step: Double = hypot(position.x - last.x, position.y - last.y)
+            if step.isFinite { walkedDistance += step }
+        }
+        lastWalkedPosition = position
+    }
+
+    private func replacementInfo(of identifier: String, by tap: ARPlanar) -> ControlPointReplacement? {
+        guard let previous = observations[identifier] else { return nil }
+        let shift: Double = hypot(tap.x - previous.x, tap.y - previous.y)
+        return ControlPointReplacement(pointID: identifier, shiftMetres: shift,
+                                       walkedSinceReplacedMetres: walkedSinceCapture(identifier))
     }
 }
