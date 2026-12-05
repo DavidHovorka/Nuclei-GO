@@ -37,6 +37,9 @@
 - Load the skill before writing the first line of UI code or styling.
 - If the skill is not available in your environment, say so in your reply and in the pull request description instead of silently skipping it.
 
+## AI use declaration
+- Do not edit `AI_USE.md` unless the user explicitly asks for a change to the AI use declaration. Do not add entries about your own work on your own initiative.
+
 ## Build and test
 - Use Python 3.12 or newer in an isolated environment, for example an ignored `.venv`, installed from `requirements-dev.txt`. Keep dependency versions pinned.
 - Before committing code changes, run `ruff check .`, `ruff format --check .`, and `python -m pytest` from the repository root. GitHub Actions runs the same checks.
