@@ -198,7 +198,8 @@ public struct FieldAlignmentSession: Sendable {
             return .reset
         case let .bearing(_, identifier, azimuth):
             guard let pose, pose.tracking == "normal", abs(time - pose.timestamp) < 1,
-                  filter.isInitialized, !sightedPointIDs.contains(identifier),
+                  filter.isInitialized, !calibrationRejected, observations[identifier] == nil,
+                  !sightedPointIDs.contains(identifier),
                   let point = site.controlPoints.first(where: { $0.id == identifier }) else { return .ignored }
             let target = frame.local(site.relocation?.apply(point.utm) ?? point.utm)
             let user = filter.alignment.toMap(pose.planar)
