@@ -13,6 +13,8 @@ public struct NearbyCandidate: Equatable, Identifiable, Sendable {
         case cuzkZhB
         /// OpenStreetMap node mapped by volunteers.
         case osm
+        /// ČÚZK cadastral boundary point (VFK table SOBR), usually a building corner; quality codes 3 to 5 only.
+        case cuzkCadastre
 
         public var isGeodetic: Bool { self != .osm }
 
@@ -22,6 +24,7 @@ public struct NearbyCandidate: Equatable, Identifiable, Sendable {
             case .cuzkZPBP: return "ČÚZK BodovaPole ZPBP"
             case .cuzkZhB: return "ČÚZK BodovaPole ZhB"
             case .osm: return "OpenStreetMap"
+            case .cuzkCadastre: return "ČÚZK Katastr (VFK)"
             }
         }
     }
@@ -116,7 +119,7 @@ public enum NearbyRegistries {
         case .cuzkPPBP: kind = "PPBP"
         case .cuzkZPBP: kind = "ZPBP"
         case .cuzkZhB: kind = "ZhB"
-        case .osm: throw NearbyRegistryError.unexpectedResponse
+        case .osm, .cuzkCadastre: throw NearbyRegistryError.unexpectedResponse
         }
         return features.compactMap { feature in
             let attributes = feature["attributes"] as? [String: Any] ?? [:]

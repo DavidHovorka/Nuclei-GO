@@ -94,6 +94,8 @@ Po novém běhu či restartu vrstvy znovu importujte a kalibrujte. [Podrobný n�
 
 ## Kontrolní body pro kalibraci AR (úroveň 5)
 
+Aplikace v okruhu 50 m od iPadu nabízí body ČÚZK (BodovaPole), lomové body katastru s kódem kvality 3–5 (rohy budov, σ asi 1 m včetně převodu souřadnic; zaměřuje se pata zdi na zemi) a body z OpenStreetMap. Při výpadku jedné služby fungují ostatní dál.
+
 Python krok `controlpoints` vybírá body ČÚZK a vzdálené orientační cíle OSM mimo plochu. Přesný převod ČÚZK používá opravnou tabulku; při nedostupnosti se nejistota zvýší. Výstup obsahuje [site.json](results/site.json), [GeoJSON s místopisy](results/control_points.geojson) a výřezy ortofota. Body v databázi vždy ověřte v terénu. [Metoda, výběr a licence](docs/kontrolni-body.md), [rešerše kalibrace](docs/research/README.md).
 
 ### Terénní ověření před NTK

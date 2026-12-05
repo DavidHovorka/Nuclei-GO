@@ -40,3 +40,7 @@ Krok potřebuje síť (`controlpoints.network: true` v `config.yaml`; bez sekce 
 
 **Konfigurace `controlpoints` v `config.yaml`:** `network`, URL služeb (`bodova_pole_url`, `cadastral_areas_url`, `vfk_url`, `overpass_urls`, `orthophoto_url`, `orthophoto_layer`), `band_m`, `fallback_max_m`, `target_range_m`, `hotspot_uSv_h`, `hotspot_clearance_m`, `cadastre_quality_codes`, `max_ground_points`, `max_targets`, `osm_sigma_m`, `crop_size_m`, `crop_pixels`, `timeout_s`. Neplatné hodnoty (např. URL bez HTTPS nebo `band_m` s obráceným pořadím) skončí chybou konfigurace s názvem klíče.
 
+
+## Katastr v iPadu
+
+Aplikace nabízí v okruhu 50 m i lomové body katastru (rohy budov, zdí a plotů) s kódem kvality 3, 4 nebo 5 z výměnného formátu VFK, stejného zdroje jako krok `controlpoints`. Kvůli převodu souřadnic v iPadu mají chybu zhruba 1 m. Zaměřuje se pata zdi na zemi, ne okraj střechy. Podrobnosti jsou v [README aplikace](../app/HotspotAR/README.md).

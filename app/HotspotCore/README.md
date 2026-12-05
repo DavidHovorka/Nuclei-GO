@@ -121,3 +121,7 @@ Testy pokrývají šest předem vypočtených bodů projekce v ČR (tolerance 1 
 Jde o matematické referenční souřadnice, nikoli polohy skutečného zařízení. Vzorce projekce: [Karney, Transverse Mercator](https://geographiclib.sourceforge.io/2009-03/transversemercator.html). Návrh filtru vychází z [rešerše fúze polohy](../../docs/research/fuze-polohy-gps-arkit.md). Přiložené [Python experimenty](../../docs/research/sim-fuze-polohy/README.md) jsou samostatný výzkumný model s odlišnými parametry a zpracováním měření, nikoli referenční implementace Swift jádra nebo ověření jeho přesnosti. Krügerova řada a milimetrová přesnost jsou určeny pro oblast ČR / zónu 33, nikoli pro celý svět nebo singularitu Transverse Mercator. Inverze vrací NaN mimo podporovaný severní rozsah souřadnic.
 
 Převod lat/lon používá elipsoid GRS80 bez časově závislé realizace referenčního rámce. **Milimetrová shoda projekce s PROJ není milimetrovou přesností GPS**: rozdíl WGS84/ITRF proti ETRS89 není řešen a skutečnou orientaci, tracking, drift i bezpečnost musí člověk ověřit na iPadu.
+
+## Katastr (`CadastrePoints.swift`)
+
+`Sjtsk` převádí S-JTSK (Krovak) na ETRS89 Helmertovou transformací 1 m, `CadastreRegistry` čte VFK tabulku `SOBR` po částech z ZIPu a nabízí jen body s kódem kvality 3, 4, 5 (σ 0,14, 0,26, 0,50 m plus 1 m za převod). Testy: `CadastrePointsTests`.

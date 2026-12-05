@@ -369,8 +369,8 @@ struct OrthophotoMapView: UIViewRepresentable {
                     ?? MKMarkerAnnotationView(annotation: annotation, reuseIdentifier: Self.nearbyReuseIdentifier)
                 view.annotation = annotation
                 // Candidates are not part of the site yet: blue for ČÚZK geodetic marks, purple for OpenStreetMap features.
-                view.markerTintColor = nearby.source.isGeodetic ? .systemBlue : .systemPurple
-                view.glyphImage = UIImage(systemName: nearby.source.isGeodetic ? "triangle" : "questionmark")
+                view.markerTintColor = nearby.source == .cuzkCadastre ? .systemOrange : nearby.source.isGeodetic ? .systemBlue : .systemPurple
+                view.glyphImage = UIImage(systemName: nearby.source == .cuzkCadastre ? "building.2" : nearby.source.isGeodetic ? "triangle" : "questionmark")
                 view.glyphTintColor = .white
                 view.titleVisibility = .adaptive
                 view.displayPriority = .defaultHigh

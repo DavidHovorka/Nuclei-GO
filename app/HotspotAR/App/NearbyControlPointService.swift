@@ -17,8 +17,9 @@ final class NearbyControlPointService: ObservableObject {
     }
 
     static let enabledKey = "nearbyControlPoints.autoFetch"
-    static let disclosure = "Automatic lookup sends your position, rounded to about 20 m, to ČÚZK (ags.cuzk.gov.cz) and an "
-        + "OpenStreetMap Overpass server to find public points within 50 m. Results stay in memory only."
+    static let disclosure = "Automatic lookup sends your position, rounded to about 20 m, to ČÚZK (ags.cuzk.gov.cz, services.cuzk.gov.cz) "
+        + "and an OpenStreetMap Overpass server to find public points within 50 m. The cadastre lookup downloads the "
+        + "exchange file (about 5 MB) of your cadastral area. Results stay in memory only."
 
     @Published private(set) var matches: [NearbyMatch] = []
     @Published private(set) var state: State
@@ -49,6 +50,7 @@ final class NearbyControlPointService: ObservableObject {
     private var lastLocation: CLLocation?
     private var suspended = false
     private let session: URLSession
+    private let cadastreSession: URLSession
 
     init() {
         let configuration = URLSessionConfiguration.ephemeral
@@ -59,6 +61,15 @@ final class NearbyControlPointService: ObservableObject {
         configuration.waitsForConnectivity = false
         configuration.httpAdditionalHeaders = ["User-Agent": "HotspotAR/1.0 (nearby control points)"]
         session = URLSession(configuration: configuration)
+        // The cadastre exchange file is about 5 MB, so it gets longer timeouts than the small registry queries.
+        let large = URLSessionConfiguration.ephemeral
+        large.urlCache = nil
+        large.requestCachePolicy = .reloadIgnoringLocalCacheData
+        large.timeoutIntervalForRequest = 30
+        large.timeoutIntervalForResource = 90
+        large.waitsForConnectivity = false
+        large.httpAdditionalHeaders = ["User-Agent": "HotspotAR/1.0 (nearby control points)"]
+        cadastreSession = URLSession(configuration: large)
         let stored = UserDefaults.standard.object(forKey: Self.enabledKey) as? Bool ?? true
         enabled = stored
         state = stored ? .waitingForLocation : .disabled
@@ -88,6 +99,7 @@ final class NearbyControlPointService: ObservableObject {
     deinit {
         task?.cancel()
         session.invalidateAndCancel()
+        cadastreSession.invalidateAndCancel()
     }
 
     /// Cancels an in-flight lookup while the app is inactive and ignores location fixes until `resume`.
@@ -111,7 +123,7 @@ final class NearbyControlPointService: ObservableObject {
         case let .waitingForAccurateFix(value):
             return String(format: "Waiting for GPS better than %.0f m (now ±%.0f m) before looking up nearby points.",
                           NearbyCache.maximumAccuracy, value)
-        case .loading: return "Looking up ČÚZK and OpenStreetMap points near you…"
+        case .loading: return "Looking up ČÚZK, cadastre and OpenStreetMap points near you…"
         case .ready: return matches.isEmpty
             ? "No public control point within 50 m\(gps). Not every place has one: walk on, long-press the orthophoto, or sight a distant target."
             : "\(found)\(gps)."
@@ -135,9 +147,9 @@ final class NearbyControlPointService: ObservableObject {
             guard task == nil else { return }
             cache.markAttempt(at: Date())
             state = .loading
-            let session = session
+            let session = session, cadastreSession = cadastreSession
             task = Task { [weak self] in
-                let result = await Self.query(center: center, session: session)
+                let result = await Self.query(center: center, session: session, cadastreSession: cadastreSession)
                 guard let self, !Task.isCancelled else { return }
                 self.task = nil
                 self.finish(result, center: center)
@@ -164,7 +176,7 @@ final class NearbyControlPointService: ObservableObject {
         var candidates: [NearbyCandidate] = []
         var failures: [String] = []
         var reasons: [String] = []
-        let sourceCount = NearbyRegistries.bodovaPoleLayers.count + 1
+        let sourceCount = NearbyRegistries.bodovaPoleLayers.count + 2
         var message: String {
             let reason = Set(reasons).sorted().joined(separator: ", ")
             return "Unavailable: \(failures.joined(separator: ", ")) (\(reason)). Retrying automatically in about a minute."
@@ -173,7 +185,7 @@ final class NearbyControlPointService: ObservableObject {
 
     private nonisolated static let maximumBytes = 4 * 1024 * 1024
 
-    private nonisolated static func query(center: GeoPoint, session: URLSession) async -> QueryResult {
+    private nonisolated static func query(center: GeoPoint, session: URLSession, cadastreSession: URLSession) async -> QueryResult {
         async let geodetic = withTaskGroup(of: (String, Result<[NearbyCandidate], Error>).self) { group in
             for (source, layer) in NearbyRegistries.bodovaPoleLayers {
                 group.addTask {
@@ -189,8 +201,9 @@ final class NearbyControlPointService: ObservableObject {
             return collected
         }
         async let osm = overpass(center: center, session: session)
+        async let cadastre = cadastrePoints(center: center, session: session, largeSession: cadastreSession)
         var result = QueryResult()
-        for (label, outcome) in await geodetic + [await osm] {
+        for (label, outcome) in await geodetic + [await osm, await cadastre] {
             switch outcome {
             case let .success(points): result.candidates += points
             case let .failure(error):
@@ -223,6 +236,47 @@ final class NearbyControlPointService: ObservableObject {
             } catch { lastError = error }
         }
         return ("OpenStreetMap", .failure(lastError))
+    }
+
+    /// Cadastral boundary points: area code from RUIAN, then the VFK file of that area streamed through the unzipper.
+    /// Any failure only drops this source; the ČÚZK and OpenStreetMap points are unaffected.
+    private nonisolated static func cadastrePoints(center: GeoPoint, session: URLSession,
+                                                   largeSession: URLSession) async -> (String, Result<[NearbyCandidate], Error>) {
+        let label = NearbyCandidate.Source.cuzkCadastre.label
+        do {
+            let areaData = try await load(URLRequest(url: CadastreRegistry.areaQuery(center: center)), session: session)
+            let areas = try CadastreRegistry.parseAreaCodes(areaData)
+            var candidates: [NearbyCandidate] = []
+            var lastError: Error = URLError(.fileDoesNotExist)
+            for area in areas {
+                var done = false
+                for url in CadastreRegistry.vfkURLs(area: area) {
+                    if Task.isCancelled { return (label, .failure(CancellationError())) }
+                    let file: URL
+                    do {
+                        let (temporary, response) = try await largeSession.download(from: url)
+                        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+                            try? FileManager.default.removeItem(at: temporary)
+                            lastError = HTTPFailure.status((response as? HTTPURLResponse)?.statusCode ?? 0)
+                            continue
+                        }
+                        file = temporary
+                    } catch let error as URLError where error.code == .notConnectedToInternet || error.code == .cancelled {
+                        return (label, .failure(error))
+                    } catch { lastError = error; continue }
+                    defer { try? FileManager.default.removeItem(at: file) }
+                    var scanner = CadastreRegistry.VFKScanner(center: center, radius: NearbyCache.queryRadius)
+                    try CadastreRegistry.inflateFirstMember(of: file) { scanner.feed($0) }
+                    scanner.finish()
+                    guard scanner.sawSOBRTable else { lastError = NearbyRegistryError.unexpectedResponse; continue }
+                    candidates += scanner.found
+                    done = true
+                    break
+                }
+                if !done { throw lastError }
+            }
+            return (label, .success(candidates))
+        } catch { return (label, .failure(error)) }
     }
 
     private nonisolated static func load(_ request: URLRequest, session: URLSession) async throws -> Data {

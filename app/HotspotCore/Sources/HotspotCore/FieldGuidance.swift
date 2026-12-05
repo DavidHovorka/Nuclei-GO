@@ -87,7 +87,7 @@ public enum GroundSampling {
 extension NearbyCandidate {
     /// Human label for a registry candidate that is not in the site yet, without its registry code.
     public var displayName: String {
-        source.isGeodetic ? "Survey mark (ČÚZK)" : ControlPointNames.featureKind(note) ?? "Map feature (OpenStreetMap)"
+        source == .cuzkCadastre ? title : source.isGeodetic ? "Survey mark (ČÚZK)" : ControlPointNames.featureKind(note) ?? "Map feature (OpenStreetMap)"
     }
 }
 
