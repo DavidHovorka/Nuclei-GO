@@ -106,6 +106,7 @@ Bez proměnné prostředí se pouze tento volitelný integrační test přeskoč
 - `origin` a všechny body v `controlPoints` i `relocation.pivot` jsou v souřadnicích **UTM 33N / EPSG:3045** (`easting`, `northing` v metrech).
 - `relocation` může být `null`; pokud je vyplněné, aplikace stejnou transformací posune a otočí (měřítko 1:1) `origin`, kontrolní body i importované izolinie.
 - `kind` je `"ground"` (zemní kontrolní bod) nebo `"distantTarget"` (vzdálený cíl).
+- Volitelné pole `markers` obsahuje značky, které se jen zobrazují, například `{"id": "TEST", "name": "TEST", "utm": {"easting": 456379.61, "northing": 5550317.57}, "note": "..."}` ze syntetického balíčku NTK. V AR je značka 3 m vysoký purpurový sloupek s nápisem `name`, na mapě purpurový špendlík. Značka nepatří do `controlPoints`: nejde zaměřit, nevstupuje do kalibrace ani do seznamu bodů a s lokalitou se posouvá stejně jako body (`relocation`). Starší `site.json` bez `markers` se načte beze změny. `id` a `name` nesmějí být prázdné, `id` musí být jedinečné a souřadnice konečné.
 
 ### Schéma GeoJSON vrstvy
 
