@@ -86,7 +86,14 @@ public enum SafetyMargin {
     public static func radius(distance d: Double, sigmaPos: Double, sigmaTheta: Double, k: Double = 2) -> Double
 }
 public struct RenderSmoother: Sendable {
+    public struct Response: Equatable, Sendable {
+        public static let calibrated: Response
+        public static let approximate: Response
+        public init(timeConstant: Double, maximumAngularSpeedDegrees: Double, maximumSpeed: Double)
+    }
     public init(timeConstant: Double = 1.5)
+    public init(response: Response, snapDistance: Double = 500)
+    public mutating func setResponse(_ response: Response)
     public mutating func step(target: Alignment, userAR: ARPlanar, dt: Double) -> (shown: Alignment, needsCrossfade: Bool)
 }
 public enum YawSighting {
