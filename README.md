@@ -22,6 +22,7 @@ Repozitář obsahuje zadání, poskytnuté datasety, projektovou dokumentaci, ge
 - [Shrnutí úloh](TASKS.md): česká shrnutí s jasně označenými vysvětlujícími doplňky.
 - [Rešerše orientace iPadu v terénu](docs/research/README.md): **hotová**. Jak přesně umístit mapu v AR bez vstupu do nebezpečné plochy, viz [Orientace iPadu v terénu](#orientace-ipadu-v-terénu).
 - [Fúze GPS, ARKitu a kompasu](docs/research/fuze-polohy-gps-arkit.md): vztah výzkumného modelu ke skutečné aplikaci, reprodukovatelné syntetické experimenty a postup ověření v terénu.
+- [Kontrolní body pro kalibraci AR](#kontrolní-body-pro-kalibraci-ar-úroveň-5): krok `controlpoints` najde veřejné body ČÚZK a vzdálené cíle z OSM kolem plochy a zapíše `results/site.json` pro aplikaci.
 - [Nativní iPad AR prohlížeč (`app/HotspotAR`)](app/HotspotAR/README.md) a [výpočetní jádro (`app/HotspotCore`)](app/HotspotCore/README.md): implementované. Postup importu, kalibrace a ověření je v dokumentaci aplikace; instalace sama nepotvrzuje přesnost AR.
 
 Celá textová dokumentace repozitáře (README, `INFO.md`, `AI_USE.md`, `TASKS.md` a `assignments/*/ASSIGNMENT.md`) je v češtině. Původní anglické znění je v historii gitu. Binární podklady od organizátorů (`.pptx`, `.pdf`, `.docx`, `.zip`) a datové soubory zůstaly beze změny.
@@ -99,11 +100,14 @@ Pipeline čte poskytnutý dataset přímo z archivu `assignments/4/Dataset.zip`,
 | `results/maps/<nuclide>_cps.png` | 3 | RGBA překryv pro prohlížeč (1 pixel na bod mřížky, pod nejnižší úrovní průhledný) |
 | `results/maps/nuclide_maps.png` | 3 | souhrnný obrázek map všech kandidátních radionuklidů s vyznačenými izoliniemi |
 | `results/view3d/index.html`, `results/view3d/scene.json` | 4 | interaktivní 3D terén s vloženými texturami a vrstvami; malá metadata zdroje, rozsahu a fallbacků |
+| `results/control_points.geojson` | 5 | všichni kandidáti na kontrolní body (ČÚZK bodová pole, lomové body katastru, vzdálené cíle z OSM) s `id`, `kind`, `source`, `sigma_m`, `quality`, `note`, `description_url`, souřadnicemi EPSG:3045 a důvodem (ne)výběru; WGS 84 |
+| `results/site.json` | 5 | vybrané kontrolní body pro iPad ve [schématu aplikace](app/HotspotAR/README.md#schéma-sitejson) (EPSG:3045) |
+| `results/control_points/<id>.png` | 5 | výřez ortofota ČÚZK 30 × 30 m s křížkem na vybraném zemním bodu (necommituje se, stažený podklad) |
 | `results/dose_uSv_h.tif`, `results/dose_uSv_h.png` | export | nevyhlazený rastr H*(10) v µSv/h (zdroj podle `dose.source`) a RGBA překryv s pevnou bezpečnostní barevnou škálou |
 | `results/results.kmz` | export | balíček pro Google Earth se všemi překryvy a polygony |
 | `results/manifest.json` | export | strojový kontrakt pro AR prohlížeč (vrstvy, barevné škály RGBA, rohy rastrů, `relocation`) |
 
-Parametrem `--steps` lze spustit jen vybrané kroky (`overview`, `isolines`, `spectra`, `maps`, `view3d`, `export`), například `python -m hotspots --steps spectra maps`. Vybrané kroky se spustí vždy v uvedeném pořadí pipeline a každý jen jednou. Výchozí běh zahrnuje i `view3d`; samotný `export` jej nespouští, aby implicitně nestahoval mapy. Manifest odkazuje na 3D výstupy pouze tehdy, když `view3d` proběhl ve stejném běhu.
+Parametrem `--steps` lze spustit jen vybrané kroky (`overview`, `isolines`, `spectra`, `maps`, `view3d`, `controlpoints`, `export`), například `python -m hotspots --steps spectra maps`. Vybrané kroky se spustí vždy v uvedeném pořadí pipeline a každý jen jednou. Výchozí běh zahrnuje i `view3d` a `controlpoints`; samotný `export` je nespouští, aby implicitně nestahoval mapy. Manifest odkazuje na 3D výstupy pouze tehdy, když `view3d` proběhl ve stejném běhu.
 
 ### Notebook
 
@@ -170,6 +174,45 @@ python -m http.server 8000 --directory synthetic/output/view3d-other-grid/result
 ```
 
 **Zbývá člověkem nahrát video:** otevřít scénu, otočit ji, změnit převýšení a přepnout dávku i nuklidové mapy; záznam uložit jako `results/tabletop.mp4`. Tato změna video nevytváří a netvrdí splnění této odevzdávací podmínky.
+
+### Kontrolní body pro kalibraci AR (úroveň 5)
+
+GPS iPadu má chybu metrů a kompas 10–20°, takže přesné umístění mapy v AR stojí na kalibraci: uživatel zaměří LiDARem alespoň dva body se známými souřadnicemi na okraji plochy (případně vzdálenou věž pro směr). Krok `controlpoints` takové body najde automaticky z veřejných zdrojů a připraví je pro aplikaci. Postup vychází z [rešerše bodů dostupných všude](docs/research/notes/orientace-bez-vstupu/body-dostupne-vsude.md).
+
+```bash
+python -m hotspots --config config.yaml --steps controlpoints
+```
+
+Krok potřebuje síť (`controlpoints.network: true` v `config.yaml`; bez sekce v konfiguraci je vypnutý a nic nezapisuje). Oblast průzkumu bere z mřížky (stejné hranice jako `grid.bounds_projected` v `manifest.json`), vyžaduje `input.crs: EPSG:3045` a výstupy zapíše do `output_dir`. Spuštěný samostatně doplní odkazy `control_points` a `site` do existujícího `manifest.json` téže mřížky; `export` je přidá vždy, když krok ve stejném běhu proběhl. Výpadek jednoho zdroje se jen zaloguje, ostatní zdroje se použijí. Do logu se nevypisují URL se souřadnicemi.
+
+**Zdroje v pořadí priority** (každou URL lze v `config.yaml` změnit, `null` zdroj vypne):
+
+| Zdroj | Služba | Druh bodu | Přesnost (σ souřadnic) | Licence |
+| --- | --- | --- | --- | --- |
+| Bodová pole ČÚZK: zhušťovací body ZhB, trigonometrické body ZPBP, podrobné body PPBP | ArcGIS REST `ags.cuzk.gov.cz/arcgis/rest/services/BodovaPole/MapServer` (vrstvy 38, 18, 42) | `ground`, s odkazem na místopis (`description_url`) | ZhB a ZPBP 0,02 m; PPBP podle třídy přesnosti, prázdná třída = 3 (0,14 m) | CC BY 4.0 ČÚZK |
+| Lomové body katastru (tabulka `SOBR` ve VFK) | seznam k. ú. z `RUIAN/MapServer/7`, VFK z `services.cuzk.gov.cz/vfk/stavy/<YYYYMM01>/<k.ú.>.zip` (zkouší poslední 4 měsíce) | `ground` (roh budovy, zdi, plotu) | KK 3 = 0,14 m, KK 4 = 0,26 m (`cadastre_quality_codes`); bod bez kódu kvality se vyřadí | CC BY 4.0 ČÚZK |
+| Vzdálené cíle z OpenStreetMap: věže, komíny, stožáry, stožáry VVN | Overpass API (3 servery, každý zkusí dvakrát) | `distantTarget`, 0,5–5 km od středu plochy | 2 m (`osm_sigma_m`); slouží k určení směru, při 2 km je to asi 0,06° | ODbL 1.0, © přispěvatelé OpenStreetMap |
+| Ortofoto ČÚZK pro výřezy | WMS `ags.cuzk.gov.cz/arcgis1/services/ORTOFOTO/MapServer/WMSServer`, EPSG:3045 | jen obrázek | – | CC BY 4.0 ČÚZK |
+
+**Převod souřadnic:** body ČÚZK jsou v S-JTSK (EPSG:5514). Převádějí se do EPSG:3045 přes `pyproj` přesnou transformací ČÚZK (S-JTSK → S-JTSK/05 s opravnou tabulkou, přesnost 0,035 m); tabulku stáhne PROJ z `cdn.proj.org`. Když není dostupná, použije se Helmertova transformace s přesností 1 m, zapíše se varování a tato chyba se přičte do `sigma_m` každého bodu ČÚZK. Použitá transformace je uložená v `control_points.geojson` (`transformation`). `sigma_m` je vždy celková chyba (zdroj ⊕ transformace).
+
+**Výběr:** zemní body musí ležet mimo plochu v pásu 5–40 m od jejího okraje (`band_m`), aby k nim šlo dojít bez vstupu, a nejméně 5 m (`hotspot_clearance_m`) od nejbližšího bodu mřížky s dávkovým příkonem nad 1 µSv/h (`hotspot_uSv_h`). Pokud pás obsahuje méně než dva body nebo jen jednu stranu plochy, rozšíří se až na 100 m (`fallback_max_m`) a log na to upozorní. Vybírá se postupně: nejdřív body na dosud nepokryté straně plochy, pak nejmenší σ, pak největší vzdálenost od už vybraných bodů (nejvýše `max_ground_points` = 6). Vzdálené cíle se řadí podle viditelnosti (výška, typ, jméno; osvětlovací stožáry, větrací věže a nízké komíny se vyřadí) a blízkosti ke 2 km; vybírají se nejvýše 2 s rozdílem azimutu alespoň 30°. `control_points.geojson` obsahuje všechny zemní kandidáty (i nevybrané, s důvodem v `reason`) a použitelné vzdálené cíle.
+
+**Výsledek pro Letnou (5. 12. 2026):** bodová pole daly 3 PPBP a 1 ZPBP, ZhB v okolí nejsou. Katastrální území Holešovice (730122) má v okolí plochy 251 lomových bodů, všechny **bez kódu kvality**, takže se žádný nepoužil. Vybrané jsou 3 zemní body 58–63 m jižně od plochy (záložní pás, v pásu 5–40 m nic není): trigonometrický bod ZPBP 1425-149 (σ 0,04 m) a podrobné body PPBP 730122-638 a -639 (σ 0,14 m); vzájemně jsou až 160 m od sebe. Vzdálené cíle: Petřínská rozhledna (2,0 km, azimut 225°) a Jindřišská věž (1,7 km, 141°). Převod proběhl s opravnou tabulkou ČÚZK. Body leží jen na jižní straně, log proto varuje před horší přesností natočení; vzdálené cíle to částečně vyrovnají.
+
+**Použití v terénu:** před výjezdem otevřete pro každý vybraný bod jeho místopis (`description_url` v `control_points.geojson`) a výřez `results/control_points/<id>.png` (křížek je na souřadnici bodu, měřítko 10 m, sever nahoře). V aplikaci importujte **Site / calibration JSON** (`results/site.json`) a potom složku výsledků, viz [import do iPadu](#import-analytických-výsledků-do-ipadu). Načtení `site.json` ověřuje test `SitePackage.load` v `swift test --package-path app/HotspotCore` (běží v CI na macOS).
+
+**Omezení:**
+
+- Kód kvality lomových bodů chybí v mnoha k. ú. (např. na Letné u všech bodů v okolí); bez něj se σ nedá určit a body se nepoužijí. Přesnost KK 3/4 platí jen pro body, které jsou v terénu skutečně stabilizované a nezměněné.
+- Body ČÚZK mohou být zničené nebo zakryté (PPBP jsou často hřeby v chodníku). Existence bodu v databázi neznamená, že je v terénu vidět; ověřte místopis a ortofoto.
+- Ortofoto má pixel asi 0,1–0,2 m a stromy nebo stíny mohou bod zakrýt; výřez slouží k nalezení místa, ne k měření.
+- Souřadnice OSM nejsou geodetické (chyba až metry) a výška stavby se nepoužívá; vzdálený cíl musí být z místa vidět a je nutné mířit na jeho osu. Výběr nezohledňuje zákryt budovami ani stromy.
+- Selhání služby (častý přetížený Overpass, nedostupný ČÚZK) vede k menšímu počtu bodů, ne k chybě; zkontrolujte log a počet bodů v `site.json` (aplikace potřebuje alespoň dva zemní body).
+- `relocation` se do `site.json` nepřebírá; body zůstávají na skutečné lokalitě. Krok počítá jen s obdélníkovou plochou podle hranic mřížky.
+- Výřezy ortofota (`results/control_points/`) se kvůli staženým podkladům necommitují; vytvoří je `python -m hotspots --steps controlpoints`.
+
+**Konfigurace `controlpoints` v `config.yaml`:** `network`, URL služeb (`bodova_pole_url`, `cadastral_areas_url`, `vfk_url`, `overpass_urls`, `orthophoto_url`, `orthophoto_layer`), `band_m`, `fallback_max_m`, `target_range_m`, `hotspot_uSv_h`, `hotspot_clearance_m`, `cadastre_quality_codes`, `max_ground_points`, `max_targets`, `osm_sigma_m`, `crop_size_m`, `crop_pixels`, `timeout_s`. Neplatné hodnoty (např. URL bez HTTPS nebo `band_m` s obráceným pořadím) skončí chybou konfigurace s názvem klíče.
 
 ### Jiný dataset
 
@@ -282,7 +325,7 @@ Ověření postupu 5. 12. 2026: na macOS s Pythonem 3.14.5 byla vytvořena čist
 | `config.yaml` | Výchozí konfigurace analytické pipeline pro poskytnutý dataset |
 | `requirements.txt`, `requirements-dev.txt`, `pyproject.toml` | Zafixované běhové a vývojové závislosti a konfigurace Ruff / pytest |
 | `hotspots/` | Analytická pipeline v Pythonu (úrovně 0–4, export KMZ a manifestu); `view3d.py` připravuje geometrii/textury, `view3d.html` obsahuje Three.js prohlížeč |
-| `results/` | Verzované výsledky poskytnutého datasetu (CSV i GeoTIFF přehled, izolinie, spektra, mapy, KMZ, `manifest.json`, `view3d/scene.json`; `view3d/index.html` se kvůli staženým podkladům necommituje); jiné datasety zapisujte mimo tuto složku |
+| `results/` | Verzované výsledky poskytnutého datasetu (CSV i GeoTIFF přehled, izolinie, spektra, mapy, KMZ, `manifest.json`, `view3d/scene.json`, `control_points.geojson`, `site.json`; `view3d/index.html` a `control_points/` se kvůli staženým podkladům necommitují); jiné datasety zapisujte mimo tuto složku |
 | `synthgen/`, `synthetic/` | Generátor syntetických testovacích datasetů a scénáře |
 | `tests/` | Automatické testy pipeline a generátoru (`pytest`) |
 | `docs/` | Průzkum datasetu, dokumentace oken, detekce radionuklidů, generátoru a [rešerše orientace iPadu](docs/research/README.md) |
@@ -505,6 +548,7 @@ Po dohodě na kontraktu souborů může práce běžet nezávisle: analýza, viz
 
 - **Přesnost AR nemůže být lepší než georeferencování samotné mapy záření.** Pokud byly souřadnice dat změřené GPS bez RTK, nese mapa sama chybu řádově metrů a žádná kalibrace iPadu ji neopraví.
 - Kompas iPadu (10–20°) a GPS (3–5 m) samy na přesné umístění nestačí. Přesnost ~0,5 m závisí na kalibraci z okraje a na dostupnosti kontrolních bodů a výhledu na vzdálený cíl.
+- Kontrolní body z kroku `controlpoints` jsou jen kandidáti z databází; zda jsou v terénu dohledatelné a nepoškozené, zatím nikdo na místě neověřil. Na Letné leží všechny tři zemní body jižně od plochy (viz [kontrolní body](#kontrolní-body-pro-kalibraci-ar-úroveň-5)).
 - Drift ARKitu venku na našem iPadu zatím nikdo nezměřil (literatura 0,5–2 % ušlé vzdálenosti). Do rezervy ho proto započítáváme a po delší chůzi je nutná rekontrola.
 - AR je navigační pomůcka, ne bezpečnostní systém. Hlavní ochranou při vstupu do plochy zůstává dozimetr.
 
@@ -526,6 +570,7 @@ Jde o referenční nástroje a možnosti, ne o nainstalované závislosti ani po
 Zadání vyžaduje veřejný repozitář s úplným README, konfigurací, zafixovanými závislostmi nebo reprodukovatelným prostředím, výsledky analýzy a odkazy na demonstrace. Velká videa by měla být hostovaná jinde a odkázaná z repozitáře. Termíny a pokyny k odevzdání najdete v [INFO.md](INFO.md).
 
 - Kód projektu je zveřejněn pod licencí MIT; viz [LICENSE](LICENSE).
+- Kontrolní body a výřezy ortofota (`results/control_points.geojson`, `results/site.json`, `results/control_points/`) obsahují data ČÚZK pod licencí [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) (zdroj: © ČÚZK) a data OpenStreetMap pod licencí [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/) (© přispěvatelé OpenStreetMap); tyto licence mají u těchto dat přednost, viz [results/LICENSE](results/LICENSE).
 - Poskytnutá data a zadání úlohy 4 HackFJFI 2026 (autoři: Václav Štěpán, Martin Kaschner, FJFI ČVUT) jsou zveřejněna pod licencí [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). Toto README, odvozená projektová dokumentace ([docs/LICENSE](docs/LICENSE)) i vygenerované výsledky ([results/LICENSE](results/LICENSE)) jsou zveřejněny pod licencí [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
 - [AI_USE.md](AI_USE.md) uvádí použité nástroje AI, k čemu jsme je používali (implementace kódu, rešerše knihoven, fyziky a metodiky, revize kódu, dokumentace a překlad) a jak jsme jejich výstupy ověřovali. Před odevzdáním ho ještě zkontrolujeme proti konečné podobě projektu.
 - Tajné údaje, podpisové materiály pro zařízení, logy s přesnou polohou zařízení a velké generované vývojové soubory do správy verzí nepatří. Požadované výstupy k odevzdání ponecháme a zachováme upozornění třetích stran.
