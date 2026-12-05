@@ -149,8 +149,14 @@ struct OrthophotoMapView: UIViewRepresentable {
             // Site framing runs after content is loaded below.
             guard focus != .site, focusState.shouldFocus(focus, requested: requested) else { return }
             switch focus {
-            case let .user(position): center(map, on: position, animated: requested || map.window != nil)
-            case let .point(position): center(map, on: position, animated: false)
+            case let .user(position):
+                FieldDiagnostics.log.record("map_center", ["decision": requested ? "requested_user" : "initial_user",
+                    "latitude": String(position.latitude), "longitude": String(position.longitude)])
+                center(map, on: position, animated: requested || map.window != nil)
+            case let .point(position):
+                FieldDiagnostics.log.record("map_center", ["decision": "selected_point",
+                    "latitude": String(position.latitude), "longitude": String(position.longitude)])
+                center(map, on: position, animated: false)
             case .site: break
             }
         }
@@ -164,7 +170,10 @@ struct OrthophotoMapView: UIViewRepresentable {
         func mapView(_ mapView: MKMapView, regionWillChangeAnimated animated: Bool) {
             // Only a gesture in progress means the user moved the map; programmatic changes leave it alone.
             let gestures = mapView.subviews.first?.gestureRecognizers ?? []
-            if gestures.contains(where: { $0.state == .began || $0.state == .changed }) { focusState.userMovedMap = true }
+            if gestures.contains(where: { $0.state == .began || $0.state == .changed }) {
+                if !focusState.userMovedMap { FieldDiagnostics.log.record("map_center", ["decision": "user_gesture_disables_auto_center"]) }
+                focusState.userMovedMap = true
+            }
         }
 
         private func key(of annotation: any MKAnnotation) -> String? {
@@ -261,6 +270,7 @@ struct OrthophotoMapView: UIViewRepresentable {
             let margin = MKMapPointsPerMeterAtLatitude(first.latitude) * 40
             rect = rect.insetBy(dx: -margin, dy: -margin)
             guard focusState.shouldFocus(.site) else { return }
+            FieldDiagnostics.log.record("map_center", ["decision": "site_bounds"])
             map.setVisibleMapRect(rect, edgePadding: UIEdgeInsets(top: 90, left: 40, bottom: 220, right: 40), animated: false)
         }
 
