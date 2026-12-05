@@ -130,3 +130,17 @@ private func sampleSyntheticPatch(depths: [Float], confidences: [UInt8]) -> Capt
     #expect(CaptureDepthSampling.unproject(.init(x: 50, y: 50), depth: 2, intrinsics: invalid,
         imageWidth: 100, imageHeight: 100, depthWidth: 100, depthHeight: 100) == nil)
 }
+
+@Test func depthPixelAndUnprojectionAgreeAtNativeLiDARResolution() throws {
+    // Portrait display rotates the 1920x1440 camera image; depth stays in its native 256x192 orientation.
+    let display = CaptureDepthSampling.DisplayTransform(a: 0, b: 1, c: -1, d: 0, tx: 1, ty: 0)
+    let pixel = try #require(CaptureDepthSampling.depthPixel(viewX: 576, viewY: 640,
+        viewportWidth: 768, viewportHeight: 1024, display: display, depthWidth: 256, depthHeight: 192))
+    #expect(pixel == CaptureDepthSampling.Pixel(x: 160, y: 48))
+    let intrinsics = CaptureDepthSampling.Intrinsics(fx: 1500, fy: 1500, cx: 960, cy: 720)
+    let point = try #require(CaptureDepthSampling.unproject(pixel, depth: 2, intrinsics: intrinsics,
+        imageWidth: 1920, imageHeight: 1440, depthWidth: 256, depthHeight: 192))
+    #expect(abs(point.x - 0.32) < 1e-10)
+    #expect(abs(point.y - 0.48) < 1e-10)
+    #expect(point.z == -2)
+}
