@@ -157,7 +157,7 @@ def test_terrain_changes_keep_disabled_peak_labels_hidden(viewer):
 
 def test_explore_layers_and_story_restore_terrain(viewer):
     page, _, _ = viewer
-    assert page.locator("#modes button").all_text_contents() == ["Explore", "Story"]
+    assert page.locator("#modes button").all_text_contents() == ["Explore", "Guided tour"]
     camera = snapshot(page)["camera"]
     page.locator('#quantities [data-id="nuclide-0"]').click()
     assert page.locator('#quantities [data-id="nuclide-0"]').get_attribute("aria-pressed") == "true"

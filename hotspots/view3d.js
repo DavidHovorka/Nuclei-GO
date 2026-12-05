@@ -1,5 +1,5 @@
 // Gamma survey tabletop viewer: Explore (terrain + glass value surface) and
-// Story (deterministic five-chapter tour). Everything shown comes from the embedded scene JSON (schema 2);
+// Guided tour (deterministic five-chapter story mode). Everything shown comes from the embedded scene JSON (schema 2);
 // the code holds no site names, coordinates, levels or nuclide names.
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
@@ -48,17 +48,6 @@ function decodeF32(b64) {
   const out = new Float32Array(n);
   for (let i = 0; i < n; i++) out[i] = view.getFloat32(i * 4, true);
   return out;
-}
-
-function decodeSurface(sf) { // u16 heights above the DEM minimum, rows from the south edge
-  if (!sf?.data || !sf.shape) return null;
-  const [R, C] = sf.shape, bin = atob(sf.data), n = R * C;
-  if (bin.length !== 2 * n || R < 2 || C < 2) return null;
-  const h = new Float32Array(n), k = (sf.max_m || 0) / 65535;
-  for (let i = 0; i < n; i++) h[i] = (bin.charCodeAt(2 * i) | (bin.charCodeAt(2 * i + 1) << 8)) * k;
-  const southFirst = (sf.row_order || "south-to-north") === "south-to-north";
-  let max = 0; for (const v of h) max = Math.max(max, v);
-  return { R, C, max, at: (rs, c) => h[(southFirst ? rs : R - 1 - rs) * C + c] };
 }
 
 function gaussian(src, nr, nc, sigma) {
@@ -158,16 +147,11 @@ async function main() {
     };
   }
   const groundHeight = fieldSampler(HR, HC, hAt);
-  // Surface model: the ground with buildings and other structures (same datum and origin as the DEM heights);
-  // vegetation is cut out of it and drawn as tree models.
-  const surf = decodeSurface(scene.surface);
-  const surfaceHeight = surf ? fieldSampler(surf.R, surf.C, surf.at) : groundHeight;
-  // terrainScale multiplies relief (0 = flat, 1 = true scale); surfaceOn swaps the bare ground for the surface model.
-  let terrainScale = 1, surfaceOn = false;
-  const terrainHeight = (x, z) => (surfaceOn ? surfaceHeight(x, z) : groundHeight(x, z));
-  const terrainY = (x, z) => terrainHeight(x, z) * terrainScale;
+  // terrainScale multiplies relief (0 = flat, 1 = true scale).
+  let terrainScale = 1;
+  const terrainY = (x, z) => groundHeight(x, z) * terrainScale;
   let hMax = 0; for (const row of Hs) for (const v of row) hMax = Math.max(hMax, v);
-  const terrainMax = hMax, surfaceMax = surf ? surf.max : hMax;
+  const terrainMax = hMax;
   const terrainGeometries = [];
   function attachToTerrain(geometry, fixedBottom = false) {
     const pos = geometry.getAttribute("position");
@@ -188,6 +172,12 @@ async function main() {
   const [sx0, sz0, sx1, sz1] = survey.local_rect || [doseQ.gb[0] - cE, cN - doseQ.gb[3], doseQ.gb[2] - cE, cN - doseQ.gb[1]];
   const sW = sx1 - sx0, sD = sz1 - sz0, sCx = (sx0 + sx1) / 2, sCz = (sz0 + sz1) / 2;
 
+  // The dose surface rises from the lowest isoline: background below it stays on the ground map, so the raised
+  // part meets the ground exactly at that drawn contour instead of floating above it.
+  const doseFloor = Math.min(...(scene.contours || []).filter(c => (c.grid || "dose") === "dose").map(c => c.level));
+  if (Number.isFinite(doseFloor) && doseFloor > doseQ.v0 && doseFloor < doseQ.max) {
+    doseQ.v0 = doseFloor; doseQ.decades = log10(doseQ.max / doseFloor); doseQ.show3d = doseQ.decades > 0.05;
+  }
   // Height encoding: glass surface height = K * log10(value / v0), one common K for every layer.
   const TARGET_H = 0.25 * Math.max(sW, sD);
   const maxDecades = Math.max(...quantities.filter(q => q.show3d).map(q => q.decades), 0);
@@ -270,34 +260,6 @@ async function main() {
   const overlayMat = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.6, depthWrite: false, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
   const overlay = new THREE.Mesh(terrainGeo, overlayMat);
   overlay.renderOrder = 2; diorama.add(overlay);
-  let surfaceMesh = null, surfaceOverlay = null;
-  if (surf) {
-    const g = new THREE.BufferGeometry(), pos = new Float32Array(surf.R * surf.C * 3), uv = new Float32Array(surf.R * surf.C * 2), idx = [];
-    for (let r = 0; r < surf.R; r++) for (let c = 0; c < surf.C; c++) { // r counted from the south edge
-      const k = r * surf.C + c;
-      pos[3 * k] = (c / (surf.C - 1) - 0.5) * W; pos[3 * k + 1] = surf.at(r, c); pos[3 * k + 2] = (0.5 - r / (surf.R - 1)) * D;
-      uv[2 * k] = c / (surf.C - 1); uv[2 * k + 1] = r / (surf.R - 1);
-      if (r < surf.R - 1 && c < surf.C - 1) idx.push(k, k + 1, k + surf.C, k + 1, k + surf.C + 1, k + surf.C);
-    }
-    g.setAttribute("position", new THREE.BufferAttribute(pos, 3));
-    g.setAttribute("uv", new THREE.BufferAttribute(uv, 2));
-    g.setIndex(idx); g.computeVertexNormals();
-    // Baked occlusion: walls and the ground at their foot darken, so structures read as solid volumes.
-    const nrm = g.getAttribute("normal"), col = new Float32Array(surf.R * surf.C * 3);
-    for (let r = 0; r < surf.R; r++) for (let c = 0; c < surf.C; c++) {
-      const k = r * surf.C + c, x = pos[3 * k], z = pos[3 * k + 2];
-      const above = Math.max(0, pos[3 * k + 1] - groundHeight(x, z));
-      const steep = 1 - Math.abs(nrm.getY(k));
-      const ao = above < 0.3 ? 1 : clamp(0.55 + 0.45 * Math.min(1, above / 9), 0.5, 1) * (1 - 0.35 * steep);
-      col[3 * k] = col[3 * k + 1] = col[3 * k + 2] = ao;
-    }
-    g.setAttribute("color", new THREE.BufferAttribute(col, 3));
-    const surfaceMat = terrainMat.clone(); surfaceMat.vertexColors = true;
-    surfaceMesh = new THREE.Mesh(g, surfaceMat);
-    surfaceMesh.name = "surface"; surfaceMesh.receiveShadow = true; surfaceMesh.visible = false; diorama.add(surfaceMesh);
-    surfaceOverlay = new THREE.Mesh(g, overlayMat);
-    surfaceOverlay.renderOrder = 2; surfaceOverlay.visible = false; diorama.add(surfaceOverlay);
-  }
   // 3D trees at the DSM positions: three crown shapes, per-tree proportions and orthophoto foliage colours.
   // Trees over raised dose or between the camera and a hotspot turn see-through (dithered), so data stays visible.
   const treeDefs = Array.isArray(scene.trees) ? scene.trees : [];
@@ -535,7 +497,7 @@ async function main() {
   const posAttr = domeGeo.getAttribute("position"), valAttr = domeGeo.getAttribute("aValue");
   let domeKey = "";
   function applyDome(q, g) {
-    const keyNow = `${q.id}:${g.toFixed(4)}:${terrainScale}:${surfaceOn}`;
+    const keyNow = `${q.id}:${g.toFixed(4)}:${terrainScale}`;
     if (keyNow === domeKey) return;
     domeKey = keyNow;
     const p = posAttr.array;
@@ -812,18 +774,16 @@ async function main() {
     $("ctx").innerHTML = rows.map(([v, t]) => `<div><b>${esc(v)}</b><span>${esc(t)}</span></div>`).join("");
     $("ctx").classList.toggle("hidden", !rows.length);
   }
-  const maxLevel = scene.terrain?.flat ? 0 : surf ? 2 : 1;
-  const levelNow = () => (terrainScale === 0 ? 0 : surfaceOn ? 2 : 1);
-  // Level 0 = flat, 1 = bare-earth terrain, 2 = surface model (buildings, structures). Everything anchored to the
-  // ground (walls, ground map, isolines, points, hotspots, radiation surface) follows the shown surface.
+  const maxLevel = scene.terrain?.flat ? 0 : 1;
+  const levelNow = () => terrainScale;
+  // Level 0 = flat, 1 = terrain. Everything anchored to the ground (walls, ground map, isolines, points, hotspots,
+  // radiation surface) follows it; the 3D trees only stand on real terrain.
   function setTerrainScale(value) {
     const level = scene.terrain?.flat ? 0 : Number(value);
-    if (![0, 1, 2].includes(level) || level > maxLevel) return;
-    terrainScale = level > 0 ? 1 : 0; surfaceOn = level === 2;
-    hMax = (surfaceOn ? surfaceMax : terrainMax) * terrainScale;
+    if (![0, 1].includes(level) || level > maxLevel) return;
+    terrainScale = level;
+    hMax = terrainMax * terrainScale;
     wallGroup.visible = hMax > 0.01;
-    terrain.visible = !surfaceOn;
-    if (surfaceMesh) surfaceMesh.visible = surfaceOn;
     for (const { geometry, base, fixedBottom } of terrainGeometries) {
       const pos = geometry.getAttribute("position");
       for (let i = 0; i < pos.count; i++) {
@@ -843,7 +803,6 @@ async function main() {
   }
   {
     const box = $("terrain-controls").querySelector(".seg");
-    if (surf) box.insertAdjacentHTML("beforeend", `<button class="sg" data-scale="2" aria-pressed="false" title="Terrain with buildings and trees in 3D">3D</button>`);
     for (const b of box.querySelectorAll("button")) {
       b.disabled = Number(b.dataset.scale) > maxLevel;
       b.onclick = () => { userActed(); setTerrainScale(b.dataset.scale); };
@@ -873,6 +832,7 @@ async function main() {
     markList();
     for (const b of $("toggles").children) {
       b.classList.toggle("on", !!ui[b.dataset.k]); b.setAttribute("aria-pressed", String(!!ui[b.dataset.k]));
+      if (b.dataset.k === "trees") { b.disabled = terrainScale === 0; b.title = b.disabled ? "Trees are shown on terrain only" : ""; }
     }
     for (const b of $("terrain-controls").querySelectorAll("button")) {
       const on = Number(b.dataset.scale) === levelNow();
@@ -881,10 +841,8 @@ async function main() {
     const terrainMsg = scene.terrain?.flat ? "No elevation model available. Regenerate with a DEM to enable terrain." : "";
     $("terrain-note").textContent = terrainMsg;
     $("terrain-note").classList.toggle("hidden", !terrainMsg);
-    for (const m of [terrainMat, surfaceMesh?.material].filter(Boolean)) {
-      m.map = ui.ortho ? orthoTex : null; m.color.set(ui.ortho && orthoTex ? 0xffffff : 0x6c7564); m.needsUpdate = true;
-    }
-    if (treeGroup) treeGroup.visible = !!ui.trees;
+    terrainMat.map = ui.ortho ? orthoTex : null; terrainMat.color.set(ui.ortho && orthoTex ? 0xffffff : 0x6c7564); terrainMat.needsUpdate = true;
+    if (treeGroup) treeGroup.visible = !!ui.trees && terrainScale > 0;
     const enc = q.show3d
       ? ""
       : `No 3D surface: ${q.present ? "values stay below the lowest map level." : "the nuclide was not detected."}`;
@@ -1042,8 +1000,7 @@ async function main() {
     dome.visible = v.grow > 0.002 && v.q.show3d;
     setVis(axisGroup, !!v.axis && dome.visible);
     const drapeOn = v.drape > 0.003 && !!v.q.tex;
-    overlay.visible = drapeOn && !surfaceOn; overlayMat.opacity = v.drape;
-    if (surfaceOverlay) surfaceOverlay.visible = drapeOn && surfaceOn;
+    overlay.visible = drapeOn; overlayMat.opacity = v.drape;
     setVis(isoGroup, !!v.isoOn);
     if (v.isoOn) drawIso(v.iso);
     for (const L of peakLabels) L.o.position.y = peakApex(v.q, L.p, ease(clamp01(v.grow)));
@@ -1053,7 +1010,7 @@ async function main() {
     }
     if (peakGroup.visible !== !!v.peaks) setVis(peakGroup, !!v.peaks);
     setVis(ndGroup, !!v.nd);
-    if (treeGroup) treeGroup.visible = ui.mode === "story" ? true : !!ui.trees;
+    if (treeGroup) treeGroup.visible = (ui.mode === "story" || !!ui.trees) && terrainScale > 0;
     points.visible = v.pointsAlpha > 0.003;
     pointMat.uniforms.uAlpha.value = v.pointsAlpha;
     pointMat.uniforms.uSweep.value = v.sweep == null ? 1e9 : lerp(sx0 - span * 0.05, sx1 + span * 0.08, v.sweep);
@@ -1119,7 +1076,7 @@ async function main() {
     if (ui.mode === "story") { tip.style.display = "none"; return; }
     ndc.set((e.clientX / window.innerWidth) * 2 - 1, -(e.clientY / window.innerHeight) * 2 + 1);
     ray.setFromCamera(ndc, camera);
-    const hit = ray.intersectObject(surfaceOn && surfaceMesh ? surfaceMesh : terrain, false)[0];
+    const hit = ray.intersectObject(terrain, false)[0];
     if (!hit) { tip.style.display = "none"; return; }
     const { x, z } = hit.point;
     if (!isFinite(sampleQ(doseQ, doseQ.raw, x, z))) { tip.style.display = "none"; return; }

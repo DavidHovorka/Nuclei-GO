@@ -28,12 +28,8 @@ from rasterio.io import MemoryFile
 from rasterio.transform import from_bounds
 from rasterio.warp import reproject, transform_bounds
 from scipy.ndimage import (
-    binary_dilation,
-    binary_opening,
     gaussian_filter,
-    label,
     maximum_filter,
-    median_filter,
     zoom,
 )
 
@@ -310,90 +306,6 @@ def detect_trees(
         z = (0.5 - row / (size - 1)) * depth_m
         trees.append([round(x, 2), round(z, 2), round(height_m, 2), round(radius_m, 2), rgb])
     return trees
-
-
-SURFACE_MAX_SIZE = 320  # DSM samples per side; about 1 m per sample on a 261 m tabletop, the source resolution
-SURFACE_MIN_OBJECT_M = 1.2  # lower above-ground objects (benches, cars, noise) stay flat
-SURFACE_MIN_FOOTPRINT_M2 = 20.0  # smaller raised patches are leftovers of tree crowns, not structures
-SURFACE_GREEN_EXG = 12.0  # excess green 2G-R-B above this marks vegetation in the orthophoto
-
-
-def surface_model(
-    config: Config,
-    bounds: tuple,
-    dem_heights: np.ndarray,
-    dem_info: dict,
-    ortho_uri: str | None,
-    ortho_info: dict,
-    log: Callable,
-) -> dict | None:
-    """Built structures (buildings, walls, shelters) from the surface model, as u16 heights above the DEM minimum.
-
-    Vegetation is cut back to the ground (green in the orthophoto): trees are drawn as tree models from
-    :func:`detect_trees`, which a 1 m surface cannot show. Heights share the datum and origin of ``scene.heights``
-    and never dip below the bare-earth DEM.
-    """
-    url = config.view3d.dsm_url
-    if not url or dem_info.get("flat"):
-        return None
-    west, south, east, north = bounds
-    size = int(np.clip(round(max(east - west, north - south)) + 1, config.view3d.resolution, SURFACE_MAX_SIZE))
-    step_e, step_n = (east - west) / (size - 1), (north - south) / (size - 1)
-    sample_bounds = (west - step_e / 2, south - step_n / 2, east + step_e / 2, north + step_n / 2)
-    try:
-        remote_bounds = transform_bounds(config.input.crs, "EPSG:3857", *sample_bounds)
-        data = download(
-            url.rstrip("/") + "/exportImage",
-            {
-                "f": "image",
-                "bbox": ",".join(map(str, remote_bounds)),
-                "bboxSR": 3857,
-                "imageSR": 3857,
-                "size": f"{size},{size}",
-                "format": "tiff",
-                "pixelType": "F32",
-                "noData": -9999,
-                "renderingRule": json.dumps({"rasterFunction": "None"}),
-                "interpolation": "RSP_BilinearInterpolation",
-            },
-            config.view3d.timeout_s,
-        )
-        with MemoryFile(data) as memory:
-            with memory.open() as dataset:
-                dsm = _terrain_grid(dataset, sample_bounds, config, size=size)
-    except Exception as exc:
-        log(f"warning: view3d: DSM unavailable ({type(exc).__name__}); showing bare terrain only")
-        return None
-    ground = zoom(dem_heights, (size / dem_heights.shape[0], size / dem_heights.shape[1]), order=1)
-    above = np.clip(median_filter(dsm, size=3) - ground, 0.0, None)
-    ortho_rgb = None if ortho_info.get("fallback") else _decode_rgb_uri(ortho_uri or "")
-    if ortho_rgb is None:
-        vegetation = np.zeros_like(above, dtype=bool)
-    else:
-        # orthophoto is north-up and covers the same bounds; the surface grid is south-to-north
-        rgb = np.asarray(Image.fromarray(ortho_rgb).resize((size, size), Image.Resampling.BOX), dtype=float)[::-1]
-        r, g, b = rgb[..., 0], rgb[..., 1], rgb[..., 2]
-        vegetation = (2 * g - r - b > SURFACE_GREEN_EXG) | ((g >= r) & (g >= b) & (g < 90))  # sunlit or shaded crowns
-    # Crown edges and shaded crowns are not always green: grow the vegetation mask over them, then keep only
-    # compact structures with a real footprint, so no leftover spikes remain where the tree models stand.
-    vegetation = binary_dilation(vegetation, iterations=2)
-    built = binary_opening((above >= SURFACE_MIN_OBJECT_M) & ~vegetation, iterations=2)
-    labels, count = label(built)
-    if count:
-        cell_m2 = step_e * step_n
-        areas = np.bincount(labels.ravel(), minlength=count + 1) * cell_m2
-        built = (areas >= SURFACE_MIN_FOOTPRINT_M2)[labels] & built
-    above = np.where(built, above, 0.0)
-    relative = ground + above - float(dem_heights.min())
-    top = max(float(relative.max()), 1e-3)
-    quantized = np.clip(np.rint(relative / top * 65535), 0, 65535).astype("<u2")
-    return {
-        "shape": [size, size],
-        "row_order": HEIGHTS_ROW_ORDER,
-        "encoding": "u16-le-b64",
-        "max_m": round(top, 4),
-        "data": base64.b64encode(quantized.tobytes()).decode("ascii"),
-    }
 
 
 def texture(config: Config, bounds: tuple, fallback: str, log: Callable) -> tuple[str, dict]:
@@ -822,7 +734,6 @@ def build_viewer(config: Config, grid: SurveyGrid, dose: np.ndarray, maps: list[
 
     dose_image = overlay(dose, DOSE_SCALE)
     ortho, ortho_info = texture(config, bounds, dose_image, log)
-    surface = surface_model(config, bounds, heights, dem_info, ortho, ortho_info, log)
     tree_list = detect_trees(config, bounds, heights, dem_info, ortho, ortho_info, log)
     results = compute_isolines(
         grid.easting,
@@ -889,7 +800,6 @@ def build_viewer(config: Config, grid: SurveyGrid, dose: np.ndarray, maps: list[
         "bounds_projected": list(bounds),
         "terrain": dem_info | {"height_range_m": [float(heights.min()), float(heights.max())]},
         "texture": ortho_info,
-        "surface": {"shape": surface["shape"], "max_m": surface["max_m"]} if surface else None,
         "attribution": config.view3d.attribution,
         "point_stride": stride_points,
         "grid_stride": stride,
@@ -903,7 +813,6 @@ def build_viewer(config: Config, grid: SurveyGrid, dose: np.ndarray, maps: list[
         "width": bounds[2] - bounds[0],
         "depth": bounds[3] - bounds[1],
         "heights": (heights - heights.min()).round(5).tolist(),
-        "surface": surface,
         "trees": tree_list,
         "orthophoto": ortho,
         "layers": layers,
