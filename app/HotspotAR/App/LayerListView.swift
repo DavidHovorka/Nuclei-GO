@@ -33,6 +33,7 @@ struct LayerListView: View {
                     if layer.raster != nil { Text("Ground raster").font(.caption) }
                 }
             }
+            if let plan = model.wallPlan(forLayer: indices[0]) { WallControls(model: model, plan: plan) }
         }
         let legend: [NuclideLayers.LegendEntry] = NuclideLayers.legend(model.layers)
         if !legend.isEmpty {
@@ -58,6 +59,9 @@ private struct NuclideLegendRow: View {
         } else {
             details
         }
+        if let first = entry.layerIndices.first, let plan = model.wallPlan(forLayer: first) {
+            WallControls(model: model, plan: plan)
+        }
     }
 
     private var details: some View {
@@ -79,5 +83,28 @@ private struct NuclideLegendRow: View {
                 }
             }
         }
+    }
+}
+
+/// Wall toggle of one nuclide or dose group, and the level the wall is built from when there are several.
+private struct WallControls: View {
+    @ObservedObject var model: FieldModel
+    let plan: WallPlan
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Toggle("Stěny", isOn: Binding(get: { model.wallVisible(plan.key) }, set: { model.setWallVisible(plan, $0) }))
+            if plan.levels.count > 1, model.wallVisible(plan.key) {
+                Picker("Stěna na úrovni", selection: Binding(get: { plan.level ?? plan.levels.last ?? 0 },
+                                                             set: { model.setWallLevel(plan, $0) })) {
+                    ForEach(plan.levels, id: \.self) { level in
+                        Text(BoundaryWalls.levelText(level, unit: plan.unit)).tag(level)
+                    }
+                }
+                .pickerStyle(.menu)
+            }
+        }
+        .font(.subheadline)
+        .padding(.leading, 18)
     }
 }
