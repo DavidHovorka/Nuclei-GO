@@ -23,6 +23,7 @@ Repozitář obsahuje zadání, poskytnuté datasety, projektovou dokumentaci, ge
 - [Rešerše orientace iPadu v terénu](docs/research/README.md): **hotová**. Jak přesně umístit mapu v AR bez vstupu do nebezpečné plochy, viz [Orientace iPadu v terénu](#orientace-ipadu-v-terénu).
 - [Fúze GPS, ARKitu a kompasu](docs/research/fuze-polohy-gps-arkit.md): vztah výzkumného modelu ke skutečné aplikaci, reprodukovatelné syntetické experimenty a postup ověření v terénu.
 - [Nativní iPad AR prohlížeč (`app/HotspotAR`)](app/HotspotAR/README.md) a [výpočetní jádro (`app/HotspotCore`)](app/HotspotCore/README.md): implementované. Postup importu, kalibrace a ověření je v dokumentaci aplikace; instalace sama nepotvrzuje přesnost AR.
+- [Nástroj `hotspot-replay`](app/HotspotAR/README.md#přesnost-kalibrace-ze-záznamu-hotspot-replay): ze senzorového záznamu z iPadu spočítá na Macu přesnost kalibrace (časová řada θ, polohy a σ, chyby kontrolních bodů). Spuštění: `swift run --package-path app/HotspotAR/Support hotspot-replay <soubor>`.
 
 Celá textová dokumentace repozitáře (README, `INFO.md`, `AI_USE.md`, `TASKS.md` a `assignments/*/ASSIGNMENT.md`) je v češtině. Původní anglické znění je v historii gitu. Binární podklady od organizátorů (`.pptx`, `.pdf`, `.docx`, `.zip`) a datové soubory zůstaly beze změny.
 
@@ -286,6 +287,7 @@ Ověření postupu 5. 12. 2026: na macOS s Pythonem 3.14.5 byla vytvořena čist
 | `app/HotspotAR/App/MapView.swift`, `OrthophotoMapView.swift`, `MapContent.swift`, `app/HotspotCore/Sources/HotspotCore/MapNavigation.swift`, `SiteEditing.swift` | Mapa s ortofotem, navigace k bodům a body vybrané na leteckém snímku |
 | `scripts/generate_ar_fixtures.py`, `app/HotspotCore/Tests/HotspotCoreTests/Fixtures/` | Výroba a malé syntetické fixture skutečné pipeline pro Swift testy importu |
 | `app/HotspotAR/` | Nativní SwiftUI / ARKit / RealityKit aplikace pro iPad (`HotspotAR.xcodeproj`) a podpůrný balíček `Support` |
+| `app/HotspotAR/Support/Sources/HotspotReplay/`, `hotspot-replay/` | Přehrání senzorového záznamu a metriky přesnosti kalibrace (knihovna a CLI `hotspot-replay`) |
 | `config.yaml` | Výchozí konfigurace analytické pipeline pro poskytnutý dataset |
 | `requirements.txt`, `requirements-dev.txt`, `pyproject.toml` | Zafixované běhové a vývojové závislosti a konfigurace Ruff / pytest |
 | `hotspots/` | Analytická pipeline v Pythonu (úrovně 0–4, export KMZ a manifestu); `view3d.py` připravuje geometrii/textury, `view3d.html` obsahuje Three.js prohlížeč |
