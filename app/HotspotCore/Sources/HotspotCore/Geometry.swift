@@ -227,4 +227,3 @@ public struct RenderSmoother: Sendable {
         return (shown, distance > 8)
     }
 }
-

@@ -256,4 +256,3 @@ final class FilterTests: XCTestCase {
         XCTAssertFalse(filter.isInitialized)
     }
 }
-

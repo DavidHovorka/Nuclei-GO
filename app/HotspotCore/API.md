@@ -136,4 +136,3 @@ public struct SensorLog {
     public static func decode(_ data: Data) throws -> [SensorEvent]
 }
 ```
-
