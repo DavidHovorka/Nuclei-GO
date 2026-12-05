@@ -33,6 +33,7 @@ import re
 import zipfile
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field, replace
+from pathlib import Path
 from time import sleep
 from typing import Any
 from urllib.parse import urlencode
@@ -819,6 +820,16 @@ def _font(size: int) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
         return ImageFont.load_default(size)
 
 
+CROP_DIR = "control_points"
+# ČÚZK publishes Ortofoto ČR as open data under CC BY 4.0 (since 1 July 2023); the crop is an adapted work.
+CROP_ATTRIBUTION = "© ČÚZK, CC BY 4.0"
+
+
+def crop_path(ident: str) -> str:
+    """Path of a control point crop relative to the results folder, as linked in the manifest."""
+    return f"{CROP_DIR}/{safe_file_name(ident)}.png"
+
+
 def render_crop(rgb: np.ndarray, label: str, crop_size_m: float) -> bytes:
     """PNG of an orthophoto crop with a two-tone crosshair (gap at the point), a 10 m bar and attribution."""
     image = Image.fromarray(rgb.astype(np.uint8), "RGB")
@@ -838,9 +849,11 @@ def render_crop(rgb: np.ndarray, label: str, crop_size_m: float) -> bytes:
     draw.line([(size * 0.03, y), (size * 0.03 + bar, y)], fill=(255, 255, 255), width=3)
     draw.text((size * 0.03 + bar + 6, y - size * 0.03), "10 m   N ↑", fill=(255, 255, 255), font=font)
     draw.text((size * 0.03, size * 0.02), label, fill=(255, 220, 0), font=font, stroke_width=2, stroke_fill=(0, 0, 0))
-    draw.text((size * 0.55, y - size * 0.03), "Orthophoto © ČÚZK", fill=(255, 255, 255), font=font)
+    draw.text((size * 0.6, y - size * 0.03), CROP_ATTRIBUTION, fill=(255, 255, 255), font=font)
+    # A 256-colour palette keeps the committed crops at roughly 120-150 kB instead of 200-250 kB.
+    paletted = image.quantize(colors=256, method=Image.Quantize.MEDIANCUT)
     buffer = io.BytesIO()
-    image.save(buffer, format="PNG", optimize=True)
+    paletted.save(buffer, format="PNG", optimize=True)
     return buffer.getvalue()
 
 
@@ -875,6 +888,29 @@ def fetch_crop(options: ControlPointsConfig, candidate: Candidate) -> np.ndarray
         if image.size != (size, size):
             raise ControlPointsError("unexpected WMS image dimensions")
         return np.asarray(image.convert("RGB"))
+
+
+def write_crops(
+    options: ControlPointsConfig, points: Iterable[Candidate], out: Path, log: Callable[[str], None] = print
+) -> dict[str, str]:
+    """Replace the crops in ``out/control_points`` with fresh ones of ``points``; returns ``{id: relative path}``.
+
+    A crop that cannot be fetched is left out (with a warning), so the manifest never links a missing file.
+    """
+    for stale in (out / CROP_DIR).glob("*.png"):  # crops of an earlier run or another site
+        stale.unlink()
+    images: dict[str, str] = {}
+    if not options.orthophoto_url:
+        return images
+    for candidate in points:
+        path = crop_path(candidate.id)
+        try:
+            rgb = fetch_crop(options, candidate)
+            write_atomic(out / path, render_crop(rgb, candidate.id, options.crop_size_m))
+            images[candidate.id] = path
+        except Exception as exc:
+            log(f"warning: controlpoints: orthophoto crop of {candidate.id} unavailable ({type(exc).__name__})")
+    return images
 
 
 def grid_area(grid: SurveyGrid) -> Area:
@@ -926,18 +962,7 @@ def build_control_points(
     targets = select_targets(candidates, assessments, options)
     selected = ground + targets
 
-    images: dict[str, str] = {}
-    for stale in (out / "control_points").glob("*.png"):  # crops of an earlier run or another site
-        stale.unlink()
-    if options.orthophoto_url:
-        for candidate in ground:
-            path = f"control_points/{safe_file_name(candidate.id)}.png"
-            try:
-                rgb = fetch_crop(options, candidate)
-                write_atomic(out / path, render_crop(rgb, candidate.id, options.crop_size_m))
-                images[candidate.id] = path
-            except Exception as exc:
-                log(f"warning: controlpoints: orthophoto crop of {candidate.id} unavailable ({type(exc).__name__})")
+    images = write_crops(options, ground, out, log)
 
     write_json(out / "control_points.geojson", candidates_geojson(candidates, assessments, selected, images, transform))
     write_json(out / "site.json", site_document(area, selected))
