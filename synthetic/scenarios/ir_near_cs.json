@@ -1,0 +1,12 @@
+{
+  "description": "Original layout plus a weak Ir-192 point source 8 m from the south-western Cs-137 hotspot: stripping and detection limit next to a strong source.",
+  "seed": 21,
+  "origin": {"e": 458128.0275, "n": 5549483.632},
+  "size_m": 100,
+  "sources": [
+    {"nuclide": "Co-60", "e": 458178.02, "n": 5549533.56},
+    {"nuclide": "Cs-137", "e": 458164.26, "n": 5549514.25},
+    {"nuclide": "Cs-137", "e": 458189.35, "n": 5549511.04},
+    {"nuclide": "Ir-192", "e": 458158.26, "n": 5549519.55, "strength": 0.5}
+  ]
+}

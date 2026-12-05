@@ -248,3 +248,6 @@ xcuserdata/
 
 # Local agent work logs
 /docs/night-work-*.md
+
+# Local iPad signing settings for scripts/ipad_install.sh
+/.ipad-install.env

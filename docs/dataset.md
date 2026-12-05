@@ -2,7 +2,7 @@
 
 Pracovní poznámky z první prohlídky poskytnutého archivu [`assignments/4/Dataset.zip`](../assignments/4/Dataset.zip). Popisují strukturu dat, ověřené vlastnosti a nalezené anomálie, které ovlivní návrh analytické pipeline.
 
-> **Stav:** průběžný průzkum. Pozorování radionuklidů níže **nejsou** finální verdikty pro `results/nuclides.md`. Ty vzniknou až po kontrole v InterSpecu, po odečtu kontinua a po konzultaci s mentory.
+> **Stav:** uzavřený průzkum z první prohlídky dat, ze kterého vychází analytická pipeline. Finální verdikty radionuklidů počítá pipeline automaticky (krok `spectra`, [`results/nuclides.md`](../results/nuclides.md), metoda a ověření v [`nuclides.md`](nuclides.md)). Pozorování níže jsou původní ruční rozbory; kde je pipeline mezitím zpřesnila, je to u nich uvedeno. Kontrola v InterSpecu ani odpověď mentorů na otevřené otázky zatím neproběhly.
 
 ## Obsah archivu
 
@@ -99,11 +99,13 @@ Pík Cs-137 je posunutý asi o +5,6 keV (zhruba 2 kanály), ostatní linie jsou 
 
 ## Předběžná pozorování radionuklidů
 
+Finální verdikty (Cs-137 a Co-60 přítomny, Co-57 a Ir-192 nepřítomny) jsou v [`results/nuclides.md`](../results/nuclides.md). Ruční rozbor z první prohlídky:
+
 Rozdíl spekter hotspotů (průměr 5 × 5 bodů) a pozadí (průměr 20 % nejméně ozářených bodů):
 
 - **Cs-137:** jasně v obou jižních hotspotech. Je vidět fotopík 662 keV, comptonovská hrana kolem 477 keV a pík zpětného rozptylu kolem 190 keV. Čistá četnost v okně píku dosahuje přibližně 3300 impulzů/s.
 - **Co-60:** v centrálním hotspotu jsou vidět obě linie, 1173 i 1332 keV. Čistá četnost v okně každé linie je ale jen asi 6 impulzů/s, viz anomálie níže.
-- **Co-57 a Ir-192:** zatím žádný doklad o samostatném zdroji. Okna 122 keV a 468 keV po jednoduchém odečtu postranních oken „svítí“ přesně v místech zdrojů Cs-137. Jde o artefakt kontinua Cs-137: 468 keV leží těsně pod comptonovskou hranou 477 keV a nízkoenergetická oblast obsahuje zpětný rozptyl. Okno 316 keV vychází v těchto místech naopak záporně. Před mapováním je tedy nutný stripping. Slabý zdroj se ale může v sumě ztratit, proto je ještě potřeba porovnat horká a studená místa a ověřit spektra v InterSpecu.
+- **Co-57 a Ir-192:** zatím žádný doklad o samostatném zdroji. Okna 122 keV a 468 keV po jednoduchém odečtu postranních oken „svítí“ přesně v místech zdrojů Cs-137. Jde o artefakt kontinua Cs-137: 468 keV leží těsně pod comptonovskou hranou 477 keV a nízkoenergetická oblast obsahuje zpětný rozptyl. Okno 316 keV vychází v těchto místech naopak záporně. Před mapováním je tedy nutný stripping. Pipeline ho dělá (`hotspots/stripping.py`, viz [`windows.md`](windows.md)) a verdikty navíc potvrzuje fitem píků v rozdílovém spektru horkého místa proti chladným bodům; ověření v InterSpecu zatím neproběhlo.
 - **Přírodní pozadí:** viditelný je K-40 (1461 keV), linie řad U-238 a Th-232 jsou slabé.
 
 ## Anomálie a otevřené otázky
@@ -125,7 +127,7 @@ Dávka s rostoucí vzdáleností strmě klesá, četnost je téměř konstantní
 
 ### 2. Lineární útvar kolem 375 keV v severozápadním rohu
 
-Diagonální pás dlouhý asi 30 až 40 m vede přibližně z bodu (E 458130, N 5549580) do bodu (E 458155, N 5549555) v EPSG:3045 (body mřížky se součtem indexů sloupce a řádku 97 až 99). Oproti okolí má přebytek asi 6 % v pásmu 340 až 440 keV (zhruba 9σ při nejistotě √(6N)). Fit dává jednu linii s těžištěm 375 keV a FWHM 39 keV. V oknech Ir-192 (280 až 340 keV a 468 keV) ani Co-57 žádný přebytek není a na H10 se útvar měřitelně neprojevuje. Neodpovídá žádné kandidátní linii. **Zatím nevysvětleno**, je potřeba ověřit v InterSpecu a s mentory.
+Diagonální pás dlouhý asi 30 až 40 m vede přibližně z bodu (E 458130, N 5549580) do bodu (E 458155, N 5549555) v EPSG:3045 (body mřížky se součtem indexů sloupce a řádku 97 až 99). Oproti okolí má přebytek asi 6 % v pásmu 340 až 440 keV (zhruba 9σ při nejistotě √(6N)). Fit dává jednu linii s těžištěm 375 keV a FWHM 39 keV. V oknech Ir-192 (280 až 340 keV a 468 keV) ani Co-57 žádný přebytek není a na H10 se útvar měřitelně neprojevuje. Neodpovídá žádné kandidátní linii. **Zatím nevysvětleno.** Pipeline útvar nachází automaticky (modul `hotspots/anomalies.py`): lineární útvar s fotopíkem kolem 384 keV, 7 σ, kolem bodu E 458150, N 5549558. Ve stejném běhu našla ještě kompaktní pík kolem 272 keV v bodě E 458150, N 5549521 (asi 15 m západně od jihozápadního hotspotu Cs-137, 12 σ), který ruční prohlídka přehlédla. Oba jsou v [`results/nuclides.md`](../results/nuclides.md); identifikaci by potvrdil jen ruční spektrometr nebo odpověď organizátorů.
 
 ### 3. Který zdroj dávky je referenční
 
@@ -155,10 +157,10 @@ Jak tato zjištění využít k výrobě vlastních testovacích dat, popisuje [
 - GeoTIFF číst vždy přes geotransformaci, protože je uložený jihem nahoru, a explicitně řešit konvenci středů pixelů.
 - Faktor škálování počtů (zde 6) odhadovat z dat a nejistoty počítat jako √(faktor · N).
 - Okna píků ověřovat proti pozorovaným polohám a do konfigurace ukládat skutečně použitá okna.
-- Kontinuum Cs-137 odečítat strippingem, ne jen podle postranních oken, jinak vzniknou falešné „hotspoty“ Co-57 a Ir-192.
+- Kontinuum Cs-137 odečítat strippingem, ne jen podle postranních oken, jinak vzniknou falešné „hotspoty“ Co-57 a Ir-192 (hotovo: `hotspots/stripping.py` a spektrální potvrzení ostrůvků map).
 - Oblast nad 1,6 MeV nepoužívat pro identifikaci bez dalšího ověření.
 - U izolinií uvést, že 100 µSv/h není dosaženo, a zvážit doplňkové úrovně 2 a 5 µSv/h, na kterých se hotspoty oddělí.
 
 ## Jak byla zjištění získána
 
-Data byla rozbalena mimo repozitář a zpracována jednorázovými skripty v Pythonu 3.14 (NumPy 2.5.5, pandas 3.1.2, SciPy 1.18.1, tifffile 2026.11.26, pyproj 3.8.0, Matplotlib 3.11.2) v dočasném prostředí. Skripty zatím nejsou součástí repozitáře. Opakovatelné výpočty těchto statistik se stanou součástí analytické pipeline.
+Data byla rozbalena mimo repozitář a zpracována jednorázovými skripty v Pythonu 3.14 (NumPy 2.5.5, pandas 3.1.2, SciPy 1.18.1, tifffile 2026.11.26, pyproj 3.8.0, Matplotlib 3.11.2) v dočasném prostředí. Opakovatelné části jsou dnes součástí analytické pipeline (mřížka, kvantum počtů, porovnání CSV a GeoTIFFu, izolinie, okna, stripping, anomálie dávky a nevysvětlené místní píky) a diagnostického skriptu [`scripts/open_questions_report.py`](../scripts/open_questions_report.py).

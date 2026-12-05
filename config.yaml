@@ -22,8 +22,10 @@ spectrum:
 
 dose:
   # Source for analysis/export and rough.png; the separate GeoTIFF overview is independent of this choice.
-  # csv: H10 column at the measurement points; geotiff: the provided raster.
-  source: csv
+  # csv: H10 column at the measurement points; geotiff: the provided raster; mean: their average. The CSV and the
+  # GeoTIFF hold the same field with independent noise (3.9 % each), so the mean halves the noise variance without
+  # lowering the hotspot peaks like smoothing does. It falls back to the CSV when the GeoTIFF is unusable.
+  source: mean
   # Gaussian smoothing in metres before contouring. 0 keeps the raw values,
   # because smoothing lowers hotspot peaks and can remove whole isoline islands.
   smoothing_sigma_m: 0
@@ -98,6 +100,15 @@ maps:
   levels_cps: auto         # list of levels in counts per second, or auto
   auto_min_sigma: 5        # auto: the lowest level is at least this many standard deviations of the noise
   min_polygon_area_m2: 5   # drop contour islands smaller than this (noise)
+  confirm_islands: true    # drop contour islands whose summed spectrum does not show the nuclide's photopeaks
+
+# Stripping: the windows above subtract a straight continuum, which leaves part of the curved Compton continuum of
+# strong higher-energy nuclides in lower windows (Cs-137 lowers the Ir-192 window by about 1 cps over its field).
+# The cross-talk is fitted on the survey (linear plus quadratic in the source rate) and subtracted; only nuclides
+# whose map reaches min_source_z standard deviations are used as sources.
+stripping:
+  enabled: true
+  min_source_z: 10
 
 # Rigid move of all layers for the AR demonstration; null shows them at the surveyed site.
 relocation: null

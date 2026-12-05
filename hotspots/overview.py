@@ -141,6 +141,13 @@ def _north_arrow(ax) -> None:
     )
 
 
+SOURCE_LABELS = {
+    "csv": "raw survey values",
+    "geotiff": "raw GeoTIFF values",
+    "mean": "mean of CSV and GeoTIFF, unsmoothed",
+}
+
+
 def plot_overview(
     path: Path,
     grid: SurveyGrid,
