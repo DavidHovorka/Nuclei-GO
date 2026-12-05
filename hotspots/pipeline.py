@@ -12,7 +12,7 @@ Steps share data only through :class:`Context`, whose properties load or compute
 
 Steps, in run order:
 
-``overview``  L0: ``rough.png``, dose raster on a basemap
+``overview``  L0: ``rough.png`` and optional independent GeoTIFF overview and aligned raster export
 ``isolines``  L1: ``isolines_total.geojson``, ``isolines_total.png`` and its summary
 ``spectra``   L2: ``summary_spectrum.png``, ``hot_vs_cold_spectra.png``, ``nuclide_fits.png``, ``nuclides.{md,json}``
 ``maps``      L3: ``maps/<nuclide>_cps.{tif,geojson,png}`` for every configured nuclide, ``maps/nuclide_maps.png``
@@ -197,8 +197,26 @@ def step_isolines(ctx: Context) -> None:
 def step_overview(ctx: Context) -> None:
     cfg = ctx.config
     out = cfg.output_dir / "rough.png"
-    drawn = plot_overview(out, ctx.grid, ctx.dose, cfg.input.crs, cfg.overview.basemap, ctx.log)
+    drawn = plot_overview(
+        out, ctx.grid, ctx.dose, cfg.input.crs, cfg.overview.basemap, ctx.log, source_label=cfg.dose.source.upper()
+    )
     ctx.log(f"overview: written {out.name} ({'with' if drawn else 'without'} basemap)")
+    if cfg.overview.geotiff and cfg.input.geotiff is not None and ctx.raster is not None:
+        raster = ctx.raster.values_usv_h
+        plot_overview(
+            cfg.output_dir / "overview_geotiff.png",
+            ctx.grid,
+            raster,
+            cfg.input.crs,
+            cfg.overview.basemap,
+            ctx.log,
+            source_label="provided GeoTIFF (Sv/h converted to µSv/h)",
+        )
+        write_geotiff(
+            cfg.output_dir / "overview_geotiff_uSv_h.tif", raster, ctx.grid.easting, ctx.grid.northing, cfg.input.crs
+        )
+        ctx.done.add("overview_geotiff")
+        ctx.log("overview: written overview_geotiff.png and overview_geotiff_uSv_h.tif")
     ctx.done.add("overview")
 
 
