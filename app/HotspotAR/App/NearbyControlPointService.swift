@@ -40,6 +40,11 @@ final class NearbyControlPointService: ObservableObject {
     }
 
     private var cache = NearbyCache()
+
+    /// Cached query areas and the candidates they hold, for memory diagnostics.
+    var cacheCounts: (entries: Int, candidates: Int) {
+        (cache.entries.count, cache.entries.reduce(0) { $0 + $1.candidates.count })
+    }
     private var task: Task<Void, Never>?
     private var lastLocation: CLLocation?
     private var suspended = false

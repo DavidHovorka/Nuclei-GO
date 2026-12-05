@@ -42,7 +42,8 @@ struct FieldView: View {
                 }
                 .padding().background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16))
                 status
-                if !model.replayLoaded {
+                // Informs only: capture never waits for GPS (issue #80). Compact, so it never pushes the controls away.
+                if !model.replayLoaded && !model.isControlPointCalibrated {
                     GPSPreparationBanner(controller: model.location)
                         .frame(maxWidth: 480)
                         .frame(maxWidth: .infinity, alignment: .trailing)
@@ -96,8 +97,14 @@ struct FieldView: View {
                     .foregroundStyle(.orange).font(.subheadline.weight(.semibold))
             }
             if let guidance = model.scanGuidance {
-                Text(guidance).font(.subheadline.weight(.semibold))
-                    .lineLimit(1).minimumScaleFactor(0.75)
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    // Marks the guidance that explains why capture is blocked, so it reads as the reason.
+                    if model.trackingText != nil {
+                        Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                    }
+                    Text(guidance).font(.subheadline.weight(.semibold))
+                        .lineLimit(2).minimumScaleFactor(0.75)
+                }
             }
             Text("Prototyp. Bezpečnost ověř dozimetrem.")
                 .font(.caption)
@@ -142,23 +149,65 @@ struct FieldView: View {
                 // One button per point: a menu Picker closes on every 10 Hz model update, so points could not be switched.
                 let blocked = model.busy || model.replayLoaded || model.tracking != "normal"
                 let selection = model.pointSelection
-                Text("Zamiř křížkem na skutečný bod. Blízké body měř na zemi, vzdálené směrem.").font(.caption)
+                if let trackingText = model.trackingText, !model.replayLoaded {
+                    // The disabled buttons below need a visible reason: capture waits for normal tracking.
+                    Label(trackingText, systemImage: "exclamationmark.triangle.fill")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.orange)
+                } else {
+                    Text("Zaměřit: poloha bodu na zemi, přesné. Zamiř směr: jen směr k bodu. Obojí jde vrátit.").font(.caption)
+                }
+                if let geometry = model.calibrationGeometryQuality {
+                    geometryStatus(geometry)
+                }
+                Toggle("LiDAR při zaměření (do 5 m)", isOn: $model.captureDepthEnabled)
+                    .font(.subheadline)
+                    .disabled(model.busy || !FieldModel.captureDepthSupported)
+                if !FieldModel.captureDepthSupported {
+                    Text("Toto zařízení nemá LiDAR.").font(.caption).foregroundStyle(.secondary)
+                }
                 pointCards(selection.visible, selection: selection, blocked: blocked)
                 if !model.targets.isEmpty {
                     DisclosureGroup(isExpanded: $showingTargets) {
                         Text("Zamiř křížkem na skutečný cíl. Přesnější a vzdálenější body dávají lepší směr.").font(.caption)
                         ForEach(model.targets, id: \.id) { point in
-                            Button(model.hasSighted(point.id) ? "Směr uložen: \(model.name(point.id))" : "Zamiř: \(model.name(point.id))") {
-                                model.selectedPoint = point.id
-                                model.sightTarget()
+                            if model.hasSighted(point.id) {
+                                HStack {
+                                    Label("Směr uložen: \(model.name(point.id))", systemImage: "scope").font(.caption)
+                                    Button("Vrátit směr") { model.undoBearing(point.id) }
+                                        .buttonStyle(.bordered)
+                                        .disabled(blocked)
+                                }
+                            } else {
+                                Button("Zamiř: \(model.name(point.id))") { model.sightBearing(point.id) }
+                                    .buttonStyle(.bordered)
+                                    .disabled(blocked)
                             }
-                            .buttonStyle(.bordered)
-                            .disabled(blocked)
                         }
                     } label: {
                         Text("Vzdálené cíle").font(.headline)
                     }
                 }
+            }
+        }
+    }
+
+    private func geometryStatus(_ geometry: CalibrationGeometryQuality) -> some View {
+        let title: String
+        switch geometry.grade {
+        case .good: title = "Geometrie dobrá"
+        case .weak: title = "Geometrie slabá"
+        case .insufficient: title = "Geometrie nedostatečná"
+        }
+        let warning = geometry.grade != .good || geometry.nearCollinear
+        return VStack(alignment: .leading, spacing: 2) {
+            Label(title, systemImage: warning ? "exclamationmark.triangle" : "checkmark.circle")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(warning ? Color.orange : Color.primary)
+            if geometry.nearCollinear {
+                Text("Body jsou v řadě. Zaměř bod dál a mimo řadu.").font(.caption)
+            } else if geometry.grade != .good {
+                Text("Zaměř bod dál od ostatních.").font(.caption)
             }
         }
     }
@@ -176,11 +225,6 @@ struct FieldView: View {
     private var setup: some View {
         DisclosureGroup(isExpanded: $showingSettings) {
             imports
-            Toggle("LiDAR při zaměření", isOn: $model.captureDepthEnabled)
-                .disabled(model.busy)
-            Text("Experimentální. Jen při zaměření bodu do 5 m; jinak použije roviny. Vyšší spotřeba paměti.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
             if model.groundPoints.count >= 2 {
                 // Field test away from the surveyed site: move the whole site so the first ground point is here.
                 Button("Přesunout lokalitu sem") {
@@ -201,20 +245,28 @@ struct FieldView: View {
         return LazyVStack(alignment: .leading, spacing: 8) {
             ForEach(entries, id: \.id) { entry in
                 if let point = points[entry.id] {
+                    let history: [CheckPointVerification] = model.checkPointVerifications.filter { $0.pointID == point.id }
+                    let recent: [CheckPointVerification] = Array(history.suffix(3))
+                    let verificationBlocked: Bool = point.isCheckPoint && !model.canVerifyCheckPoint
                     ControlPointCard(name: model.name(point.id), detail: model.controlPointDetails[point.id],
-                        residual: model.pointResiduals[point.id], distance: entry.distance,
+                        residual: model.pointResiduals[point.id],
+                        checkPoint: point.isCheckPoint, verificationAllowed: model.canVerifyCheckPoint,
+                        verifications: recent,
+                        distance: model.displayDistance(entry),
                         recommended: selection.recommendedID == point.id, selected: model.selectedPoint == point.id,
                         origin: model.pointOrigin(point),
-                        bearing: model.usesBearing(point), sighted: model.hasSighted(point.id),
+                        suggestBearing: model.suggestsBearing(point), sighted: model.hasSighted(point.id),
                         coarseBearing: model.hasCoarseBearing(point.id),
                         sampling: model.busy && model.selectedPoint == point.id,
-                        sampleDisabled: blocked,
+                        sampleDisabled: blocked || verificationBlocked,
                         excludeDisabled: blocked || model.recording || model.pointResiduals.values.filter { !$0.excluded }.count < 3,
                         undoDisabled: blocked || model.recording,
+                        bearingDisabled: blocked,
                         sample: {
                             model.selectedPoint = point.id
                             model.calibrateGround()
-                        }, exclude: { model.excludePoint(point.id) }, undo: { model.undoSample(point.id) })
+                        }, exclude: { model.excludePoint(point.id) }, undo: { model.undoSample(point.id) },
+                        sightBearing: { model.sightBearing(point.id) }, undoBearing: { model.undoBearing(point.id) })
                     Divider()
                 }
             }
@@ -235,6 +287,7 @@ struct FieldView: View {
 }
 
 /// Observes only location preparation, keeping the one-second countdown outside the scrollable controls.
+/// The banner only informs: point capture works without GPS, so it stays one compact line and never covers controls.
 private struct GPSPreparationBanner: View {
     @ObservedObject var controller: LocationController
     @Environment(\.openURL) private var openURL
@@ -243,23 +296,25 @@ private struct GPSPreparationBanner: View {
 
     var body: some View {
         if snapshot.phase != .inactive && snapshot.phase != .settled {
-            VStack(alignment: .leading, spacing: 8) {
-                Label(title, systemImage: symbol).font(.headline).monospacedDigit()
-                if case let .warmingUp(remaining) = snapshot.phase {
-                    ProgressView(value: GPSPreparation.duration - Double(remaining), total: GPSPreparation.duration)
-                        .tint(.orange)
-                        .accessibilityLabel("GPS warm-up progress")
-                        .accessibilityValue("\(remaining) seconds remaining")
-                }
+            HStack(spacing: 8) {
+                Label(title, systemImage: symbol)
+                    .font(.subheadline.weight(.semibold))
+                    .monospacedDigit()
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.8)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 if snapshot.phase == .denied || snapshot.phase == .reducedAccuracy {
                     Button("Nastavení") {
                         if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
-                    }.buttonStyle(.bordered)
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
                 }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding()
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 10))
+            .fixedSize(horizontal: false, vertical: true)
             .accessibilityElement(children: .contain)
         }
     }
@@ -267,11 +322,11 @@ private struct GPSPreparationBanner: View {
     private var title: String {
         switch snapshot.phase {
         case .inactive, .settled: return ""
-        case .waitingForPermission, .denied: return "Povol polohu"
-        case .reducedAccuracy: return "Zapni přesnou polohu"
-        case .waitingForFix: return "Vyjdi pod volnou oblohu"
-        case let .warmingUp(remaining): return "Počkej \(remaining) s"
-        case .poorAccuracy: return "Slabá GPS. Zaměř známé body."
+        case .waitingForPermission, .denied: return "Povol polohu. Body zaměříš i bez ní."
+        case .reducedAccuracy: return "Zapni přesnou polohu. Body zaměříš i bez ní."
+        case .waitingForFix: return "Čekám na GPS. Body zaměříš i bez ní."
+        case let .warmingUp(remaining): return "GPS se ustaluje (\(remaining) s). Body zaměříš hned."
+        case .poorAccuracy: return "GPS je slabá. Zaměř dva známé body kamerou."
         }
     }
 

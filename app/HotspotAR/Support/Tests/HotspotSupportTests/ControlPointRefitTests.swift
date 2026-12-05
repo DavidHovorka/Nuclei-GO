@@ -40,6 +40,8 @@ final class ControlPointRefitTests: XCTestCase {
         session.apply(.sensor(.controlTap(t: 1, pointId: "C", x: 0, y: 0, z: -14)))
         try session.excludeControlPoint("C")
         XCTAssertEqual(session.sampledPointCount, 2)
+        // The excluded sample is still stored for undo, so the memory counter keeps it.
+        XCTAssertEqual(session.retainedObservationCount, 3)
         XCTAssertEqual(session.excludedPointIDs, ["C"])
         XCTAssertEqual(session.filter.alignment.theta, 0, accuracy: 1e-10)
         XCTAssertEqual(session.filter.alignment.t.e, 0, accuracy: 1e-10)
@@ -99,10 +101,16 @@ final class ControlPointUndoAndRangeTests: XCTestCase {
         try session.removeControlPoint("C")
         XCTAssertTrue(session.excludedPointIDs.isEmpty)
         XCTAssertThrowsError(try session.removeControlPoint("C"))
+        // One remaining point cannot be refitted: the last fit stays frozen instead of falling back to GPS.
+        let lastFit = session.filter.alignment
         try session.removeControlPoint("B")
-        XCTAssertFalse(session.filter.isControlPointCalibrated)
+        XCTAssertTrue(session.filter.isControlPointCalibrated)
+        XCTAssertTrue(session.isAlignmentFrozen)
+        XCTAssertEqual(session.filter.alignment.theta, lastFit.theta)
+        XCTAssertEqual(session.filter.alignment.t, lastFit.t)
         try session.removeControlPoint("A")
         XCTAssertTrue(session.controlPointResiduals.isEmpty)
+        XCTAssertTrue(session.isAlignmentFrozen)
     }
 
     func testFarSampleCountsLessThanCloseSample() throws {
@@ -120,15 +128,40 @@ final class ControlPointUndoAndRangeTests: XCTestCase {
         XCTAssertLessThan(try residualOfA(range: 15), unweighted)
     }
 
+    func testCaptureSigmaWeightsTheSampleAndRoundTrips() throws {
+        func residualOfA(captureSigma: Double?) throws -> Double {
+            var session = session()
+            session.apply(.sensor(.controlTap(t: 1, pointId: "A", x: 0, y: 0, z: 0)))
+            session.apply(.sensor(.controlTap(t: 1, pointId: "B", x: 10, y: 0, z: 0)))
+            session.apply(.sensor(.controlTap(t: 1, pointId: "C", x: 0, y: 0, z: -10.5, range: 5,
+                                              captureSigma: captureSigma)))
+            XCTAssertEqual(session.calibrationCheck?.decision, .accepted)
+            return try XCTUnwrap(session.controlPointResiduals["A"]).metres
+        }
+        // A shaky or extrapolated capture of C counts less, so the other points fit better.
+        XCTAssertLessThan(try residualOfA(captureSigma: 0.3), try residualOfA(captureSigma: nil))
+        XCTAssertEqual(try residualOfA(captureSigma: 0), try residualOfA(captureSigma: nil), accuracy: 1e-12)
+
+        let line = try FieldRecording.line(.sensor(.controlTap(t: 1, pointId: "A", x: 0, y: 0, z: 0, range: 3,
+                                                                captureSigma: 0.12)))
+        guard case let .sensor(.controlTap(_, _, _, _, _, range, capture)) = try JSONDecoder().decode(FieldRecord.self, from: line) else {
+            return XCTFail("Unexpected record")
+        }
+        XCTAssertEqual(range, 3)
+        XCTAssertEqual(capture, 0.12)
+        let old = try FieldRecording.line(.sensor(.controlTap(t: 1, pointId: "A", x: 0, y: 0, z: 0, range: 3)))
+        XCTAssertFalse(String(decoding: old, as: UTF8.self).contains("captureSigma"))
+    }
+
     func testRangeRoundTripsAndOldTapsStillDecode() throws {
         let line = try FieldRecording.line(.sensor(.controlTap(t: 1, pointId: "A", x: 0, y: 0, z: 0, range: 12)))
-        guard case let .sensor(.controlTap(_, _, _, _, _, range)) = try JSONDecoder().decode(FieldRecord.self, from: line) else {
+        guard case let .sensor(.controlTap(_, _, _, _, _, range, _)) = try JSONDecoder().decode(FieldRecord.self, from: line) else {
             return XCTFail("Unexpected record")
         }
         XCTAssertEqual(range, 12)
         let old = try FieldRecording.line(.sensor(.controlTap(t: 1, pointId: "A", x: 0, y: 0, z: 0)))
         XCTAssertFalse(String(decoding: old, as: UTF8.self).contains("range"))
-        guard case let .sensor(.controlTap(_, _, _, _, _, missing)) = try JSONDecoder().decode(FieldRecord.self, from: old) else {
+        guard case let .sensor(.controlTap(_, _, _, _, _, missing, _)) = try JSONDecoder().decode(FieldRecord.self, from: old) else {
             return XCTFail("Unexpected record")
         }
         XCTAssertNil(missing)

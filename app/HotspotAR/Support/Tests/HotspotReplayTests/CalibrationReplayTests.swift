@@ -154,6 +154,15 @@ private let calibration = [
     #expect(report.summary.maxSmootherLag != nil)
 }
 
+@Test func tapWithoutAcceptedFitKeepsTheSmoother() throws {
+    // One ground tap cannot fix the rotation, so it is retained without a fit. The overlay must not snap to the
+    // current GPS alignment as if a first fit had been made.
+    let report = try replay([Segment(truth: firstTruth, taps: [Tap(id: "A", pose: 150)])])
+    #expect(report.controlPoints.count == 1)
+    #expect(report.summary.initialized)
+    #expect(report.summary.smootherSnaps == ["initial": 1])
+}
+
 @Test func subsequentRefitPreservesSmootherAndSettlesLikeTheApp() throws {
     let taps = Array(calibration.prefix(2)) + [Tap(id: "C", pose: 150, offset: EN(e: 0.4, n: -0.3))]
     let report = try replay([Segment(truth: firstTruth, taps: taps)])
@@ -327,13 +336,56 @@ private let calibration = [
     #expect(report.summary.thetaDeg == independent.filter.alignment.theta * 180 / .pi)
     #expect(report.summary.sigmaPos == independent.filter.sigmaPos)
     #expect(report.summary.sigmaThetaDeg == independent.filter.sigmaTheta * 180 / .pi)
-    #expect(report.summary.ignoredRecords == 1)
+    #expect(report.summary.ignoredRecords == 2)
     #expect(!report.samples.contains { $0.event == "bearing" })
-    let check = try #require(report.controlPoints.first)
-    #expect(check.role == .check)
-    #expect(try #require(check.errorBefore) < 0.001)
+    // GPS and compass initialization alone cannot produce a check point accuracy figure.
+    #expect(report.controlPoints.isEmpty)
+    #expect(report.summary.independentCount == 0)
     // Without a check designation the same valid sighting really changes the alignment.
     var calibrated = independent
     #expect(calibrated.apply(input[4]) == .bearing)
     #expect(abs(calibrated.filter.alignment.theta - independent.filter.alignment.theta) > 0.01)
+}
+
+@Test func reservedCheckPointsAutomaticallyReportIndependentErrorsFromRecordings() throws {
+    let origin = UTM33(easting: 500000, northing: 5500000)
+    let locations: [(String, Double, Double)] = [("A", 0, 0), ("B", 20, 0), ("CHECK-D", 10, 10)]
+    let points: [ControlPoint] = locations.map { id, east, north in
+        ControlPoint(id: id, utm: UTM33(easting: origin.easting + east, northing: origin.northing + north),
+                     sigma: 0.1, kind: .ground)
+    }
+    let site = SitePackage(origin: origin, controlPoints: points)
+    let input: [FieldRecord] = [
+        .context(version: 1, site: site, geoJSON: emptyGeoJSON),
+        .sensor(.arPose(t: 1, x: 0, y: 1.5, z: 0, yaw: 0, tracking: "normal")),
+        .bearing(t: 1, pointId: "CHECK-D", azimuthAR: 0),
+        .sensor(.controlTap(t: 1, pointId: "CHECK-D", x: 100, y: 0, z: -100)),
+        .sensor(.controlTap(t: 1, pointId: "A", x: 0, y: 0, z: 0)),
+        .sensor(.controlTap(t: 1, pointId: "B", x: 20, y: 0, z: 0)),
+        .sensor(.arPose(t: 2, x: 4, y: 1.5, z: 0, yaw: 0, tracking: "normal")),
+        .sensor(.controlTap(t: 2, pointId: "CHECK-D", x: 10.3, y: 0, z: -10.4)),
+        .bearing(t: 2, pointId: "CHECK-D", azimuthAR: 0),
+        .sensor(.arPose(t: 3, x: 6, y: 1.5, z: 0, yaw: 0, tracking: "normal")),
+        .sensor(.controlTap(t: 3, pointId: "CHECK-D", x: 11, y: 0, z: -10))
+    ]
+    let recording = try ReplayRecording.decode(encoded(input))
+    let report = CalibrationReplay.run(recording)
+    #expect(report.controlPoints.map(\.role) == [.calibration, .calibration, .check, .check])
+    let checks = report.controlPoints.filter { $0.role == .check }
+    let firstError = try #require(checks[0].errorBefore)
+    let secondError = try #require(checks[1].errorBefore)
+    #expect(abs(firstError - 0.5) < 1e-8)
+    #expect(abs(secondError - 1) < 1e-8)
+    #expect(checks.allSatisfy { $0.fitResidual == nil && $0.leaveOneOut == nil })
+    #expect(report.summary.independentCount == 2)
+    let rms = try #require(report.summary.independentRMS)
+    #expect(abs(rms - sqrt(0.625)) < 1e-8)
+    #expect(!report.samples.contains { $0.event == "bearing" })
+    #expect(ReplayOutput.text(report).contains("Independent error RMS: 0.791 m over 2 value(s)"))
+    var session = FieldAlignmentSession(site: site)
+    for record in input { session.apply(record) }
+    #expect(session.sampledPointCount == 2)
+    #expect(session.checkPointVerifications.count == 2)
+    #expect(report.summary.thetaDeg == session.filter.alignment.theta * 180 / .pi)
+    #expect(report.summary.sigmaPos == session.filter.sigmaPos)
 }

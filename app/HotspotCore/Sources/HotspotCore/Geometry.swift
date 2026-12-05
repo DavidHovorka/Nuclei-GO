@@ -208,8 +208,30 @@ public struct RenderSmoother: Sendable {
         case jump
     }
 
-    private let timeConstant: Double
-    private let maximumAngularSpeed: Double
+    /// How fast the shown alignment follows the filter.
+    public struct Response: Equatable, Sendable {
+        public let timeConstant: Double
+        public let maximumAngularSpeedDegrees: Double
+        /// Largest position change per second at the user, in metres.
+        public let maximumSpeed: Double
+
+        public init(timeConstant: Double, maximumAngularSpeedDegrees: Double, maximumSpeed: Double) {
+            self.timeConstant = timeConstant
+            self.maximumAngularSpeedDegrees = maximumAngularSpeedDegrees
+            self.maximumSpeed = maximumSpeed
+        }
+
+        /// Deliberate control point refits settle within about a second.
+        public static let calibrated = Response(timeConstant: 0.35, maximumAngularSpeedDegrees: 30, maximumSpeed: 2.5)
+        /// Without a control fit every GPS or compass correction would move the overlay in visible steps (in the
+        /// field every 12 to 15 s, by up to 4 m). They glide over several seconds instead; the overlay is only
+        /// approximate anyway and is drawn dimmed.
+        public static let approximate = Response(timeConstant: 4, maximumAngularSpeedDegrees: 3, maximumSpeed: 0.5)
+    }
+
+    private var timeConstant: Double
+    private var maximumAngularSpeed: Double
+    private var maximumSpeed: Double
     /// Position change in metres above which the overlay snaps instead of easing in.
     public let snapDistance: Double
     private var previous: Alignment?
@@ -222,7 +244,23 @@ public struct RenderSmoother: Sendable {
         self.timeConstant = timeConstant.isFinite && timeConstant > 0 ? timeConstant : 1.5
         maximumAngularSpeed = (maximumAngularSpeedDegrees.isFinite && maximumAngularSpeedDegrees > 0
             ? maximumAngularSpeedDegrees : 1) * .pi / 180
+        maximumSpeed = Response.calibrated.maximumSpeed
         self.snapDistance = snapDistance.isFinite && snapDistance > 0 ? snapDistance : 500
+    }
+
+    public init(response: Response, snapDistance: Double = 500) {
+        self.init(timeConstant: response.timeConstant, maximumAngularSpeedDegrees: response.maximumAngularSpeedDegrees,
+                  snapDistance: snapDistance)
+        setResponse(response)
+    }
+
+    /// Changes how fast the shown alignment follows the filter without forgetting it, so switching never snaps.
+    /// Invalid values are ignored.
+    public mutating func setResponse(_ response: Response) {
+        if response.timeConstant.isFinite, response.timeConstant > 0 { timeConstant = response.timeConstant }
+        let angular: Double = response.maximumAngularSpeedDegrees
+        if angular.isFinite, angular > 0 { maximumAngularSpeed = angular * .pi / 180 }
+        if response.maximumSpeed.isFinite, response.maximumSpeed > 0 { maximumSpeed = response.maximumSpeed }
     }
 
     /// Forgets the shown alignment so the next `step` snaps, for example while the filter is not initialized.
@@ -268,7 +306,7 @@ public struct RenderSmoother: Sendable {
         let angleLimit = elapsed * maximumAngularSpeed
         let angleStep = min(angleLimit, max(-angleLimit, fraction * angleDifference))
         let theta = wrapped(previous.theta + angleStep)
-        let positionFraction = distance > 0 ? min(fraction, 2.5 * elapsed / distance) : 0
+        let positionFraction = distance > 0 ? min(fraction, maximumSpeed * elapsed / distance) : 0
         let position = EN(e: oldPosition.e + positionFraction * (newPosition.e - oldPosition.e),
                           n: oldPosition.n + positionFraction * (newPosition.n - oldPosition.n))
         let offset = rotated(EN(e: userAR.x, n: userAR.y), theta)

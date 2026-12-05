@@ -12,22 +12,29 @@ y = up, z = -north, with its origin at the centre of ``bounds_projected`` (surve
 from __future__ import annotations
 
 import base64
+import html
 import io
 import json
 import re
 from collections.abc import Callable
+from functools import cache
 from pathlib import Path
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
 import numpy as np
 import rasterio
+import yaml
 from PIL import Image
 from rasterio.enums import Resampling
 from rasterio.io import MemoryFile
 from rasterio.transform import from_bounds
 from rasterio.warp import reproject, transform_bounds
-from scipy.ndimage import maximum_filter
+from scipy.ndimage import (
+    gaussian_filter,
+    maximum_filter,
+    zoom,
+)
 
 from . import __version__
 from .colors import DOSE_BREAKS_USV_H, DOSE_SCALE
@@ -42,6 +49,15 @@ from .smoothing import smooth
 # Annual effective dose limit for members of the public (ICRP 103; Czech decree 422/2016 Coll.), in uSv. The viewer
 # turns a dose rate into the time needed to reach it, which reads better than a bare uSv/h value.
 PUBLIC_ANNUAL_LIMIT_USV = 1000.0
+
+# Every visible text of the viewer (template, layer names and the strings built by view3d.js).
+TEXT_FILE = Path(__file__).with_name("text") / "view3d_cs.yaml"
+
+
+@cache
+def viewer_text() -> dict:
+    with TEXT_FILE.open(encoding="utf-8") as handle:
+        return yaml.safe_load(handle)
 
 
 def download(url: str, params: dict, timeout: float) -> bytes:
@@ -81,7 +97,7 @@ def reverse_geocode(config: Config, lon: float, lat: float, log: Callable[[str],
     url = config.view3d.geocode_url
     if not url or not (np.isfinite(lon) and np.isfinite(lat)):
         return None
-    params = {"lat": f"{lat:.6f}", "lon": f"{lon:.6f}", "format": "jsonv2", "zoom": 17, "accept-language": "en,cs"}
+    params = {"lat": f"{lat:.6f}", "lon": f"{lon:.6f}", "format": "jsonv2", "zoom": 17, "accept-language": "cs,en"}
     try:
         payload = json.loads(download(url, params, config.view3d.timeout_s).decode("utf-8"))
         return _format_location(payload)
@@ -153,11 +169,13 @@ def terrain(config: Config, bounds: tuple, log: Callable) -> tuple[np.ndarray, d
         return np.zeros((size, size)), {"source": "flat fallback", "flat": True}
 
 
-def _terrain_grid(dataset, bounds, config):
+def _terrain_grid(dataset, bounds, config, size=None):
     if dataset.crs is None or dataset.count != 1:
         raise ValueError("DEM must be a single band georeferenced elevation raster")
     values = dataset.read(1, masked=True).astype(float).filled(np.nan)
-    heights = resample(values, dataset.transform, dataset.crs, bounds, config.input.crs, config.view3d.resolution)
+    heights = resample(
+        values, dataset.transform, dataset.crs, bounds, config.input.crs, size or config.view3d.resolution
+    )
     if not np.isfinite(heights).all():
         raise ValueError("DEM does not cover the full survey extent and margin")
     return heights[::-1].astype(float)
@@ -196,6 +214,110 @@ def jpeg_uri(rgb: np.ndarray, quality: int = JPEG_QUALITY) -> str:
     buffer = io.BytesIO()
     Image.fromarray(np.clip(np.nan_to_num(rgb), 0, 255).astype(np.uint8)).save(buffer, format="JPEG", quality=quality)
     return "data:image/jpeg;base64," + base64.b64encode(buffer.getvalue()).decode("ascii")
+
+
+def _decode_rgb_uri(uri: str) -> np.ndarray | None:
+    if not uri or "," not in uri:
+        return None
+    try:
+        return np.asarray(Image.open(io.BytesIO(base64.b64decode(uri.split(",", 1)[1]))).convert("RGB"))
+    except Exception:
+        return None
+
+
+def detect_trees(
+    config: Config,
+    bounds: tuple,
+    dem_heights: np.ndarray,
+    dem_info: dict,
+    ortho_uri: str | None,
+    ortho_info: dict,
+    log: Callable,
+) -> list[list]:
+    """Detect individual trees (x, z, height_m, radius_m, [r, g, b]) from a Digital Surface Model above bare earth."""
+    url = config.view3d.dsm_url
+    if not url or dem_info.get("flat"):
+        return []
+    size = min(200, max(config.view3d.resolution, 160))
+    west, south, east, north = bounds
+    step_e, step_n = (east - west) / (size - 1), (north - south) / (size - 1)
+    sample_bounds = (west - step_e / 2, south - step_n / 2, east + step_e / 2, north + step_n / 2)
+    try:
+        remote_bounds = transform_bounds(config.input.crs, "EPSG:3857", *sample_bounds)
+        data = download(
+            url.rstrip("/") + "/exportImage",
+            {
+                "f": "image",
+                "bbox": ",".join(map(str, remote_bounds)),
+                "bboxSR": 3857,
+                "imageSR": 3857,
+                "size": f"{size},{size}",
+                "format": "tiff",
+                "pixelType": "F32",
+                "noData": -9999,
+                "renderingRule": json.dumps({"rasterFunction": "None"}),
+                "interpolation": "RSP_BilinearInterpolation",
+            },
+            config.view3d.timeout_s,
+        )
+        with MemoryFile(data) as memory:
+            with memory.open() as dataset:
+                dsm = _terrain_grid(dataset, sample_bounds, config, size=size)
+    except Exception as exc:
+        log(f"warning: view3d: DSM unavailable ({type(exc).__name__}); skipping 3D trees")
+        return []
+    dem_resized = (
+        dem_heights
+        if dem_heights.shape == (size, size)
+        else zoom(dem_heights, (size / dem_heights.shape[0], size / dem_heights.shape[1]), order=1)
+    )
+    rel = np.clip(dsm - dem_resized, 0.0, 45.0)
+    smooth_h = gaussian_filter(rel, sigma=0.75)
+    width_m, depth_m = east - west, north - south
+    step_m = 0.5 * (step_e + step_n)
+    ortho_rgb = None if ortho_info.get("fallback") else _decode_rgb_uri(ortho_uri or "")
+    rem = smooth_h.copy()
+    trees: list[list] = []
+    max_trees = 240
+    while len(trees) < max_trees:
+        idx = int(np.argmax(rem))
+        row, col = divmod(idx, size)
+        h_s = float(rem[row, col])
+        if h_s < 3.2:
+            break
+        # Keep tree crowns inside the diorama edges.
+        if row <= 2 or row >= size - 3 or col <= 2 or col >= size - 3:
+            rem[row, col] = 0.0
+            continue
+        height_m = float(max(rel[row, col], h_s))
+        w_rad = max(2, int(round(6.5 / step_m)))
+        sub = rel[max(0, row - w_rad) : min(size, row + w_rad + 1), max(0, col - w_rad) : min(size, col + w_rad + 1)]
+        area_m2 = float(np.sum(sub >= max(2.2, height_m * 0.45))) * (step_m * step_m)
+        radius_m = float(np.clip(np.sqrt(area_m2 / np.pi) * 0.7, 1.9, min(5.2, height_m * 0.44)))
+        mask_px = max(2, int(round((radius_m * 1.08) / step_m)))
+        r0, r1 = max(0, row - mask_px), min(size, row + mask_px + 1)
+        c0, c1 = max(0, col - mask_px), min(size, col + mask_px + 1)
+        yy, xx = np.ogrid[r0:r1, c0:c1]
+        rem[r0:r1, c0:c1][(yy - row) ** 2 + (xx - col) ** 2 <= mask_px**2] = 0.0
+        rgb = [92, 114, 78]
+        if ortho_rgb is not None:
+            oh, ow = ortho_rgb.shape[:2]
+            orow = int(np.clip(round((1.0 - row / (size - 1)) * (oh - 1)), 0, oh - 1))
+            ocol = int(np.clip(round((col / (size - 1)) * (ow - 1)), 0, ow - 1))
+            patch = ortho_rgb[max(0, orow - 5) : min(oh, orow + 6), max(0, ocol - 5) : min(ow, ocol + 6)].astype(float)
+            mean_rgb = patch.mean(axis=(0, 1))
+            # Reject non-green built structures (walls, roofs, monuments) using excess greenness.
+            exg = 2.0 * mean_rgb[1] - mean_rgb[0] - mean_rgb[2]
+            if exg < -6.0 or mean_rgb[1] < mean_rgb[2] + 1.0:
+                continue
+            # Keep natural orthophoto hue while bounding brightness so sunlit/shaded crowns read realistically.
+            lum = 0.299 * mean_rgb[0] + 0.587 * mean_rgb[1] + 0.114 * mean_rgb[2]
+            scale = float(np.clip(98.0 / max(lum, 1.0), 0.72, 1.38))
+            rgb = [int(np.clip(round(v * scale), 42, 165)) for v in mean_rgb]
+        x = (col / (size - 1) - 0.5) * width_m
+        z = (0.5 - row / (size - 1)) * depth_m
+        trees.append([round(x, 2), round(z, 2), round(height_m, 2), round(radius_m, 2), rgb])
+    return trees
 
 
 def texture(config: Config, bounds: tuple, fallback: str, log: Callable) -> tuple[str, dict]:
@@ -487,7 +609,7 @@ def scene_grids(
             dose,
             "max",
             id="dose",
-            name="Dose rate",
+            name=viewer_text()["scene"]["dose_name"],
             kind="dose",
             layer=0,
             quantity="ambient dose equivalent rate H*(10)",
@@ -587,13 +709,18 @@ def render_html(payload: dict, mode: str) -> str:
         raise ValueError("viewer script must not contain a closing script tag")
     serialized = json.dumps(payload, ensure_ascii=True, allow_nan=False, separators=(",", ":")).replace("<", "\\u003c")
     import_map = json.dumps({"imports": library_imports(mode)}, separators=(",", ":"))
+    text = viewer_text()
+    serialized_text = json.dumps(text, ensure_ascii=True, separators=(",", ":")).replace("<", "\\u003c")
     values = {
         "__LIBRARY_NOTICE__": library_notice(mode),
         "__IMPORT_MAP__": import_map,
         "__VIEWER_JS__": script,
         "__SCENE_DATA__": serialized,
+        "__VIEWER_TEXT__": serialized_text,
         "__APP_VERSION__": __version__,
+        "__TEXT_lang__": html.escape(text["lang"]),
     }
+    values |= {f"__TEXT_{key}__": html.escape(value) for key, value in text["html"].items()}
     pattern = re.compile("|".join(map(re.escape, values)))
     return pattern.sub(lambda match: values[match.group(0)], template)
 
@@ -624,6 +751,7 @@ def build_viewer(config: Config, grid: SurveyGrid, dose: np.ndarray, maps: list[
 
     dose_image = overlay(dose, DOSE_SCALE)
     ortho, ortho_info = texture(config, bounds, dose_image, log)
+    tree_list = detect_trees(config, bounds, heights, dem_info, ortho, ortho_info, log)
     results = compute_isolines(
         grid.easting,
         grid.northing,
@@ -643,7 +771,15 @@ def build_viewer(config: Config, grid: SurveyGrid, dose: np.ndarray, maps: list[
     east_grid, north_grid = np.meshgrid(grid.easting, grid.northing)
     measured = np.column_stack((east_grid[grid.valid], north_grid[grid.valid]))
     stride_points = max(1, int(np.ceil(len(measured) / 10000)))
-    layers = [{"id": "dose", "name": "Dose rate", "unit": "µSv/h", "image": dose_image, "scale": DOSE_SCALE.to_json()}]
+    layers = [
+        {
+            "id": "dose",
+            "name": viewer_text()["scene"]["dose_name"],
+            "unit": "µSv/h",
+            "image": dose_image,
+            "scale": DOSE_SCALE.to_json(),
+        }
+    ]
     layers.extend(
         {
             "id": f"nuclide-{index}",
@@ -702,6 +838,7 @@ def build_viewer(config: Config, grid: SurveyGrid, dose: np.ndarray, maps: list[
         "width": bounds[2] - bounds[0],
         "depth": bounds[3] - bounds[1],
         "heights": (heights - heights.min()).round(5).tolist(),
+        "trees": tree_list,
         "orthophoto": ortho,
         "layers": layers,
         "contours": contours,
