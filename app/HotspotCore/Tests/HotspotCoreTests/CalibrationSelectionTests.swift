@@ -20,6 +20,28 @@ final class CalibrationSelectionTests: XCTestCase {
         XCTAssertEqual(NearbySelection.displayRadius, 50)
     }
 
+    func testAllGroundPointsStayVisibleBeyondCaptureAndNearbyRanges() {
+        let site = SitePackage(origin: origin, controlPoints: [point("far", east: 120), point("walk", east: 20),
+            point("near", east: 5), point("sampled", east: 200), point("excluded", east: 300),
+            point("sight", east: 100, kind: .distantTarget)])
+        let result = CalibrationSelection(site: site, position: origin, accuracy: 5, age: 1, retainedIDs: ["sampled", "excluded"])
+        XCTAssertEqual(result.visible.map(\.id), ["near", "walk", "far", "sampled", "excluded"])
+        XCTAssertEqual(result.recommendedID, "near")
+        XCTAssertEqual(Set(result.visible.map(\.id)).count, result.visible.count)
+        XCTAssertEqual(GroundSampling.maximumRange, 15)
+        XCTAssertFalse(GroundSampling.acceptsHit(range: 15.1, verticalOffset: -1))
+    }
+
+    func testRecommendationNeverHidesAlternativesOrRecommendsRetainedPoints() {
+        let site = SitePackage(origin: origin, controlPoints: [point("sampled", east: 1), point("a", east: 60), point("b", east: 60)])
+        let result = CalibrationSelection(site: site, position: origin, accuracy: 5, age: 1, retainedIDs: ["sampled"])
+        XCTAssertEqual(result.recommendedID, "a", "The nearest unsampled point can be outside 50 m")
+        XCTAssertEqual(Set(result.visible.map(\.id)), ["a", "b", "sampled"])
+        let complete = CalibrationSelection(site: site, position: origin, accuracy: 5, age: 1, retainedIDs: ["sampled", "a", "b"])
+        XCTAssertNil(complete.recommendedID)
+        XCTAssertEqual(complete.visible.count, 3)
+    }
+
     func testUncertainGPSAllowsEveryUnsampledPointInManualSelection() {
         let site = SitePackage(origin: origin, controlPoints: [point("far", east: 2000), point("near", east: 5)])
         for (position, accuracy, age, expected) in [
@@ -32,6 +54,8 @@ final class CalibrationSelectionTests: XCTestCase {
             XCTAssertEqual(result.quality, expected)
             XCTAssertTrue(result.nearby.isEmpty)
             XCTAssertEqual(Set(result.other.map(\.id)), ["near", "far"])
+            XCTAssertEqual(Set(result.visible.map(\.id)), ["near", "far"])
+            XCTAssertNil(result.recommendedID)
         }
     }
 
@@ -93,6 +117,8 @@ final class CalibrationSelectionTests: XCTestCase {
         XCTAssertEqual(result.other.count, 5000 - 51 - 1)
         XCTAssertEqual(result.other.first?.id, "P51")
         XCTAssertEqual(result.retained.map(\.id), ["P4999"])
+        XCTAssertEqual(result.visible.count, 5000, "The scrolling list must not truncate far points")
+        XCTAssertEqual(Set(result.visible.map(\.id)).count, 5000)
     }
 
     func testOriginSeparatesSyntheticRegistryMapAndImportedPoints() {

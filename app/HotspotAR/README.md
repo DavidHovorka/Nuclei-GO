@@ -120,7 +120,7 @@ Tlačítko **Reset** v sekci **Body** vymaže všechny zaměřené i vyřazené 
 
 ### Výběr kalibračních bodů
 
-`CalibrationSelection` dál řadí nezaměřené body do 50 m od použitelné GPS, ponechá všechny zaměřené a vyřazené body a ostatní nabídne ve sbalené sekci **Další body**. Bez použitelné GPS nabídne **Všechny body** pro ruční výběr; GPS kalibraci neblokuje. Vzdálenosti po kalibraci využívají přesnější polohu filtru, je-li dostupná. Karta při vzdálenosti nad 5 m ukazuje pouze **Přibliž se**. Seznam se aktualizuje nejvýše jednou za sekundu a stav rozbalení zůstává zachovaný. Stránkování dalších bodů brání stavbě stovek karet najednou.
+`CalibrationSelection.visible` nabízí všechny zemní body v jediném otevřeném seznamu, včetně vzdálených, zaměřených a vyřazených bodů. Použitelná poloha pouze řadí body a doporučí nejbližší nezaměřený bod hvězdou na kartě a v mapě; ostatní body zůstávají dostupné. Bez použitelné GPS zůstává celý seznam otevřený, bez doporučení. Vzdálenosti po kalibraci využívají přesnější polohu filtru, je-li dostupná. Karta při vzdálenosti nad 5 m ukazuje pouze **Přibliž se**. Limit 15 m omezuje skutečný raycast při zaměření, nikoli viditelnost bodů. Seznam se aktualizuje nejvýše jednou za sekundu a karty se vytvářejí postupně při posouvání.
 
 σ polohy, σ natočení a rezerva zůstávají ve `FieldTelemetry` a v rendereru, ale nesleduje je žádná textová telemetrie v UI. Výpočet rezervy z obálky hranic (`BoundaryEnvelope`) se nemění. Podrobnosti se zapisují nejvýše jednou za sekundu do `Diagnostics`.
 
@@ -135,7 +135,7 @@ Omezení fúze, přesný význam resetů a postup nezávislé kontroly při chů
 3. Přesuňte se nebo zamiřte na druhý prostorově oddělený zemní bod a postup zopakujte — dva odlišné body spustí dávkový rigidní fit.
 4. Ověřte zarovnání na **třetím, nezávislém** kontrolním bodu.
 3a. **Test mimo skutečnou lokalitu:** po importu `site.json` z `scripts/make_field_test_site.py` se postavte na první zemní bod, zamiřte kamerou na druhý a stiskněte **Place site here (stand on A, aim at B)**. Lokalita i vrstvy se přesunou tak, aby první bod ležel na poloze GPS a druhý ve směru kamery. Vyžaduje sledování `normal`, inicializovaný filtr s nejistotou natočení < 30° a čerstvou polohu GPS s přesností ≤ 25 m. Poté zaměřte oba body.
-4a. Po zaměření každého bodu karta ukáže **Zaměřeno**, číselné reziduum uloží do diagnostiky. Po dvou zaměřených bodech se v AR objeví značky všech známých zemních bodů: zelené u zaměřených, **oranžové tam, kde má ležet ještě nezaměřený bod**. Od dvou zaměřených bodů filtr přestane poslouchat kompas (jeho chyby uvnitř budov jsou systematické a pomalu by otáčely zkalibrovanou mapu); obnovení kompasu vyžaduje reset sezení nebo **Nový běh**. Každý zaměřený bod přepne překryv na nový fit okamžitě (bez vyhlazování) a značky bodů se kreslí přímo podle filtru, aby po velké opravě natočení neležely metry vedle pásky.
+4a. Po zaměření každého bodu karta ukáže **Zaměřeno**, číselné reziduum uloží do diagnostiky. Jakmile jsou dostupné poloha, natočení a zem, AR ukáže všechny zemní body s názvy. Před kalibrací jsou značky ztlumené a pouze orientační: GPS a kompas se mohou mýlit o několik metrů a 10 až 20 stupňů. Zaměřujte skutečnou značku v terénu, nikoli její přibližný AR obraz. Po kalibraci dvěma body získají značky běžnou intenzitu: zelené u zaměřených, modrá u doporučeného a oranžové u ostatních nezaměřených bodů. Od dvou zaměřených bodů filtr přestane poslouchat kompas; obnovení kompasu vyžaduje reset sezení nebo **Nový běh**. Rozhodnutí o seznamu, doporučení a přibližném nebo kalibrovaném vykreslení se zapisují do místních `Documents/Diagnostics` JSONL bez přidávání souřadnic.
 5. Pro zpřesnění azimutu můžete zamířit vzdálený cíl (`distantTarget` ve vzdálenosti **> 30 m**) tlačítkem **Sight <id>** ve sbalené sekci **Distant sight targets**.
 
 ## Mapa s ortofotem a kontrolní body z leteckého snímku
@@ -250,7 +250,7 @@ xcodebuild -project app/HotspotAR/HotspotAR.xcodeproj -scheme HotspotAR -configu
 xcodebuild -project app/HotspotAR/HotspotAR.xcodeproj -scheme HotspotAR -configuration Debug -destination 'generic/platform=iOS' -derivedDataPath .cache/HotspotAR-ios CODE_SIGNING_ALLOWED=NO build
 ```
 
-Workflow `.github/workflows/ipad-checks.yml` spouští oba Swift balíčky a nepodepsaná sestavení pro iOS Simulator i zařízení na macOS. Kontroluje také shodu verze sestavené aplikace s `MARKETING_VERSION`. Aktuální verze je 0.1.10 (2); podepisovací tým si každý vývojář nastavuje lokálně v Xcode. CI neověřuje vzhled ani přesnost na fyzickém zařízení.
+Workflow `.github/workflows/ipad-checks.yml` spouští oba Swift balíčky a nepodepsaná sestavení pro iOS Simulator i zařízení na macOS. Kontroluje také shodu verze sestavené aplikace s `MARKETING_VERSION`. Aktuální verze je 0.1.12 (2); podepisovací tým si každý vývojář nastavuje lokálně v Xcode. CI neověřuje vzhled ani přesnost na fyzickém zařízení.
 
 **Omezení aktuální verze:**
 - Aplikace používá lokální aproximaci roviny země z ARKit raycastu; **neobsahuje** 3D model terénu (DMR) ani stolní (tabletop) náhled; ortofoto je jen v 2D mapě (**Map**), ne v AR. Dávkový a nuklidový rastr už načítá jako PNG, ne jako výškový terén. Volitelné výřezy ortofota jsou součástí karet kontrolních bodů.
