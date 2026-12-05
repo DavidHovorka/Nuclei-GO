@@ -427,7 +427,11 @@ def learn_model(dataset: Dataset, sources: list[PlacedSource]) -> KernelModel:
         "dose_residual_rel_std": float(np.std((dataset.h10_sv_h * 1e6 - dose) / dose)),
         "dose_noise_method": noise_method,
     }
-    return model
+    # Candidates missing from the reference get analytical kernels (synthgen.templates); the reference fit and its
+    # diagnostics above stay those of the learned kernels only.
+    from synthgen.templates import add_template_nuclides
+
+    return add_template_nuclides(model)
 
 
 def pearson_chi2(observed: np.ndarray, mean: np.ndarray, count_scale: int, min_mean: float = 1e-6) -> float:
