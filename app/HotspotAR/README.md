@@ -112,6 +112,19 @@ Bez proměnné prostředí se pouze tento volitelný integrační test přeskoč
 - Standardní GeoJSON `FeatureCollection` v **RFC 7946** (pořadí souřadnic `[lon, lat]`, nikoli `[lat, lon]`), geometrie `Polygon` nebo `MultiPolygon`.
 - Volitelná číselná nezáporná vlastnost `level_uSv_h` určuje barvu vrstvy (žlutá < 10, oranžová ≥ 10, červená ≥ 100 µSv/h; bez hodnoty fialová) a popisek v legendě.
 
+### Vrstvy radionuklidů
+
+Z `manifest.json` se nuklidové vrstvy (`nuclide`, jednotka `counts/s`) importují spolu s dávkou. Rastr i obrysy jednoho nuklidu mají v sekci **Vrstvy** společný přepínač pod nadpisem **Radionuklidy**. Po importu je dávka zapnutá a nuklidy vypnuté.
+
+- **Barvy:** každý nuklid má vlastní odstín z palety Okabe-Ito, bezpečné pro běžné poruchy barvocitu. Cs-137 je modrý, Co-60 růžovofialový, Co-57 modrozelený, Ir-192 světle modrý a ostatní nuklidy šedé. Žádný z nich není žlutý, oranžový ani červený, takže se neplete s dávkovými izoliniemi. Úrovně obrysu jsou odstíny téže barvy, od světlého (nejnižší úroveň) po plnou barvu (nejvyšší).
+- **Rastry:** PNG z pipeline je obarvené podle `overlay.color_scale` v manifestu. Aplikace podle těchto binů přebarví každý pixel na odstín nuklidu (průhledné biny zůstanou průhledné, ostatní dostanou odstíny vzestupně jako úrovně obrysu), takže rastr a obrysy mají stejné barvy. Bez `color_scale` se PNG zobrazí v původních barvách.
+- **Legenda:** řádek nuklidu ukazuje barvu, pruh odstínů úrovní a rozsah úrovní v counts/s (například „200–500 counts/s“).
+- **Nenalezeno:** nuklid s `present: false` nebo bez jediného obrysu je v seznamu označený „nenalezeno“, ne jako chyba. Přepínač má jen tehdy, když má co kreslit (obrys).
+- **Popisek v AR:** nad největším polygonem nejvyšší úrovně každého nuklidu je ve výšce 1,2 m krátký popisek s názvem nuklidu v jeho barvě. Zapíná a vypíná se s nuklidem.
+- **Diagnostika:** po importu se pro každý nuklid zapíše `nuclide_layer` (nalezen, počet polygonů obrysu, úrovní, rastrů a přebarvených rastrů, viditelnost) a souhrn `nuclide_layers` (počet nuklidů a popisků), bez souřadnic. Přepnutí zapisuje `nuclide_layer_visibility`.
+
+Logika je v `HotspotCore/NuclideLayers.swift` (paleta, přebarvení, legenda, výběr popisků; testy `NuclideLayersTests.swift`) a v `Support/.../RasterImageDecoder.swift` (přebarvení dekódovaného obrazu; test `RasterRecolorTests.swift`). Aplikace ji napojuje v `OverlayRenderer.swift`, `GroundTexture.swift`, `LayerListView.swift` a `FieldModel.swift`. Na fyzickém iPadu zatím neověřeno.
+
 ## Ovládací panel v AR
 
 Při spuštění je ovládání skryté. Kamera ukazuje názvy bodů a jejich značky, krátký pokyn, upozornění na prototyp a případně syntetická data. **Ovládání** otevře karty bodů a sbalené sekce **Vrstvy**, **Vzdálené cíle** a **Data a nastavení**. Podrobné stavy, tracking, GPS, přesnosti a rezerva 2σ se zapisují do souboru, v AR nejsou ani v rozbalovacím detailu. Červená ikona záznamu zůstává viditelná i při skrytém ovládání.
@@ -279,7 +292,7 @@ Workflow `.github/workflows/ipad-checks.yml` spouští oba Swift balíčky a nep
 
 **Omezení aktuální verze:**
 - Aplikace používá lokální aproximaci roviny země z ARKit raycastu; **neobsahuje** 3D model terénu (DMR) ani stolní (tabletop) náhled; ortofoto je jen v 2D mapě (**Map**), ne v AR. Dávkový a nuklidový rastr už načítá jako PNG, ne jako výškový terén. Volitelné výřezy ortofota jsou součástí karet kontrolních bodů.
-- Analytický import podporuje jen schéma manifestu 1 a okolí UTM 33N (6–24° východně, 0–84° severně); rozsah vrstvy musí zůstat do 10 km od počátku. Nuklidové polygony mají fialovou barvu a textové úrovně; úplná RGBA legenda zatím není implementovaná. Mezi spuštěními se obnoví pouze lokalita s referenčními body. Vrstvy a karty ze složek výsledků je nutné znovu importovat; kalibrace se neukládá.
+- Analytický import podporuje jen schéma manifestu 1 a okolí UTM 33N (6–24° východně, 0–84° severně); rozsah vrstvy musí zůstat do 10 km od počátku. Mapa s ortofotem kreslí nuklidové obrysy zatím jednotně fialově; barvy podle nuklidu a legenda platí pro AR a seznam vrstev. Mezi spuštěními se obnoví pouze lokalita s referenčními body. Vrstvy a karty ze složek výsledků je nutné znovu importovat; kalibrace se neukládá.
 - Kód `HotspotCore` a `HotspotAR` nevychází z odstraněného `prototype/`.
 - Dne 5. 12. kolem 00:14 Europe/Prague bylo ověřeno podepsané sestavení, instalace aktualizace bez odinstalování a úspěšné spuštění na fyzickém iPadu Pro 11″ (3. generace). Po instalaci zůstaly všechny tři senzorové záznamy zachovány. Kontrola vzhledu AR člověkem na zařízení, chůze s touto verzí a absolutní přesnost proti nezávislým bodům zatím ověřeny nejsou.
 - Nový záznam z 00:03 obsahuje kompas s nahlášenou nejistotou přibližně 36°. Filtr podle stávajícího limitu 25° správně odmítne azimut a bez kontrolních bodů se neinicializuje; aplikace nyní tento důvod zobrazuje. Limit nebyl uvolněn kvůli demonstraci.
