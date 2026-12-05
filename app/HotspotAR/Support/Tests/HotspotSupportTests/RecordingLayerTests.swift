@@ -156,7 +156,8 @@ private enum LegacyFieldRecord: Decodable {
     let invalid = [
         variant(path: "../outside.png"), variant(path: "/absolute.png"), variant(sha256: "abc"),
         variant(sha256: String(repeating: "G", count: 64)), variant(corners: Array(reference.corners.prefix(3))),
-        variant(polygons: [[[EN(e: .nan, n: 0), EN(e: 1, n: 0), EN(e: 1, n: 1), EN(e: .nan, n: 0)]]]),
+        variant(polygons: [[[EN(e: 0, n: 0), EN(e: 1, n: 0), EN(e: 0, n: 0)]]]),
+        variant(polygons: [[[EN(e: 0, n: 0), EN(e: 1, n: 1), EN(e: 1, n: 0), EN(e: 0, n: 1), EN(e: 0, n: 0)]]]),
         variant(level: -1), variant(id: "")
     ]
     #expect(try FieldRecording.decode(lines([.context(version: 1, site: site, geoJSON: emptyCollection, layers: [variant()])])).count == 1)
