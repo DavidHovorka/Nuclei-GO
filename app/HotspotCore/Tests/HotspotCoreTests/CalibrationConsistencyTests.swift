@@ -32,6 +32,7 @@ private let triangle = ["a": EN(e: 0, n: 0), "b": EN(e: 25, n: 0), "c": EN(e: 10
     #expect(check.decision == .inconsistent)
     #expect(!check.isUsable)
     #expect(check.suspectID == "c")
+    #expect(check.suspectPairIDs.isEmpty)
     #expect((check.leaveOneOut["c"] ?? 0) > 5)
 }
 
@@ -73,21 +74,100 @@ private let triangle = ["a": EN(e: 0, n: 0), "b": EN(e: 25, n: 0), "c": EN(e: 10
     #expect(bad.nearCollinear)
     #expect(bad.decision == .inconsistent)
     #expect(bad.suspectID == nil)
+    #expect(bad.suspectPairIDs.isEmpty)
 }
 
 @Test func singleTapIsNotEvaluated() {
     #expect(CalibrationCheck.evaluate(samples(["a": EN(e: 0, n: 0)])).decision == .insufficient)
 }
 
-/// Issue #72: a lamp set (sigma 3 m) whose layout fixes the heading only to about 8 degrees used to pass the
-/// former 10 degree limit and then locked the alignment. Under 5 degrees it is rejected; a wider pair passes.
-@Test func lampSetNeedsHeadingSigmaWithinFiveDegrees() {
-    #expect(CalibrationCheck.maximumHeadingSigmaDeg == 5)
+/// Issue #99: weak lamp geometry is advisory, and consistent taps still apply and lock the alignment.
+@Test func lampSetWithWeakGeometryIsAccepted() {
     let short = CalibrationCheck.evaluate(samples(["a": EN(e: 0, n: 0), "b": EN(e: 30, n: 0)], sigma: 3))
-    #expect(short.decision == .poorGeometry)
+    #expect(short.decision == .accepted)
+    #expect(short.geometryWeak)
     #expect(short.geometryHeadingSigmaDeg > 5)
     #expect(short.geometryHeadingSigmaDeg < 10)
     let wide = CalibrationCheck.evaluate(samples(["a": EN(e: 0, n: 0), "b": EN(e: 60, n: 0)], sigma: 3))
     #expect(wide.decision == .accepted)
+    #expect(!wide.geometryWeak)
     #expect(wide.geometryHeadingSigmaDeg <= 5)
+}
+
+/// Synthetic collinear layout with the field baselines 14.7, 15.0 and 29.7 m and OSM sigma 3 m.
+@Test func agreeingFieldLampPairsAndTripleAreAcceptedAsWeak() {
+    let map = ["A": EN(e: 0, n: 0), "B": EN(e: 14.7, n: 0), "C": EN(e: 29.7, n: 0)]
+    for ids in [["A", "B"], ["B", "C"], ["A", "C"], ["A", "B", "C"]] {
+        let subset: [String: EN] = map.filter { ids.contains($0.key) }
+        let check = CalibrationCheck.evaluate(samples(subset, sigma: 3))
+        #expect(check.decision == .accepted)
+        #expect(check.isUsable)
+        #expect(check.geometryWeak)
+        #expect(check.geometryHeadingSigmaDeg > 8)
+        #expect(check.geometryHeadingSigmaDeg < 17)
+        #expect(check.chiSquare < check.chiSquareLimit)
+    }
+}
+
+@Test func geometryBeyondSanityLimitIsRejected() {
+    let check = CalibrationCheck.evaluate(samples(["a": EN(e: 0, n: 0), "b": EN(e: 10, n: 0)], sigma: 3))
+    #expect(check.geometryHeadingSigmaDeg > CalibrationCheck.maximumHeadingSigmaDeg)
+    #expect(check.decision == .poorGeometry)
+    #expect(!check.isUsable)
+}
+
+@Test func inconsistentNearlyCoincidentPairHasBoundedFitSigma() {
+    for separation in [0.01, 0.1] {
+        let pair = [
+            CalibrationSample(id: "A", ar: ARPlanar(x: 0, y: 0), map: EN(e: 0, n: 0), sigma: 3),
+            CalibrationSample(id: "B", ar: ARPlanar(x: separation, y: 0), map: EN(e: 14.72, n: 0), sigma: 3)
+        ]
+        let check = CalibrationCheck.evaluate(pair)
+        #expect(check.decision == .inconsistent)
+        #expect(check.chiSquare > check.chiSquareLimit)
+        #expect(check.fitHeadingSigmaDeg.isFinite)
+        #expect(check.fitHeadingSigmaDeg == CalibrationCheck.maximumFitHeadingSigmaDeg)
+        #expect(check.geometryWeak)
+    }
+}
+
+/// A and C have about 14.8 m residuals, B about 0.16 m, and every leave-one-out pair fails.
+@Test func ambiguousFieldTripleNamesDisagreeingOuterPair() {
+    let triple = [
+        CalibrationSample(id: "A", ar: ARPlanar(x: 0, y: 0), map: EN(e: 0, n: 0), sigma: 3),
+        CalibrationSample(id: "B", ar: ARPlanar(x: -0.29, y: 0), map: EN(e: 14.72, n: 0), sigma: 3),
+        CalibrationSample(id: "C", ar: ARPlanar(x: 0.13, y: 0), map: EN(e: 29.69, n: 0), sigma: 3)
+    ]
+    for ordering in [triple, Array(triple.reversed())] {
+        let check = CalibrationCheck.evaluate(ordering)
+        #expect(check.decision == .inconsistent)
+        #expect(check.suspectID == nil)
+        #expect(check.suspectPairIDs == ["A", "C"])
+        #expect((check.residuals["A"] ?? 0) > 14.7)
+        #expect((check.residuals["C"] ?? 0) > 14.7)
+        #expect((check.residuals["B"] ?? 1) < 0.17)
+        #expect(abs(check.chiSquare - 48.5) < 0.1)
+    }
+}
+
+@Test func collinearMapWithNoARRotationInformationIsRejected() {
+    let triple: [CalibrationSample] = [0.0, 15.0, 30.0].enumerated().map { index, east in
+        CalibrationSample(id: String(index), ar: ARPlanar(x: 1, y: 1), map: EN(e: east, n: 0), sigma: 3)
+    }
+    let check = CalibrationCheck.evaluate(triple)
+    #expect(check.decision == .poorGeometry)
+    #expect(check.nearCollinear)
+    #expect(!check.isUsable)
+}
+
+@Test func fitSigmaAloneCannotRejectSubMetreResiduals() {
+    let pair = [
+        CalibrationSample(id: "A", ar: ARPlanar(x: 0, y: 0), map: EN(e: 0, n: 0), sigma: 0.01),
+        CalibrationSample(id: "B", ar: ARPlanar(x: 2.2, y: 0), map: EN(e: 4, n: 0), sigma: 0.01)
+    ]
+    let check = CalibrationCheck.evaluate(pair)
+    #expect(check.chiSquare > check.chiSquareLimit)
+    #expect(check.fitHeadingSigmaDeg > CalibrationCheck.maximumHeadingSigmaDeg)
+    #expect(check.decision == .accepted)
+    #expect(check.residuals.values.allSatisfy { $0 < CalibrationCheck.minimumInconsistencyM })
 }
