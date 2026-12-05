@@ -422,9 +422,12 @@ def test_viewer_hud_omits_verbose_explanatory_panels():
     html = (folder / "view3d.html").read_text()
     script = (folder / "view3d.js").read_text()
     assert 'id="notes"' not in html
+    assert 'data-scale="5"' not in html
+    assert 'data-scale="10"' not in html
     assert "Height of the glass surface" not in script
     assert "Radiation height uses its own scale." not in script
     assert "Measured maxima; nuclides =" not in script
+    assert "stepped colour scale of the pipeline" not in script
     assert "Click a hotspot to focus" in script
 
 
