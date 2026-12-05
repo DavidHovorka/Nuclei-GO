@@ -475,3 +475,31 @@ def test_confirm_islands_keeps_an_island_when_a_weaker_maximum_confirms():
     values[8, 16] = 9.0  # real source, confirmed
     out, dropped = confirm_islands(values, 5.0, lambda node: 8.0 if node == (8, 16) else 0.5, 5.0)
     assert dropped == 0 and out is values
+
+
+def test_confirm_islands_counts_a_plateau_once_and_reaches_a_weaker_maximum():
+    from hotspots.maps import confirm_islands
+
+    values = np.full((20, 30), 6.0)
+    values[0, :] = values[-1, :] = values[:, 0] = values[:, -1] = 0.0  # one island
+    values[4:7, 4:7] = 10.0  # 3 x 3 plateau, a residual that fails the test
+    values[12, 22] = 8.0  # the real source further along the island
+    tested = []
+
+    def confirm(node):
+        tested.append(node)
+        return 8.0 if node == (12, 22) else 0.0
+
+    out, dropped = confirm_islands(values, 5.0, confirm, 5.0)
+    assert dropped == 0 and (12, 22) in tested
+    assert sum(4 <= r <= 6 and 4 <= c <= 6 for r, c in tested) == 1
+
+
+def test_confirm_islands_tests_every_island():
+    from hotspots.maps import confirm_islands
+
+    values = np.zeros((40, 130))
+    for i in range(60):  # 60 separate islands
+        values[(i // 20) * 12 + 2, (i % 20) * 6 + 2] = 10.0
+    out, dropped = confirm_islands(values, 5.0, lambda node: 10.0, 5.0)
+    assert dropped == 0 and out is values
