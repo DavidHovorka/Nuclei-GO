@@ -43,7 +43,7 @@ final class FieldModel: ObservableObject {
     private var renderer: OverlayRenderer?
     private var alignmentSession = FieldAlignmentSession(site: SitePackage(origin: UTM33(easting: 500000, northing: 5540000)))
     private var filter: GeoAlignFilter { alignmentSession.filter }
-    private var smoother = RenderSmoother()
+    private var smoother = RenderSmoother(timeConstant: 0.35, maximumAngularSpeedDegrees: 30)
     private var pose: PoseSample? {
         alignmentSession.pose.map {
             PoseSample(timestamp: $0.timestamp, position: SIMD3(Float($0.position.x), Float($0.position.y), Float($0.position.z)),
@@ -109,6 +109,7 @@ final class FieldModel: ObservableObject {
         didSet { if let error { FieldDiagnostics.log.record("user_error", ["text": error, "shown_text": visibleError]) } }
     }
     @Published private var compassIssue: String?
+    @Published private(set) var siteFarFromGPS = false
 
     func name(_ identifier: String) -> String { pointNames.name(identifier) }
 
@@ -198,6 +199,7 @@ final class FieldModel: ObservableObject {
             }
             FieldDiagnostics.log.record("gnss", ["latitude": String(value.coordinate.latitude),
                 "longitude": String(value.coordinate.longitude), "horizontal_accuracy_m": String(value.horizontalAccuracy)])
+            self.refreshSiteProximity()
             self.accept(.gps(t: time, lat: value.coordinate.latitude, lon: value.coordinate.longitude, hAcc: value.horizontalAccuracy))
             self.nearby.update(value)
         }
@@ -279,6 +281,7 @@ final class FieldModel: ObservableObject {
 
     func deactivate() {
         isActive = false
+        siteFarFromGPS = false
         renderer?.suspend()
         nearby.suspend()
         replayTask?.cancel()
@@ -335,8 +338,9 @@ final class FieldModel: ObservableObject {
     private func resetFilter() {
         alignmentSession = FieldAlignmentSession(site: site ?? SitePackage(origin: frame.origin))
         lastFix = nil
+        siteFarFromGPS = false
         lastSelectionTime = -.infinity
-        smoother = RenderSmoother()
+        smoother = RenderSmoother(timeConstant: 0.35, maximumAngularSpeedDegrees: 30)
         tracking = "unavailable"
         groundHeight = nil
         groundTime = -.infinity
@@ -422,7 +426,7 @@ final class FieldModel: ObservableObject {
         guard isActive, !replayLoaded else { return }
         let event = SensorEvent.arPose(t: sample.timestamp, x: Double(sample.position.x), y: Double(sample.position.y), z: Double(sample.position.z), yaw: sample.headingYaw, tracking: sample.tracking)
         guard accept(event) == .pose else { return }
-        if sample.tracking == "normal", let ground = camera.groundHit(at: CGPoint(x: camera.view.bounds.midX, y: camera.view.bounds.height * 0.85)),
+        if !filter.isControlPointCalibrated, sample.tracking == "normal", let ground = camera.groundHit(at: CGPoint(x: camera.view.bounds.midX, y: camera.view.bounds.height * 0.85)),
            simd_distance(ground, sample.position) < 8, ground.y < sample.position.y - 0.3 {
             groundHeight = ground.y
             groundTime = sample.timestamp
@@ -434,6 +438,10 @@ final class FieldModel: ObservableObject {
     private func accept(_ event: SensorEvent, record: Bool = true, worldID: UUID? = nil) -> FieldAlignmentSession.Outcome {
         guard worldID == nil || worldID == alignmentSession.worldID else { return .ignored }
         if record { append(.sensor(event)) }
+        let previous = filter.alignment
+        let wasCalibrated = filter.isControlPointCalibrated
+        let previousRMS: Double?
+        if case .arPose = event { previousRMS = nil } else { previousRMS = calibrationRMS }
         let result = alignmentSession.apply(.sensor(event), worldID: worldID ?? alignmentSession.worldID)
         if result == .pose {
             let nextTracking = alignmentSession.pose?.tracking ?? "unavailable"
@@ -447,16 +455,49 @@ final class FieldModel: ObservableObject {
         if compassIssue != issue { compassIssue = issue }
         if case let .controlPoint(identifier, residual) = result {
             updatePointResiduals()
-            // A control point is a deliberate calibration step, so the overlay jumps to the new fit at once.
-            // Smoothing it in at 1°/s left the map up to several metres off for minutes after a large rotation fix.
-            smoother = RenderSmoother()
+            // The first fit replaces a coarse GPS estimate immediately. Later deliberate refits settle quickly
+            // through the same smoother for both markers and layers instead of making the markers jump.
+            if !wasCalibrated {
+                smoother = RenderSmoother(timeConstant: 0.35, maximumAngularSpeedDegrees: 30)
+                if filter.isControlPointCalibrated, case let .controlTap(time, _, _, height, _, _) = event {
+                    groundHeight = Float(height)
+                    groundTime = time
+                }
+            }
             let remaining = groundPoints.map(\.id).filter { sampledPoints[$0] == nil }
             status = String(format: "%@ recorded (fit residual %.1f cm, not independent accuracy). ", name(identifier), residual * 100)
                 + (sampledPoints.count < 2
                     ? "Sample a second point to fix the rotation."
                     : "Orange markers show where the remaining points should lie\(remaining.isEmpty ? "." : ": " + remaining.map(name).joined(separator: ", ") + ".")")
         }
+        switch result {
+        case .gps: logAlignmentChange(from: previous, previousRMS: previousRMS, trigger: "gps")
+        case .heading: logAlignmentChange(from: previous, previousRMS: previousRMS, trigger: "heading")
+        case .controlPoint: logAlignmentChange(from: previous, previousRMS: previousRMS, trigger: "control_point")
+        default: break
+        }
         return result
+    }
+
+    private var calibrationRMS: Double? {
+        let residuals = alignmentSession.controlPointResiduals.values.filter { !$0.excluded }
+        guard !residuals.isEmpty else { return nil }
+        return sqrt(residuals.reduce(0) { $0 + $1.metres * $1.metres } / Double(residuals.count))
+    }
+
+    private func logAlignmentChange(from previous: Alignment, previousRMS: Double?, trigger: String) {
+        let user = alignmentSession.pose?.planar ?? ARPlanar(x: 0, y: 0)
+        let oldPosition = previous.toMap(user)
+        let newPosition = filter.alignment.toMap(user)
+        let deltaPosition: Double = hypot(newPosition.e - oldPosition.e, newPosition.n - oldPosition.n)
+        let deltaTheta: Double = filter.alignment.theta - previous.theta
+        let deltaHeadingDeg: Double = atan2(sin(deltaTheta), cos(deltaTheta)) * 180 / Double.pi
+        FieldDiagnostics.log.record("alignment_update", ["trigger": trigger,
+            "delta_position_at_user_m": String(deltaPosition),
+            "delta_heading_deg": String(deltaHeadingDeg),
+            "old_residual_rms_m": previousRMS.map { String($0) } ?? "unavailable",
+            "new_residual_rms_m": calibrationRMS.map { String($0) } ?? "unavailable",
+            "control_point_locked": String(filter.isControlPointCalibrated)])
     }
 
     private func updatePointResiduals() {
@@ -470,7 +511,20 @@ final class FieldModel: ObservableObject {
         refreshPointSelection()
     }
 
+    private func refreshSiteProximity() {
+        let distance = site.flatMap {
+            SiteGPSProximity.farDistance(site: $0, fix: lastFix?.utm, accuracy: lastFix?.accuracy,
+                                       age: lastFix.map { ProcessInfo.processInfo.systemUptime - $0.time })
+        }
+        let isFar = !replayLoaded && distance != nil
+        if isFar, !siteFarFromGPS, let distance {
+            FieldDiagnostics.log.record("site_far_from_gps", ["distance_m": String(format: "%.0f", distance)])
+        }
+        if siteFarFromGPS != isFar { siteFarFromGPS = isFar }
+    }
+
     private func refreshPointSelection() {
+        refreshSiteProximity()
         guard let site else { return }
         let now = ProcessInfo.processInfo.systemUptime
         var fix = replayLoaded ? nil : lastFix
@@ -502,9 +556,11 @@ final class FieldModel: ObservableObject {
     func excludePoint(_ identifier: String) {
         guard !recording, !busy, !replayLoaded, tracking == "normal" else { return }
         do {
+            let previous = filter.alignment
+            let previousRMS = calibrationRMS
             try alignmentSession.excludeControlPoint(identifier)
             updatePointResiduals()
-            smoother = RenderSmoother()
+            logAlignmentChange(from: previous, previousRMS: previousRMS, trigger: "exclude_point")
             status = "\(name(identifier)) excluded. Alignment refitted using the remaining sampled points."
             if let pose { refresh(time: pose.timestamp) }
         } catch { self.error = "Cannot exclude this point. Keep at least two distinct sampled points and normal tracking." }
@@ -523,9 +579,12 @@ final class FieldModel: ObservableObject {
     func undoSample(_ identifier: String) {
         guard !recording, !busy, !replayLoaded, tracking == "normal" else { return }
         do {
+            let previous = filter.alignment
+            let previousRMS = calibrationRMS
             try alignmentSession.removeControlPoint(identifier)
             updatePointResiduals()
-            smoother = RenderSmoother()
+            logAlignmentChange(from: previous, previousRMS: previousRMS, trigger: "remove_point")
+            if !filter.isControlPointCalibrated { groundTime = -.infinity }
             status = "\(name(identifier)) sample removed. "
                 + (sampledPoints.count < 2 ? "Sample two points to fix the rotation." : "Alignment refitted from the remaining points.")
             if let pose { refresh(time: pose.timestamp) }
@@ -536,7 +595,15 @@ final class FieldModel: ObservableObject {
         guard let pose else { return }
         if ProcessInfo.processInfo.systemUptime - lastSelectionTime >= 1 { refreshPointSelection() }
         let user = ARPlanar(arX: Double(pose.position.x), arZ: Double(pose.position.z))
-        let shown = smoother.step(target: filter.alignment, userAR: user, dt: time - lastPoseTime)
+        // Before initialization the filter alignment is a placeholder; easing from it would crawl across the
+        // whole site origin offset after the first GPS fix, so the overlay snaps once the filter is ready.
+        let shown = smoother.stepIfInitialized(target: filter.alignment, userAR: user, dt: time - lastPoseTime,
+                                              isInitialized: filter.isInitialized)
+            ?? (shown: filter.alignment, needsCrossfade: false)
+        if filter.isInitialized, let snap = smoother.lastSnap {
+            FieldDiagnostics.log.record("overlay_snap", ["reason": snap.rawValue,
+                                                         "distance_m": String(smoother.lastSnapDistance)])
+        }
         let radius = filter.isInitialized ? OverlayGeometry.uncertaintyRadius(boundaries: boundaryEnvelope, filter: filter, shown: shown.shown) : .infinity
         telemetry.update(uncertainty: radius, sigmaPosition: filter.sigmaPos, sigmaDegrees: filter.sigmaTheta * 180 / .pi)
         if time - lastDiagnosticsTime >= 1 {
@@ -551,11 +618,11 @@ final class FieldModel: ObservableObject {
         lastPoseTime = time
         let crossfadeStatus = "Large alignment correction: overlay hidden until it settles."
         if shown.needsCrossfade && status != crossfadeStatus { status = crossfadeStatus }
-        let ground = time - groundTime < 3 ? groundHeight : nil
+        let ground = filter.isControlPointCalibrated || time - groundTime < 3 ? groundHeight : nil
         renderer?.update(alignment: shown.shown, groundHeight: ground, radius: radius, opacity: opacity,
                          enabled: !replayLoaded && tracking == "normal" && filter.isInitialized && !shown.needsCrossfade)
-        // Markers are calibration feedback, so they follow the filter directly instead of the smoothed overlay.
-        renderer?.updateMarkers(alignment: filter.alignment, groundHeight: ground, sampled: Set(sampledPoints.keys),
+        // Markers and layers share one displayed transform during explicit recalibration.
+        renderer?.updateMarkers(alignment: shown.shown, groundHeight: ground, sampled: Set(sampledPoints.keys),
                                 enabled: !replayLoaded && tracking == "normal" && sampledPoints.count >= 2)
     }
 
@@ -564,7 +631,9 @@ final class FieldModel: ObservableObject {
             "sigma_heading_deg": String(filter.sigmaTheta * 180 / .pi),
             "initialized": String(filter.isInitialized), "theta_rad": String(filter.alignment.theta),
             "translation_e_m": String(filter.alignment.t.e), "translation_n_m": String(filter.alignment.t.n),
-            "world_id": alignmentSession.worldID.uuidString])
+            "world_id": alignmentSession.worldID.uuidString,
+            "control_point_locked": String(filter.isControlPointCalibrated),
+            "ground_height_m": groundHeight.map { String($0) } ?? "unavailable"])
     }
 
     private func hideOverlay() {
@@ -614,7 +683,7 @@ final class FieldModel: ObservableObject {
         calibrationTask?.cancel()
         busy = false
         append(record)
-        smoother = RenderSmoother()
+        smoother = RenderSmoother(timeConstant: 0.35, maximumAngularSpeedDegrees: 30)
         compassIssue = nil
         sampledPoints = [:]
         pointResiduals = [:]
@@ -715,7 +784,10 @@ final class FieldModel: ObservableObject {
         let theta = YawSighting.theta(userMap: user, targetMap: target, rayAR: ARPlanar(arX: Double(ray.x), arZ: Double(ray.z)))
         let sigma = hypot(.pi / 180, hypot(filter.sigmaPos, point.sigma) / distance)
         let record = FieldRecord.yaw(t: ProcessInfo.processInfo.systemUptime, theta: theta, sigma: sigma)
+        let previous = filter.alignment
+        let previousRMS = calibrationRMS
         guard alignmentSession.apply(record) == .yaw else { return }
+        logAlignmentChange(from: previous, previousRMS: previousRMS, trigger: "yaw_sighting")
         append(record)
         FieldDiagnostics.log.record("yaw_result", ["point_id": point.id, "theta_rad": String(theta), "sigma_rad": String(sigma)])
         logAlignment("calibration_result")
