@@ -222,8 +222,9 @@ async function main() {
   world.add(rim);
 
   // ---------------------------------------------------------------- topographic base block
-  const T = 0.068 * span, M = 0.058 * span, P = 0.026 * span;
-  const plinthTop = -T, floorY = -T - P;
+  // Zero elevation sits flush with the black base; only positive terrain relief rises above it.
+  const M = 0.032 * span, P = 0.014 * span;
+  const plinthTop = -0.05, floorY = plinthTop - P;
   const diorama = new THREE.Group(); world.add(diorama);
   const terrainGeo = new THREE.BufferGeometry();
   {
@@ -241,7 +242,7 @@ async function main() {
   const texLoader = new THREE.TextureLoader();
   const loadTex = uri => new Promise(res => texLoader.load(uri, t => { t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = renderer.capabilities.getMaxAnisotropy(); res(t); }, undefined, () => res(null)));
   const orthoTex = scene.orthophoto ? await loadTex(scene.orthophoto) : null;
-  const terrainMat = new THREE.MeshStandardMaterial({ map: orthoTex, color: orthoTex ? 0xffffff : 0x6f7a5c, roughness: 0.92, metalness: 0, envMapIntensity: 0.35 });
+  const terrainMat = new THREE.MeshStandardMaterial({ map: orthoTex, color: orthoTex ? 0xffffff : 0x6f7a5c, roughness: 0.92, metalness: 0, envMapIntensity: 0.35, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
   const terrain = new THREE.Mesh(terrainGeo, terrainMat);
   terrain.name = "terrain";
   terrain.receiveShadow = true; diorama.add(terrain);
@@ -256,11 +257,12 @@ async function main() {
 
   const strataTex = makeStrataTexture(); strataTex.wrapS = THREE.RepeatWrapping;
   const wallMat = new THREE.MeshStandardMaterial({ map: strataTex, roughness: 0.92, metalness: 0.02, envMapIntensity: 0.25, side: THREE.DoubleSide });
+  const wallGroup = new THREE.Group(); wallGroup.name = "terrain-walls"; diorama.add(wallGroup);
   function wall(points) {
     const pos = [], uv = [], idx = []; let s = 0;
     points.forEach(([x, z], k) => {
       if (k) s += Math.hypot(x - points[k - 1][0], z - points[k - 1][1]);
-      pos.push(x, terrainY(x, z), z, x, -T, z);
+      pos.push(x, terrainY(x, z), z, x, plinthTop, z);
       const u = s / (span * 0.5); uv.push(u, 0, u, 1);
       if (k) { const a = (k - 1) * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
     });
@@ -275,9 +277,7 @@ async function main() {
   const NE = 160;
   const southE = edge(NE, t => [(-0.5 + t) * W, D / 2]), eastE = edge(NE, t => [W / 2, (0.5 - t) * D]);
   const northE = edge(NE, t => [(0.5 - t) * W, -D / 2]), westE = edge(NE, t => [-W / 2, (-0.5 + t) * D]);
-  for (const e of [southE, eastE, northE, westE]) diorama.add(wall(e));
-  { const cap = new THREE.Mesh(new THREE.PlaneGeometry(W, D), new THREE.MeshStandardMaterial({ color: 0x1b2028 }));
-    cap.rotation.x = Math.PI / 2; cap.position.y = -T + 0.01; cap.castShadow = true; diorama.add(cap); }
+  for (const e of [southE, eastE, northE, westE]) wallGroup.add(wall(e));
   { const ring = [...southE, ...eastE.slice(1), ...northE.slice(1), ...westE.slice(1)].map(([x, z]) => new THREE.Vector3(x, terrainY(x, z) + 0.03, z));
     diorama.add(new THREE.Line(attachToTerrain(new THREE.BufferGeometry().setFromPoints(ring)), new THREE.LineBasicMaterial({ color: 0xdbe4f0, transparent: true, opacity: 0.35 }))); }
   // survey rectangle (the margin around it is context only)
@@ -289,6 +289,7 @@ async function main() {
 
   const plinth = new THREE.Mesh(new RoundedBoxGeometry(W + 2 * M, P, D + 2 * M, 3, Math.min(P * 0.18, M * 0.18)),
     new THREE.MeshStandardMaterial({ color: 0x1c212b, roughness: 0.78, metalness: 0.08, envMapIntensity: 0.35 }));
+  plinth.name = "plinth";
   plinth.position.y = plinthTop - P / 2; plinth.castShadow = true; plinth.receiveShadow = true; world.add(plinth);
   {
     const floor = new THREE.Mesh(new THREE.CircleGeometry(span * 9, 96), new THREE.MeshStandardMaterial({ map: floorTexture(), roughness: 0.9, metalness: 0, envMapIntensity: 0.15 }));
@@ -655,6 +656,7 @@ async function main() {
     if (![0, 1].includes(next)) return;
     terrainScale = next;
     hMax = terrainMax * terrainScale;
+    wallGroup.visible = hMax > 0.01;
     for (const { geometry, base, fixedBottom } of terrainGeometries) {
       const pos = geometry.getAttribute("position");
       for (let i = 0; i < pos.count; i++) {

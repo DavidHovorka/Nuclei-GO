@@ -111,6 +111,20 @@ def test_terrain_changes_geometry_without_changing_radiation_values(viewer):
     toggle_ys = {round(b.bounding_box()["y"]) for b in page.locator("#toggles button").all()}
     assert len(toggle_ys) == 1
     assert page.locator(".lbl-axis").count() == 0
+    base = page.evaluate("""() => {
+      const v = window.hotspotsViewer;
+      const plinth = v.scene.getObjectByName('plinth');
+      plinth.geometry.computeBoundingBox();
+      return {
+        plinthTop: plinth.position.y + plinth.geometry.boundingBox.max.y,
+        wallsTerrain: v.scene.getObjectByName('terrain-walls').visible,
+      };
+    }""")
+    assert -0.1 <= base["plinthTop"] <= 0.0
+    assert base["wallsTerrain"] is True
+    page.locator('#terrain-controls [data-scale="0"]').click()
+    page.wait_for_function("window.hotspotsViewer.terrainScale === 0")
+    assert page.evaluate("window.hotspotsViewer.scene.getObjectByName('terrain-walls').visible") is False
 
 
 def test_terrain_changes_keep_disabled_peak_labels_hidden(viewer):
