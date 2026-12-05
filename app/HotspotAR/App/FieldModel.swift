@@ -408,6 +408,7 @@ final class FieldModel: ObservableObject {
     }
 
     func deactivate() {
+        frozenBearingFrame = nil
         isActive = false
         siteFarFromGPS = false
         renderer?.suspend()
@@ -809,6 +810,7 @@ final class FieldModel: ObservableObject {
     /// Clears every sampled and excluded point and restarts the alignment filter, keeping the site and layers.
     /// The AR session restarts too, so a recording logs the reset and replays it the same way.
     func resetCalibration() {
+        frozenBearingFrame = nil
         guard !busy, !replayLoaded else { return }
         calibrationTask?.cancel()
         camera.start(reset: true, clearCalibration: true)
@@ -901,6 +903,7 @@ final class FieldModel: ObservableObject {
     }
 
     func resetLive() {
+        frozenBearingFrame = nil
         replayTask?.cancel()
         calibrationTask?.cancel()
         replayTask = nil
@@ -971,6 +974,8 @@ final class FieldModel: ObservableObject {
     }
 
     /// Outcome of the last bearing sighting, so the "Zamiř směr" attempt can log its result.
+    @Published var frozenBearingFrame: FrozenBearingFrame?
+
     private var lastSighting: (accepted: Bool, reason: String)?
     /// Shown when a bearing cannot start the alignment on its own.
     static let sightingNeedsCaptureText = "Nejdřív zaměř jeden bod kamerou."
@@ -1032,8 +1037,26 @@ final class FieldModel: ObservableObject {
         attempt["had_bearing"] = String(hasSighted(id))
         attempt["blocked_reason"] = captureBlockedReason ?? "none"
         FieldDiagnostics.log.record("capture_attempt", attempt)
+        guard !busy, !replayLoaded, tracking == "normal",
+              let captured = FrozenBearingFrame.capture(controller: camera, pointID: id, worldID: alignmentSession.worldID) else {
+            error = "Sighting requires normal tracking."
+            FieldDiagnostics.log.record("capture_result", ["outcome": "rejected", "reason": "frame_unavailable", "source": "bearing"])
+            return
+        }
+        frozenBearingFrame = captured
+    }
+
+    func saveFrozenBearing(_ captured: FrozenBearingFrame, measurement: FrozenBearingGeometry.Measurement, zoom: Double) {
+        guard captured.worldID == alignmentSession.worldID else {
+            frozenBearingFrame = nil
+            error = "Sighting requires normal tracking."
+            return
+        }
+        let id = captured.pointID
+        selectedPoint = id
         lastSighting = nil
-        sightTarget()
+        sightTarget(frozen: captured, measurement: measurement, zoom: zoom)
+        frozenBearingFrame = nil
         let sighting: (accepted: Bool, reason: String) = lastSighting ?? (accepted: false, reason: "unavailable")
         FieldDiagnostics.log.record("capture_result", ["point_id": id, "point_name": name(id),
             "outcome": sighting.accepted ? "accepted" : "rejected", "reason": sighting.reason, "source": "bearing",
@@ -1210,8 +1233,11 @@ final class FieldModel: ObservableObject {
         }
     }
 
-    func sightTarget() {
+    func sightTarget(frozen: FrozenBearingFrame? = nil,
+                     measurement: FrozenBearingGeometry.Measurement? = nil, zoom: Double = 1) {
         let identifier = selectedPoint
+        let aimSigma = measurement?.aimSigmaRad ?? BearingSighting.aimSigmaRad
+        let replaced = hasSighted(identifier)
         var range: Double?
         var angularSigma: Double?
         var precision: BearingSighting.Precision?
@@ -1223,6 +1249,11 @@ final class FieldModel: ObservableObject {
             fields["distance_m"] = range.map { String($0) } ?? "unknown"
             fields["angular_sigma_rad"] = angularSigma.map { String($0) } ?? "unknown"
             fields["precision"] = precision?.rawValue ?? "unavailable"
+            fields["aim_mode"] = frozen == nil ? "live_crosshair" : "frozen_frame"
+            fields["zoom"] = String(zoom)
+            fields["pixel_sigma"] = measurement.map { String($0.pixelSigma) } ?? "unavailable"
+            fields["aim_sigma_rad"] = String(aimSigma)
+            fields["operation"] = replaced ? "replaced" : "new"
             fields.merge(gpsAttemptFields) { current, _ in current }
             FieldDiagnostics.log.record("bearing_sighting", fields)
         }
@@ -1250,20 +1281,15 @@ final class FieldModel: ObservableObject {
         let wasInitialized = filter.isInitialized
         let target = frame.local(site.relocation?.apply(point.utm) ?? point.utm)
         let userEstimate: EN? = wasInitialized
-            ? filter.alignment.toMap(ARPlanar(arX: Double(pose.position.x), arZ: Double(pose.position.z)))
+            ? filter.alignment.toMap(frozen?.station ?? ARPlanar(arX: Double(pose.position.x), arZ: Double(pose.position.z)))
             : filter.positionEstimate
         let distance: Double? = userEstimate.map { hypot(target.e - $0.e, target.n - $0.n) }
         if let distance, distance.isFinite {
             range = distance
             if distance > 0 {
-                angularSigma = hypot(BearingSighting.aimSigmaRad, atan(point.sigma / distance))
+                angularSigma = hypot(aimSigma, atan(point.sigma / distance))
                 precision = angularSigma.flatMap { BearingSighting.precision(angularSigma: $0) }
             }
-        }
-        guard !hasSighted(identifier) else {
-            reason = "already_sighted"
-            error = "Bearing already recorded. Undo the bearing to sight this point again."
-            return
         }
         guard !alignmentSession.calibrationRejected, alignmentSession.controlPointResiduals[identifier] == nil else {
             reason = alignmentSession.calibrationRejected ? "calibration_rejected" : "ground_already_sampled"
@@ -1271,7 +1297,7 @@ final class FieldModel: ObservableObject {
             return
         }
         if wasInitialized {
-            guard let distance, BearingSighting.angularSigma(pointSigma: point.sigma, distance: distance) != nil else {
+            guard let distance, BearingSighting.angularSigma(pointSigma: point.sigma, distance: distance, aimSigma: aimSigma) != nil else {
                 reason = "point_angular_uncertainty"
                 error = "Sighting point is too close for its coordinate accuracy. Use a more accurate point or stand farther away."
                 return
@@ -1284,13 +1310,20 @@ final class FieldModel: ObservableObject {
                 return
             }
         }
-        guard let ray = camera.sightRay(), hypot(ray.x, ray.z) > 0.2 else {
-            reason = "missing_or_steep_ray"
-            error = "Sighting requires a less steep view of the physical point."
-            return
+        let azimuth: Double
+        if let measurement {
+            azimuth = measurement.azimuthAR
+        } else {
+            guard let ray = camera.sightRay(), hypot(ray.x, ray.z) > 0.2 else {
+                reason = "missing_or_steep_ray"
+                error = "Sighting requires a less steep view of the physical point."
+                return
+            }
+            let planar = ARPlanar(arX: Double(ray.x), arZ: Double(ray.z))
+            azimuth = atan2(planar.y, planar.x)
         }
-        let planar = ARPlanar(arX: Double(ray.x), arZ: Double(ray.z))
-        let record = FieldRecord.bearing(t: time, pointId: identifier, azimuthAR: atan2(planar.y, planar.x))
+        let record = FieldRecord.bearing(t: time, pointId: identifier, azimuthAR: azimuth,
+                                         aimSigmaRad: measurement?.aimSigmaRad, userAR: frozen?.station)
         let previous = filter.alignment
         let previousRMS = calibrationRMS
         guard alignmentSession.apply(record) == .bearing else {
@@ -1301,6 +1334,7 @@ final class FieldModel: ObservableObject {
             return
         }
         accepted = true
+        syncBearingInitializationState()
         append(record)
         if !wasInitialized {
             if let initResult = alignmentSession.bearingInitialization {

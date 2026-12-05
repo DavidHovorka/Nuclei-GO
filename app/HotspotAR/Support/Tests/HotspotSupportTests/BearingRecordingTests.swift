@@ -28,7 +28,7 @@ import Testing
     #expect(session.sightedPointPrecisions["lamp"] == .coarse)
     #expect(session.sightedPointPrecisions["survey"] == .precise)
     let sigma = session.filter.sigmaTheta
-    #expect(session.apply(decoded[4]) == .ignored)
+    #expect(session.apply(decoded[5]) == .bearing)
     #expect(session.filter.sigmaTheta == sigma)
     #expect(session.sampledPointCount == 0)
     session.apply(.reset(t: 2, clearCalibration: true))
@@ -139,4 +139,23 @@ import Testing
     live.apply(.sensor(.controlTap(t: 1, pointId: "b", x: 40, y: 0, z: 0)))
     #expect(live.sightedPointIDs.isEmpty)
     #expect(live.apply(sight) == .bearing)
+}
+
+@Test func legacyBearingJSONWithoutPixelSigmaOrStationKeepsOneDegreeDefault() throws {
+    let origin = Projection.utm33(lat: 49, lon: 15)
+    let site = SitePackage(origin: origin, controlPoints: [
+        ControlPoint(id: "legacy", utm: UTM33(easting: origin.easting + 30, northing: origin.northing),
+                     sigma: 0.05, kind: .distantTarget)
+    ])
+    var data = try FieldRecording.line(.context(
+        version: 1, site: site, geoJSON: Data("{\"type\":\"FeatureCollection\",\"features\":[]}".utf8)))
+    data.append(Data("{\"bearing\":{\"t\":1,\"pointId\":\"legacy\",\"azimuthAR\":0}}\n".utf8))
+    let decoded = try FieldRecording.decode(data)
+    guard case let .bearing(_, _, _, aimSigma, station) = decoded[1] else {
+        Issue.record("expected a legacy bearing")
+        return
+    }
+    #expect(aimSigma == nil)
+    #expect(station == nil)
+    #expect(BearingSighting.aimSigmaRad == Double.pi / 180)
 }

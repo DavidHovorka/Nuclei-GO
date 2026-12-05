@@ -329,16 +329,22 @@ public struct GeoAlignFilter: Sendable {
     /// position/heading correlations: independent bearings can refine position from a single AR standpoint.
     /// Explicit sightings remain allowed after a ground fit locks out passive GPS and compass corrections.
     @discardableResult
-    public mutating func updateBearing(target: EN, azimuthAR: Double, sigma: Double) -> Bool {
+    public mutating func updateBearing(target: EN, azimuthAR: Double, sigma: Double,
+                                       at observationAR: ARPlanar? = nil) -> Bool {
         guard isInitialized, [target.e, target.n, azimuthAR, sigma].allSatisfy(\.isFinite),
               sigma > 0, (sigma * sigma).isFinite else { return false }
-        let east = target.e - state[1]
-        let north = target.n - state[2]
+        // A frozen frame may be tapped after walking. Evaluate the ray at its captured AR station.
+        let station = observationAR ?? userAR
+        guard station.x.isFinite, station.y.isFinite else { return false }
+        let offset = rotated(EN(e: station.x - userAR.x, n: station.y - userAR.y), state[0])
+        let east = target.e - state[1] - offset.e
+        let north = target.n - state[2] - offset.n
         let squaredRange = east * east + north * north
         guard squaredRange.isFinite, squaredRange >= 1 else { return false }
         let expected = wrapped(atan2(north, east) - state[0])
         return correct(innovation: [wrapped(azimuthAR - expected)],
-                       rows: [[-1, north / squaredRange, -east / squaredRange, 0, 0, 0]],
+                       rows: [[-1 - (east * offset.e + north * offset.n) / squaredRange,
+                               north / squaredRange, -east / squaredRange, 0, 0, 0]],
                        variance: max(1e-12, sigma * sigma), gate: config.compassGate)
     }
 
