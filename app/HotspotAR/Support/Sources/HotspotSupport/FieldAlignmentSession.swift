@@ -44,7 +44,8 @@ public struct FieldAlignmentSession: Sendable {
     public private(set) var filter: GeoAlignFilter
     public private(set) var pose: FieldPose?
     public private(set) var compassAccuracyDegrees: Double?
-    /// One sight per point per AR world prevents repeated taps from inventing independent map accuracy.
+    /// One sight per point in the current filter prevents repeated taps from inventing independent map accuracy.
+    /// Ground refits discard bearing corrections and clear this set, so those points can be sighted again.
     public private(set) var sightedPointIDs: Set<String> = []
     private var observations: [String: ARPlanar] = [:]
     /// Measurement sigma of each observation: the point sigma inflated by the raycast range (`GroundSampling`).
@@ -105,6 +106,7 @@ public struct FieldAlignmentSession: Sendable {
         let replacement = rebuiltFilter(pairs: check.isUsable ? pairs : [], pose: pose)
         guard replacement.isInitialized || !check.isUsable else { throw CoreError.degenerateGeometry }
         filter = replacement
+        sightedPointIDs = []
         excludedPointIDs = excluded
         calibrationCheck = check
         rejectedPointIDs.remove(id)
@@ -121,6 +123,7 @@ public struct FieldAlignmentSession: Sendable {
         let pairs = retainedPairs(excluding: remaining)
         let check = consistency(excluding: remaining)
         filter = rebuiltFilter(pairs: check.isUsable ? pairs : [], pose: pose)
+        sightedPointIDs = []
         calibrationCheck = check
         observations[id] = nil
         observationSigmas[id] = nil
@@ -262,8 +265,10 @@ public struct FieldAlignmentSession: Sendable {
                 } else if wasRejected {
                     // Earlier rejected taps never reached the filter, so rebuild from every retained tap.
                     filter = rebuiltFilter(pairs: retainedPairs(excluding: excludedPointIDs), pose: pose)
+                    sightedPointIDs = []
                 } else {
                     filter.updateControlPoint(pointAR: tap, userAR: pose.planar, map: map, sigma: sigma)
+                    if filter.isControlPointCalibrated { sightedPointIDs = [] }
                 }
                 if check.isUsable { rejectedPointIDs.removeAll() }
                 let fitted = filter.alignment.toMap(tap)
