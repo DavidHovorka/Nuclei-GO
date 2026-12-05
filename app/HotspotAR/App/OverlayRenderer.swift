@@ -33,6 +33,9 @@ final class OverlayRenderer {
     private var markerVisuals: [String: [ModelEntity]] = [:]
     private var markerPositions: [String: EN] = [:]
     private var lastSampled: Set<String>?
+    private var lastRecommendedID: String?
+    private var lastCalibrated: Bool?
+    private var lastMarkerVisibility = ""
     private let outlineHeight: Float = 0.05
     var visibleLayers: Set<Int> = []
 
@@ -228,6 +231,8 @@ final class OverlayRenderer {
         markerVisuals = [:]
         markerPositions = [:]
         lastSampled = nil
+        lastRecommendedID = nil
+        lastCalibrated = nil
         for marker in markers {
             let holder = Entity()
             holder.position = SIMD3(Float(marker.map.e), 0, -Float(marker.map.n))
@@ -246,22 +251,42 @@ final class OverlayRenderer {
             markerVisuals[marker.id] = [pole, base]
             markerPositions[marker.id] = marker.map
         }
+        FieldDiagnostics.log.record("ar_marker_load", ["count": String(markers.count), "visibility": "all_ground_points"])
     }
 
-    /// Shows the known ground points in AR: green when already sampled, orange for the expected location of the rest.
-    func updateMarkers(alignment: Alignment, groundHeight: Float?, sampled: Set<String>, enabled: Bool) {
-        guard enabled, let groundHeight, groundHeight.isFinite else { markerRoot.isEnabled = false; return }
+    /// Every ground point is shown, regardless of capture range. GPS/compass placement is dimmed until calibrated.
+    func updateMarkers(alignment: Alignment, groundHeight: Float?, sampled: Set<String>, enabled: Bool,
+                       recommendedID: String? = nil, calibrated: Bool = false) {
+        guard enabled, let groundHeight, groundHeight.isFinite else {
+            setMarkerVisibility(false, reason: enabled ? "no_ground" : "tracking_replay_or_alignment", calibrated: calibrated)
+            return
+        }
         let position = alignment.toAR(EN(e: 0, n: 0))
-        guard hypot(position.x, position.y) < 2000 else { markerRoot.isEnabled = false; return }
-        markerRoot.isEnabled = true
+        guard hypot(position.x, position.y) < 2000 else {
+            setMarkerVisibility(false, reason: "alignment_out_of_bounds", calibrated: calibrated)
+            return
+        }
+        setMarkerVisibility(true, reason: "all_ground_points", calibrated: calibrated)
         markerRoot.position = SIMD3(Float(position.x), groundHeight, -Float(position.y))
         markerRoot.orientation = simd_quatf(angle: -Float(alignment.theta), axis: SIMD3(0, 1, 0))
-        guard lastSampled != sampled else { return }
+        guard lastSampled != sampled || lastRecommendedID != recommendedID || lastCalibrated != calibrated else { return }
+        markerRoot.components.set(OpacityComponent(opacity: calibrated ? 1 : 0.35))
         for (id, visuals) in markerVisuals {
-            let color: UIColor = sampled.contains(id) ? .systemGreen : .systemOrange
+            let color: UIColor = sampled.contains(id) ? .systemGreen : id == recommendedID ? .systemBlue : .systemOrange
             for visual in visuals { visual.model?.materials = [UnlitMaterial(color: color)] }
         }
         lastSampled = sampled
+        lastRecommendedID = recommendedID
+        lastCalibrated = calibrated
+    }
+
+    private func setMarkerVisibility(_ visible: Bool, reason: String, calibrated: Bool) {
+        markerRoot.isEnabled = visible
+        let state = "\(visible):\(reason):\(calibrated)"
+        guard state != lastMarkerVisibility else { return }
+        lastMarkerVisibility = state
+        FieldDiagnostics.log.record("ar_marker_visibility", ["visible": String(visible), "reason": reason,
+            "placement": calibrated ? "control_fit" : "approximate", "count": String(markerVisuals.count)])
     }
 
     func toggle(_ index: Int) {
