@@ -1,3 +1,4 @@
+import Foundation
 import HotspotCore
 import HotspotSupport
 import ImageIO
@@ -10,6 +11,9 @@ struct ControlPointCard: View {
     let name: String
     let detail: ControlPointDetail?
     let residual: ControlPointResidual?
+    let checkPoint: Bool
+    let verificationAllowed: Bool
+    let verifications: [CheckPointVerification]
     let distance: Double?
     let recommended: Bool
     let selected: Bool
@@ -25,6 +29,20 @@ struct ControlPointCard: View {
     let exclude: () -> Void
     let undo: () -> Void
     @State private var image: UIImage?
+
+    private var actionTitle: String { checkPoint ? "Ověřit" : bearing ? "Zamiř" : "Zaměřit" }
+
+    private func verificationLine(_ value: CheckPointVerification) -> String {
+        let locale = Locale(identifier: "cs_CZ")
+        let error: String = String(format: "%.2f", locale: locale, value.errorMetres)
+        let walked: String = String(format: "%.0f", locale: locale, value.walkedSinceCalibrationMetres)
+        var line: String = "Kontrolní bod: \(error) m, chůze \(walked) m"
+        if let baseline = value.baselineMetres {
+            let span: String = String(format: "%.0f", locale: locale, baseline)
+            line += ", základna \(span) m"
+        }
+        return line
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -73,11 +91,19 @@ struct ControlPointCard: View {
                 Label(coarseBearing ? "Uložen hrubý směr" : "Směr uložen", systemImage: "scope")
                     .font(.caption).foregroundStyle(coarseBearing ? Color.orange : Color.green)
             }
+            if checkPoint {
+                if !verificationAllowed {
+                    Text("Nejdřív zkalibruj dvěma body.").font(.caption)
+                }
+                ForEach(verifications.indices, id: \.self) { index in
+                    Text(verificationLine(verifications[index])).font(.caption).monospacedDigit()
+                }
+            }
             HStack {
-                Button(sampling ? "Měřím…" : bearing ? "Zamiř" : "Zaměřit") { sample() }
+                Button(sampling ? "Měřím…" : actionTitle) { sample() }
                     .buttonStyle(.borderedProminent)
                     .disabled(sampleDisabled)
-                    .accessibilityLabel("\(bearing ? "Zamiř" : "Zaměřit") \(name)")
+                    .accessibilityLabel("\(actionTitle) \(name)")
                 if let residual, !residual.excluded {
                     Button(role: .destructive) { exclude() } label: { Image(systemName: "minus.circle") }
                         .buttonStyle(.bordered)
