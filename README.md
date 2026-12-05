@@ -6,7 +6,7 @@ Cílem je převést simulovaná gama-spektrometrická měření na geografické 
 
 ## Aktuální stav
 
-**Nově: krok `view3d` vytváří přenositelný stolní 3D model**, s terénem DMR5G a ortofotem ČÚZK, izoliniemi, rastrem dávky a přepínatelnými mapami radionuklidů. Je ověřený na poskytnutých datech i na jiné syntetické lokalitě s nečtvercovou mřížkou. [Postup, metodu a omezení](#3d-stolní-prohlížeč-úroveň-4) popisuje samostatná kapitola níže. Pro odevzdání úrovně 4 **stále musí člověk natočit demonstrační video `results/tabletop.mp4`**; screenshot není video ani měření přesnosti AR.
+**Nově: krok `view3d` vytváří přenositelný stolní 3D model**, s terénem DMR5G a ortofotem ČÚZK, izoliniemi, rastrem dávky a přepínatelnými mapami radionuklidů. Je ověřený na poskytnutých datech i na jiné syntetické lokalitě s nečtvercovou mřížkou. [Postup, metodu a omezení](#3d-stolní-prohlížeč-úroveň-4) popisuje samostatná kapitola níže. Demonstrační video úrovně 4 [`results/tabletop.mp4`](results/tabletop.mp4) se nahrává automaticky skriptem `scripts/record_tabletop.py` ([postup](#video-stolního-modelu-úroveň-4)). **Video úrovně 5 z AR v terénu a naměřené odchylky na kontrolních bodech zatím chybí**; musí je natočit člověk s iPadem ([co natočit](#video-ar-v-terénu-úroveň-5-čeká-na-test-v-terénu)).
 
 Repozitář obsahuje zadání, poskytnuté datasety, projektovou dokumentaci, generátor syntetických testovacích datasetů, analytickou pipeline v Pythonu, výpočetní jádro [`app/HotspotCore`](app/HotspotCore/README.md) a nativní aplikaci pro iPad [`app/HotspotAR`](app/HotspotAR/README.md). Analytická pipeline v `hotspots/` je **hotová pro úrovně 0 až 3 včetně exportů** (`results.kmz`, GeoTIFF, GeoJSON, PNG překryvy a `manifest.json` pro prohlížeč) a ověřená na poskytnutých i syntetických datech. Aplikace načítá manifest, dávkové i nuklidové vrstvy a PNG rastry bez překompilování; nové importy mají seskupené přepínače a přidávají se ke kolekci. Chování nových vrstev na fyzickém iPadu v terénu ještě nebylo ověřeno. Architektura a milníky níže popisují celkový plán; spustitelnou část popisují kapitoly [Spuštění analýzy](#spuštění-analýzy), [Import analytických výsledků do iPadu](#import-analytických-výsledků-do-ipadu), [Syntetické testovací datasety](#syntetické-testovací-datasety) a [dokumentace aplikace](app/HotspotAR/README.md).
 
@@ -169,7 +169,35 @@ python -m hotspots --config synthetic/output/view3d-other-grid/config.yaml --ste
 python -m http.server 8000 --directory synthetic/output/view3d-other-grid/results/view3d
 ```
 
-**Zbývá člověkem nahrát video:** otevřít scénu, otočit ji, změnit převýšení a přepnout dávku i nuklidové mapy; záznam uložit jako `results/tabletop.mp4`. Tato změna video nevytváří a netvrdí splnění této odevzdávací podmínky.
+### Video stolního modelu (úroveň 4)
+
+**Video pro porotu: [`results/tabletop.mp4`](results/tabletop.mp4)** (H.264, 1600 × 900, VIDEO_META). Ukazuje poskytnutý průzkum na terénu DMR5G s ortofotem ČÚZK: otáčení a přiblížení modelu, vrstvu dávkového příkonu, vypnutí a zapnutí izolinií, postupně mapy všech nakonfigurovaných nuklidů, průhlednost překryvu, převýšení terénu 1× → 10×, naměřené body a reset kamery. Titulky v obraze popisují, co se právě děje.
+
+Video nevzniká ručním záznamem obrazovky, ale skriptem: `scripts/record_tabletop.py` otevře vygenerovaný `results/view3d/index.html` v Chromiu bez okna (Playwright) se softwarovým WebGL (SwiftShader), ovládá model myší a posuvníky a každý snímek předá `ffmpeg`. Výsledek proto nezávisí na rychlosti počítače a jde kdykoli zopakovat, například po změně dat nebo prohlížeče:
+
+```bash
+.venv/bin/pip install -r requirements-dev.txt           # obsahuje zafixovaný Playwright
+.venv/bin/python -m playwright install chromium         # jednorázově stáhne Chromium pro Playwright
+.venv/bin/python -m hotspots --steps view3d             # vyžaduje síť (DMR5G, ortofoto)
+.venv/bin/python -m scripts.record_tabletop --html results/view3d/index.html --out results/tabletop.mp4
+```
+
+Potřeba je `ffmpeg` s kodérem `libx264` v `PATH` a přístup k síti, protože prohlížeč načítá Three.js z jsDelivr. Na běžném notebooku trvá záznam řádově 10–30 minut, protože se scéna vykresluje bez GPU. Volby `--width`, `--height`, `--fps` a `--crf` (vyšší = menší soubor) mění rozlišení, plynulost a kvalitu. Pokud je WebGL plátno černé, skript skončí chybou místo zapsání prázdného videa. Pro jiný dataset stačí zadat jeho `index.html` a jiný `--out`; titulky nuklidů se berou z přepínačů vrstev v prohlížeči.
+
+### Video AR v terénu (úroveň 5, čeká na test v terénu)
+
+**Zatím nenatočeno.** Video musí natočit člověk s fyzickým iPadem venku; nelze ho vyrobit ze simulátoru ani automaticky. Co přesně zaznamenat popisuje [issue #7](https://github.com/DavidHovorka/strazci-mesicniho-svitu/issues/7) a sekce **Test na iPadu** v jeho pull requestu: záznam obrazovky iPadu s importem výsledků, kalibrací na dvou bodech, kontrolou na třetím bodě, procházkou kolem hotspotu, přepínáním vrstev a zakrytím kamery s obnovou sledování. Mimo Letnou použijte [test v terénu mimo skutečnou lokalitu](#test-v-terénu-mimo-skutečnou-lokalitu). Video nesmí ukazovat polohu domova ani osoby bez souhlasu.
+
+- Video: *doplní se po testu v terénu* (odkaz na hostované video nebo soubor v repozitáři, pokud bude malý)
+- Datum, místo (bez soukromé adresy), verze aplikace (`Documents/BUILD.txt`): *doplní se po testu v terénu*
+
+Naměřené odchylky na kontrolních bodech (vzdálenost oranžové značky od skutečného bodu, změřená pásmem po kalibraci na A a B):
+
+| Kontrolní bod | Kalibrováno na | Odchylka [m] | Poznámka |
+| --- | --- | ---: | --- |
+| C | A, B | *čeká na test v terénu* | |
+| C po procházce kolem hotspotu | A, B | *čeká na test v terénu* | drift ARKitu |
+| C po zakrytí kamery a obnově | A, B | *čeká na test v terénu* | reset sledování |
 
 ### Jiný dataset
 
@@ -289,6 +317,7 @@ Ověření postupu 5. 12. 2026: na macOS s Pythonem 3.14.5 byla vytvořena čist
 | `docs/workflow.md` | Úplný společný postup od vstupních dat přes analýzu po import a kalibraci v AR |
 | `scripts/ipad_install.sh` | Sestaví zadaný commit (výchozí `origin/main`) v čisté kopii a nainstaluje ho do připojeného iPadu; podpis z ignorovaného `.ipad-install.env` |
 | `scripts/make_field_test_site.py` | `site.json` s páskovým trojúhelníkem A, B, C pro test mimo skutečnou lokalitu |
+| `scripts/record_tabletop.py` | Automatický záznam videa `results/tabletop.mp4` ze 3D prohlížeče (Playwright, SwiftShader, `ffmpeg`) |
 | `CONTRIBUTING.md`, `.github/pull_request_template.md` | Návod pro přispěvatele a šablona PR s kontrolním seznamem testu na iPadu |
 | `scripts/open_questions_report.py` | Samostatný diagnostický HTML report poskytnutého datasetu |
 | `.github/workflows/` | CI kontroly Pythonu, shody instrukcí a iPad projektu |
@@ -309,8 +338,8 @@ Zadání odděluje analýzu od vizualizace pomocí zdokumentovaných souborů. N
 | 1 | Vygenerovat polygony izolinií dávkového příkonu, zpočátku na 1, 10 a 100 µSv/h | `results/isolines_total.geojson` s vlastností `level_uSv_h` | 10 |
 | 2 | Sečíst spektra, identifikovat fotopíky a vydat verdikty přítomen/nepřítomen pro kandidátní radionuklidy | `results/summary_spectrum.png` a `results/nuclides.md` | 10 |
 | 3 | Zmapovat čisté četnosti ve fotopících pro každý identifikovaný radionuklid, nejlépe s odečtem kontinua | `results/maps/<nuclide>_cps.geojson` | 15 |
-| 4 | Ukázat výsledky ve 3D nad terénem a ortofotem, případně i jako miniaturu na stole | `results/view3d/index.html`; člověkem ještě nahrát `results/tabletop.mp4` | 5 |
-| 5 | Ukázat rastr dávky, izolinie a vrstvy jednotlivých radionuklidů venku v AR, s umístěním a orientací svázanými s GPS a kompasem | Video z procházky, na které odkazuje `demo/` | 25 |
+| 4 | Ukázat výsledky ve 3D nad terénem a ortofotem, případně i jako miniaturu na stole | `results/view3d/index.html` a video [`results/tabletop.mp4`](results/tabletop.mp4) | 5 |
+| 5 | Ukázat rastr dávky, izolinie a vrstvy jednotlivých radionuklidů venku v AR, s umístěním a orientací svázanými s GPS a kompasem | Video z procházky a odchylky na kontrolních bodech ([čeká na test v terénu](#video-ar-v-terénu-úroveň-5-čeká-na-test-v-terénu)) | 25 |
 
 Zbývajících **30 bodů** je za open source (5), dokumentaci (10) a opakovatelnost spuštění (15). Úrovně 1 a 3 přijímají i KMZ nebo GeoTIFF podle zadání. Zdokumentujte úrovně izolinií, kterých data nedosahují, a zdůvodněte případné jiné úrovně nebo vyhlazení.
 
@@ -468,7 +497,7 @@ Milník 3 (analytické výstupy úrovní 0–3 a kontrakt souborů) je **hotový
 
 - Importovat libovolné platné výstupní balíčky bez nového sestavení aplikace.
 - Implementovat čitelné vrstvy a legendy pro rastr dávky, izolinie a mapy radionuklidů.
-- Webový 3D přehled s terénem a ortofotem je implementovaný v kroku `view3d`; zbývá lidský videozáznam a dokončení návaznosti vrstev na AR venku ve skutečném měřítku.
+- Webový 3D přehled s terénem a ortofotem je implementovaný v kroku `view3d` a jeho video `results/tabletop.mp4` nahrává skript `scripts/record_tabletop.py`; zbývá dokončení návaznosti vrstev na AR venku ve skutečném měřítku a video z terénu.
 - Implementovat explicitní přesun pro demonstraci, stav určení polohy, kalibraci a obnovení sledování.
 - Ověřit práci venku na skutečném iPadu, včetně všech požadovaných vrstev.
 
