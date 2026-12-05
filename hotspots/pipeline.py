@@ -16,7 +16,8 @@ Steps, in run order:
 ``isolines``  L1: ``isolines_total.geojson``, ``isolines_total.png`` and its summary
 ``spectra``   L2: ``summary_spectrum.png``, ``hot_vs_cold_spectra.png``, ``nuclide_fits.png``, ``nuclides.{md,json}``
 ``maps``      L3: ``maps/<nuclide>_cps.{tif,geojson,png}`` for every configured nuclide, ``maps/nuclide_maps.png``
-``export``    ``dose_uSv_h.{tif,png}``, ``results.kmz``, ``manifest.json`` for the AR viewer
+``export``    ``dose_uSv_h.{tif,png}``, ``results.kmz``, ``manifest.json`` for the AR viewer (runs ``isolines``,
+              ``spectra`` and ``maps`` first when they were not selected; lists only documents of this run)
 """
 
 from __future__ import annotations
@@ -263,7 +264,8 @@ def step_maps(ctx: Context) -> None:
 
 
 def step_export(ctx: Context) -> None:
-    """Dose raster, KMZ and manifest. Runs the isolines and maps steps first when not already run."""
+    """Dose raster, KMZ and manifest. Runs the isolines, spectra and maps steps first when not already run; the
+    overview is not run implicitly (it may download basemap tiles), so it is listed only when it ran too."""
     cfg = ctx.config
     grid = ctx.grid
     out = cfg.output_dir
@@ -273,6 +275,8 @@ def step_export(ctx: Context) -> None:
         write_overlay_png(out / "dose_uSv_h.png", ctx.dose, DOSE_SCALE)
     if "isolines" not in ctx.done:
         step_isolines(ctx)
+    if "spectra" not in ctx.done:
+        step_spectra(ctx)  # the manifest verdicts must match nuclides.json of the same run
     if "maps" not in ctx.done:
         step_maps(ctx)
 
@@ -286,7 +290,7 @@ def step_export(ctx: Context) -> None:
         layers.extend(nuclide_layers(nmap, document, png))
     if cfg.outputs.kmz:
         write_kmz(out / "results.kmz", out, layers, quad_lonlat(grid, cfg.input.crs))
-    write_json(out / "manifest.json", build_manifest(cfg, grid, layers, ctx.verdicts, out))
+    write_json(out / "manifest.json", build_manifest(cfg, grid, layers, ctx.verdicts, out, ctx.done | {"export"}))
     ctx.log(f"export: written dose_uSv_h.tif{', results.kmz' if cfg.outputs.kmz else ''} and manifest.json")
     ctx.done.add("export")
 
