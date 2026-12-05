@@ -14,6 +14,8 @@ struct ControlPointCard: View {
     let recommended: Bool
     let selected: Bool
     let origin: ControlPointOrigin
+    let bearing: Bool
+    let sighted: Bool
     let sampling: Bool
     let sampleDisabled: Bool
     let excludeDisabled: Bool
@@ -53,8 +55,8 @@ struct ControlPointCard: View {
                     } else if origin == .openStreetMap {
                         Text("Ověř bod v terénu").font(.caption).foregroundStyle(.orange)
                     }
-                    if residual == nil, let distance, distance > GroundSampling.recommendedRange {
-                        Label("Přibliž se", systemImage: "figure.walk")
+                    if residual == nil, let distance, distance > GroundSampling.recommendedRange, !bearing {
+                        Label("Blízké měření země", systemImage: "figure.walk")
                             .font(.caption.weight(.semibold)).foregroundStyle(.orange)
                     }
                     if let url = detail?.descriptionURL { Link("Místopis", destination: url).font(.caption) }
@@ -66,11 +68,14 @@ struct ControlPointCard: View {
                     .font(.caption)
                     .foregroundStyle(residual.excluded ? Color.secondary : residual.suspicious ? Color.orange : Color.green)
             }
+            if sighted {
+                Label("Směr uložen", systemImage: "scope").font(.caption).foregroundStyle(.green)
+            }
             HStack {
-                Button(sampling ? "Měřím…" : "Zaměřit") { sample() }
+                Button(sampling ? "Měřím…" : bearing ? "Zamiř" : "Zaměřit") { sample() }
                     .buttonStyle(.borderedProminent)
                     .disabled(sampleDisabled)
-                    .accessibilityLabel("Zaměřit \(name)")
+                    .accessibilityLabel("\(bearing ? "Zamiř" : "Zaměřit") \(name)")
                 if let residual, !residual.excluded {
                     Button(role: .destructive) { exclude() } label: { Image(systemName: "minus.circle") }
                         .buttonStyle(.bordered)

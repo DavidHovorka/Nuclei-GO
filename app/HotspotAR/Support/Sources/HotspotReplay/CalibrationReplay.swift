@@ -212,6 +212,7 @@ private struct Replayer {
             sample(time: time, event: "reset")
         case .gps: sample(time: time, event: "gps")
         case .heading: sample(time: time, event: "heading")
+        case .bearing: sample(time: time, event: "bearing")
         case .yaw: sample(time: time, event: "yaw")
         case .controlPoint: sample(time: time, event: "controlPoint")
         }
