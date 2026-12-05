@@ -365,7 +365,7 @@ xcodebuild -project app/HotspotAR/HotspotAR.xcodeproj -scheme HotspotAR -configu
 xcodebuild -project app/HotspotAR/HotspotAR.xcodeproj -scheme HotspotAR -configuration Debug -destination 'generic/platform=iOS' -derivedDataPath .cache/HotspotAR-ios CODE_SIGNING_ALLOWED=NO build
 ```
 
-Workflow `.github/workflows/ipad-checks.yml` spouští oba Swift balíčky a nepodepsaná sestavení pro iOS Simulator i zařízení na macOS. Kontroluje také shodu verze sestavené aplikace s `MARKETING_VERSION`. Aktuální verze je 0.1.31 (2); podepisovací tým si každý vývojář nastavuje lokálně v Xcode. CI neověřuje vzhled ani přesnost na fyzickém zařízení.
+Workflow `.github/workflows/ipad-checks.yml` spouští oba Swift balíčky a nepodepsaná sestavení pro iOS Simulator i zařízení na macOS. Kontroluje také shodu verze sestavené aplikace s `MARKETING_VERSION`. Aktuální verze je 0.1.32 (2); podepisovací tým si každý vývojář nastavuje lokálně v Xcode. CI neověřuje vzhled ani přesnost na fyzickém zařízení.
 
 **Omezení aktuální verze:**
 - Aplikace používá lokální aproximaci roviny země z ARKit raycastu; **neobsahuje** 3D model terénu (DMR) ani stolní (tabletop) náhled; ortofoto je jen v 2D mapě (**Map**), ne v AR. Dávkový a nuklidový rastr už načítá jako PNG, ne jako výškový terén. Volitelné výřezy ortofota jsou součástí karet kontrolních bodů.
@@ -400,6 +400,15 @@ Pokud v sekci **Data a nastavení** zapnete přepínač **Záznam snímků a kli
 - **Přehrávání a nový běh:** načtení záznamu senzorů k přehrání záznam médií zastaví. **Nový běh** ho znovu spustí, pokud je přepínač zapnutý, i když se zapnul až během přehrávání. Každé spuštění a zastavení dostane nové číslo relace; klip čekající na export se po `stop()` zahodí a nikdy se neuloží do další relace. Další klip se nespustí, dokud ReplayKit nedokončí zápis předchozího, ani po rychlém vypnutí a zapnutí záznamu.
 - **Teplota:** když iPad hlásí `thermal_state` serious nebo critical, klipy se pozastaví (`media_clip_paused`) a po ochlazení se obnoví (`media_clip_resumed`). Snímky běží dál. Spotřebu paměti během dlouhého běhu ukazuje událost `memory_footprint` (viz níže).
 - **Stažení:** `scripts/ipad_pull_diagnostics.sh` kopíruje celou složku `Diagnostics` včetně `Media` a v souhrnu vypíše počty snímků a klipů (`media_snapshots`, `media_clips` v `summary.json`).
+- **Offline HTML report:** po stažení spusťte z kořene repozitáře následující příkazy a v `DIAG` nahraďte časovou značku skutečnou složkou snímku. Xcode ani iPad už k vytvoření reportu nejsou potřeba.
+  ```sh
+  DIAG=".cache/ipad-diagnostics/<UTC-timestamp>/Documents/Diagnostics"
+  python3 scripts/ipad_diagnostics.py report "$DIAG"
+  open "$DIAG/media-report.html"
+  ```
+  Příkaz `report` zapíše jediný soubor `media-report.html` přímo do zvolené složky `Diagnostics`. Statická stránka nepoužívá JavaScript, síť ani externí písma a média otevírá relativní cestou `Media/…`, takže složku lze prohlížet offline. Běhy jsou seskupené podle `run_id` i přes pokračovací `diag-*.jsonl` soubory. U každého snímku a klipu je jeho čas, `reason`, nejbližší předchozí relevantní událost nejvýše 10 s stará a její bezpečná pole (`outcome`, `decision`, `reason`, `delta` a další užitečné stavové údaje). Horní souhrn počítá média podle důvodu a vypíše události bez dostupného souboru i soubory bez události; prořezaná média proto nezabrání prohlédnutí zbytku. Běh bez médií je označený s poznámkou, že přepínač **Záznam snímků a klipů** byl pravděpodobně vypnutý. Nedokončené či nečitelné JSONL řádky report přeskočí a jejich počet uvede.
+
+  Textové podrobnosti událostí procházejí povoleným seznamem: report nezobrazuje zeměpisnou šířku a délku, souřadnice, názvy bodů, `point_id` ani OSM identifikátory. Samotné snímky a videa se neupravují, takže stále ukazují to, co bylo na obrazovce iPadu.
 - **Soukromí:** snímky a klipy ukazují okolí, polohu bodů a případně lidi v záběru. Nikam se neodesílají; sdílejte je jen vědomě s týmem a nedávejte je do Gitu, issues ani PR.
 - **Omezení:** neověřeno na fyzickém iPadu. Zatím se neví, jak ReplayKit bufferování zatíží výkon a teplotu během dlouhého testu a zda se kamera ARKitu v klipu vždy zobrazí. V simulátoru ReplayKit ani kamera nefungují.
 
