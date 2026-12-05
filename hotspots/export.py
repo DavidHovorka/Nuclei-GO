@@ -61,6 +61,8 @@ LONLAT_DECIMALS = 8
 MM = 4  # decimals of projected coordinates (0.1 mm)
 DOCUMENTS = {
     "overview": "rough.png",
+    "overview_geotiff": "overview_geotiff.png",
+    "overview_geotiff_raster": "overview_geotiff_uSv_h.tif",
     "isolines_figure": "isolines_total.png",
     "isolines_summary": "isolines_total_summary.json",
     "summary_spectrum": "summary_spectrum.png",
@@ -75,6 +77,8 @@ DOCUMENTS = {
 # reused output directory never links reports of an earlier dataset or configuration.
 DOCUMENT_STEPS = {
     "overview": "overview",
+    "overview_geotiff": "overview_geotiff",
+    "overview_geotiff_raster": "overview_geotiff",
     "isolines_figure": "isolines",
     "isolines_summary": "isolines",
     "summary_spectrum": "spectra",
