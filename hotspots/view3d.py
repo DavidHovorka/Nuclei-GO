@@ -18,7 +18,7 @@ import re
 from collections.abc import Callable
 from pathlib import Path
 from urllib.parse import urlencode
-from urllib.request import urlopen
+from urllib.request import Request, urlopen
 
 import numpy as np
 import rasterio
@@ -33,20 +33,61 @@ from . import __version__
 from .colors import DOSE_BREAKS_USV_H, DOSE_SCALE
 from .config import Config
 from .dataset import SurveyGrid
-from .geo import write_json
+from .geo import to_lonlat_transformer, write_json
 from .isolines import compute_isolines
 from .maps import NuclideMap
 from .overview import grid_extent
 from .smoothing import smooth
 
+# Annual effective dose limit for members of the public (ICRP 103; Czech decree 422/2016 Coll.), in uSv. The viewer
+# turns a dose rate into the time needed to reach it, which reads better than a bare uSv/h value.
+PUBLIC_ANNUAL_LIMIT_USV = 1000.0
+
 
 def download(url: str, params: dict, timeout: float) -> bytes:
     separator = "&" if "?" in url else "?"
-    with urlopen(url + separator + urlencode(params), timeout=timeout) as response:
+    request = Request(url + separator + urlencode(params), headers={"User-Agent": f"hotspots/{__version__}"})
+    with urlopen(request, timeout=timeout) as response:
         data = response.read(32 * 1024 * 1024 + 1)
     if len(data) > 32 * 1024 * 1024:
         raise ValueError("map response exceeds size limit")
     return data
+
+
+def _format_location(data: dict) -> str | None:
+    if not isinstance(data, dict):
+        return None
+    address = data.get("address") if isinstance(data.get("address"), dict) else {}
+    primary = (
+        data.get("name")
+        or address.get("suburb")
+        or address.get("quarter")
+        or address.get("neighbourhood")
+        or address.get("village")
+    )
+    locality = address.get("city") or address.get("town") or address.get("municipality")
+    parts: list[str] = []
+    for candidate in (primary, locality):
+        if isinstance(candidate, str):
+            text = candidate.strip()
+            if text and text not in parts:
+                parts.append(text)
+    if not parts and isinstance(data.get("display_name"), str):
+        parts = [part.strip() for part in data["display_name"].split(",")[:2] if part.strip()]
+    return ", ".join(parts) if parts else None
+
+
+def reverse_geocode(config: Config, lon: float, lat: float, log: Callable[[str], None]) -> str | None:
+    url = config.view3d.geocode_url
+    if not url or not (np.isfinite(lon) and np.isfinite(lat)):
+        return None
+    params = {"lat": f"{lat:.6f}", "lon": f"{lon:.6f}", "format": "jsonv2", "zoom": 17, "accept-language": "en,cs"}
+    try:
+        payload = json.loads(download(url, params, config.view3d.timeout_s).decode("utf-8"))
+        return _format_location(payload)
+    except Exception as exc:
+        log(f"warning: view3d: reverse geocoding unavailable ({type(exc).__name__}); showing coordinates only")
+        return None
 
 
 def resample(values, source_transform, source_crs, bounds, crs, size, method=Resampling.bilinear):
@@ -505,6 +546,14 @@ def dose_thresholds(config: Config) -> list[dict]:
         {"value": float(level), "unit": "uSv/h", "kind": "isoline", "meaning": "configured isoline level"}
         for level in config.isolines.levels_usv_h
     ]
+    references.append(
+        {
+            "value": PUBLIC_ANNUAL_LIMIT_USV,
+            "unit": "uSv",
+            "kind": "public_annual_limit",
+            "meaning": "annual effective dose limit for members of the public (ICRP 103)",
+        }
+    )
     return references
 
 
@@ -611,10 +660,21 @@ def build_viewer(config: Config, grid: SurveyGrid, dose: np.ndarray, maps: list[
     rows, cols = grid.shape
     step_e, step_n = _grid_step(grid)
     centre_e, centre_n = (bounds[0] + bounds[2]) / 2, (bounds[1] + bounds[3]) / 2
+    survey_lon, survey_lat = to_lonlat_transformer(config.input.crs).transform((west + east) / 2, (south + north) / 2)
+    centre_lonlat = (
+        [round(float(survey_lon), 6), round(float(survey_lat), 6)]
+        if np.isfinite(survey_lon) and np.isfinite(survey_lat)
+        else None
+    )
+    location_name = (
+        reverse_geocode(config, centre_lonlat[0], centre_lonlat[1], log) if centre_lonlat is not None else None
+    )
     detector = grid.height_m[np.isfinite(grid.height_m)]
     survey = {
         "bounds_projected": [west, south, east, north],
         "local_rect": [west - centre_e, centre_n - north, east - centre_e, centre_n - south],
+        "centre_lonlat": centre_lonlat,
+        "location_name": location_name,
         "shape": [rows, cols],
         "step_m": [step_e, step_n],
         "measured_nodes": int(grid.valid.sum()),

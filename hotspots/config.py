@@ -98,6 +98,7 @@ class View3DConfig:
     dem_path: Path | None = None
     dem_url: str | None = None
     orthophoto_url: str | None = None
+    geocode_url: str | None = None
     orthophoto_layer: str = "0"
     attribution: str = "Terrain/imagery: configured providers; survey: CC BY-SA 4.0"
     margin_m: float = 80.0
@@ -123,7 +124,7 @@ def _view3d(raw: dict[str, Any], base_dir: Path) -> View3DConfig:
     allowed = set(defaults.__dataclass_fields__)
     values = _section(raw, "view3d", allowed)
     options: dict[str, Any] = {}
-    for key in ("dem_url", "orthophoto_url"):
+    for key in ("dem_url", "orthophoto_url", "geocode_url"):
         value = values.get(key)
         if value is not None and (not isinstance(value, str) or not value.startswith("https://")):
             raise ConfigError(f"'view3d.{key}' must be an HTTPS URL or null")
