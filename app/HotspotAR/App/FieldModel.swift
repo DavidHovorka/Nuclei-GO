@@ -577,13 +577,9 @@ final class FieldModel: ObservableObject {
         let user = ARPlanar(arX: Double(pose.position.x), arZ: Double(pose.position.z))
         // Before initialization the filter alignment is a placeholder; easing from it would crawl across the
         // whole site origin offset after the first GPS fix, so the overlay snaps once the filter is ready.
-        let shown: (shown: Alignment, needsCrossfade: Bool)
-        if filter.isInitialized {
-            shown = smoother.step(target: filter.alignment, userAR: user, dt: time - lastPoseTime)
-        } else {
-            smoother.reset()
-            shown = (filter.alignment, false)
-        }
+        let shown = smoother.stepIfInitialized(target: filter.alignment, userAR: user, dt: time - lastPoseTime,
+                                              isInitialized: filter.isInitialized)
+            ?? (shown: filter.alignment, needsCrossfade: false)
         if filter.isInitialized, let snap = smoother.lastSnap {
             FieldDiagnostics.log.record("overlay_snap", ["reason": snap.rawValue,
                                                          "distance_m": String(smoother.lastSnapDistance)])

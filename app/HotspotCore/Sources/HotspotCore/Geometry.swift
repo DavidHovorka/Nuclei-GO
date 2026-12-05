@@ -232,6 +232,16 @@ public struct RenderSmoother: Sendable {
         lastSnapDistance = 0
     }
 
+    /// Shared live/replay gate: placeholder alignments must never seed the displayed transform.
+    public mutating func stepIfInitialized(target: Alignment, userAR: ARPlanar, dt: Double,
+                                          isInitialized: Bool) -> (shown: Alignment, needsCrossfade: Bool)? {
+        guard isInitialized else {
+            reset()
+            return nil
+        }
+        return step(target: target, userAR: userAR, dt: dt)
+    }
+
     public mutating func step(target: Alignment, userAR: ARPlanar, dt: Double) -> (shown: Alignment, needsCrossfade: Bool) {
         lastSnap = nil
         lastSnapDistance = 0
