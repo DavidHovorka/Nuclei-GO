@@ -5,8 +5,33 @@ import Foundation
 import HotspotCore
 import HotspotSupport
 
+/// Filter values that change with every AR frame. They live outside `FieldModel` so a 10 Hz pose stream redraws only
+/// the small telemetry view, not the whole scrollable control panel. Values are rounded up to the displayed 0.1
+/// step and published only when that displayed value changes.
+@MainActor
+final class FieldTelemetry: ObservableObject {
+    @Published private(set) var uncertainty = Double.infinity
+    @Published private(set) var sigmaPosition = Double.infinity
+    @Published private(set) var sigmaDegrees = Double.infinity
+
+    func update(uncertainty: Double, sigmaPosition: Double, sigmaDegrees: Double) {
+        let margin = DisplayValue.roundedUp(uncertainty)
+        let position = DisplayValue.roundedUp(sigmaPosition)
+        let degrees = DisplayValue.roundedUp(sigmaDegrees)
+        if self.uncertainty != margin { self.uncertainty = margin }
+        if self.sigmaPosition != position { self.sigmaPosition = position }
+        if self.sigmaDegrees != degrees { self.sigmaDegrees = degrees }
+    }
+}
+
 @MainActor
 final class FieldModel: ObservableObject {
+    let telemetry = FieldTelemetry()
+    /// Bounding-box corners of all layer boundaries, computed once per import. The safety margin is convex in the
+    /// map position, so its maximum over the corners bounds the maximum over every boundary vertex.
+    private var boundaryEnvelope: [EN] = []
+    /// Last time the calibration point list was rebuilt; while AR runs it is refreshed at most once per second.
+    private var lastSelectionTime = -Double.infinity
     let camera = ARSessionController()
     /// Public control points near the device, looked up while live location runs (map or AR screen).
     let nearby = NearbyControlPointService()
@@ -49,9 +74,9 @@ final class FieldModel: ObservableObject {
     @Published private(set) var tracking = "unavailable"
     @Published private(set) var locationStatus = "Location not started"
     @Published private(set) var status = "Load site.json and a GeoJSON layer, then calibrate."
-    @Published private(set) var uncertainty = Double.infinity
-    @Published private(set) var sigmaPosition = Double.infinity
-    @Published private(set) var sigmaDegrees = Double.infinity
+    var uncertainty: Double { telemetry.uncertainty }
+    /// Ground points grouped for the calibration panel; republished only when the rounded snapshot changes.
+    @Published private(set) var pointSelection = CalibrationSelection(site: SitePackage(origin: UTM33(easting: 500000, northing: 5540000)), position: nil, accuracy: nil, age: nil, retainedIDs: [])
     @Published private(set) var recording = false
     @Published private(set) var replaying = false
     @Published private(set) var replayLoaded = false
@@ -104,7 +129,10 @@ final class FieldModel: ObservableObject {
             guard let self, self.isActive, !self.replayLoaded else { return }
             self.accept(.heading(t: time, trueDeg: value.trueHeading, accDeg: value.headingAccuracy))
         }
-        location.onStatus = { [weak self] value in self?.locationStatus = value }
+        location.onStatus = { [weak self] value in
+            guard let self, self.locationStatus != value else { return }
+            self.locationStatus = value
+        }
         if loadFromDocuments() { return }
         do {
             guard let siteURL = Bundle.main.url(forResource: "site", withExtension: "json"),
@@ -222,6 +250,7 @@ final class FieldModel: ObservableObject {
         sourceLayers = append ? sourceLayers + loaded : loaded
         rawGeoJSON = combinedGeoJSON
         layers = transformed
+        boundaryEnvelope = BoundaryEnvelope.corners(allPoints)
         demo = site.synthetic == true || transformed.contains { $0.properties["synthetic"] == "true" }
         resetFilter()
         selectedPoint = site.controlPoints.first?.id ?? ""
@@ -244,12 +273,11 @@ final class FieldModel: ObservableObject {
         groundHeight = nil
         groundTime = -.infinity
         lastPoseTime = -.infinity
-        uncertainty = .infinity
-        sigmaPosition = .infinity
-        sigmaDegrees = .infinity
+        telemetry.update(uncertainty: .infinity, sigmaPosition: .infinity, sigmaDegrees: .infinity)
         compassIssue = nil
         sampledPoints = [:]
         pointResiduals = [:]
+        refreshPointSelection()
     }
 
     func importFile(_ url: URL, kind: ImportKind) {
@@ -313,7 +341,10 @@ final class FieldModel: ObservableObject {
     private func accept(_ event: SensorEvent, record: Bool = true) -> FieldAlignmentSession.Outcome {
         if record { append(.sensor(event)) }
         let result = alignmentSession.apply(.sensor(event))
-        if result == .pose { tracking = alignmentSession.pose?.tracking ?? "unavailable" }
+        if result == .pose {
+            let nextTracking = alignmentSession.pose?.tracking ?? "unavailable"
+            if tracking != nextTracking { tracking = nextTracking }
+        }
         let issue = alignmentSession.compassAccuracyDegrees.flatMap { accuracy in
             accuracy > GeoAlignFilter.maximumCompassAccuracyDegrees
                 ? String(format: "Compass uncertainty %.0f° exceeds %.0f°. Move away from magnetic interference or use known control points.", accuracy, GeoAlignFilter.maximumCompassAccuracyDegrees)
@@ -337,13 +368,21 @@ final class FieldModel: ObservableObject {
     private func updatePointResiduals() {
         pointResiduals = alignmentSession.controlPointResiduals
         sampledPoints = pointResiduals.filter { !$0.value.excluded }.mapValues(\.metres)
+        refreshPointSelection()
     }
 
-    func distanceToPoint(_ point: ControlPoint) -> Double? {
-        guard !replayLoaded, let fix = lastFix,
-              ProcessInfo.processInfo.systemUptime - fix.time < 15 else { return nil }
-        let position = site?.relocation?.apply(point.utm) ?? point.utm
-        return hypot(position.easting - fix.utm.easting, position.northing - fix.utm.northing)
+    private func refreshPointSelection() {
+        guard let site else { return }
+        let now = ProcessInfo.processInfo.systemUptime
+        let fix = replayLoaded ? nil : lastFix
+        let selection = CalibrationSelection(site: site, position: fix?.utm, accuracy: fix?.accuracy,
+                                             age: fix.map { now - $0.time }, retainedIDs: Set(pointResiduals.keys))
+        if pointSelection != selection { pointSelection = selection }
+        lastSelectionTime = now
+    }
+
+    func pointOrigin(_ point: ControlPoint) -> ControlPointOrigin {
+        ControlPointOrigin(point: point, siteIsSynthetic: site?.synthetic == true, source: controlPointDetails[point.id]?.source)
     }
 
     func excludePoint(_ identifier: String) {
@@ -359,16 +398,16 @@ final class FieldModel: ObservableObject {
 
     private func refresh(time: Double) {
         guard let pose else { return }
-        sigmaPosition = filter.sigmaPos
-        sigmaDegrees = filter.sigmaTheta * 180 / .pi
+        if ProcessInfo.processInfo.systemUptime - lastSelectionTime >= 1 { refreshPointSelection() }
         let user = ARPlanar(arX: Double(pose.position.x), arZ: Double(pose.position.z))
         let shown = smoother.step(target: filter.alignment, userAR: user, dt: time - lastPoseTime)
-        let boundaries = layers.flatMap { $0.polygons.flatMap { $0.flatMap { $0 } } }
-        uncertainty = filter.isInitialized ? OverlayGeometry.uncertaintyRadius(boundaries: boundaries, filter: filter, shown: shown.shown) : .infinity
+        let radius = filter.isInitialized ? OverlayGeometry.uncertaintyRadius(boundaries: boundaryEnvelope, filter: filter, shown: shown.shown) : .infinity
+        telemetry.update(uncertainty: radius, sigmaPosition: filter.sigmaPos, sigmaDegrees: filter.sigmaTheta * 180 / .pi)
         lastPoseTime = time
-        if shown.needsCrossfade { status = "Large alignment correction: overlay hidden until it settles." }
+        let crossfadeStatus = "Large alignment correction: overlay hidden until it settles."
+        if shown.needsCrossfade && status != crossfadeStatus { status = crossfadeStatus }
         let ground = time - groundTime < 3 ? groundHeight : nil
-        renderer?.update(alignment: shown.shown, groundHeight: ground, radius: uncertainty, opacity: opacity,
+        renderer?.update(alignment: shown.shown, groundHeight: ground, radius: radius, opacity: opacity,
                          enabled: !replayLoaded && tracking == "normal" && filter.isInitialized && !shown.needsCrossfade)
         // Markers are calibration feedback, so they follow the filter directly instead of the smoothed overlay.
         renderer?.updateMarkers(alignment: filter.alignment, groundHeight: ground, sampled: Set(sampledPoints.keys),
@@ -407,9 +446,8 @@ final class FieldModel: ObservableObject {
         groundHeight = nil
         groundTime = -.infinity
         tracking = "unavailable"
-        uncertainty = .infinity
-        sigmaPosition = filter.sigmaPos
-        sigmaDegrees = filter.sigmaTheta * 180 / .pi
+        telemetry.update(uncertainty: .infinity, sigmaPosition: filter.sigmaPos, sigmaDegrees: filter.sigmaTheta * 180 / .pi)
+        refreshPointSelection()
         lastPoseTime = -.infinity
         hideOverlay()
     }
@@ -509,6 +547,7 @@ final class FieldModel: ObservableObject {
     func clearLayers() {
         guard !recording, !busy, !replayLoaded else { return }
         layers = []
+        boundaryEnvelope = []
         sourceLayers = []
         rawGeoJSON = LayerImport.empty
         preserveSiteOnImport = false

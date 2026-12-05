@@ -10,6 +10,9 @@ struct ControlPointCard: View {
     let detail: ControlPointDetail?
     let residual: ControlPointResidual?
     let distance: Double?
+    /// False when GPS is missing, stale or too imprecise, so the distance is shown as a rough hint only.
+    let distanceReliable: Bool
+    let origin: ControlPointOrigin
     let sampling: Bool
     let sampleDisabled: Bool
     let excludeDisabled: Bool
@@ -34,8 +37,15 @@ struct ControlPointCard: View {
                 }
                 VStack(alignment: .leading, spacing: 4) {
                     Text(point.id).font(.headline).textSelection(.enabled)
+                    Label(origin.label, systemImage: originSymbol)
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(origin == .synthetic ? Color.orange : Color.primary)
                     Text(String(format: "σ %.2f m", point.sigma)).font(.caption)
-                    if let distance { Text(String(format: "About %.0f m away (GPS)", distance)).font(.caption) }
+                    if let distance {
+                        Text(String(format: distanceReliable ? "About %.0f m away by GPS" : "About %.0f m away, GPS uncertain", distance))
+                            .font(.caption)
+                            .foregroundStyle(distanceReliable ? Color.primary : Color.secondary)
+                    }
                     if let note = point.note ?? detail?.note { Text(note).font(.caption) }
                     if let source = detail?.source { Text("Source: \(source)").font(.caption).foregroundStyle(.secondary) }
                     if let url = detail?.descriptionURL { Link("Point description", destination: url).font(.caption) }
@@ -72,6 +82,16 @@ struct ControlPointCard: View {
                     kCGImageSourceCreateThumbnailWithTransform: true
                   ] as CFDictionary) else { return }
             image = UIImage(cgImage: thumbnail)
+        }
+    }
+
+    private var originSymbol: String {
+        switch origin {
+        case .synthetic: return "exclamationmark.triangle"
+        case .mapPicked: return "hand.tap"
+        case .registry: return "building.columns"
+        case .openStreetMap: return "map"
+        case .imported: return "doc"
         }
     }
 
