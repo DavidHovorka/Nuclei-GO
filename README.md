@@ -183,7 +183,7 @@ GPS iPadu má chybu metrů a kompas 10–20°, takže přesné umístění mapy 
 python -m hotspots --config config.yaml --steps controlpoints
 ```
 
-Krok potřebuje síť (`controlpoints.network: true` v `config.yaml`; bez sekce v konfiguraci je vypnutý a nic nezapisuje). Oblast průzkumu bere z mřížky (stejné hranice jako `grid.bounds_projected` v `manifest.json`), vyžaduje `input.crs: EPSG:3045` a výstupy zapíše do `output_dir`. Spuštěný samostatně doplní odkazy `control_points` a `site` do existujícího `manifest.json` téže mřížky; `export` je přidá vždy, když krok ve stejném běhu proběhl. Výpadek jednoho zdroje se jen zaloguje, ostatní zdroje se použijí. Do logu se nevypisují URL se souřadnicemi.
+Krok potřebuje síť (`controlpoints.network: true` v `config.yaml`; bez sekce v konfiguraci je vypnutý a nic nezapisuje). Oblast průzkumu bere z mřížky (stejné hranice jako `grid.bounds_projected` v `manifest.json`), vyžaduje `input.crs: EPSG:3045` a výstupy zapíše do `output_dir`. Spuštěný samostatně doplní odkazy do existujícího `manifest.json` téže mřížky; `export` je přidá vždy, když krok ve stejném běhu proběhl. Aplikace čte klíče nejvyšší úrovně `site` a `control_points` (`geojson` a `images` s výřezy ortofota), `documents` slouží jen pro přehled. Odkazují se pouze soubory, které ve složce skutečně jsou, protože aplikace při chybějícím odkazovaném souboru odmítne celý import. Výpadek jednoho zdroje se jen zaloguje, ostatní zdroje se použijí. Do logu se nevypisují URL se souřadnicemi.
 
 **Zdroje v pořadí priority** (každou URL lze v `config.yaml` změnit, `null` zdroj vypne):
 
@@ -209,8 +209,9 @@ Krok potřebuje síť (`controlpoints.network: true` v `config.yaml`; bez sekce 
 - Ortofoto má pixel asi 0,1–0,2 m a stromy nebo stíny mohou bod zakrýt; výřez slouží k nalezení místa, ne k měření.
 - Souřadnice OSM nejsou geodetické (chyba až metry) a výška stavby se nepoužívá; vzdálený cíl musí být z místa vidět a je nutné mířit na jeho osu. Výběr nezohledňuje zákryt budovami ani stromy.
 - Selhání služby (častý přetížený Overpass, nedostupný ČÚZK) vede k menšímu počtu bodů, ne k chybě; zkontrolujte log a počet bodů v `site.json` (aplikace potřebuje alespoň dva zemní body).
-- `relocation` se do `site.json` nepřebírá; body zůstávají na skutečné lokalitě. Krok počítá jen s obdélníkovou plochou podle hranic mřížky.
-- Výřezy ortofota (`results/control_points/`) se kvůli staženým podkladům necommitují; vytvoří je `python -m hotspots --steps controlpoints`.
+- S nastaveným `relocation` se krok přeskočí: body zůstávají na skutečné lokalitě, mimo přesunuté vrstvy, a `site.json` s `relocation: null` vedle manifestu by v aplikaci přesun zrušil. Pro přesunutou lokalitu připravte vlastní `site.json` (například `scripts/make_field_test_site.py`). Krok počítá jen s obdélníkovou plochou podle hranic mřížky.
+- Když krok nic nezapíše (přesun, vypnutá síť nebo jiný CRS), odstraní své dřívější výstupy (`site.json`, `control_points.geojson`, výřezy), pokud patří k jiné mřížce nebo je nastaven přesun, a odkazy na ně z manifestu. Ručně vytvořený `site.json` bez `control_points.geojson` nikdy nemaže.
+- Výřezy ortofota (`results/control_points/`) se commitují spolu s manifestem, který na ně odkazuje; bez nich by import složky z gitu selhal. Vytvoří je `python -m hotspots --steps controlpoints`.
 
 **Konfigurace `controlpoints` v `config.yaml`:** `network`, URL služeb (`bodova_pole_url`, `cadastral_areas_url`, `vfk_url`, `overpass_urls`, `orthophoto_url`, `orthophoto_layer`), `band_m`, `fallback_max_m`, `target_range_m`, `hotspot_uSv_h`, `hotspot_clearance_m`, `cadastre_quality_codes`, `max_ground_points`, `max_targets`, `osm_sigma_m`, `crop_size_m`, `crop_pixels`, `timeout_s`. Neplatné hodnoty (např. URL bez HTTPS nebo `band_m` s obráceným pořadím) skončí chybou konfigurace s názvem klíče.
 
