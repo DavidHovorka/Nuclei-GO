@@ -12,6 +12,8 @@ struct PoseSample {
     let position: SIMD3<Float>
     let headingYaw: Double?
     let tracking: String
+    /// `TrackingGuidance.Reason` raw value while tracking is limited, otherwise nil.
+    var trackingReason: String? = nil
 }
 
 @MainActor
@@ -94,22 +96,43 @@ final class ARSessionController: NSObject, @preconcurrency ARSessionDelegate {
         let horizontalLength = hypot(top.x, top.z)
         let yaw = horizontalLength > 0.25 ? atan2(-Double(top.x), -Double(top.z)) : nil
         let tracking: String
+        var reason: TrackingGuidance.Reason?
         switch frame.camera.trackingState {
         case .normal: tracking = "normal"
         case .notAvailable: tracking = "unavailable"
-        case .limited: tracking = "limited"
+        case let .limited(limit):
+            tracking = "limited"
+            reason = Self.reason(limit)
         }
         let detail = String(describing: frame.camera.trackingState)
         if detail != lastTrackingDetail {
             lastTrackingDetail = detail
-            FieldDiagnostics.log.record("ar_tracking", ["state": tracking, "reason": detail])
+            let shown: String = TrackingGuidance.text(tracking: tracking, reason: reason?.rawValue) ?? ""
+            FieldDiagnostics.log.record("ar_tracking", ["state": tracking, "reason": detail,
+                                                        "reason_code": reason?.rawValue ?? "", "shown_text": shown])
         }
         let mapping = String(describing: frame.worldMappingStatus)
         if mapping != lastMapping {
             lastMapping = mapping
             FieldDiagnostics.log.record("world_mapping", ["status": mapping])
         }
-        onPose?(PoseSample(timestamp: frame.timestamp, position: SIMD3(transform.columns.3.x, transform.columns.3.y, transform.columns.3.z), headingYaw: yaw, tracking: tracking))
+        onPose?(PoseSample(timestamp: frame.timestamp, position: SIMD3(transform.columns.3.x, transform.columns.3.y, transform.columns.3.z), headingYaw: yaw, tracking: tracking, trackingReason: reason?.rawValue))
+    }
+
+    private static func reason(_ limit: ARCamera.TrackingState.Reason) -> TrackingGuidance.Reason {
+        switch limit {
+        case .insufficientFeatures: return .insufficientFeatures
+        case .excessiveMotion: return .excessiveMotion
+        case .initializing: return .initializing
+        case .relocalizing: return .relocalizing
+        @unknown default: return .unknown
+        }
+    }
+
+    /// Anchors ARKit currently tracks (all and horizontal planes), for memory diagnostics.
+    func anchorCounts() -> (all: Int, planes: Int) {
+        let anchors: [ARAnchor] = view.session.currentFrame?.anchors ?? []
+        return (anchors.count, anchors.filter { $0 is ARPlaneAnchor }.count)
     }
 
     func session(_ session: ARSession, didFailWithError error: any Error) {
