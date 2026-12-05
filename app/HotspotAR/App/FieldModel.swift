@@ -1347,7 +1347,7 @@ extension FieldModel {
             "control_point_details": controlPointDetails.count,
             "control_point_png_bytes": pngBytes,
             "site_points": site?.controlPoints.count ?? 0,
-            "alignment_samples": alignmentSession.sampledPointCount,
+            "alignment_samples": alignmentSession.retainedObservationCount,
             "pending_bearings": alignmentSession.pendingBearingPointIDs.count,
             "diagnostics_pending": FieldDiagnostics.log.pendingCount,
             "recording_bytes": recordingBytes
