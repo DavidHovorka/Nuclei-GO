@@ -82,6 +82,8 @@ HotspotAR načítá celou výstupní složku pipeline přes `manifest.json`: izo
 7. Jiný dataset: **Clear all layers**, importujte jeho složku a znovu kalibrujte. Nové sestavení aplikace není potřeba.
 8. Senzorový záznam se s vrstvami z manifestu nespustí (vrstvy se do JSONL neukládají). Pro záznam vrstvy vymažte a načtěte GeoJSON.
 
+**Test mimo skutečnou lokalitu:** `python -m scripts.make_field_test_site --side 5 --out site-field-5m.json` vytvoří lokalitu s páskovým trojúhelníkem A, B, C. Na místě importujte tento `site.json`, stůjte na A, miřte na B a stiskněte **Place site here**; pak importujte výsledky a zaměřte A a B. Podrobnosti v [README](../README.md#test-v-terénu-mimo-skutečnou-lokalitu).
+
 **Přesun (`relocation`):** všechny importy sdílejí jedinou konfiguraci `SitePackage.Relocation`. Manifest při prvním importu po vymazání převede svůj přesun do ní; po importu `site.json` platí přesun lokality pro všechny vrstvy. Pro skutečnou lokalitu ponechte `relocation: null`. Přesun neaplikujte dvakrát.
 
 ## 6. Kalibrace a nezávislé ověření v terénu

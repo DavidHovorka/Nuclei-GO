@@ -110,4 +110,30 @@ final class SiteDataTests: XCTestCase {
         XCTAssertThrowsError(try SensorLog.decode(Data("{bad json}\n".utf8)))
         XCTAssertThrowsError(try SensorLog.encodeLine(.heading(t: .nan, trueDeg: 0, accDeg: 1)))
     }
+    func testPlacingSitePutsAnchorOnPositionAndAimsTowardPoint() throws {
+        let site = SitePackage(origin: UTM33(easting: 458178, northing: 5549533), controlPoints: [
+            ControlPoint(id: "A", utm: UTM33(easting: 458178, northing: 5549508), sigma: 0.03, kind: .ground),
+            ControlPoint(id: "B", utm: UTM33(easting: 458188, northing: 5549508), sigma: 0.03, kind: .ground),
+            ControlPoint(id: "C", utm: UTM33(easting: 458183, northing: 5549516.66), sigma: 0.03, kind: .ground)
+        ], relocation: SitePackage.Relocation(dE: 5, dN: 5, rotationDeg: 30, pivot: UTM33(easting: 0, northing: 0)))
+        let target = UTM33(easting: 456000.5, northing: 5550100.25)
+        for bearing in [0.0, 37.5, 90, 181, 300] {
+            let placed = try site.placed(anchor: "A", toward: "B", at: target, bearingDeg: bearing)
+            let relocation = try XCTUnwrap(placed.relocation)
+            let a = relocation.apply(site.controlPoints[0].utm), b = relocation.apply(site.controlPoints[1].utm)
+            let c = relocation.apply(site.controlPoints[2].utm)
+            XCTAssertEqual(a.easting, target.easting, accuracy: 1e-6)
+            XCTAssertEqual(a.northing, target.northing, accuracy: 1e-6)
+            var placedBearing = atan2(b.easting - a.easting, b.northing - a.northing) * 180 / .pi
+            if placedBearing < 0 { placedBearing += 360 }
+            XCTAssertEqual(placedBearing, bearing.truncatingRemainder(dividingBy: 360), accuracy: 1e-6)
+            XCTAssertEqual(hypot(c.easting - a.easting, c.northing - a.northing), hypot(5, 8.66), accuracy: 1e-6)
+            // Rigid move: C stays on the same side of AB (left when looking from A to B).
+            let cross = (b.easting - a.easting) * (c.northing - a.northing) - (b.northing - a.northing) * (c.easting - a.easting)
+            XCTAssertGreaterThan(cross, 0)
+        }
+        XCTAssertThrowsError(try site.placed(anchor: "A", toward: "missing", at: target, bearingDeg: 0))
+        XCTAssertThrowsError(try site.placed(anchor: "A", toward: "A", at: target, bearingDeg: 0))
+        XCTAssertThrowsError(try site.placed(anchor: "A", toward: "B", at: target, bearingDeg: .nan))
+    }
 }

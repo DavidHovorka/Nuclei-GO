@@ -32,6 +32,9 @@ final class FieldModel: ObservableObject {
     private var needsReset = true
     private var isActive = false
     private var preserveSiteOnImport = false
+    /// Imported layers before relocation, in the frame of `site.origin`, so the site can be placed elsewhere later.
+    private var sourceLayers: [DoseLayer] = []
+    private var lastFix: (utm: UTM33, accuracy: Double, time: Double)?
 
     @Published private(set) var site: SitePackage?
     @Published private(set) var layers: [DoseLayer] = []
@@ -81,6 +84,9 @@ final class FieldModel: ObservableObject {
         }
         location.onGPS = { [weak self] value, time in
             guard let self, self.isActive, !self.replayLoaded else { return }
+            if value.horizontalAccuracy > 0 {
+                self.lastFix = (Projection.utm33(lat: value.coordinate.latitude, lon: value.coordinate.longitude), value.horizontalAccuracy, time)
+            }
             self.accept(.gps(t: time, lat: value.coordinate.latitude, lon: value.coordinate.longitude, hAcc: value.horizontalAccuracy))
         }
         location.onHeading = { [weak self] value, time in
@@ -152,6 +158,7 @@ final class FieldModel: ObservableObject {
         let combinedGeoJSON = append ? try LayerImport.merged(rawGeoJSON, geoJSON) : geoJSON
         let previousVisibility = layers.indices.filter { !layerVisible($0) }
         self.site = site
+        sourceLayers = append ? sourceLayers + loaded : loaded
         rawGeoJSON = combinedGeoJSON
         layers = transformed
         demo = site.synthetic == true || transformed.contains { $0.properties["synthetic"] == "true" }
@@ -342,12 +349,42 @@ final class FieldModel: ObservableObject {
         status = "Distant target applied. Verify on an independent point."
     }
 
+    /// Moves the site (control points and all layers) for a test away from the surveyed location: the first ground point
+    /// goes to the current GPS fix and the second lies in the camera direction. GPS and compass only set this rough
+    /// placement; sampling the taped ground points afterwards fixes the overlay to them.
+    func placeSiteHere() {
+        guard !recording, !busy, !replayLoaded, let site, groundPoints.count >= 2 else { return }
+        guard tracking == "normal", filter.isInitialized, filter.sigmaTheta * 180 / .pi < 30, let pose else {
+            error = "Wait for tracking, GPS and compass heading before placing the site."; return
+        }
+        guard let fix = lastFix, fix.accuracy <= 25, pose.timestamp - fix.time < 15 else {
+            error = "Waiting for a recent GPS fix (25 m or better)."; return
+        }
+        guard let ray = camera.sightRay(), hypot(ray.x, ray.z) > 0.2 else {
+            error = "Aim the camera along the ground toward the second point."; return
+        }
+        let alignment = filter.alignment
+        let start = alignment.toMap(ARPlanar(x: 0, y: 0))
+        let end = alignment.toMap(ARPlanar(arX: Double(ray.x), arZ: Double(ray.z)))
+        let bearing = atan2(end.e - start.e, end.n - start.n) * 180 / .pi
+        let anchor = groundPoints[0].id, toward = groundPoints[1].id
+        do {
+            let placed = try site.placed(anchor: anchor, toward: toward, at: fix.utm, bearingDeg: bearing)
+            try configure(site: placed, geoJSON: rawGeoJSON, imported: sourceLayers)
+            preserveSiteOnImport = true
+            camera.start(reset: true)
+            status = String(format: "Site placed: %@ at your GPS position (±%.0f m), %@ toward bearing %.0f°. Now sample %@ and %@ on the tape.",
+                            anchor, fix.accuracy, toward, (bearing + 360).truncatingRemainder(dividingBy: 360), anchor, toward)
+        } catch { self.error = "Cannot place the site here. Check that the site has two distinct ground points." }
+    }
+
     func layerVisible(_ index: Int) -> Bool { renderer?.visibleLayers.contains(index) ?? false }
     func toggleLayer(_ index: Int) { renderer?.toggle(index); objectWillChange.send() }
 
     func clearLayers() {
         guard !recording, !busy, !replayLoaded else { return }
         layers = []
+        sourceLayers = []
         rawGeoJSON = LayerImport.empty
         preserveSiteOnImport = false
         renderer?.load([])
