@@ -21,11 +21,15 @@ public struct FieldAlignmentSession: Sendable {
         case controlPoint(id: String, residual: Double)
     }
 
+    /// Identity of this AR world. Live asynchronous captures must return the identity they started in.
+    public private(set) var worldID = UUID()
     public let frame: SiteFrame
     public private(set) var filter: GeoAlignFilter
     public private(set) var pose: FieldPose?
     public private(set) var compassAccuracyDegrees: Double?
     private var observations: [String: ARPlanar] = [:]
+    /// Measurement sigma of each observation: the point sigma inflated by the raycast range (`GroundSampling`).
+    private var observationSigmas: [String: Double] = [:]
     public private(set) var excludedPointIDs: Set<String> = []
     public var sampledPointCount: Int { observations.count - excludedPointIDs.count }
     public var controlPointResiduals: [String: ControlPointResidual] {
@@ -61,20 +65,57 @@ public struct FieldAlignmentSession: Sendable {
         guard observations[id] != nil, !excludedPointIDs.contains(id),
               let pose, pose.tracking == "normal" else { throw CoreError.invalidValue }
         let excluded = excludedPointIDs.union([id])
-        let pairs = site.controlPoints.compactMap { point -> (ar: ARPlanar, map: EN, sigma: Double)? in
-            guard !excluded.contains(point.id), let tap = observations[point.id] else { return nil }
-            return (tap, frame.local(site.relocation?.apply(point.utm) ?? point.utm), max(0.1, point.sigma))
-        }
+        let pairs = retainedPairs(excluding: excluded)
         _ = try RigidFit.solve(pairs: pairs)
-        // A fresh filter prevents any influence from the excluded observation through EKF state or covariance.
+        let replacement = rebuiltFilter(pairs: pairs, pose: pose)
+        guard replacement.isInitialized else { throw CoreError.degenerateGeometry }
+        filter = replacement
+        excludedPointIDs = excluded
+    }
+
+    /// Forgets one sampled (or excluded) point as if it had never been sampled, for an accidental or bad sample.
+    /// The filter restarts from the remaining samples; with fewer than two left, GPS and compass take over again
+    /// within seconds. Not recorded in sensor recordings, so the app offers it only while not recording.
+    public mutating func removeControlPoint(_ id: String) throws {
+        guard observations[id] != nil, let pose, pose.tracking == "normal" else { throw CoreError.invalidValue }
+        var remaining = excludedPointIDs
+        remaining.insert(id)
+        let pairs = retainedPairs(excluding: remaining)
+        filter = rebuiltFilter(pairs: pairs, pose: pose)
+        observations[id] = nil
+        observationSigmas[id] = nil
+        excludedPointIDs.remove(id)
+    }
+
+    private func retainedPairs(excluding excluded: Set<String>) -> [(ar: ARPlanar, map: EN, sigma: Double)] {
+        site.controlPoints.compactMap { point -> (ar: ARPlanar, map: EN, sigma: Double)? in
+            guard !excluded.contains(point.id), let tap = observations[point.id] else { return nil }
+            return (tap, frame.local(site.relocation?.apply(point.utm) ?? point.utm),
+                    observationSigmas[point.id] ?? max(0.1, point.sigma))
+        }
+    }
+
+    /// A fresh filter prevents any influence from a dropped observation through EKF state or covariance.
+    private func rebuiltFilter(pairs: [(ar: ARPlanar, map: EN, sigma: Double)], pose: FieldPose) -> GeoAlignFilter {
         var replacement = FieldAlignmentSession(site: site).filter
         replacement.predict(userAR: pose.planar, timestamp: pose.timestamp)
         for pair in pairs {
             replacement.updateControlPoint(pointAR: pair.ar, userAR: pose.planar, map: pair.map, sigma: pair.sigma)
         }
-        guard replacement.isInitialized else { throw CoreError.degenerateGeometry }
-        filter = replacement
-        excludedPointIDs = excluded
+        return replacement
+    }
+
+    /// A new run discards all calibration and rejects callbacks from the previous AR world.
+    public mutating func startNewRun(at time: Double) {
+        guard time.isFinite, time >= 0 else { return }
+        self = FieldAlignmentSession(site: site)
+        minimumTimestamp = time
+    }
+
+    @discardableResult
+    public mutating func apply(_ record: FieldRecord, worldID: UUID) -> Outcome {
+        guard worldID == self.worldID else { return .ignored }
+        return apply(record)
     }
 
     public mutating func invalidatePose() { pose = nil }
@@ -86,6 +127,7 @@ public struct FieldAlignmentSession: Sendable {
         case .context: return .ignored
         case .reset:
             guard time >= lastPoseTimestamp else { return .ignored }
+            worldID = UUID()
             minimumTimestamp = time
             lastPoseTimestamp = -.infinity
             lastGPSTimestamp = -.infinity
@@ -94,6 +136,7 @@ public struct FieldAlignmentSession: Sendable {
             pose = nil
             compassAccuracyDegrees = nil
             observations = [:]
+            observationSigmas = [:]
             excludedPointIDs = []
             return .reset
         case let .yaw(_, theta, sigma):
@@ -128,14 +171,18 @@ public struct FieldAlignmentSession: Sendable {
                 guard let pose, pose.tracking == "normal", let yaw = pose.headingYaw,
                       abs(time - pose.timestamp) < 0.5 else { return .ignored }
                 return filter.updateCompass(trueHeadingDeg: heading, accuracyDeg: accuracy, deviceYawAR: yaw) ? .heading : .ignored
-            case let .controlTap(_, identifier, east, height, south):
+            case let .controlTap(_, identifier, east, height, south, range):
                 guard let point = site.controlPoints.first(where: { $0.id == identifier && $0.kind == .ground }),
                       let pose, pose.tracking == "normal", abs(time - pose.timestamp) < 1,
-                      [east, height, south].allSatisfy(\.isFinite) else { return .ignored }
+                      [east, height, south].allSatisfy(\.isFinite), (range ?? 0).isFinite else { return .ignored }
                 let map = frame.local(site.relocation?.apply(point.utm) ?? point.utm)
                 let tap = ARPlanar(arX: east, arZ: south)
-                filter.updateControlPoint(pointAR: tap, userAR: pose.planar, map: map, sigma: max(0.1, point.sigma))
+                // A far raycast hit is less precise, so the sample counts less. The range is recorded with the tap;
+                // older recordings without it keep the original point sigma.
+                let sigma = GroundSampling.sigma(pointSigma: point.sigma, range: range ?? 0)
+                filter.updateControlPoint(pointAR: tap, userAR: pose.planar, map: map, sigma: sigma)
                 observations[identifier] = tap
+                observationSigmas[identifier] = sigma
                 excludedPointIDs.remove(identifier)
                 let fitted = filter.alignment.toMap(tap)
                 return .controlPoint(id: identifier, residual: hypot(fitted.e - map.e, fitted.n - map.n))

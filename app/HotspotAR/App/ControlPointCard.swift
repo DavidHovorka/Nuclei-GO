@@ -7,6 +7,8 @@ import UIKit
 @MainActor
 struct ControlPointCard: View {
     let point: ControlPoint
+    /// Human label ("Survey mark A"); the raw id is shown only under Details.
+    let name: String
     let detail: ControlPointDetail?
     let residual: ControlPointResidual?
     let distance: Double?
@@ -16,9 +18,12 @@ struct ControlPointCard: View {
     let sampling: Bool
     let sampleDisabled: Bool
     let excludeDisabled: Bool
+    let undoDisabled: Bool
     let sample: () -> Void
     let exclude: () -> Void
+    let undo: () -> Void
     @State private var image: UIImage?
+    @State private var showingDetails = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -36,19 +41,32 @@ struct ControlPointCard: View {
                         .accessibilityLabel("Orthophoto crop with control point at the crosshair")
                 }
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(point.id).font(.headline).textSelection(.enabled)
+                    Text(name).font(.headline)
                     Label(origin.label, systemImage: originSymbol)
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(origin == .synthetic ? Color.orange : Color.primary)
                     Text(String(format: "σ %.2f m", point.sigma)).font(.caption)
                     if let distance {
-                        Text(String(format: distanceReliable ? "About %.0f m away by GPS" : "About %.0f m away, GPS uncertain", distance))
+                        Text(String(format: distanceReliable ? "About %.0f m away" : "About %.0f m away, GPS uncertain", distance))
                             .font(.caption)
                             .foregroundStyle(distanceReliable ? Color.primary : Color.secondary)
                     }
-                    if let note = point.note ?? detail?.note { Text(note).font(.caption) }
-                    if let source = detail?.source { Text("Source: \(source)").font(.caption).foregroundStyle(.secondary) }
+                    if residual == nil, let approach = GroundSampling.approachText(distance: distance, reliable: distanceReliable) {
+                        Label(approach, systemImage: "figure.walk")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.orange)
+                    }
                     if let url = detail?.descriptionURL { Link("Point description", destination: url).font(.caption) }
+                    DisclosureGroup("Details", isExpanded: $showingDetails) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("ID: \(point.id)").textSelection(.enabled)
+                            if let note = point.note ?? detail?.note { Text(note) }
+                            if let source = detail?.source { Text("Source: \(source)").foregroundStyle(.secondary) }
+                        }
+                        .font(.caption)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .font(.caption)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -63,12 +81,18 @@ struct ControlPointCard: View {
                 Button(sampling ? "Sampling…" : residual?.excluded == true ? "Sample again" : "Sample") { sample() }
                     .buttonStyle(.borderedProminent)
                     .disabled(sampleDisabled)
-                    .accessibilityLabel("Sample \(point.id)")
+                    .accessibilityLabel("Sample \(name)")
                 if let residual, !residual.excluded {
                     Button("Exclude and refit", role: .destructive) { exclude() }
                         .buttonStyle(.bordered)
                         .disabled(excludeDisabled)
-                        .accessibilityLabel("Exclude \(point.id) and refit")
+                        .accessibilityLabel("Exclude \(name) and refit")
+                }
+                if residual != nil {
+                    Button { undo() } label: { Label("Undo sample", systemImage: "arrow.uturn.backward") }
+                        .buttonStyle(.bordered)
+                        .disabled(undoDisabled)
+                        .accessibilityLabel("Undo sample of \(name)")
                 }
             }
         }
