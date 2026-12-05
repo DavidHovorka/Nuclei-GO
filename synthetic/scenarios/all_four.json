@@ -1,0 +1,14 @@
+{
+  "description": "All four candidates at different places with Co-57 between the two Cs-137 hotspots, on a 2 m grid.",
+  "seed": 23,
+  "origin": {"e": 458128.0275, "n": 5549483.632},
+  "size_m": 120,
+  "step_m": 2,
+  "sources": [
+    {"nuclide": "Cs-137", "x_m": 30, "y_m": 40},
+    {"nuclide": "Cs-137", "x_m": 70, "y_m": 35, "strength": 0.5},
+    {"nuclide": "Co-60", "x_m": 90, "y_m": 90},
+    {"nuclide": "Co-57", "x_m": 50, "y_m": 40, "strength": 1.0},
+    {"nuclide": "Ir-192", "x_m": 30, "y_m": 95, "strength": 0.6}
+  ]
+}
