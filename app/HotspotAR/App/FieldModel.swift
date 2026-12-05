@@ -443,10 +443,16 @@ final class FieldModel: ObservableObject {
     }
 
     private func markerPoints(for site: SitePackage, frame: SiteFrame, relocation: SitePackage.Relocation?) -> [OverlayRenderer.Marker] {
-        site.controlPoints.filter { $0.kind == .ground }.map { point in
+        let points = site.controlPoints.filter { $0.kind == .ground }.map { point in
             OverlayRenderer.Marker(id: point.id, label: pointNames.name(point.id),
                                    map: frame.local(relocation?.apply(point.utm) ?? point.utm))
         }
+        // Shown-only markers (TEST) share the frame but are never control points.
+        let shown = site.shownMarkers.map { marker in
+            OverlayRenderer.Marker(id: marker.id, label: marker.name, map: frame.local(site.shownPosition(of: marker)),
+                                   isSiteMarker: true)
+        }
+        return points + shown
     }
 
     private func resetFilter() {

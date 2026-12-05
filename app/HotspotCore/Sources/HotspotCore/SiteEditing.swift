@@ -19,6 +19,7 @@ extension SitePackage {
 
     /// Position where a stored control point is shown, after any relocation.
     public func shownPosition(of point: ControlPoint) -> UTM33 { relocation?.apply(point.utm) ?? point.utm }
+    public func shownPosition(of marker: SiteMarker) -> UTM33 { relocation?.apply(marker.utm) ?? marker.utm }
 
     /// True when both packages share origin and relocation, so local site frames and calibrations are interchangeable.
     public func hasSamePlacement(as other: SitePackage) -> Bool {
@@ -37,14 +38,14 @@ extension SitePackage {
               point.utm.easting.isFinite, point.utm.northing.isFinite,
               point.sigma.isFinite, point.sigma > 0 else { throw CoreError.invalidValue }
         return SitePackage(schemaVersion: schemaVersion, origin: origin, controlPoints: controlPoints + [point],
-                           relocation: relocation, synthetic: synthetic)
+                           relocation: relocation, synthetic: synthetic, markers: markers)
     }
 
     /// Returns a new package without the control point `identifier`.
     public func removing(pointID identifier: String) throws -> SitePackage {
         guard controlPoints.contains(where: { $0.id == identifier }) else { throw CoreError.invalidValue }
         return SitePackage(schemaVersion: schemaVersion, origin: origin, controlPoints: controlPoints.filter { $0.id != identifier },
-                           relocation: relocation, synthetic: synthetic)
+                           relocation: relocation, synthetic: synthetic, markers: markers)
     }
 
     /// First identifier `<prefix><n>` (n = 1, 2, ...) that no control point uses yet.

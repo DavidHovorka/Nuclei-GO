@@ -109,12 +109,28 @@ public struct ControlPoint: Codable, Sendable {
     }
 }
 
+/// A labelled place that is only shown (AR pole, map pin), e.g. the TEST spot of a synthetic package. Unlike a
+/// `ControlPoint` it is never captured and never constrains the alignment.
+public struct SiteMarker: Codable, Equatable, Sendable {
+    public let id: String
+    public let name: String
+    public let utm: UTM33
+    public let note: String?
+    public init(id: String, name: String, utm: UTM33, note: String? = nil) {
+        self.id = id; self.name = name; self.utm = utm; self.note = note
+    }
+}
+
 public struct SitePackage: Codable, Sendable {
     public let schemaVersion: Int
     public let origin: UTM33
     public let controlPoints: [ControlPoint]
     public let relocation: Relocation?
     public let synthetic: Bool?
+    /// Optional in site.json; packages written before markers existed decode with none. Kept apart from
+    /// `controlPoints` so calibration, capture lists and editing never see them.
+    public let markers: [SiteMarker]?
+    public var shownMarkers: [SiteMarker] { markers ?? [] }
     public struct Relocation: Codable, Sendable {
         public let dE: Double
         public let dN: Double
@@ -128,16 +144,20 @@ public struct SitePackage: Codable, Sendable {
             return UTM33(easting: pivot.easting + offset.e + dE, northing: pivot.northing + offset.n + dN)
         }
     }
-    public init(schemaVersion: Int = 1, origin: UTM33, controlPoints: [ControlPoint] = [], relocation: Relocation? = nil, synthetic: Bool? = nil) {
+    public init(schemaVersion: Int = 1, origin: UTM33, controlPoints: [ControlPoint] = [], relocation: Relocation? = nil,
+                synthetic: Bool? = nil, markers: [SiteMarker]? = nil) {
         self.schemaVersion = schemaVersion; self.origin = origin
         self.controlPoints = controlPoints; self.relocation = relocation
-        self.synthetic = synthetic
+        self.synthetic = synthetic; self.markers = markers
     }
     public static func load(_ data: Data) throws -> SitePackage {
         let package = try JSONDecoder().decode(SitePackage.self, from: data)
         guard package.schemaVersion == 1, finite(package.origin),
               package.controlPoints.allSatisfy({ finite($0.utm) && $0.sigma.isFinite && $0.sigma > 0 && !$0.id.isEmpty }),
               Set(package.controlPoints.map(\.id)).count == package.controlPoints.count else { throw CoreError.invalidSitePackage }
+        let markers = package.shownMarkers
+        guard markers.allSatisfy({ finite($0.utm) && !$0.id.isEmpty && !$0.name.isEmpty }),
+              Set(markers.map(\.id)).count == markers.count else { throw CoreError.invalidSitePackage }
         if let relocation = package.relocation {
             guard [relocation.dE, relocation.dN, relocation.rotationDeg].allSatisfy(\.isFinite), finite(relocation.pivot) else {
                 throw CoreError.invalidSitePackage
@@ -162,7 +182,7 @@ public struct SitePackage: Codable, Sendable {
         let relocation = Relocation(dE: position.easting - a.utm.easting, dN: position.northing - a.utm.northing,
                                     rotationDeg: rotation, pivot: a.utm)
         return SitePackage(schemaVersion: schemaVersion, origin: origin, controlPoints: controlPoints,
-                           relocation: relocation, synthetic: synthetic)
+                           relocation: relocation, synthetic: synthetic, markers: markers)
     }
 }
 

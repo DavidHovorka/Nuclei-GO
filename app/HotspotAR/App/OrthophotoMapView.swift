@@ -79,6 +79,7 @@ struct OrthophotoMapView: UIViewRepresentable {
         private static let isolineTitle = "isoline"
         private static let nearbyTitle = "nearby"
         private static let nearbyReuseIdentifier = "nearbyPoint"
+        private static let siteMarkerReuseIdentifier = "siteMarker"
 
         /// Registry candidate; `key` is its selection key.
         final class NearbyAnnotation: MKPointAnnotation {
@@ -90,6 +91,9 @@ struct OrthophotoMapView: UIViewRepresentable {
         final class SitePointAnnotation: MKPointAnnotation {
             var key = ""
         }
+
+        /// Shown-only site marker (TEST); not a control point, so it cannot be selected.
+        final class SiteMarkerAnnotation: MKPointAnnotation {}
 
         var onSelect: @MainActor (String?) -> Void = { _ in }
         var onFollowChange: @MainActor (Bool) -> Void = { _ in }
@@ -103,6 +107,7 @@ struct OrthophotoMapView: UIViewRepresentable {
         private var focusState = MapFocusState()
         private var annotations: [String: MKPointAnnotation] = [:]
         private var points: [String: MapPoint] = [:]
+        private var markerAnnotations: [SiteMarkerAnnotation] = []
         /// Number of map selection changes not yet delivered to SwiftUI; until then the binding is stale.
         private var pendingSelections = 0
         /// Set while annotations are replaced, so the resulting deselection does not clear the SwiftUI selection.
@@ -232,8 +237,16 @@ struct OrthophotoMapView: UIViewRepresentable {
             if contentChanged {
                 rebuilding = true
                 defer { rebuilding = false }
-                map.removeAnnotations(Array(annotations.values))
+                map.removeAnnotations(Array(annotations.values) + markerAnnotations)
                 annotations = [:]
+                markerAnnotations = content.markers.map { marker in
+                    let annotation = SiteMarkerAnnotation()
+                    annotation.coordinate = CLLocationCoordinate2D(latitude: marker.position.latitude,
+                                                                   longitude: marker.position.longitude)
+                    annotation.title = marker.name
+                    return annotation
+                }
+                map.addAnnotations(markerAnnotations)
                 points = Dictionary(content.points.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
                 for point in content.points where annotations[point.id] == nil {
                     let annotation = SitePointAnnotation()
@@ -277,7 +290,7 @@ struct OrthophotoMapView: UIViewRepresentable {
 
         /// Shows the whole site once, the first time it has content.
         private func frame(_ map: MKMapView) {
-            let positions = content.points.map(\.position) + content.outline
+            let positions = content.points.map(\.position) + content.markers.map(\.position) + content.outline
             guard let first = positions.first else { return }
             var rect = MKMapRect.null
             for position in positions {
@@ -362,6 +375,21 @@ struct OrthophotoMapView: UIViewRepresentable {
                 view.titleVisibility = .adaptive
                 view.displayPriority = .defaultHigh
                 view.canShowCallout = false
+                return view
+            }
+            if annotation is SiteMarkerAnnotation {
+                let view = (mapView.dequeueReusableAnnotationView(withIdentifier: Self.siteMarkerReuseIdentifier)
+                    as? MKMarkerAnnotationView)
+                    ?? MKMarkerAnnotationView(annotation: annotation, reuseIdentifier: Self.siteMarkerReuseIdentifier)
+                view.annotation = annotation
+                // Same magenta as the AR pole; never selectable, so a tap cannot pick it as a point to capture.
+                view.markerTintColor = .systemPink
+                view.glyphImage = UIImage(systemName: "flag.fill")
+                view.glyphTintColor = .white
+                view.titleVisibility = .visible
+                view.displayPriority = .required
+                view.canShowCallout = false
+                view.isEnabled = false
                 return view
             }
             guard let point = annotation as? SitePointAnnotation else { return nil }
