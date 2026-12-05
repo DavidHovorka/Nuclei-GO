@@ -102,6 +102,7 @@ __LIBRARY_NOTICE__
   .tg.on { color: var(--text); }
   .tg.on::before { border-color: var(--accent); background-color: var(--accent);
     background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M1.8 5.2l2.1 2.1 4.3-4.6' fill='none' stroke='%23151921' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); }
+  .tg:disabled { opacity: 0.4; cursor: default; background: transparent; }
 
   /* legend */
   #legend { position: fixed; left: 20px; bottom: 20px; min-width: 0; max-width: 224px; padding: 9px 12px 10px; z-index: 5; }
@@ -269,7 +270,7 @@ __LIBRARY_NOTICE__
 <div id="stage"></div>
 <div id="labels"></div>
 <nav id="modes" class="card" aria-label="View mode">
-  <button data-mode="explore">Explore</button><button data-mode="story">Story</button>
+  <button data-mode="explore">Explore</button><button data-mode="story">Guided tour</button>
 </nav>
 <div id="ui">
   <header class="card title">
