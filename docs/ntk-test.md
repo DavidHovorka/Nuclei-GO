@@ -105,6 +105,8 @@ Výstup musí být neexistující nebo prázdný podadresář ignorovaného `syn
      - **kalibrační body** `PPBP-729272-1055` a `PPBP-729272-539`,
      - **nezávislý kontrolní bod** `CHECK-PPBP-729272-1054` s poznámkou „do not sample“. Předpona `CHECK-` ho na první pohled odliší.
    
+   Vedle něj zapíše **`control_points.geojson`** se stejnými body, poznámkou, odkazem na místopis (`description_url`) a výřezem ortofota z commitnuté složky [`synthetic/ntk_crops/control_points/`](../synthetic/ntk_crops/control_points/), aby karty bodů v aplikaci ukázaly, kde značku hledat. Manifest na ně odkazuje klíčem `control_points` (`images`). Výřezy se do balíčku jen kopírují, stavba zůstává offline; obnoví je `python -m scripts.refresh_control_point_crops --ntk` (potřebuje síť).
+
    Skript odmítne soubor bodů, pokud:
    - má méně než dva kalibrační body,
    - se opakuje identifikátor nebo je kontrolní bod zároveň kalibrační,
