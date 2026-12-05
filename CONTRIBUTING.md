@@ -30,6 +30,8 @@ scripts/ipad_install.sh origin/main --with-results   # navíc nahraje results/ d
 
 Skript sestaví zadaný commit v čisté kopii, nainstaluje ho, zapíše `Documents/BUILD.txt` s commitem a aplikaci spustí. Podpis vyžaduje vlastní Apple tým v ignorovaném souboru `.ipad-install.env` (`HOTSPOT_TEAM=…`, volitelně `HOTSPOT_DEVICE=<UDID>`). Výsledek testu na iPadu zapiš do PR.
 
+Automaticky: změny `app/` na `main` se po úspěšném CI zařadí jako issue `ipad-build` a Mac s iPadem je nainstaluje přes `scripts/ipad_build_watch.sh`, viz [docs/ipad-build-queue.md](docs/ipad-build-queue.md).
+
 ## Soukromí
 
 Senzorové záznamy (`sensors-*.jsonl`) obsahují přesnou polohu. Necommituj je, nepřikládej k issue a nesdílej bez souhlasu. Do repozitáře nepatří osobní cesty, e-maily ani podpisový tým.
