@@ -95,6 +95,10 @@ struct FieldView: View {
                 Text(guidance).font(.subheadline.weight(.semibold))
                     .lineLimit(1).minimumScaleFactor(0.75)
             }
+            if model.mediaCaptureEnabled && !model.replayLoaded {
+                Label("Ukládám snímky a klipy do iPadu", systemImage: "record.circle")
+                    .font(.caption.weight(.semibold)).foregroundStyle(.red)
+            }
             Text("Prototyp. Bezpečnost ověř dozimetrem.")
                 .font(.caption)
         }

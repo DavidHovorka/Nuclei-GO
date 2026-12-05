@@ -37,6 +37,8 @@ final class FieldMediaCapture {
     private var clipPending = false
     private var thermalPaused = false
     private var thermalObserver: NSObjectProtocol?
+    /// Increments on every start and stop, so a delayed clip export never leaks into a later session.
+    private var session = 0
 
     static var isEnabled: Bool { UserDefaults.standard.bool(forKey: enabledKey) }
     private var enabled: Bool { Self.isEnabled }
@@ -57,6 +59,7 @@ final class FieldMediaCapture {
     func start() {
         guard enabled, !active, directory != nil else { return }
         active = true
+        session += 1
         policy.reset(now: now)
         prepareDirectory()
         thermalPaused = Self.thermallyLimited
@@ -100,6 +103,8 @@ final class FieldMediaCapture {
     func stop() {
         guard active else { return }
         active = false
+        session += 1
+        clipPending = false
         thermalPaused = false
         timer?.invalidate()
         timer = nil
@@ -183,10 +188,11 @@ final class FieldMediaCapture {
     private func clip(reason: String) {
         guard buffering, !thermalPaused, !clipPending else { return }
         clipPending = true
+        let session = self.session
         Task { @MainActor [weak self] in
             try? await Task.sleep(for: Self.clipDelay)
-            guard let self else { return }
-            guard self.buffering, !self.thermalPaused, let url = self.fileURL(kind: "clip", reason: reason, extension: "mp4") else {
+            guard let self, self.session == session else { return }
+            guard self.active, self.buffering, !self.thermalPaused, let url = self.fileURL(kind: "clip", reason: reason, extension: "mp4") else {
                 self.clipPending = false
                 return
             }
@@ -201,7 +207,8 @@ final class FieldMediaCapture {
                     }
                     let name = url.lastPathComponent
                     Task { @MainActor in
-                        FieldMediaCapture.shared.clipPending = false
+                        let capture = FieldMediaCapture.shared
+                        if capture.session == session { capture.clipPending = false }
                         if let code {
                             FieldDiagnostics.log.record("media_clip_failed", ["reason": reason, "code": code])
                         } else {
