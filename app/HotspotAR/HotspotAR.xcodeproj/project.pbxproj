@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+        C02200000000000000000001 /* ControlPointCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = C02200000000000000000002 /* ControlPointCard.swift */; };
 		200000000000000000000001 = {isa = PBXBuildFile; fileRef = 200000000000000000000011; };
 		200000000000000000000002 = {isa = PBXBuildFile; fileRef = 200000000000000000000012; };
 		200000000000000000000003 = {isa = PBXBuildFile; fileRef = 200000000000000000000013; };
@@ -22,6 +23,7 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
+        C02200000000000000000002 /* ControlPointCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ControlPointCard.swift; sourceTree = "<group>"; };
 		200000000000000000000011 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LayerImport.swift; sourceTree = "<group>"; };
 		200000000000000000000012 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LayerListView.swift; sourceTree = "<group>"; };
 		200000000000000000000013 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GroundTexture.swift; sourceTree = "<group>"; };
@@ -69,6 +71,7 @@
 				200000000000000000000011,
 				200000000000000000000012,
 				200000000000000000000013,
+                C02200000000000000000002 /* ControlPointCard.swift */,
 				100000000000000000000045 /* Info.plist */,
 			);
 			path = App;
@@ -171,6 +174,7 @@
 				200000000000000000000001,
 				200000000000000000000002,
 				200000000000000000000003,
+                C02200000000000000000001 /* ControlPointCard.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -209,7 +213,7 @@
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = App/Info.plist;
-				MARKETING_VERSION = 0.1.1;
+				MARKETING_VERSION = 0.1.2;
 				PRODUCT_BUNDLE_IDENTIFIER = cz.hackfjfi.hotspotar;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
@@ -226,7 +230,7 @@
 				DEVELOPMENT_TEAM = "";
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = App/Info.plist;
-				MARKETING_VERSION = 0.1.1;
+				MARKETING_VERSION = 0.1.2;
 				PRODUCT_BUNDLE_IDENTIFIER = cz.hackfjfi.hotspotar;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
