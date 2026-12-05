@@ -8,7 +8,7 @@ Open-source řešení úlohy 4 (*„Ukažte mi hotspoty!“*) pro **HackFJFI 202
 
 Repozitář obsahuje:
 * **Analytickou pipeline v Pythonu** — konfigurovatelné zpracování dat z měření - výpočet izolinií a identifikace radionuklidů.
-* **Stolní 3D prohlížeč** — samostatná webová vizualizace dávkového pole a terénu (DMR5G + ortofoto ČÚZK).
+* **3D prohlížeč analyzovaných dat** — samostatná webová vizualizace dávkového pole a terénu (DMR5G + ortofoto ČÚZK).
 * **Nativní aplikaci Nuclei GO** — rozšířená realita pro iPad Pro Cellular s LiDARem (iPadOS 18+) určená k prostorové vizualizaci hotspotů přímo v terénu.
 
 <p align="center">
@@ -27,7 +27,7 @@ Repozitář obsahuje:
 | **1.&nbsp;Izolinie** | Dosaženy hladiny **1** a **10 µSv/h**. | [GeoJSON](results/isolines_total.geojson) · [Mapa](results/isolines_total.png) · [Souhrn](results/isolines_total_summary.json) |
 | **2.&nbsp;Radionuklidy** | Automatická identifikace kandidátů a výpočet skóre. | [Spektrum](results/summary_spectrum.png) · [Verdikty](results/nuclides.md) |
 | **3.&nbsp;Rozložení&nbsp;nuklidů** | Mapy čistých četností pro každý kandidátní nuklid. | [Přehled](results/maps/nuclide_maps.png) · [Vrstvy (TIF/JSON/PNG)](results/maps/) |
-| **4.&nbsp;Stolní&nbsp;3D** | Webový prohlížeč s terénem DMR5G, ortofotem ČÚZK a přepínáním vrstev. | [Návod](docs/prohlizec-3d.md) · [Prezentační video (34 s)](https://davidhovorka.github.io/strazci-mesicniho-svitu/video/) |
+| **4.&nbsp;3D&nbsp;Prohlížeč** | Webový prohlížeč s terénem DMR5G, ortofotem ČÚZK a přepínáním vrstev. | [Návod](docs/prohlizec-3d.md) · [Prezentační video (34 s)](https://davidhovorka.github.io/strazci-mesicniho-svitu/video/) |
 | **5.&nbsp;AR&nbsp;v&nbsp;terénu** | **Nuclei GO** s importem bez rekompilace, kalibrací (chyba **0,40 m**) a 3D stěnami. | [Prezentační video (34 s)](https://davidhovorka.github.io/strazci-mesicniho-svitu/video/) · [GitHub Release](https://github.com/DavidHovorka/strazci-mesicniho-svitu/releases/tag/hotspot-ar-video-pr137) |
 
 ![Aktuální hotspoty: dávkový příkon s izoliniemi a čisté četnosti detekovaných Cs-137 a Co-60](docs/img/hotspots.png)
