@@ -1,6 +1,7 @@
 import ARKit
 import Combine
 import CoreLocation
+import HotspotCore
 import HotspotSupport
 import RealityKit
 import UIKit
@@ -89,11 +90,20 @@ final class ARSessionController: NSObject, @preconcurrency ARSessionDelegate {
 
     func groundHit(at point: CGPoint? = nil) -> SIMD3<Float>? {
         let center = point ?? CGPoint(x: view.bounds.midX, y: view.bounds.midY)
-        for target in [ARRaycastQuery.Target.existingPlaneGeometry, .estimatedPlane] {
-            guard let query = view.makeRaycastQuery(from: center, allowing: target, alignment: .horizontal),
-                  let result = view.session.raycast(query).first else { continue }
-            let position = result.worldTransform.columns.3
-            return SIMD3(position.x, position.y, position.z)
+        guard let frame = view.session.currentFrame else { return nil }
+        let camera = frame.camera.transform.columns.3
+        let origin = SIMD3(camera.x, camera.y, camera.z)
+        // Prefer observed floor geometry. Continue past invalid hits before extrapolating a detected plane,
+        // then let ARKit estimate a horizontal plane. Neither mesh nor raw LiDAR depth is required.
+        for target in [ARRaycastQuery.Target.existingPlaneGeometry, .existingPlaneInfinite, .estimatedPlane] {
+            guard let query = view.makeRaycastQuery(from: center, allowing: target, alignment: .horizontal) else { continue }
+            for result in view.session.raycast(query) {
+                let transform = result.worldTransform.columns.3
+                let position = SIMD3(transform.x, transform.y, transform.z)
+                guard GroundSampling.acceptsHit(range: Double(simd_distance(position, origin)),
+                                                verticalOffset: Double(position.y - origin.y)) else { continue }
+                return position
+            }
         }
         return nil
     }
