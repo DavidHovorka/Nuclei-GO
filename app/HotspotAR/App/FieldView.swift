@@ -8,6 +8,7 @@ struct FieldView: View {
     @State private var importKind = ImportKind.site
     @State private var importing = false
     @State private var showingControls = true
+    @State private var showingMap = false
 
     var body: some View {
         ZStack {
@@ -23,6 +24,8 @@ struct FieldView: View {
                     Label(model.replayLoaded ? "OFFLINE REPLAY" : "Hotspot AR", systemImage: model.replayLoaded ? "play.rectangle" : "viewfinder")
                         .font(.headline)
                     Spacer()
+                    Button { showingMap = true } label: { Label("Map", systemImage: "map") }
+                        .buttonStyle(.bordered)
                     Button(showingControls ? "Hide controls" : "Show controls") { showingControls.toggle() }
                         .buttonStyle(.bordered)
                 }
@@ -60,6 +63,7 @@ struct FieldView: View {
         .alert("Cannot complete action", isPresented: Binding(get: { model.error != nil }, set: { if !$0 { model.error = nil } })) {
             Button("OK", role: .cancel) { model.error = nil }
         } message: { Text(model.error ?? "") }
+        .fullScreenCover(isPresented: $showingMap) { MapView(model: model) }
     }
 
     private var status: some View {
