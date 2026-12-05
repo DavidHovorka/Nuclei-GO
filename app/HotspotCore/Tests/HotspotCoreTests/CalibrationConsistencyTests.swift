@@ -78,3 +78,16 @@ private let triangle = ["a": EN(e: 0, n: 0), "b": EN(e: 25, n: 0), "c": EN(e: 10
 @Test func singleTapIsNotEvaluated() {
     #expect(CalibrationCheck.evaluate(samples(["a": EN(e: 0, n: 0)])).decision == .insufficient)
 }
+
+/// Issue #72: a lamp set (sigma 3 m) whose layout fixes the heading only to about 8 degrees used to pass the
+/// former 10 degree limit and then locked the alignment. Under 5 degrees it is rejected; a wider pair passes.
+@Test func lampSetNeedsHeadingSigmaWithinFiveDegrees() {
+    #expect(CalibrationCheck.maximumHeadingSigmaDeg == 5)
+    let short = CalibrationCheck.evaluate(samples(["a": EN(e: 0, n: 0), "b": EN(e: 30, n: 0)], sigma: 3))
+    #expect(short.decision == .poorGeometry)
+    #expect(short.geometryHeadingSigmaDeg > 5)
+    #expect(short.geometryHeadingSigmaDeg < 10)
+    let wide = CalibrationCheck.evaluate(samples(["a": EN(e: 0, n: 0), "b": EN(e: 60, n: 0)], sigma: 3))
+    #expect(wide.decision == .accepted)
+    #expect(wide.geometryHeadingSigmaDeg <= 5)
+}
