@@ -1,31 +1,34 @@
-# Strážci měsíčního svitu
+# HotspotAR
 
-**Od gama spekter k mapě hotspotů a jejich zobrazení v terénu na iPadu.** Open-source řešení úlohy 4 „Ukažte mi hotspoty!“ pro HackFJFI 2026 tvoří konfigurovatelná Python pipeline, stolní 3D prohlížeč a nativní aplikace HotspotAR pro iPad Pro Cellular s LiDARem (iPadOS 18+).
+**Od gama spekter k mapě hotspotů a jejich zobrazení v terénu na iPadu — pro přehlednou a bezpečnější orientaci v radiačně zatíženém prostředí.**
 
-Poskytnutá radiační data jsou **simulovaná**. Také balíček pro demonstraci před NTK obsahuje vymyšlenou radiaci. AR je pomůcka k prohlížení dat, rozhodování o bezpečném vstupu vyžaduje skutečné měření a dozimetr.
+Open-source řešení úlohy 4 (*„Ukažte mi hotspoty!“*) pro **HackFJFI 2026**.
+
+Repozitář obsahuje:
+* **Analytickou pipeline v Pythonu** — konfigurovatelné zpracování dat z měření - výpočet izolinií a identifikace radionuklidů.
+* **Stolní 3D prohlížeč** — samostatná webová vizualizace dávkového pole a terénu (DMR5G + ortofoto ČÚZK).
+* **Nativní aplikaci HotspotAR** — rozšířená realita pro iPad Pro Cellular s LiDARem (iPadOS 18+) určená k prostorové vizualizaci hotspotů přímo v terénu.
 
 ## Co předkládáme porotě
 
-Úrovně a bodování vycházejí ze [zadání](assignments/4/ASSIGNMENT.md), stručné shrnutí je v [TASKS.md](TASKS.md). Analýza má 40 bodů, AR 30 a otevřenost, dokumentace a opakovatelnost dalších 30.
-
 | Úroveň | Řešení a ověřitelný výstup |
 | --- | --- |
-| 0: hrubý přehled (5 b.) | Georeferencovaný dávkový rastr nad mapou: [rough.png](results/rough.png). |
-| 1: izolinie (10 b.) | [GeoJSON](results/isolines_total.geojson), [obrázek](results/isolines_total.png) a [číselný souhrn](results/isolines_total_summary.json). Úrovně 1 a 10 µSv/h jsou dosažené, 100 µSv/h není. |
-| 2: radionuklidy (10 b.) | [Sumární spektrum](results/summary_spectrum.png), automatické verdikty a zdůvodnění v [nuclides.md](results/nuclides.md). |
-| 3: rozložení nuklidů (15 b.) | [Mapy čistých četností](results/maps/nuclide_maps.png), GeoTIFF, GeoJSON a PNG pro každého kandidáta v [results/maps/](results/maps/). |
-| 4: stolní 3D (5 b.) | Vlastní prohlížeč s terénem DMR5G, ortofotem ČÚZK a přepínáním dávky a nuklidů. [Postup vytvoření a ovládání](docs/prohlizec-3d.md). Požadované video `results/tabletop.mp4` zatím v repozitáři chybí. |
-| 5: AR v terénu (25 b.) | HotspotAR načítá nové výsledky bez sestavení, kalibruje polohu na známých bodech a zobrazuje rastry, izolinie a nuklidové stěny. Nezávislá kontrola před NTK dosáhla chyby **0,40 m**, podmínky a omezení níže. Video z procházky zatím není v repozitáři odkazováno. |
+| 0: hrubý přehled | Georeferencovaný dávkový rastr nad mapou: [rough.png](results/rough.png). |
+| 1: izolinie | [GeoJSON](results/isolines_total.geojson), [obrázek](results/isolines_total.png) a [číselný souhrn](results/isolines_total_summary.json). Úrovně 1 a 10 µSv/h jsou dosažené, 100 µSv/h není. |
+| 2: radionuklidy | [Sumární spektrum](results/summary_spectrum.png), automatické verdikty a zdůvodnění v [nuclides.md](results/nuclides.md). |
+| 3: rozložení nuklidů | [Mapy čistých četností](results/maps/nuclide_maps.png), GeoTIFF, GeoJSON a PNG pro každého kandidáta v [results/maps/](results/maps/). |
+| 4: stolní 3D | Vlastní prohlížeč s terénem DMR5G, ortofotem ČÚZK a přepínáním dávky a nuklidů. [Postup vytvoření a ovládání](docs/prohlizec-3d.md). Stolní 3D model ukazuje úvod [prezentačního videa](https://github.com/DavidHovorka/strazci-mesicniho-svitu/releases/download/hotspot-ar-video-pr137/hotspot-ar-presentation-1080p.mp4) (34 s). |
+| 5: AR v terénu | HotspotAR načítá nové výsledky bez sestavení, kalibruje polohu na známých bodech a zobrazuje rastry, izolinie a nuklidové stěny. Nezávislá kontrola před NTK dosáhla chyby **0,40 m**, podmínky a omezení níže. Kalibrace, kontrolní bod a svislé stěny radionuklidů v AR jsou v [prezentačním videu](https://github.com/DavidHovorka/strazci-mesicniho-svitu/releases/download/hotspot-ar-video-pr137/hotspot-ar-presentation-1080p.mp4) (34 s, MP4 ve [vydání](https://github.com/DavidHovorka/strazci-mesicniho-svitu/releases/tag/hotspot-ar-video-pr137)). |
 
 ![Aktuální hotspoty: dávkový příkon s izoliniemi a čisté četnosti detekovaných Cs-137 a Co-60](docs/img/hotspots.png)
 
-*Přehled ze současné konfigurace: dávka je nevyhlazený průměr CSV a GeoTIFFu, nuklidové mapy používají stripping a spektrální potvrzení. Co-57 ani Ir-192 nejsou detekovány. Obrázek neobsahuje mapový podklad; reprodukce bez sítě: `python scripts/readme_hotspots.py`. [Samostatná dávková mapa s izoliniemi](results/isolines_total.png).*
+*Přehled ze současné konfigurace. Co-57 ani Ir-192 nejsou detekovány. Reprodukce bez sítě: `python scripts/readme_hotspots.py`. [Samostatná dávková mapa s izoliniemi](results/isolines_total.png).*
 
 ## Výsledky a metoda analýzy
 
-Dataset obsahuje **10 201 bodů**, mřížku 101 × 101 s krokem 1 m a 180 s na spektrum (celkem přibližně 510 hodin měření). Souřadnice jsou EPSG:3045, vstupní dávkový příkon je v Sv/h. Pipeline převádí dávku na µSv/h a spektra na čistou četnost v cps.
-
-Pro izolinie používáme průměr CSV a GeoTIFFu, které mají nezávislý šum. **Dávku prostorově nevyhlazujeme**, aby nezmizela ostrá maxima. Maximum je **47,63 µSv/h**; plocha nad 1 µSv/h je 1 313,9 m² a nad 10 µSv/h 23,6 m². Oba jižní hotspoty jsou těsně pod 10 µSv/h, jejich zařazení proto závisí na šumu.
+* **Vstupní data:** Mřížka **101 × 101 bodů** (10 201 měření, krok 1 m, 180 s na spektrum, ~510 hodin měření) v souřadnicích `EPSG:3045`.
+* **Výpočet dávky:** Průměr CSV a GeoTIFFu pro snížení šumu **bez prostorového vyhlazování**, aby zůstala zachována ostrá maxima.
+* **Výsledné hodnoty:** Maximum **47,63 µSv/h**; plocha nad 1 µSv/h je **1 313,9 m²** a nad 10 µSv/h **23,6 m²** (dva jižní hotspoty leží těsně pod hranicí 10 µSv/h).
 
 | Kandidát | Verdikt | Detekční skóre, práh 5 σ |
 | --- | --- | ---: |
@@ -34,9 +37,8 @@ Pro izolinie používáme průměr CSV a GeoTIFFu, které mají nezávislý šum
 | Co-57 | **nepřítomen** | 3,1 |
 | Ir-192 | **nepřítomen** | 3,3 |
 
-Verdikt vyžaduje zároveň významný místní přebytek v mapě a fotopíky potvrzené gaussovským fitem na polynomiálním kontinuu. Čisté četnosti vznikají odečtením kontinua z postranních pásem a robustním strippingem přeslechů silných zdrojů. Spektrální potvrzení ostrůvků brání falešným nuklidovým obrysům. Okna a vyhlazení nuklidových map jsou v [config.yaml](config.yaml), vysvětlení v [metodách analýzy](docs/metody-analyzy.md), [energetických oknech](docs/windows.md) a [detekci nuklidů](docs/nuclides.md).
-
-Zdokumentovaná validace zahrnuje **19 pojmenovaných scénářů a 100 náhodných syntetických mřížek**, bez chybného verdiktu v této sadě. Generátor zná pravdu a zahrnuje také nepřítomné a slabé zdroje, silné přeslechy, jinou mřížku a pořadí řádků. [Výsledky, detekční meze a reprodukce](docs/nuclides.md#ověření-na-datech-a-syntetických-scénářích) nezaručují stejnou citlivost pro jiný detektor.
+* **Princip detekce:** Přítomnost nuklidu se potvrzuje kombinací prostorového přebytku v mapě a analýzy píku ve spektru (po odečtení pozadí a vlivu ostatních zdrojů), což brání falešným obrysům. Parametry jsou v [config.yaml](config.yaml), postup v [metodách analýzy](docs/metody-analyzy.md), [energetických oknech](docs/windows.md) a [detekci nuklidů](docs/nuclides.md).
+* **Validace:** Ověřeno bez chybného verdiktu na **19 testovacích scénářích a 100 syntetických mřížkách** (včetně slabých zdrojů a překryvů). Podrobnosti a detekční meze jsou v [dokumentaci ověření](docs/nuclides.md#ověření-na-datech-a-syntetických-scénářích).
 
 ![Sumární spektrum poskytnutých dat](results/summary_spectrum.png)
 
@@ -74,7 +76,9 @@ python -m hotspots --config config.yaml --steps view3d export
 
 Vygenerované `results/view3d/index.html` otevřete přímo v prohlížeči. Obsahuje data, ortofoto i Three.js, po vytvoření tedy funguje offline a bez serveru. HTML není verzované, v klonu jsou [metadata scény](results/view3d/scene.json) a tento náhled. Prohlížeč ukazuje skutečný reliéf, izolinie, logaritmickou plochu hodnot a komentovanou prohlídku. Výška radiační plochy vyjadřuje hodnotu, nikoli skutečnou výšku radiace. [Ovládání, zdroje a omezení](docs/prohlizec-3d.md).
 
-![Stolní 3D model průzkumu s ortofotem a dávkovým polem](docs/img/tabletop-3d.png)
+![Stolní 3D model průzkumu: reliéf s ortofotem, dávkové pole na terénu, izolinie a hotspoty se svislými popisky; vodorovná 3D plocha je vypnutá](docs/img/tabletop-3d.png)
+
+Snímek vznikl z aktuálního `results/view3d/index.html` (`?shot=hero`, 1600×1000 px, bez volitelné 3D plochy hodnot).
 
 ## Import analytických výsledků do iPadu
 
@@ -84,9 +88,7 @@ Vygenerované `results/view3d/index.html` otevřete přímo v prohlížeči. Obs
 4. Najděte fyzické značky podle místopisu ČÚZK. Na alespoň dvou vzdálených bodech namiřte křížek na značku a použijte **Zaměřit**. LiDAR pomáhá zachytit její blízký povrch. GPS a kompas dávají hrubý výchozí odhad, zemní kalibrace určí posun a natočení.
 5. Třetí bod s předponou `CHECK-` použijte jen přes **Ověřit**. Nezapočítá se do fitu. Kontrolu opakujte po chůzi. Při driftu znovu zaměřte kalibrační body, při omezeném sledování se řiďte výzvami aplikace a nehodnoťte překryv jako přesný.
 
-![Nuklidové stěny v AR před NTK za tmy](docs/img/field/ar-nuclide-walls.jpg)
-
-*Terénní ukázka se syntetickými daty: průsvitné stěny Co-57, Cs-137, Ir-192 a Co-60 nad rovinou dávky; vpředu značka „Lamp post 2“. [Další snímky a postup](docs/ntk-test.md#snímky-z-terénního-testu).*
+Terénní ukázky se syntetickými daty a postup najdete v [popisu terénního testu](docs/ntk-test.md#snímky-z-terénního-testu).
 
 Po novém běhu či restartu vrstvy znovu importujte a kalibrujte. [Podrobný návod aplikace](app/HotspotAR/README.md) popisuje import, mapu, stěny, práci s driftem a lokální záznamy. [Instalace](docs/instalace.md) zahrnuje také build frontu a stažení diagnostiky.
 
