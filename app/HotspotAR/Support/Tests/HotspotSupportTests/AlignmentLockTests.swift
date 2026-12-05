@@ -58,10 +58,10 @@ private func gpsInitialized(_ site: SitePackage) -> FieldAlignmentSession {
     return session
 }
 
-/// Finding 1: mapped lamps with sigma 3 m and short baselines never pass the check. None of their taps may move
+/// Mapped lamps with sigma 3 m and truly degenerate baselines cannot pass the check. None of their taps may move
 /// the alignment, because nothing locks GPS out while they are not applied.
-@Test func unacceptedLampTapsNeverMoveTheGPSAlignment() {
-    let lamps: [(id: String, e: Double, n: Double)] = [("A", 0, 0), ("B", 12, 0), ("C", 25, 8)]
+@Test func degenerateLampTapsNeverMoveTheGPSAlignment() {
+    let lamps: [(id: String, e: Double, n: Double)] = [("A", 0, 0), ("B", 1, 0), ("C", 2, 0)]
     let map: [String: EN] = Dictionary(uniqueKeysWithValues: lamps.map { ($0.id, EN(e: $0.e, n: $0.n)) })
     let site = lockSite(sigma: 3, lamps)
     var records: [FieldRecord] = []
@@ -95,11 +95,47 @@ private func gpsInitialized(_ site: SitePackage) -> FieldAlignmentSession {
     }
     #expect(gpsAfterTaps > 0)
     #expect(full.sampledPointCount == 3)
-    // About 9 degrees from the layout: accepted under the former 10 degree limit, rejected under 5 degrees.
     let check = full.calibrationCheck
     #expect(check?.decision == .poorGeometry)
     #expect((check?.geometryHeadingSigmaDeg ?? 0) > CalibrationCheck.maximumHeadingSigmaDeg)
-    #expect((check?.geometryHeadingSigmaDeg ?? 0) < 10)
+}
+
+/// Issue #99: field-scale OSM baselines are weak but must replace the coarse sensors and lock them out.
+@Test func weakFieldLampGeometryAppliesAndLocksOutGPSAndCompass() {
+    let site = lockSite(sigma: 3, [("A", 0, 0), ("B", 14.7, 0), ("C", 29.7, 0)])
+    var session = gpsInitialized(site)
+    let approximate = session.filter.alignment
+    session.apply(lockTap(1, "A", EN(e: 0, n: 0)))
+    #expect(!session.filter.isControlPointCalibrated)
+    #expect(sameAlignment(session.filter.alignment, approximate))
+    for (id, east) in [("B", 14.7), ("C", 29.7)] {
+        let outcome = session.apply(lockTap(1, id, EN(e: east, n: 0)))
+        #expect(session.captureResult(for: outcome).outcome == "accepted")
+        #expect(session.calibrationCheck?.decision == .accepted)
+        #expect(session.calibrationCheck?.geometryWeak == true)
+        #expect(!session.calibrationRejected)
+        #expect(session.filter.isControlPointCalibrated)
+        #expect(session.renderResponse == .calibrated)
+        #expect(distance(positionAtUser(session), EN(e: 0, n: 0)) < 1e-6)
+        let locked = session.filter.alignment
+        #expect(session.apply(lockGPS(1, jitter: 10)) == .ignored)
+        #expect(session.apply(lockHeading(1, degrees: 30)) == .ignored)
+        #expect(sameAlignment(session.filter.alignment, locked))
+    }
+}
+
+@Test func ambiguousDisagreeingPairIsMarkedForRemeasurement() {
+    let site = lockSite(sigma: 3, [("A", 0, 0), ("B", 14.72, 0), ("C", 29.69, 0)])
+    var session = gpsInitialized(site)
+    session.apply(lockTap(1, "A", EN(e: 0, n: 0)))
+    session.apply(lockTap(1, "B", EN(e: -0.29, n: 0)))
+    let outcome = session.apply(lockTap(1, "C", EN(e: 0.13, n: 0)))
+    #expect(session.captureResult(for: outcome).reason == "calibration_inconsistent")
+    #expect(session.calibrationCheck?.suspectPairIDs == ["A", "C"])
+    #expect(session.rejectedPointIDs.contains("A"))
+    #expect(session.rejectedPointIDs.contains("C"))
+    #expect(session.controlPointResiduals["A"]?.needsRedo == true)
+    #expect(session.controlPointResiduals["C"]?.needsRedo == true)
 }
 
 @Test func lampsFarEnoughApartStillCalibrateAndLock() {
