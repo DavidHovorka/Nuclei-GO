@@ -31,7 +31,7 @@ scripts/ipad_build_watch.sh --once     # jedna kontrola, vhodné pro agenta
 scripts/ipad_build_watch.sh --interval 60
 ```
 
-Během instalace musí být iPad dostupný (kabel nebo síť) a odemčený. Současně smí běžet jen jedna instance; zámek je `.cache/ipad-build-watch.lock`.
+Během instalace musí být iPad dostupný (kabel nebo síť) a odemčený. Současně smí běžet jen jedna instance; zámek je `.cache/ipad-build-watch.lock`. Po pádu procesu se zámek automaticky uvolní; soubor nemažte. Po obnovení spojení s GitHubem se úspěšná instalace neopakuje, pouze se znovu odešle výsledek.
 
 ## Pokyny pro agenta na Macu s iPadem
 
