@@ -86,10 +86,20 @@ final class FieldModel: ObservableObject {
     @Published private(set) var controlPointDetails: [String: ControlPointDetail] = [:]
     @Published private(set) var pointResiduals: [String: ControlPointResidual] = [:]
     @Published private(set) var sampledPoints: [String: Double] = [:]
+    /// Human labels ("Survey mark A") shown instead of raw point ids such as registry codes.
+    @Published private(set) var pointNames = ControlPointNames()
     @Published var opacity = 0.65
     @Published var selectedPoint = ""
     @Published var error: String?
     @Published private var compassIssue: String?
+
+    func name(_ identifier: String) -> String { pointNames.name(identifier) }
+
+    /// Distance to a ground point as shown in the calibration panel (filter estimate when calibrated, else GPS).
+    func distance(to identifier: String) -> Double? {
+        let selection = pointSelection
+        return (selection.nearby + selection.retained + selection.other).first { $0.id == identifier }?.distance
+    }
 
     var groundPoints: [ControlPoint] { site?.controlPoints.filter { $0.kind == .ground } ?? [] }
     var targets: [ControlPoint] { site?.controlPoints.filter { $0.kind == .distantTarget } ?? [] }
@@ -247,6 +257,7 @@ final class FieldModel: ObservableObject {
         let combinedGeoJSON = append ? try LayerImport.merged(rawGeoJSON, geoJSON) : geoJSON
         let previousVisibility = layers.indices.filter { !layerVisible($0) }
         self.site = site
+        pointNames = ControlPointNames(points: site.controlPoints)
         sourceLayers = append ? sourceLayers + loaded : loaded
         rawGeoJSON = combinedGeoJSON
         layers = transformed
@@ -262,7 +273,8 @@ final class FieldModel: ObservableObject {
 
     private func markerPoints(for site: SitePackage, frame: SiteFrame, relocation: SitePackage.Relocation?) -> [OverlayRenderer.Marker] {
         site.controlPoints.filter { $0.kind == .ground }.map { point in
-            OverlayRenderer.Marker(id: point.id, map: frame.local(relocation?.apply(point.utm) ?? point.utm))
+            OverlayRenderer.Marker(id: point.id, label: pointNames.name(point.id),
+                                   map: frame.local(relocation?.apply(point.utm) ?? point.utm))
         }
     }
 
@@ -287,12 +299,36 @@ final class FieldModel: ObservableObject {
         do {
             if kind == .results {
                 guard !replayLoaded else { throw RecordingError.invalidContext }
-                let appending = !layers.isEmpty
-                let package = try LayerImport.results(url, site: preserveSiteOnImport || appending ? site : nil)
+                let packageSite = try AnalysisResultsFolder.packageSite(url)
+                let decision = ResultsImportDecision.decide(packageSite: packageSite, currentSite: site,
+                                                            hasLayers: !layers.isEmpty, siteIsPinned: preserveSiteOnImport)
+                let appending: Bool
+                let loadSite: SitePackage?
+                switch decision {
+                case .replaceSite: appending = false; loadSite = packageSite
+                case let .keepCurrentSite(append): appending = append; loadSite = site
+                case .manifestGrid: appending = false; loadSite = nil
+                }
+                let package = try LayerImport.results(url, site: loadSite)
                 try configure(site: package.site, geoJSON: LayerImport.empty, append: appending, imported: package.layers)
                 controlPointDetails = appending ? controlPointDetails.merging(package.controlPointDetails) { _, new in new } : package.controlPointDetails
                 if !appending { resultsFolders = [] }
-                status = "Analysis layers added. Clear layers before changing dataset or relocation."
+                let points = package.site.controlPoints.filter { $0.kind == .ground }.count
+                switch decision {
+                case .replaceSite:
+                    // The package's own site.json wins over any remembered or edited site, so its points load.
+                    preserveSiteOnImport = true
+                    status = "Loaded the folder's site.json with \(points) ground point(s) and \(layers.count) layers. "
+                        + "The previous site and its layers were replaced."
+                case .keepCurrentSite(append: true):
+                    status = "Analysis layers added to the current site (\(points) ground point(s))."
+                case .keepCurrentSite(append: false):
+                    status = "Analysis layers loaded on the current site (\(points) ground point(s))."
+                case .manifestGrid:
+                    preserveSiteOnImport = false
+                    status = "Analysis layers loaded. The folder has no site.json, so there are no control points: "
+                        + "add points on the map or import a site.json."
+                }
                 if let folder = LayerImport.bookmark(url) {
                     resultsFolders = Array((resultsFolders + [folder]).suffix(FieldSession.maximumResultsFolders))
                 } else {
@@ -314,7 +350,8 @@ final class FieldModel: ObservableObject {
                 preserveSiteOnImport = true
                 resultsFolders = []
                 saveSession()
-                status = "Site loaded. Import a GeoJSON layer next; previous layers were cleared."
+                let points = newSite.controlPoints.filter { $0.kind == .ground }.count
+                status = "Site loaded with \(points) ground point(s); the previous site and layers were replaced. Import layers next."
             } else {
                 guard let site else { throw RecordingError.invalidContext }
                 try configure(site: site, geoJSON: LayerImport.tagged(data, title: url.deletingPathExtension().lastPathComponent), append: true)
@@ -357,10 +394,10 @@ final class FieldModel: ObservableObject {
             // Smoothing it in at 1°/s left the map up to several metres off for minutes after a large rotation fix.
             smoother = RenderSmoother()
             let remaining = groundPoints.map(\.id).filter { sampledPoints[$0] == nil }
-            status = String(format: "Point %@ recorded (fit residual %.1f cm, not independent accuracy). ", identifier, residual * 100)
+            status = String(format: "%@ recorded (fit residual %.1f cm, not independent accuracy). ", name(identifier), residual * 100)
                 + (sampledPoints.count < 2
                     ? "Sample a second point to fix the rotation."
-                    : "Orange markers show where the remaining points should lie\(remaining.isEmpty ? "." : ": " + remaining.joined(separator: ", ") + ".")")
+                    : "Orange markers show where the remaining points should lie\(remaining.isEmpty ? "." : ": " + remaining.map(name).joined(separator: ", ") + ".")")
         }
         return result
     }
@@ -374,7 +411,14 @@ final class FieldModel: ObservableObject {
     private func refreshPointSelection() {
         guard let site else { return }
         let now = ProcessInfo.processInfo.systemUptime
-        let fix = replayLoaded ? nil : lastFix
+        var fix = replayLoaded ? nil : lastFix
+        // Once calibrated, the filter knows the user position better than raw GPS, so distances to the points
+        // (and the "walk to the point" guidance) use it instead.
+        if !replayLoaded, filter.isInitialized, let pose, tracking == "normal", filter.sigmaPos.isFinite,
+           filter.sigmaPos < (fix?.accuracy ?? .infinity) {
+            let user = filter.alignment.toMap(ARPlanar(arX: Double(pose.position.x), arZ: Double(pose.position.z)))
+            fix = (frame.utm(user), max(1, filter.sigmaPos), now)
+        }
         let selection = CalibrationSelection(site: site, position: fix?.utm, accuracy: fix?.accuracy,
                                              age: fix.map { now - $0.time }, retainedIDs: Set(pointResiduals.keys))
         if pointSelection != selection { pointSelection = selection }
@@ -391,9 +435,32 @@ final class FieldModel: ObservableObject {
             try alignmentSession.excludeControlPoint(identifier)
             updatePointResiduals()
             smoother = RenderSmoother()
-            status = "Point excluded. Alignment refitted using the remaining sampled points."
+            status = "\(name(identifier)) excluded. Alignment refitted using the remaining sampled points."
             if let pose { refresh(time: pose.timestamp) }
         } catch { self.error = "Cannot exclude this point. Keep at least two distinct sampled points and normal tracking." }
+    }
+
+    /// Clears every sampled and excluded point and restarts the alignment filter, keeping the site and layers.
+    /// The AR session restarts too, so a recording logs the reset and replays it the same way.
+    func resetCalibration() {
+        guard !busy, !replayLoaded else { return }
+        calibrationTask?.cancel()
+        if !recording { resetFilter() }
+        camera.start(reset: true)
+        status = "Calibration reset: all samples cleared. Wait for GPS and compass, then sample two well-separated points."
+    }
+
+    /// Forgets one sampled or excluded point, for example after sampling the wrong mark.
+    func undoSample(_ identifier: String) {
+        guard !recording, !busy, !replayLoaded, tracking == "normal" else { return }
+        do {
+            try alignmentSession.removeControlPoint(identifier)
+            updatePointResiduals()
+            smoother = RenderSmoother()
+            status = "\(name(identifier)) sample removed. "
+                + (sampledPoints.count < 2 ? "Sample two points to fix the rotation." : "Alignment refitted from the remaining points.")
+            if let pose { refresh(time: pose.timestamp) }
+        } catch { self.error = "Cannot undo this sample now. Wait for normal tracking and try again." }
     }
 
     private func refresh(time: Double) {
@@ -455,24 +522,46 @@ final class FieldModel: ObservableObject {
     func calibrateGround() {
         guard !busy, !replayLoaded, tracking == "normal", groundPoints.contains(where: { $0.id == selectedPoint }) else { return }
         let identifier = selectedPoint
+        let pointDistance = distance(to: identifier)
         busy = true
         calibrationTask = Task { [weak self] in
             guard let self else { return }
             defer { self.busy = false }
             var samples: [SIMD3<Float>] = []
+            var ranges: [Float] = []
+            var farHit: Float?
             for _ in 0..<7 {
                 guard !Task.isCancelled, self.tracking == "normal" else { return }
-                if let hit = self.camera.groundHit(), let pose = self.pose,
-                   simd_distance(hit, pose.position) < 8 { samples.append(hit) }
+                if let hit = self.camera.groundHit(), let pose = self.pose {
+                    let range = simd_distance(hit, pose.position)
+                    if Double(range) <= GroundSampling.maximumRange {
+                        samples.append(hit)
+                        ranges.append(range)
+                    } else {
+                        farHit = min(farHit ?? range, range)
+                    }
+                }
                 do { try await Task.sleep(for: .milliseconds(100)) } catch { return }
             }
-            guard samples.count >= 5 else { self.error = "No stable horizontal ground surface within 8 m. Aim lower and try again."; return }
+            guard samples.count >= 5 else {
+                self.error = GroundSampling.noGroundText(distance: pointDistance, farHit: farHit.map(Double.init))
+                return
+            }
             let middle = samples.count / 2
             let hit = SIMD3(samples.map(\.x).sorted()[middle], samples.map(\.y).sorted()[middle], samples.map(\.z).sorted()[middle])
-            guard samples.allSatisfy({ simd_distance($0, hit) < 0.25 }) else {
-                self.error = "Ground samples moved by more than 25 cm. Hold the crosshair on one point."; return
+            let range = Double(ranges.sorted()[ranges.count / 2])
+            // Far hits jitter more, so the stability bound grows with range (25 cm up to 8 m).
+            let spread = Float(max(0.25, 0.25 + 0.03 * (range - GroundSampling.comfortableRange)))
+            guard samples.allSatisfy({ simd_distance($0, hit) < spread }) else {
+                self.error = String(format: "Ground samples moved by more than %.0f cm. Hold the crosshair still on the mark, "
+                    + "or walk closer (now %.0f m away).", spread * 100, range)
+                return
             }
-            self.accept(.controlTap(t: ProcessInfo.processInfo.systemUptime, pointId: identifier, x: Double(hit.x), y: Double(hit.y), z: Double(hit.z)))
+            self.accept(.controlTap(t: ProcessInfo.processInfo.systemUptime, pointId: identifier,
+                                    x: Double(hit.x), y: Double(hit.y), z: Double(hit.z), range: range))
+            if let warning = GroundSampling.rangeWarning(range: range), self.sampledPoints[identifier] != nil {
+                self.status += " " + warning
+            }
         }
     }
 
@@ -517,7 +606,7 @@ final class FieldModel: ObservableObject {
             saveSession()
             camera.start(reset: true)
             status = String(format: "Site placed: %@ at your GPS position (±%.0f m), %@ toward bearing %.0f°. Now sample %@ and %@ on the tape.",
-                            anchor, fix.accuracy, toward, (bearing + 360).truncatingRemainder(dividingBy: 360), anchor, toward)
+                            name(anchor), fix.accuracy, name(toward), (bearing + 360).truncatingRemainder(dividingBy: 360), name(anchor), name(toward))
         } catch { self.error = "Cannot place the site here. Check that the site has two distinct ground points." }
     }
 

@@ -24,10 +24,22 @@ struct MapView: View {
 
     private var editingBlocked: Bool { model.recording || model.busy || model.replayLoaded }
 
+    /// Fresh device position for centering the map, from the map's own location manager.
+    private var userPosition: GeoPoint? {
+        guard let location = screen.location, Date().timeIntervalSince(location.timestamp) < 15 else { return nil }
+        return GeoPoint(latitude: location.coordinate.latitude, longitude: location.coordinate.longitude)
+    }
+
+    /// The point chosen for sampling in AR; the map falls back to it when the user position is unknown.
+    private var focusPoint: GeoPoint? {
+        screen.content.points.first { $0.id == model.selectedPoint }?.position
+    }
+
     var body: some View {
         ZStack(alignment: .bottom) {
             OrthophotoMapView(content: screen.content, sampled: Set(model.sampledPoints.keys), orthophoto: orthophoto,
                               showIsolines: showIsolines, nearby: nearby.matches, nearbyCenter: nearby.enabled || !nearby.matches.isEmpty ? nearby.position : nil,
+                              user: userPosition, focusPoint: focusPoint,
                               centerToken: centerToken, selectedID: $selectedID, followHeading: $followHeading,
                               onLongPress: pick)
                 .ignoresSafeArea()
@@ -55,7 +67,7 @@ struct MapView: View {
         .confirmationDialog("Use this registry point for calibration?",
                             isPresented: Binding(get: { pendingCandidate != nil }, set: { if !$0 { pendingCandidate = nil } }),
                             titleVisibility: .visible, presenting: pendingCandidate) { candidate in
-            Button("Add \(candidate.id) and restart calibration") { addCandidate(candidate) }
+            Button("Add \(candidate.displayName) and restart calibration") { addCandidate(candidate) }
             Button("Cancel", role: .cancel) {}
         } message: { _ in
             Text("Editing control points clears the \(model.sampledPoints.count) recorded samples. The radiation layers do not move.")
@@ -69,7 +81,7 @@ struct MapView: View {
         }
         .confirmationDialog("Delete this control point?", isPresented: Binding(get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } }),
                             titleVisibility: .visible, presenting: pendingDelete) { identifier in
-            Button("Delete \(identifier)", role: .destructive) { deletePoint(identifier) }
+            Button("Delete \(model.name(identifier))", role: .destructive) { deletePoint(identifier) }
             Button("Cancel", role: .cancel) {}
         } message: { _ in
             Text(model.sampledPoints.isEmpty ? "The point is removed from the edited site." : "Editing control points restarts calibration.")
@@ -93,9 +105,9 @@ struct MapView: View {
                 Button {
                     centerToken += 1
                 } label: {
-                    Label("Near me", systemImage: "location.circle")
+                    Label("Center on me", systemImage: "location.circle")
                 }
-                .disabled(nearby.position == nil)
+                .disabled(userPosition == nil && nearby.position == nil)
                 Button {
                     followHeading.toggle()
                 } label: {
@@ -144,7 +156,7 @@ struct MapView: View {
                         HStack {
                             Image(systemName: match.candidate.source.isGeodetic ? "triangle.fill" : "questionmark.circle.fill")
                                 .foregroundStyle(match.candidate.source.isGeodetic ? Color.blue : Color.purple)
-                            Text(match.candidate.title).lineLimit(1)
+                            Text(siteIDs.contains(match.id) ? model.name(match.id) : match.candidate.displayName).lineLimit(1)
                             Spacer()
                             Text(siteIDs.contains(match.id) ? "in site" : String(format: "σ %.1f m", match.candidate.sigma))
                                 .foregroundStyle(.secondary)
@@ -165,16 +177,23 @@ struct MapView: View {
         let candidate = match.candidate
         return VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Text(candidate.title).font(.headline)
+                Text(candidate.displayName).font(.headline)
                 Text(String(format: "σ %.2f m", candidate.sigma)).font(.caption).monospacedDigit()
                 Spacer()
                 Button { selectedID = nil } label: { Image(systemName: "xmark.circle.fill") }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Close point details")
             }
-            Text("\(candidate.id) · \(candidate.source.label)").font(.caption).foregroundStyle(.secondary)
+            Text(candidate.source.label).font(.caption).foregroundStyle(.secondary)
             Text(guidance(to: candidate.position)).font(.title3).monospacedDigit()
-            Text(candidate.note).font(.callout).foregroundStyle(.secondary)
+            DisclosureGroup("Details") {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("ID: \(candidate.id)").textSelection(.enabled)
+                    Text(candidate.note)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .font(.caption)
             if !candidate.source.isGeodetic {
                 Label("Volunteer-mapped feature: much less accurate than a ČÚZK mark. Prefer geodetic points.",
                       systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(.orange)
@@ -218,14 +237,14 @@ struct MapView: View {
             point = try site.registryPoint(candidate)
             edited = try site.adding(point)
         } catch {
-            problem = "Cannot add \(candidate.id). It may already be in the site or lie over 10 km from it."
+            problem = "Cannot add this \(candidate.displayName.lowercased()). It may already be in the site or lie over 10 km from it."
             return
         }
         if commit(edited) {
             model.rememberDetail(ControlPointDetail(note: nil, source: candidate.source.label, descriptionURL: candidate.descriptionURL, png: nil),
                                  for: point.id)
             selectedID = point.id
-            notice = "\(point.id) added (σ \(String(format: "%.2f", point.sigma)) m). Walk to it, then Sample it in AR."
+            notice = "\(model.name(point.id)) added (σ \(String(format: "%.2f", point.sigma)) m). Walk to it, then Sample it in AR."
         }
     }
 
@@ -237,7 +256,7 @@ struct MapView: View {
     private func card(_ point: MapPoint) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Text(point.id).font(.headline)
+                Text(point.name).font(.headline)
                 Text(String(format: "σ %.2f m", point.sigma)).font(.caption).monospacedDigit()
                 Text(point.isTarget ? "distant target" : "ground point").font(.caption).foregroundStyle(.secondary)
                 Spacer()
@@ -250,10 +269,17 @@ struct MapView: View {
                     .foregroundStyle(.green).font(.subheadline)
             }
             Text(guidance(to: point.position)).font(.title3).monospacedDigit()
-            if let note = point.note { Text(note).font(.callout).foregroundStyle(.secondary) }
+            DisclosureGroup("Details") {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("ID: \(point.id)").textSelection(.enabled)
+                    if let note = point.note { Text(note) }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .font(.caption)
             HStack {
                 if !point.isTarget {
-                    Button("Sample \(point.id) in AR") {
+                    Button("Sample \(point.name) in AR") {
                         model.selectedPoint = point.id
                         dismiss()
                     }
@@ -303,15 +329,16 @@ struct MapView: View {
         }
         if commit(edited) {
             selectedID = point.id
-            notice = "\(point.id) added and saved as \(EditedSiteStore.fileName) in Documents. Sample it in AR to use it."
+            notice = "\(model.name(point.id)) added and saved as \(EditedSiteStore.fileName) in Documents. Sample it in AR to use it."
         }
     }
 
     private func deletePoint(_ identifier: String) {
         guard let site = model.site, let edited = try? site.removing(pointID: identifier) else { return }
+        let label = model.name(identifier)
         if commit(edited) {
             if selectedID == identifier { selectedID = nil }
-            notice = "\(identifier) deleted. \(EditedSiteStore.fileName) in Documents was updated."
+            notice = "\(label) deleted. \(EditedSiteStore.fileName) in Documents was updated."
         }
     }
 
