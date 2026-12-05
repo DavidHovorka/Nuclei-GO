@@ -116,6 +116,23 @@ def test_zip_contains_dataset_files_and_loads(toy_model, small_scene, tmp_path):
     assert "SYNTHETIC" in (tmp_path / "readme.txt").read_text()
 
 
+def test_zip_does_not_depend_on_when_it_was_made(toy_model, small_scene, tmp_path):
+    generate(small_scene, toy_model, tmp_path, make_zip=True)
+    with zipfile.ZipFile(tmp_path / "Dataset.zip") as archive:
+        infos = archive.infolist()
+    # File times and permissions would make the archive differ between otherwise identical runs.
+    assert {info.date_time for info in infos} == {(1980, 1, 1, 0, 0, 0)}
+    assert {info.external_attr for info in infos} == {0o644 << 16}
+
+
+def test_overwrite_without_zip_removes_the_stale_archive(toy_model, small_scene, small_scene_raw, tmp_path):
+    generate(small_scene, toy_model, tmp_path, make_zip=True)
+    small_scene_raw["seed"] = 12
+    generate(parse_scene(small_scene_raw), toy_model, tmp_path, overwrite=True)
+    # A Dataset.zip left from the previous scene would no longer match the CSV and truth.
+    assert not (tmp_path / "Dataset.zip").exists()
+
+
 def test_refuses_non_empty_directory_without_overwrite(toy_model, small_scene, tmp_path):
     (tmp_path / "notes.txt").write_text("keep me")
     with pytest.raises(ValueError, match="not empty"):
@@ -178,3 +195,57 @@ def test_every_accepted_grid_survives_the_csv_round_trip(toy_model, tmp_path):
         assert (grid.nx, grid.ny) == (scene.grid.nx, scene.grid.ny)
         assert data.raster_at_points().shape == (data.n_points,)  # CSV and GeoTIFF stay aligned.
     assert accepted >= 30
+
+
+def test_oversized_source_strength_fails_cleanly(toy_model, small_scene_raw, tmp_path):
+    # Regression: the Poisson sampler raised a bare ValueError (or counts overflowed int64).
+    small_scene_raw["sources"][0]["strength"] = 1e20
+    with pytest.raises(SynthgenError, match="too large"):
+        generate(parse_scene(small_scene_raw), toy_model, tmp_path)
+
+
+def test_large_dose_noise_never_gives_negative_doses(toy_model, small_scene, tmp_path):
+    import dataclasses
+
+    noisy_model = dataclasses.replace(toy_model, dose_noise=0.99)
+    generate(small_scene, noisy_model, tmp_path)
+    data = load_dataset(tmp_path)
+    assert (data.h10_sv_h > 0).all()
+    assert (data.raster.values > 0).all()
+
+
+def test_unprojectable_source_gets_null_coordinates(toy_model, small_scene_raw, tmp_path):
+    small_scene_raw["sources"].append({"nuclide": "Cs-137", "e": 1e9, "n": 1e9})
+    generate(parse_scene(small_scene_raw), toy_model, tmp_path)
+    text = (tmp_path / "truth" / "truth.json").read_text()
+    assert "Infinity" not in text and "NaN" not in text
+    far = json.loads(text)["sources"][2]
+    assert far["lon"] is None and far["lat"] is None
+    assert json.loads(text)["sources"][0]["lon"] is not None
+
+
+def test_large_origin_coordinates_keep_millimetres(toy_model, tmp_path):
+    # Regression: 10 significant digits wrote 10000001.333 as 10000001.33, which
+    # hotspots.dataset (1 mm grid tolerance) rejected as an uneven grid.
+    from hotspots.dataset import grid_from_frame
+
+    scene = parse_scene({"seed": 2, "origin": {"e": 1e7, "n": 1e7}, "size_m": 13.33, "step_m": 1.333})
+    generate(scene, toy_model, tmp_path)
+    frame = pd.read_csv(tmp_path / "Hackathon_data.csv")
+    np.testing.assert_allclose(np.unique(frame["X"]), 1e7 + 1.333 * np.arange(11), rtol=0, atol=1e-6)
+    grid = grid_from_frame(frame)
+    assert grid.valid.shape == (11, 11) and grid.valid.all()
+
+
+def test_fine_step_at_large_origin_is_accepted_and_round_trips(toy_model, tmp_path):
+    # Regression: scene validation still checked the old 10-digit coordinate format and
+    # rejected grids that the 15-digit CSV coordinates represent exactly.
+    from hotspots.dataset import grid_from_frame
+
+    scene = parse_scene({"seed": 4, "origin": {"e": 1e7, "n": 10000001.333}, "size_m": 1, "step_m": 0.1})
+    generate(scene, toy_model, tmp_path)
+    assert load_dataset(tmp_path).grid().ny == 11
+    frame = pd.read_csv(tmp_path / "Hackathon_data.csv")
+    np.testing.assert_allclose(np.unique(frame["Y"]), 10000001.333 + 0.1 * np.arange(11), rtol=0, atol=1e-6)
+    grid = grid_from_frame(frame)
+    assert grid.valid.shape == (11, 11) and grid.valid.all()

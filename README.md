@@ -1,24 +1,111 @@
 # Strážci měsíčního svitu
 
-Plánovaná analytická pipeline pro radiační průzkum a nativní prohlížeč pro iPad pro HackFJFI 2026, úloha 4: **Ukažte mi hotspoty!**
+Analytická pipeline pro radiační průzkum (hotová pro úrovně 0–3) a plánovaný nativní prohlížeč pro iPad pro HackFJFI 2026, úloha 4: **Ukažte mi hotspoty!**
 
 Cílem je převést simulovaná gama-spektrometrická měření na geografické mapy záření, určit, které z kandidátních radionuklidů jsou přítomny, a zobrazit výsledky ve 3D a v rozšířené realitě (AR) venku v terénu.
 
 ## Aktuální stav
 
-Repozitář obsahuje zadání, poskytnuté datasety, projektovou dokumentaci a generátor syntetických testovacích datasetů. Analytická pipeline ani aplikace pro iPad **zatím nejsou implementovány**. Architektura a milníky níže popisují zamýšlenou implementaci, ne funkční vlastnosti.
+Analytická pipeline v `hotspots/` je **hotová pro úrovně 0 až 3 včetně exportů** (`results.kmz`, GeoTIFF, GeoJSON, PNG překryvy a `manifest.json` pro prohlížeč) a ověřená na poskytnutých i syntetických datech. Aplikace pro iPad **zatím není implementována**. Architektura a milníky níže popisují celkový plán; hotovou a spustitelnou část popisují kapitoly [Spuštění analýzy](#spuštění-analýzy) a [Syntetické testovací datasety](#syntetické-testovací-datasety).
 
 - [Úplné zadání úlohy 4](assignments/4/ASSIGNMENT.md): závazné požadavky a bodování.
 - [Archiv s datasetem](assignments/4/Dataset.zip): poskytnutá simulovaná měření.
 - [Průzkum datasetu](docs/dataset.md): struktura dat, ověřené vlastnosti a nalezené anomálie.
 - [Syntetické datasety](docs/synthetic-dataset.md): generátor vlastních testovacích dat se známou pravdou.
+- [Energetická okna radionuklidů](docs/windows.md): volba oken pro čisté četnosti a naměřené posuny, šum a přeslechy.
+- [Automatická detekce radionuklidů](docs/nuclides.md): metoda vyhodnocení úrovně 2, ověření na syntetických scénářích a detekční meze.
 - [Informace o akci](INFO.md): harmonogram a pokyny k odevzdání.
 - [Shrnutí úloh](TASKS.md): česká shrnutí s jasně označenými vysvětlujícími doplňky.
 - [Rešerše orientace iPadu v terénu](docs/research/README.md): **hotová**. Jak přesně umístit mapu v AR bez vstupu do nebezpečné plochy, viz [Orientace iPadu v terénu](#orientace-ipadu-v-terénu).
 
 Celá textová dokumentace repozitáře (README, `INFO.md`, `AI_USE.md`, `TASKS.md` a `assignments/*/ASSIGNMENT.md`) je v češtině. Původní anglické znění je v historii gitu. Binární podklady od organizátorů (`.pptx`, `.pdf`, `.docx`, `.zip`) a datové soubory zůstaly beze změny.
 
-Příkazy pro instalaci a spuštění analytické pipeline zatím nejsou k dispozici. Zdokumentujeme a ověříme je, jakmile bude implementace hotová.
+## Spuštění analýzy
+
+Potřebujete Python 3.12 nebo novější. Všechny příkazy spouštějte z kořene repozitáře.
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate          # Windows: .venv\Scripts\activate
+pip install -r requirements.txt
+python -m hotspots --config config.yaml
+```
+
+Pipeline čte poskytnutý dataset přímo z archivu `assignments/4/Dataset.zip`, není potřeba ho rozbalovat. Výstupy zapíše do složky `results/`:
+
+| Soubor | Úroveň | Obsah |
+| --- | --- | --- |
+| `results/rough.png` | 0 | rastr dávkového příkonu H*(10) nad leteckou podkladovou mapou (při nedostupné síti bez podkladu) |
+| `results/isolines_total.geojson` | 1 | polygony oblastí, kde H*(10) dosahuje alespoň dané úrovně; vlastnost `level_uSv_h`, WGS 84 (RFC 7946) |
+| `results/isolines_total_summary.json` | 1 | přehled úrovní: zda byla dosažena, plocha, počet polygonů; porovnání GeoTIFFu s CSV |
+| `results/isolines_total.png` | 1 | rastr dávkového příkonu H*(10) s vyznačenými izoliniemi |
+| `results/summary_spectrum.png` | 2 | sumární spektrum všech bodů (logaritmická osa) s identifikovanými píky a vyznačenými okny |
+| `results/hot_vs_cold_spectra.png` | 2 | průměrné spektrum horkých a chladných bodů |
+| `results/nuclide_fits.png` | 2 | rozdílová spektra a gaussovské fity píků v nejsilnějších kandidátních místech |
+| `results/nuclides.md`, `results/nuclides.json` | 2 | verdikty přítomnosti všech kandidátních radionuklidů, popis metody a pozorování anomálie |
+| `results/maps/<nuclide>_cps.tif` | 3 | surová čistá četnost [cps] v oknech radionuklidu (nevyhlazená, sever nahoře, `NaN` v chybějících bodech) |
+| `results/maps/<nuclide>_cps.geojson` | 3 | vyplněné izolinie vyhlazené čisté četnosti nad pozadím mapy; vlastnost `level_cps`, WGS 84 |
+| `results/maps/<nuclide>_cps.png` | 3 | RGBA překryv pro prohlížeč (1 pixel na bod mřížky, pod nejnižší úrovní průhledný) |
+| `results/maps/nuclide_maps.png` | 3 | souhrnný obrázek map všech kandidátních radionuklidů s vyznačenými izoliniemi |
+| `results/dose_uSv_h.tif`, `results/dose_uSv_h.png` | export | surový rastr H*(10) v µSv/h a RGBA překryv s pevnou bezpečnostní barevnou škálou |
+| `results/results.kmz` | export | balíček pro Google Earth se všemi překryvy a polygony |
+| `results/manifest.json` | export | strojový kontrakt pro AR prohlížeč (vrstvy, barevné škály RGBA, rohy rastrů, `relocation`) |
+
+Parametrem `--steps` lze spustit jen vybrané kroky (`overview`, `isolines`, `spectra`, `maps`, `export`), například `python -m hotspots --steps spectra maps`. Vybrané kroky se spustí vždy v uvedeném pořadí pipeline a každý jen jednou.
+
+### Jiný dataset
+
+Zkopírujte `config.yaml` a upravte sekci `input`. Dataset může být archiv ZIP (`archive`) nebo samostatné soubory (bez `archive`); relativní cesty se berou vůči složce s konfigurací. Velikost mřížky, krok, počátek i pořadí řádků se odvozují ze souřadnic v CSV a GeoTIFF se k mřížce přiřadí podle své geotransformace, takže není potřeba nic měnit v kódu. Všichni kandidátní radionuklidi mají ve výchozí konfiguraci `present: auto` a automatický výběr úrovní map (`maps.levels_cps: auto`); mapy se navíc zapíší **pro každého nakonfigurovaného kandidáta** (s verdiktem v metadatech). Pokud data neodpovídají očekávanému formátu, pipeline skončí chybovou hláškou s názvem problematického klíče nebo sloupce. Hlášky záměrně neobsahují cesty k souborům ani hodnoty z dat; úplný výpis chyby zobrazí přepínač `--debug`. Pixely GeoTIFFu označené jako „no data“ se z porovnání s CSV vynechají; jako zdroj dávky (`dose.source: geotiff`) se pak GeoTIFF použít nedá. Pokud GeoTIFF nejde přečíst nebo neleží na mřížce CSV a zdrojem dávky je CSV, pipeline jen vypíše varování a porovnání vynechá. Chybějící body mřížky (řádky, které v CSV nejsou) jsou povolené: izolinie, vyhlazení i mapy pracují jen s naměřenými body a do mezer nic nedopočítávají. Počty impulzů ve spektrech musí být celá čísla, jinak pipeline skončí chybou. `input.crs` musí být projekční systém s kódem EPSG (exportované GeoTIFFy ukládají souřadnicový systém právě kódem), v metrech a s osami na východ a sever (pro S-JTSK tedy EPSG:5514, ne EPSG:5513), který v místě měření zkresluje vzdálenosti nejvýše o 2 % (lokální systémy jako UTM nebo S-JTSK ano, Web Mercator EPSG:3857 ne).
+
+### Úroveň 0: přehled dávkového příkonu nad mapou
+
+Krok `overview` vykreslí surové hodnoty H*(10) v původním projekčním systému (`input.crs`) nad podkladové dlaždice `contextily` (výchozí `CUZK.Ortofoto`, Ortofoto ČR od ČÚZK pod licencí CC BY 4.0). Barevná škála je pevná a navázaná na bezpečnostní prahy (0,2 / 1 / 2 / 5 / 10 / 100 µSv/h), takže stejná barva znamená stejný příkon v každém datasetu a nulová dávka nezpůsobí chybu logaritmické škály. Při `overview.basemap: null` nebo při selhání stahování (offline režim) se obrázek zapíše bez podkladové mapy a pipeline jen vypíše varování.
+
+![Přehled dávkového příkonu nad podkladovou mapou](results/rough.png)
+
+### Úroveň 1: izolinie dávkového příkonu
+
+- **Zdroj hodnot:** ve výchozím nastavení sloupec `H10` z CSV (`dose.source: csv`). Jde o hodnoty přímo v měřicích bodech se známými souřadnicemi. GeoTIFF obsahuje stejné pole s jinou realizací šumu (rozdíl bodů má směrodatnou odchylku 5,5 %) a lze ho zvolit přes `dose.source: geotiff`.
+- **Polygony:** každá úroveň je jeden prvek typu MultiPolygon pokrývající oblast, kde H*(10) ≥ úroveň. Mezi body mřížky se hodnoty lineárně interpolují (algoritmus marching squares, knihovna `contourpy`). Oblasti zasahující k okraji plochy jsou uzavřené podél okraje měření. Prstence mají orientaci podle RFC 7946.
+- **Vyhlazení:** ve výchozím nastavení žádné (`dose.smoothing_sigma_m: 0`). Gaussovo vyhlazení s σ = 1 m sníží maximum centrálního hotspotu ze 49,6 na 28,8 µSv/h a s σ = 2 m na 16,0 µSv/h. Plocha izolinie 1 µSv/h přitom vzroste o 1,3 % (σ = 1 m) a 5,3 % (σ = 2 m), plocha malé oblasti 10 µSv/h o 11,0 % a 4,2 %. Vyhlazení tedy výrazně snižuje maxima a u malých oblastí mění i jejich plochu, proto ponecháváme surové hodnoty.
+- **Úrovně:** 1, 10 a 100 µSv/h podle zadání a navíc 2 a 5 µSv/h, na kterých se tři hotspoty oddělí. Úroveň **100 µSv/h není v poskytnutých datech dosažena** (maximum je 49,6 µSv/h). Úroveň 10 µSv/h je citlivá na šum: oba jižní hotspoty mají maxima 9,94 a 9,50 µSv/h, tedy těsně pod hranicí.
+
+![Izolinie dávkového příkonu H*(10) nad rastrem dávky](results/isolines_total.png)
+
+### Úroveň 2: identifikace radionuklidů
+
+Krok `spectra` vyhodnocuje všechny kandidátní radionuklidy automaticky (`present: auto`, ruční přepsání `true`/`false` v `config.yaml` zůstává možné). Radionuklid je označen jako **přítomen**, jen když současně uspěje v mapě vyhlazené čisté četnosti i v gaussovském fitu píků na polynomiálním kontinuu v rozdílovém spektru (okolí kandidáta minus chladné body) alespoň na úrovni `5 σ`, přičemž všechny skupiny linií nuklidu musí být významné a nejistoty respektují zjištěné kvantum počtů (`6 × N`). Volbu energetických oken dokumentuje [`docs/windows.md`](docs/windows.md), postup a ověření detektoru na 115 syntetických scénářích a poskytnutém datasetu i na vložených zdrojích [`docs/nuclides.md`](docs/nuclides.md) a vygenerovaný report [`results/nuclides.md`](results/nuclides.md).
+
+| Radionuklid | Verdikt (poskytnutá data) | Skóre | Mapa (σ) | Spektrum (σ) |
+| --- | --- | ---: | ---: | ---: |
+| Cs-137 | **přítomen** | 264,0 | 1863 | 264,0 |
+| Co-60 | **přítomen** | 60,5 | 60,5 | 67,9 |
+| Co-57 | nepřítomen | 3,4 | 3,4 | 4,0 |
+| Ir-192 | nepřítomen | 3,0 | 4,1 | 3,0 |
+
+**Pozorovaná anomálie v poskytnutých datech:** centrální maximum příkonu dávky (49,6 µSv/h v bodě E = 458178, N = 5549534) je téměř bodové (ve 3 m klesá na 8,6 µSv/h), zatímco celková četnost impulzů spektrometru se v okolí téměř nemění (712 vs. 703 cps) a signál Co-60 je prostorově široký (11,2 cps ve středu vs. 8,4 cps ve 3 m). Podrobnosti jsou v [`results/nuclides.md`](results/nuclides.md).
+
+![Sumární spektrum všech měřicích bodů](results/summary_spectrum.png)
+
+### Úroveň 3: mapy čistých četností radionuklidů
+
+Krok `maps` vytváří pro každého kandidáta surový GeoTIFF (`maps/<nuclide>_cps.tif`), vyhlazený překryv PNG a GeoJSON s izoliniemi (`level_cps`). Pro obrysy se mapa vyhladí gaussovským jádrem s oddělenou směrodatnou odchylkou pro každou osu (výchozí σ = 1 m), odečte se pozadí mapy odhadnuté metodou *half-sample mode* (odstraňuje stálý posun oken i při širokých zdrojích; u širokého pole Cs-137 obsahuje vzdálený okraj tohoto pole 9,21 cps) a zvolí se řada úrovní 1–2–5 od `5 ×` šumu vyhlazené mapy. Šumové ostrůvky menší než `maps.min_polygon_area_m2` (přepočteno na buňky mřížky) nebo pod lokální významností `5 σ` se odfiltrují. Nepřítomné radionuklidy dostanou prázdnou sadu polygonů s uloženým verdiktem a prahem v metadatech.
+
+![Mapy čistých četností kandidátních radionuklidů](results/maps/nuclide_maps.png)
+
+### Exporty pro prohlížeč (`manifest.json` a `results.kmz`)
+
+Krok `export` zapíše surový rastr dávky (`dose_uSv_h.tif` a `dose_uSv_h.png`), balíček `results.kmz` (s platnými relativními odkazy na vložené PNG překryvy a polygony pro Google Earth) a deterministický `results/manifest.json` (schéma verze 1, bez časových razítek). Manifest obsahuje explicitní RGBA intervaly barevných škál (iOS nemá barevné mapy z Matplotlibu), rohy rastrů ve WGS 84 (`quad_lonlat` v pořadí JZ–JV–SV–SZ), verdikty, všechny vrstvy a případný tuhý přesun `relocation` pro demonstraci mimo původní lokalitu. Samotné vědecké výstupy zůstávají v původních souřadnicích.
+
+Pokud kroky `isolines`, `spectra` nebo `maps` nebyly vybrány, krok `export` je spustí sám, aby manifest, verdikty a `nuclides.json` vždy pocházely ze stejného běhu. Sekce `documents` v manifestu uvádí jen soubory zapsané v aktuálním běhu, takže starší výstupy jiného datasetu ve stejné složce se do ní nedostanou. Krok `overview` se automaticky nespouští (může stahovat podkladovou mapu), proto `rough.png` je v manifestu jen tehdy, když běžel i on.
+
+### Diagnostika datasetu
+
+```bash
+python scripts/open_questions_report.py --csv <Hackathon_data.csv> --tif <Complete_dose_map.tif>
+```
+
+Příkaz vytvoří `build/open_questions.html`, přehled otevřených otázek k datasetu s grafy. Potřebuje rozbalený dataset.
 
 ## Syntetické testovací datasety
 
@@ -48,12 +135,17 @@ Testy generují data jen do dočasných adresářů a poskytnutý dataset neměn
 | Cesta | Obsah |
 | --- | --- |
 | `README.md` | Tato dokumentace projektu |
+| `config.yaml` | Výchozí konfigurace analytické pipeline pro poskytnutý dataset |
+| `hotspots/` | Analytická pipeline v Pythonu (úrovně 0–3, export KMZ a manifestu) |
+| `results/` | Vygenerované výsledky pro poskytnutý dataset (`rough.png`, izolinie, spektra, mapy, KMZ, `manifest.json`) |
+| `synthgen/`, `synthetic/` | Generátor syntetických testovacích datasetů a scénáře |
+| `tests/` | Automatické testy pipeline a generátoru (`pytest`) |
+| `docs/` | Průzkum datasetu, dokumentace oken, detekce radionuklidů, generátoru a [rešerše orientace iPadu](docs/research/README.md) |
 | `TASKS.md`, `INFO.md` | Shrnutí úloh a informace o akci |
 | `assignments/` | Zadání úloh od organizátorů, u úlohy 4 i dataset (`assignments/4/Dataset.zip`) |
-| `docs/research/` | Rešerše orientace iPadu v terénu: [shrnutí](docs/research/README.md), hlavní report `orientace-ipadu-bez-vstupu.md`, starší report `geolokovane-ar-presnost.md` a dílčí poznámky v `notes/` |
 | `AI_USE.md` | Prohlášení o použití AI |
 | `AGENTS.md`, `CLAUDE.md` | Pokyny pro AI agenty (oba soubory musí být shodné) |
-| `LICENSE` | Licence MIT |
+| `LICENSE` | Licence MIT (kód); pro odvozené výsledky a dokumentaci platí CC BY-SA 4.0 ([`results/LICENSE`](results/LICENSE), [`docs/LICENSE`](docs/LICENSE)) |
 
 ## Rozsah a výstupy
 
@@ -101,7 +193,7 @@ Poskytnutý dataset + konfigurace
 
 ### Analytická pipeline
 
-Podle potřeby použijeme Python s NumPy, pandas, SciPy, rasterio, pyproj, Shapely a Matplotlib. Po výběru závislostí zafixujeme jejich verze. Metody může vysvětlovat notebook, ale analýza se musí dát spustit jedním zdokumentovaným příkazem bez interaktivních úprav.
+Analytická pipeline v Pythonu používá zafixované verze knihoven NumPy, pandas, SciPy, tifffile, contourpy, pyproj, Matplotlib, contextily, Pillow a PyYAML (`requirements.txt`). Metody může vysvětlovat notebook, ale celá analýza se spouští jedním zdokumentovaným příkazem bez interaktivních úprav.
 
 Pipeline ověří vstupy, zrekonstruuje prostorovou mřížku, vygeneruje izolinie dávky, sečte spektra, spočítá čisté četnosti pro jednotlivé radionuklidy a exportuje požadované výsledky. Všechna rozhodnutí specifická pro dataset budou v konfiguraci.
 
@@ -110,7 +202,7 @@ Pipeline ověří vstupy, zrekonstruuje prostorovou mřížku, vygeneruje izolin
 Kontrakt souborů je potřeba definovat dřív, než se analýza a vizualizace začnou vyvíjet nezávisle:
 
 - Standardní výstupy GeoJSON/GeoTIFF zůstávají vědeckými výstupy.
-- Verzovaný manifest popíše cesty k vrstvám, jednotky, souřadnicové systémy, geografický rozsah a původ datasetu. Obsahuje i informace o mřížce, spektrální okna a nastavení zpracování potřebná k interpretaci výsledků.
+- Verzovaný manifest (`results/manifest.json`) popisuje cesty k vrstvám a dokumentům, jednotky, souřadnicové systémy (CRS), geografický rozsah a rohy rastrů ve WGS 84, parametry mřížky, barevné škály RGBA, verdikty radionuklidů a případný přesun `relocation`. Energetická okna a podrobné výsledky detekce jsou uložené v `results/nuclides.json`.
 - Exportovaná složka nebo ZIP bude obsahovat manifest a odkazované soubory. Aplikace je načte za běhu, místo aby měla jeden dataset zabudovaný ve své binárce.
 - Ke standardním výstupům mohou být přiloženy soubory specifické pro prohlížeč, ale musí z nich jít reprodukovatelně vygenerovat.
 - Analytické výsledky ponecháme v **původních souřadnicích**. Případný přesun pro demonstraci uložíme zvlášť v konfiguraci a použijeme ho jen při zobrazení.
@@ -134,23 +226,23 @@ Kandidátní radionuklidy a jejich hlavní gama linie jsou dány zadáním:
 | Cs-137 | 661,7 |
 | Ir-192 | 296,0; 308,5; 316,5; 468,1 |
 
-**Ruční identifikace je povolena.** Spektra prohlédneme v InterSpecu, zdůvodníme rozhodnutí o přítomnosti/nepřítomnosti a zvolená energetická okna uložíme do konfigurace. Automatická identifikace je volitelná. Chybná pozitivní identifikace je penalizována stejně jako přehlédnutý radionuklid, proto ověřujeme podpůrné linie a prohlížíme spektra hotspotů i součet přes celou plochu.
+Pipeline používá **automatickou identifikaci** (`present: auto`), která kombinuje prostorovou významnost vyhlazené mapy čisté četnosti a gaussovský fit píků na polynomiálním kontinuu v rozdílovém spektru (viz [`docs/nuclides.md`](docs/nuclides.md)). Ruční přepsání verdiktu (`present: true`/`false`) a úprava energetických oken v `config.yaml` zůstávají podporované, stejně jako nezávislá kontrola spekter v InterSpecu. Chybná pozitivní identifikace je penalizována stejně jako přehlédnutý radionuklid, proto detektor vyžaduje významnost všech skupin linií nuklidu na úrovni alespoň `5 σ` a vyhodnocuje lokální spektra kandidátních míst oproti chladným bodům i sumární spektrum.
 
-Pro každé místo odhadneme čistou četnost ve fotopíku jako:
+Pro každé místo počítáme čistou četnost ve fotopíku z energetických oken uložených v konfiguraci jako:
 
 ```text
 čistá četnost [impulzy/s]
     = (počty v okně píku - odhadnuté počty kontinua) / 180 s
 ```
 
-Kontinuum pod každým píkem odhadneme z vhodných postranních oken nebo jinou zdůvodněnou metodou. Je třeba zohlednit šířky oken, blízké píky a širokou odezvu detektoru NaI. Jednoduchý odečet podle postranních oken může být zkreslený překrývajícími se liniemi, proto zvolená okna ověříme a nebudeme ho považovat za úplné spektrální rozdělení.
+Kontinuum pod každým píkem odhadujeme lineární interpolací mezi postranními okny se zohledněním šířek oken, blízkých linií a rozlišení detektoru NaI(Tl) (viz [`docs/windows.md`](docs/windows.md)). Jednoduchý odečet podle postranních oken může být zkreslený zakřiveným Comptonovým kontinuem nebo překrývajícími se liniemi, proto ho nepovažujeme za úplné spektrální rozdělení; rozhodnutí o přítomnosti radionuklidu se opírá i o fit píků na polynomiálním kontinuu a u map se před tvorbou izolinií odečítá odhadnuté pozadí mapy.
 
-- Čisté četnosti nepřevádíme na aktivitu v Bq ani na dávkový příkon bez dalších informací o odezvě detektoru, které takové převody vyžadují.
-- Záporné odhady po odečtu pozadí interně zachováváme; jakékoli ořezání použité jen pro zobrazení vysvětlíme.
-- Počty impulzů jsou zašuměné. Agregaci nebo vyhlazení zdůvodníme a surové hodnoty zachováme, protože vyhlazení může potlačit maxima hotspotů nebo odstranit oblasti izolinií.
-- Orientaci mřížky zrekonstruujeme ze souřadnic a ověříme, že rastr a CSV si prostorově odpovídají.
-- Standardní GeoJSON exportujeme ve WGS84 (zeměpisná délka/šířka). Používáme explicitní transformace z EPSG:3045 a kontrolujeme pořadí os; v pyproj používáme `always_xy=True` se vstupy (východní, severní).
-- Používáme správně popsané škály. Požadované izolinie dávky jsou vizualizační prahy, ne úplné posouzení, zda je místo bezpečné.
+- Čisté četnosti nepřevádíme na aktivitu v Bq ani na dávkový příkon bez kalibrace účinnosti a odezvy detektoru, kterou dataset neobsahuje.
+- Záporné odhady čistých četností zachováváme v surových GeoTIFFech (`maps/<nuclide>_cps.tif`); v PNG překryvech a izoliniích se zobrazují až oblasti nad prahem významnosti.
+- Počty impulzů jsou zašuměné (kvantum `6 × N`). Pro surové GeoTIFFy i izolinie dávky zachováváme nevyhlazené hodnoty (`dose.smoothing_sigma_m: 0`), zatímco pro detekci a obrysy čistých četností používáme konfigurovatelné gaussovské vyhlazení (σ = 2 m pro detekci, σ = 1 m pro izolinie map).
+- Orientaci mřížky, její krok i pořadí řádků rekonstruujeme ze souřadnic CSV a prostorovou shodu GeoTIFFu s CSV ověřujeme podle geotransformace.
+- Standardní GeoJSON exportujeme ve WGS 84 (zeměpisná délka/šířka, RFC 7946). Používáme explicitní transformace ze vstupního CRS (výchozí EPSG:3045) a kontrolujeme pořadí os; v `pyproj` používáme `always_xy=True` se vstupy (východní, severní).
+- Používáme pevně popsané škály s jednotkami. Požadované izolinie dávky jsou vizualizační prahy, ne úplné posouzení, zda je místo bezpečné.
 
 ## Určení polohy iPadu a LiDAR
 
@@ -189,7 +281,7 @@ Do plochy nesmíme vstoupit, dokud aplikace neukáže bezpečná místa. Kalibra
 
 ## Plán implementace
 
-Všechny milníky níže jsou naplánované a zatím nesplněné.
+Milník 3 (analytické výstupy úrovní 0–3 a kontrakt souborů) je **hotový**; milníky spojené s nativní aplikací pro iPad a terénní demonstrací zatím zbývají.
 
 ### 1. Ověřit postup práce se zařízením a umístění v AR
 
@@ -211,13 +303,11 @@ Všechny milníky níže jsou naplánované a zatím nesplněné.
 
 **Podmínka splnění:** jeden reprodukovatelný výsledek projde ze surových dat až do skutečného zařízení bez napevno zadané geometrie.
 
-### 3. Dokončit analytické výstupy
+### 3. Dokončit analytické výstupy *(hotovo)*
 
-- Vytvořit geografický přehled a všechny použitelné úrovně izolinií dávky.
-- Vykreslit sumární spektrum a prohlédnout kandidátní radionuklidy v InterSpecu.
-- Včas získat zpětnou vazbu mentorů k identifikaci píků a odečtu kontinua.
-- Vygenerovat mapy čistých četností pro jednotlivé radionuklidy, obrázky a vysvětlení přítomnosti/nepřítomnosti.
-- Poskytnout jeden příkaz řízený konfigurací se zafixovanými verzemi závislostí.
+- Vytvořen geografický přehled (`results/rough.png`), izolinie dávkového příkonu (`results/isolines_total.geojson`), identifikace radionuklidů (`results/summary_spectrum.png`, `results/nuclides.md`, `results/nuclides.json`), mapy čistých četností pro všechny kandidáty (`results/maps/`) a exporty (`results/results.kmz`, `results/manifest.json`).
+- Jeden příkaz řízený konfigurací (`python -m hotspots --config config.yaml`) se zafixovanými verzemi závislostí (`requirements.txt`), ověřený jednotkovými testy i na syntetických scénářích `synthgen`.
+- Zbývá jen doplnit případnou zpětnou vazbu mentorů a kontrolu vybraných spekter v InterSpecu / QGIS.
 
 **Podmínka splnění:** úrovně 0 až 3 mají zdokumentované, reprodukovatelné výstupy se zdůvodněnými vědeckými rozhodnutími.
 
@@ -239,13 +329,23 @@ Všechny milníky níže jsou naplánované a zatím nesplněné.
 - Ověřit převody souřadnic, geometrii izolinií, spektrální výpočty a shodu mezi zdrojem a prohlížečem smysluplnými kontrolami a nezávislými referenčními nástroji.
 - Zdokumentovat skutečné kroky instalace, spuštění, importu a kalibrace, podporovaný hardware, omezení a zdroje dat.
 - Natočit stolní a venkovní demonstraci a dodat všechny požadované výstupy.
-- Před odevzdáním doplnit licence a přesné prohlášení o použití AI.
+- Před odevzdáním zkontrolovat úplnost prohlášení o použití AI v `AI_USE.md` a licenčních poznámek.
 
 **Podmínka splnění:** jiný člověk dokáže zreprodukovat analýzu a načíst její výsledky podle README, aniž by se musel ptát týmu na chybějící kroky.
 
 Po dohodě na kontraktu souborů může práce běžet nezávisle: analýza, vizualizace na iPadu, určení polohy v AR a integrace/dokumentace. Práce s pomocí AI by měla mít explicitní vstupy, výstupy a akceptační kontroly. Vědeckou interpretaci by měla ověřit lidská kontrola a zpětná vazba mentorů; chování AR musí ověřit testování na skutečném zařízení.
 
 ## Omezení a známé problémy
+
+### Analýza
+
+- **Bez převodu na Bq a dílčí dávkový příkon:** čisté četnosti v oknech (`cps`) nelze bez kalibrace účinnosti a odezvy detektoru převést na aktivitu v Bq ani na příspěvek jednotlivých radionuklidů k dávkovému příkonu.
+- **Vyšší detekční meze u silných hotspotů:** v bezprostřední blízkosti silného hotspotu Cs-137 výrazně rostou detekční meze slabých radionuklidů (Co-57, Ir-192) kvůli silnému Comptonovu kontinuu a rozptýlenému záření.
+- **Citlivost úrovně 10 µSv/h na šum:** oba jižní hotspoty mají maxima 9,94 a 9,50 µSv/h, tedy těsně pod hranicí 10 µSv/h; jiná realizace šumu (např. rastr GeoTIFF) může jejich polohu vůči této izolinii změnit.
+- **Nevysvětlená bodová anomálie dávky (49,6 µSv/h):** centrální maximum příkonu dávky v bodě (458178, 5549534) není vysvětleno žádným radionuklidem ve spektru a vyžaduje nezávislé ověření (viz [`results/nuclides.md`](results/nuclides.md)).
+- **Energetická okna laděná na NaI(Tl):** výchozí okna a model rozlišení počítají s detektorem NaI(Tl) o 7 % FWHM při 662 keV; pro jiný detektor nebo energetickou kalibraci je třeba upravit `config.yaml`.
+
+### AR a iPad
 
 - **Přesnost AR nemůže být lepší než georeferencování samotné mapy záření.** Pokud byly souřadnice dat změřené GPS bez RTK, nese mapa sama chybu řádově metrů a žádná kalibrace iPadu ji neopraví.
 - Kompas iPadu (10–20°) a GPS (3–5 m) samy na přesné umístění nestačí. Přesnost ~0,5 m závisí na kalibraci z okraje a na dostupnosti kontrolních bodů a výhledu na vzdálený cíl.
@@ -270,6 +370,11 @@ Jde o referenční nástroje a možnosti, ne o nainstalované závislosti ani po
 Zadání vyžaduje veřejný repozitář s úplným README, konfigurací, zafixovanými závislostmi nebo reprodukovatelným prostředím, výsledky analýzy a odkazy na demonstrace. Velká videa by měla být hostovaná jinde a odkázaná z repozitáře. Termíny a pokyny k odevzdání najdete v [INFO.md](INFO.md).
 
 - Kód projektu je zveřejněn pod licencí MIT; viz [LICENSE](LICENSE).
-- Poskytnutá data k úloze 4 jsou pod licencí CC BY-SA 4.0. Toto README a projektová dokumentace a výsledky odvozené ze zadání a dat jsou zveřejněny pod licencí [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). Uveďte autory úlohy 4 HackFJFI 2026 a zachovejte poděkování ze zadání.
-- [AI_USE.md](AI_USE.md) je zatím šablona s prvním záznamem (AI překlad dokumentace do češtiny). Před odevzdáním ho nahradíme přesným popisem, které nástroje AI byly použity, k čemu a jak, jak zadání vyžaduje.
+- Poskytnutá data a zadání úlohy 4 HackFJFI 2026 (autoři: Václav Štěpán, Martin Kaschner, FJFI ČVUT) jsou zveřejněna pod licencí [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). Toto README, odvozená projektová dokumentace ([docs/LICENSE](docs/LICENSE)) i vygenerované výsledky ([results/LICENSE](results/LICENSE)) jsou zveřejněny pod licencí [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
+- [AI_USE.md](AI_USE.md) průběžně zaznamenává použité nástroje AI a jejich podíl na projektu (přepis a překlad zadání i dokumentace do češtiny, rešerši orientace iPadu v terénu a dokončení analytické pipeline). Před odevzdáním ho ještě doplníme a ověříme tak, aby odpovídal konečné podobě projektu podle zadání.
 - Tajné údaje, podpisové materiály pro zařízení, logy s přesnou polohou zařízení a velké generované vývojové soubory do správy verzí nepatří. Požadované výstupy k odevzdání ponecháme a zachováme upozornění třetích stran.
+
+### Poděkování
+
+V rámci přípravy dat bylo použito nástrojů vyvinutých v rámci projektu POSTŘEH.
+Projekt „Pozemní a letecké výcvikové středisko pro týmy radiační havarijní připravenosti“ (POSTŘEH) byl podpořen Ministerstvem vnitra z programu Otevřené výzvy v bezpečnostním výzkumu 2023–2029 (OPSEC).
