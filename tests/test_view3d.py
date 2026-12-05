@@ -442,6 +442,9 @@ def test_viewer_hud_omits_verbose_explanatory_panels():
     assert "· noise only" not in script
     assert "Below detection limit" in script
     assert "Click a hotspot to focus" in script
+    for decoration in ("textPlate", "scaleBarTexture", "northTexture"):  # nothing printed on the plinth
+        assert decoration not in script
+    assert 'id="credit"' in html
 
 
 def test_inline_library_is_offline_and_cdn_mode_is_pinned(config, monkeypatch):

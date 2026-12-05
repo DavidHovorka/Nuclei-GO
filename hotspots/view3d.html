@@ -70,13 +70,18 @@ __LIBRARY_NOTICE__
   .chip.yes { color: #052214; background: var(--ok); }
   .chip.no { color: #a7b1c0; background: transparent; border: 1px solid #485263; }
   .chip.meas { color: #1d1605; background: var(--accent); }
+  /* Two separate controls: an either/or terrain switch and independent layer checkboxes. */
   #togglebar { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); z-index: 5; width: max-content; max-width: calc(100vw - 440px);
-    padding: 5px; display: flex; align-items: center; flex-wrap: wrap; justify-content: center; gap: 4px; }
-  #toggles { display: flex; flex-wrap: nowrap; justify-content: center; gap: 2px; }
-  .tg { font-size: 12.5px; color: var(--muted); background: transparent; border: 1px solid transparent;
-    border-radius: 6px; padding: 6px 11px; cursor: pointer; white-space: nowrap; }
+    display: flex; align-items: stretch; gap: 10px; }
+  #toggles { display: flex; flex-wrap: nowrap; align-items: center; gap: 1px; padding: 4px; }
+  .tg { display: inline-flex; align-items: center; gap: 7px; font-size: 12.5px; color: var(--muted); background: transparent; border: 0;
+    border-radius: 6px; padding: 6px 10px 6px 8px; cursor: pointer; white-space: nowrap; }
+  .tg::before { content: ""; flex: none; width: 12px; height: 12px; box-sizing: border-box; border-radius: 3px; border: 1.5px solid #5d6878;
+    background: transparent center / 9px 9px no-repeat; }
   .tg:hover { color: var(--text); background: rgba(226,232,240,0.05); }
-  .tg.on { color: var(--text); background: rgba(226,232,240,0.11); border-color: rgba(226,232,240,0.16); }
+  .tg.on { color: var(--text); }
+  .tg.on::before { border-color: var(--accent); background-color: var(--accent);
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M1.8 5.2l2.1 2.1 4.3-4.6' fill='none' stroke='%23151921' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); }
 
   /* legend */
   #legend { position: fixed; left: 20px; bottom: 20px; min-width: 172px; max-width: 240px; padding: 11px 14px; z-index: 5; }
@@ -118,11 +123,18 @@ __LIBRARY_NOTICE__
   .absent { color: var(--muted); font-size: 11.5px; margin: 8px 6px 0; padding-top: 8px; border-top: 1px solid var(--line); }
 
   /* Terrain controls describe ground elevation independently of the data surface. */
-  #terrain-controls { display: flex; align-items: center; gap: 2px; padding-right: 6px; margin-right: 2px; border-right: 1px solid var(--line); }
-  #terrain-controls span { color: var(--faint); font-size: 10.5px; font-weight: 650; letter-spacing: 0.08em; text-transform: uppercase; margin: 0 6px 0 8px; white-space: nowrap; }
-  #terrain-controls button { border-radius: 6px; }
-  #terrain-controls button:disabled { opacity: 0.4; cursor: default; }
-  #terrain-note { flex-basis: 100%; order: 3; color: var(--muted); font-size: 11px; text-align: center; margin: 2px 0 4px; }
+  #terrain-controls { display: flex; align-items: center; gap: 8px; padding: 4px; }
+  #terrain-controls span { color: var(--faint); font-size: 10.5px; font-weight: 650; letter-spacing: 0.08em; text-transform: uppercase; margin-left: 8px; white-space: nowrap; }
+  .seg { display: flex; padding: 2px; border-radius: 7px; background: rgba(5, 8, 12, 0.45); box-shadow: inset 0 0 0 1px var(--line); }
+  .sg { font-size: 12.5px; color: var(--muted); background: transparent; border: 0; border-radius: 5px; padding: 5px 12px; cursor: pointer; white-space: nowrap; }
+  .sg:hover:not(:disabled):not(.on) { color: var(--text); }
+  .sg.on { color: #151921; background: #e4e9f0; font-weight: 600; box-shadow: 0 1px 2px rgba(0,0,0,0.35); }
+  .sg:disabled { opacity: 0.4; cursor: default; }
+  #terrain-note { position: fixed; left: 50%; bottom: 72px; transform: translateX(-50%); z-index: 5; margin: 0; padding: 5px 10px; border-radius: 6px;
+    background: var(--panel); color: var(--muted); font-size: 11px; text-align: center; }
+  body.story #terrain-note { display: none; }
+  #credit { position: fixed; right: 10px; bottom: 4px; z-index: 4; color: var(--faint); font-size: 10px; pointer-events: none; white-space: nowrap; }
+  #credit:empty { display: none; }
   #terrain-note:empty { display: none; }
   #ui { max-height: calc(100vh - 340px); overflow-y: auto; }
   #peaks { overflow-y: auto; max-height: 45vh; }
@@ -188,15 +200,20 @@ __LIBRARY_NOTICE__
   @media (max-width: 1280px) {
     #terrain-controls span { display: none; }
     /* one row right of the legend (up to 240 px wide) instead of a centred block that wraps */
-    #togglebar { left: auto; right: 20px; transform: none; max-width: calc(100vw - 292px); flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+    #togglebar { left: auto; right: 20px; transform: none; max-width: calc(100vw - 292px); overflow-x: auto; scrollbar-width: none; }
+    #togglebar { gap: 6px; }
+    .tg { font-size: 12px; gap: 6px; padding: 6px 7px 6px 6px; }
+    .sg { font-size: 12px; padding: 5px 10px; }
   }
   @media (max-width: 1120px) {
+    #legend { max-width: 200px; }
+    #togglebar { max-width: calc(100vw - 252px); }
     #story-bottom { flex-wrap: wrap; justify-content: center; gap: 10px; }
     #badge { order: -1; flex-basis: auto; }
   }
   @media (max-width: 900px) {
     #modes { top: 10px; }
-    #story-bottom { left: 12px; right: 12px; bottom: 12px; flex-direction: column; align-items: stretch; gap: 8px; }
+    #story-bottom { left: 12px; right: 12px; bottom: 20px; flex-direction: column; align-items: stretch; gap: 8px; }
     #caption { flex: none; min-width: 0; }
     #badge { align-self: center; }
     #rail { overflow-x: auto; }
@@ -218,9 +235,10 @@ __LIBRARY_NOTICE__
     .q { width: auto; flex: 0 0 auto; grid-template-columns: 10px auto; gap: 7px; padding: 6px 10px; }
     .q .dot { width: 10px; height: 10px; }
     .q .sub, .q .chip { display: none; }
-    #legend { left: 10px; bottom: 62px; min-width: 0; max-width: 150px; max-height: 200px; padding: 8px 10px; }
-    #togglebar { top: auto; left: 10px; right: 10px; bottom: 10px; transform: none; width: auto; max-width: none; max-height: none;
-      flex-wrap: nowrap; justify-content: flex-start; overflow-x: auto; scrollbar-width: none; }
+    #legend { left: 10px; bottom: 72px; min-width: 0; max-width: 150px; max-height: 200px; padding: 8px 10px; }
+    #togglebar { top: auto; left: 10px; right: 10px; bottom: 18px; transform: none; width: auto; max-width: none; max-height: none;
+      gap: 6px; justify-content: flex-start; overflow-x: auto; scrollbar-width: none; }
+    #credit { left: 10px; right: 10px; bottom: 3px; text-align: center; font-size: 9.5px; }
     #toggles { flex-wrap: nowrap; }
     #terrain-controls span { display: none; }
     #right { display: none; }
@@ -262,15 +280,17 @@ __LIBRARY_NOTICE__
     <div id="quantities"></div>
   </section>
 </div>
-<section id="togglebar" class="card" aria-label="Map display">
-  <div id="terrain-controls" role="group" aria-label="Ground elevation">
+<section id="togglebar" aria-label="Map display">
+  <div id="terrain-controls" class="card" role="group" aria-label="Map terrain">
     <span>Map terrain</span>
-    <button class="tg" data-scale="0" aria-pressed="false">Flat</button>
-    <button class="tg on" data-scale="1" aria-pressed="true">Terrain</button>
+    <div class="seg">
+      <button class="sg" data-scale="0" aria-pressed="false">Flat</button><button class="sg on" data-scale="1" aria-pressed="true">Terrain</button>
+    </div>
   </div>
-  <p id="terrain-note" class="hidden" aria-live="polite"></p>
-  <div id="toggles"></div>
+  <div id="toggles" class="card" role="group" aria-label="Map layers"></div>
 </section>
+<p id="terrain-note" class="hidden" aria-live="polite"></p>
+<div id="credit"></div>
 <aside class="card" id="legend"></aside>
 <div id="right"><aside class="card" id="peaks"></aside></div>
 <div id="story">
