@@ -818,7 +818,7 @@ async function main() {
   const reachedC = isoContours.filter(c => c.reached && c.rings?.length), unreachedC = isoContours.filter(c => !c.reached || !c.rings?.length);
   const doseMedian = median(doseQ.raw);
   const background = (scene.thresholds || []).find(t => t.kind === "background");
-  const peaks = doseQ.peaks, lowestIso = isoContours.length ? Math.min(...isoContours.map(c => c.level)) : null;
+  const peaks = doseQ.peaks;
   const attributionText = () => {
     if (!peaks.length) return "";
     const groups = new Map();
@@ -827,30 +827,30 @@ async function main() {
   };
   const unitD = doseQ.unit;
   const chapters = [
-    { short: "The site", dur: 9, kicker: "Chapter 1 of 5 · the site",
-      title: `${survey.shape ? `${survey.shape[1]} × ${survey.shape[0]}` : ""} measurement points, ${fmt(step[0])} m apart`,
-      body: `${measured.toLocaleString("en-US")} gamma spectra over ${fmt(sW, 3)} × ${fmt(sD, 3)} m (${scene.crs}). ${scene.terrain?.flat ? "No terrain model was available, so the ground is flat." : `Terrain at true scale, ${fmt(relief?.[0], 4)}–${fmt(relief?.[1], 4)} m above sea level.`}`,
-      badge: scene.terrain?.flat ? "Flat ground: no terrain model available" : `<b>Terrain</b> at true scale 1×, relief ${fmt(relief[1] - relief[0], 2)} m`,
+    { short: "Site", dur: 9, kicker: "01 / 05 · Site",
+      title: `${survey.shape ? `${survey.shape[1]} × ${survey.shape[0]}` : ""} grid · ${fmt(step[0])} m step`,
+      body: `${measured.toLocaleString("en-US")} spectra over ${fmt(sW, 3)} × ${fmt(sD, 3)} m.${scene.terrain?.flat ? " Shown on a flat plane." : ` Elevation ${fmt(relief?.[0], 4)}–${fmt(relief?.[1], 4)} m a.s.l.`}`,
+      badge: scene.terrain?.flat ? `<b>Site</b> · flat ground and survey grid` : `<b>Site</b> · true-scale terrain (${fmt(relief[1] - relief[0], 2)} m relief)`,
       cam: [{ az: -0.75, el: 0.72, r: 2.15 }, { az: -0.15, el: 0.6, r: 1.85 }], ty: 0 },
-    { short: "Dose rate", dur: 10, kicker: "Chapter 2 of 5 · dose rate",
-      title: `Up to ${fmt(doseQ.max)} ${unitD} at ${peaks.length || "no"} hotspot${peaks.length === 1 ? "" : "s"}`,
-      body: `The survey median is ${fmt(doseMedian)} ${unitD}${background ? `; natural background is typically below ${fmt(background.value)} ${unitD}` : ""}. ${peaks.length ? `Hotspots are peaks above ${fmt(lowestIso)} ${unitD}: ${peaks.map(p => `${fmt(p.value)}`).join(", ")} ${unitD}.` : ""}`,
-      badge: `<b>Height of the glass</b> = dose rate on a log scale, not terrain`,
+    { short: "Dose", dur: 10, kicker: "02 / 05 · Dose rate",
+      title: `Peak ${fmt(doseQ.max)} ${unitD} across ${peaks.length || "no"} hotspot${peaks.length === 1 ? "" : "s"}`,
+      body: `Median ${fmt(doseMedian)} ${unitD}${background ? ` (background < ${fmt(background.value)} ${unitD})` : ""}.${peaks.length ? ` Hotspots: ${peaks.map(p => fmt(p.value)).join(", ")} ${unitD}.` : ""}`,
+      badge: `<b>Dose rate</b> · surface height on a log scale`,
       cam: [{ az: 0.05, el: 0.52, r: 1.55 }, { az: 0.55, el: 0.42, r: 1.3 }], ty: TARGET_H * 0.25 },
-    { short: "Isolines", dur: 10, kicker: "Chapter 3 of 5 · isolines",
+    { short: "Isolines", dur: 10, kicker: "03 / 05 · Isolines",
       title: `${reachedC.length} of ${isoContours.length} dose levels reached`,
-      body: `Contours at ${list(reachedC.map(c => fmt(c.level)))} ${unitD} are drawn on the ground${unreachedC.length ? `; ${list(unreachedC.map(c => fmt(c.level)))} ${unitD} ${unreachedC.length === 1 ? "is" : "are"} not reached anywhere` : ""}. They come from the pipeline, computed on the measured grid.`,
-      badge: `<b>Isolines</b> on the ground · glass height = dose rate, log scale`,
+      body: `Contours at ${list(reachedC.map(c => fmt(c.level)))} ${unitD} mapped on the ground${unreachedC.length ? `; ${list(unreachedC.map(c => fmt(c.level)))} ${unitD} not reached` : ""}.`,
+      badge: `<b>Isolines</b> · dose contours projected on the ground`,
       cam: [{ az: 0.6, el: 0.95, r: 1.35 }, { az: 0.15, el: 1.05, r: 1.25 }], ty: 0 },
-    { short: "Nuclides", dur: 12, kicker: "Chapter 4 of 5 · nuclides",
-      title: detected.length ? `${list(detected.map(q => q.name))} detected${absent.length ? `, ${list(absent.map(q => q.name))} not` : ""}` : "No candidate nuclide detected",
-      body: `${attributionText() ? `By hotspot, ${attributionText()}. ` : ""}${absent.length ? `${list(absent.map(q => q.name))} ${absent.length === 1 ? "stays" : "stay"} below the detection threshold: no confirmed detection.` : ""}`,
-      badge: `Select a nuclide in <b>Explore</b> to inspect its map and detection verdict`,
+    { short: "Nuclides", dur: 12, kicker: "04 / 05 · Nuclides",
+      title: detected.length ? `${list(detected.map(q => q.name))} detected` : "No candidate nuclide detected",
+      body: `${attributionText() ? `${attributionText()}. ` : ""}${absent.length ? `${list(absent.map(q => q.name))} below detection limit.` : ""}`,
+      badge: `<b>Nuclides</b> · detected isotopes per hotspot`,
       cam: [{ az: -0.55, el: 0.7, r: 1.65 }, { az: 0.5, el: 0.7, r: 1.65 }], ty: TARGET_H * 0.25 },
-    { short: "Overview", dur: 11, kicker: "Chapter 5 of 5 · overview",
-      title: peaks.length ? `Highest hotspot ${fmt(peaks[0].value)} ${unitD}${peaks[0].nuclides?.length ? `, ${peaks[0].nuclides.map(n => n.name).join(" + ")}` : ""}` : `Highest dose rate ${fmt(doseQ.max)} ${unitD}`,
-      body: `All layers sit in their surveyed position (${scene.crs}) on terrain at true scale. These are survey results for orientation, not a safety instrument.`,
-      badge: `<b>Glass height</b> = dose rate, log scale · terrain 1×`,
+    { short: "Overview", dur: 11, kicker: "05 / 05 · Overview",
+      title: peaks.length ? `Top hotspot ${fmt(peaks[0].value)} ${unitD}${peaks[0].nuclides?.length ? ` · ${peaks[0].nuclides.map(n => n.name).join(" + ")}` : ""}` : `Peak dose rate ${fmt(doseQ.max)} ${unitD}`,
+      body: `All layers aligned on true-scale terrain. Switch to Explore to inspect individual maps.`,
+      badge: `<b>Overview</b> · all survey layers combined`,
       cam: [{ az: 0.3, el: 0.5, r: 1.95 }, { az: 0.8, el: 0.46, r: 1.85 }], ty: 0 },
   ];
   let acc = 0; for (const c of chapters) { c.start = acc; acc += c.dur; }
@@ -883,7 +883,7 @@ async function main() {
   // HUD
   const rail = $("rail");
   chapters.forEach((c, i) => {
-    const b = document.createElement("button"); b.innerHTML = `<span>${i + 1}</span>${esc(c.short)}<i><b></b></i>`;
+    const b = document.createElement("button"); b.innerHTML = `<span>0${i + 1}</span>${esc(c.short)}<i><b></b></i>`;
     b.onclick = () => { story.t = c.start; story.playing = true; };
     rail.appendChild(b); c.btn = b; c.fill = b.querySelector("b");
   });
@@ -897,12 +897,12 @@ async function main() {
     $("badge").innerHTML = c.badge;
     const side = $("storyside");
     if (s.i === 3) {
-      side.innerHTML = `<h3>Nuclide verdicts</h3>` + nuclideQs.map(q => `<div class="q${q.present ? "" : " nd"}" style="cursor:default"><span class="dot" style="background:${q.present ? cssRGB(accentOf(q)) : "transparent"};${q.present ? "" : "border:1px dashed #6b7280"}"></span><span class="nm">${esc(q.name)}<span class="sub">score ${fmt(q.verdict?.score)}${q.verdict?.threshold_z != null ? ` (threshold ${fmt(q.verdict.threshold_z)})` : ""}</span></span>${verdictChip(q)}</div>`).join("");
+      side.innerHTML = `<div class="lg-head"><h3>Nuclides</h3><span class="lg-unit">verdicts</span></div>` + nuclideQs.map(q => `<div class="s-nucl${q.present ? "" : " nd"}"><span class="dot" style="background:${q.present ? cssRGB(accentOf(q)) : "transparent"};${q.present ? "" : "border:1px dashed #6b7280"}"></span><span class="nm">${esc(q.name)}</span>${verdictChip(q)}</div>`).join("");
     } else if (s.i === 0) {
-      side.innerHTML = `<h3>Survey</h3><div class="bins">${[["grid step", `${fmt(step[0])} m`], ["points", measured.toLocaleString("en-US")], ["area", `${fmt(sW, 3)} × ${fmt(sD, 3)} m`], ["detector height", survey.detector_height_m != null ? `${fmt(survey.detector_height_m)} m` : "–"], ["CRS", scene.crs || "–"]].map(([a, b]) => `<div class="bin" style="grid-template-columns:110px 1fr"><span style="color:var(--muted)">${a}</span><span>${esc(b)}</span></div>`).join("")}</div>`;
+      side.innerHTML = `<div class="lg-head"><h3>Survey</h3><span class="lg-unit">${fmt(sW, 3)} × ${fmt(sD, 3)} m</span></div>` + [["Grid", `${fmt(step[0])} m`], ["Points", measured.toLocaleString("en-US")], ["Detector", survey.detector_height_m != null ? `${fmt(survey.detector_height_m)} m` : "–"]].map(([a, b]) => `<div class="kv"><span>${a}</span><span>${esc(b)}</span></div>`).join("");
     } else {
       const bins = doseQ.bins.slice().reverse().map(b => `<div class="bin${b.low == null || doseQ.max >= b.low ? "" : " off"}"><i style="background:${cssRGBA(b.rgba, 1)}"></i><span>${b.low == null ? `< ${fmt(b.high)}` : b.high == null ? `≥ ${fmt(b.low)}` : `${fmt(b.low)} – ${fmt(b.high)}`}</span></div>`).join("");
-      side.innerHTML = `<h3>${esc(doseQ.name)} (${esc(unitD)})</h3><div class="bins">${bins}</div>`;
+      side.innerHTML = `<div class="lg-head"><h3>${esc(doseQ.name)}</h3><span class="lg-unit">${esc(unitD)}</span></div><div class="bins">${bins}</div>`;
     }
   }
 

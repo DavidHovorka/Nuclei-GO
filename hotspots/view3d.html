@@ -115,26 +115,33 @@ __LIBRARY_NOTICE__
   /* story mode */
   #story { position: fixed; inset: 0; z-index: 5; pointer-events: none; }
   #story > * { pointer-events: auto; }
-  #caption { position: absolute; left: 32px; bottom: 32px; width: min(660px, calc(100vw - 64px)); padding: 20px 24px 20px 26px; border-left: 4px solid var(--accent); }
-  #caption .kicker { font-size: 13px; }
-  #caption h2 { margin: 6px 0 8px; font-size: 27px; line-height: 1.18; font-weight: 700; letter-spacing: -0.015em; }
-  #caption p { margin: 0; color: #c9ced6; font-size: 15.5px; line-height: 1.5; max-width: 62ch; }
-  #badge { position: absolute; top: 76px; left: 50%; transform: translateX(-50%); padding: 8px 16px; border-radius: 99px; font-size: 13px; color: #e5e7eb; white-space: nowrap; max-width: calc(100vw - 40px); overflow: hidden; text-overflow: ellipsis; }
+  #story-bottom { position: absolute; left: 24px; right: 24px; bottom: 24px; display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; pointer-events: none; }
+  #story-bottom > * { pointer-events: auto; }
+  #caption { flex: 0 1 400px; min-width: 260px; padding: 14px 18px; }
+  #caption .kicker { font-size: 10.5px; letter-spacing: 0.08em; text-transform: uppercase; }
+  #caption h2 { margin: 4px 0 5px; font-size: 17px; line-height: 1.25; font-weight: 650; letter-spacing: -0.01em; }
+  #caption p { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.48; }
+  #badge { flex: 0 1 auto; padding: 7px 14px; border-radius: 99px; font-size: 12.5px; color: #dde1e8; white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; text-align: center; }
   #badge b { color: var(--accent); font-weight: 650; }
-  #rail { position: absolute; right: 32px; bottom: 32px; display: flex; gap: 6px; padding: 8px; }
-  #rail button { width: 104px; text-align: left; border: 0; background: transparent; color: var(--muted); padding: 6px 8px 8px; border-radius: 9px; cursor: pointer; font-size: 12.5px; }
-  #rail button.on { background: rgba(255,255,255,0.08); color: var(--text); }
-  #rail button span { display: block; font-size: 11px; color: var(--faint); font-variant-numeric: tabular-nums; }
-  #rail button i { display: block; height: 3px; margin-top: 6px; border-radius: 2px; background: rgba(255,255,255,0.12); overflow: hidden; }
+  #rail { flex: 0 0 auto; display: flex; gap: 2px; padding: 4px; border-radius: 12px; }
+  #rail button { min-width: 66px; text-align: left; border: 0; background: transparent; color: var(--muted); padding: 6px 10px 7px; border-radius: 8px; cursor: pointer; font-size: 12px; font-weight: 500; transition: background .15s, color .15s; }
+  #rail button:hover { color: var(--text); background: rgba(255,255,255,0.04); }
+  #rail button.on { background: rgba(255,255,255,0.09); color: var(--text); }
+  #rail button span { display: block; font-size: 10px; color: var(--faint); font-variant-numeric: tabular-nums; margin-bottom: 1px; }
+  #rail button i { display: block; height: 2px; margin-top: 5px; border-radius: 99px; background: rgba(255,255,255,0.12); overflow: hidden; }
   #rail button i b { display: block; height: 100%; width: 0; background: var(--accent); }
-  #storyside { position: absolute; right: 32px; top: 76px; width: 250px; padding: 14px 16px; }
-  #storyside h3 { margin: 0 0 8px; font-size: 13px; font-weight: 650; }
-  #storykeys { position: absolute; right: 36px; bottom: 112px; color: var(--faint); font-size: 11.5px; text-align: right; }
+  #storyside { position: absolute; right: 20px; top: 20px; min-width: 176px; max-width: 236px; padding: 10px 13px; }
+  #storyside .lg-head { margin-bottom: 7px; }
+  #storyside h3 { margin: 0; font-size: 12.5px; font-weight: 650; }
+  #storyside .kv { display: flex; justify-content: space-between; gap: 14px; font-size: 11.5px; padding: 2px 0; font-variant-numeric: tabular-nums; }
+  #storyside .kv span:first-child { color: var(--muted); }
+  #storyside .s-nucl { display: grid; grid-template-columns: 10px 1fr auto; align-items: center; gap: 8px; padding: 4px 0; font-size: 12px; }
+  #storyside .s-nucl .dot { width: 10px; height: 10px; border-radius: 3px; }
+  #storyside .s-nucl.nd .nm { color: var(--muted); }
   body.story #ui, body.story #right, body.story #legend, body.story #togglebar { display: none; }
   body:not(.story) #story { display: none; }
-  body.hud-off #story > *, body.hud-off #modes { opacity: 0; pointer-events: none; }
-  body.hud-off #story #caption { opacity: 1; }
-  body.hud-off.no-caption #story #caption { opacity: 0; }
+  body.hud-off #storyside, body.hud-off #badge, body.hud-off #rail, body.hud-off #modes { opacity: 0; pointer-events: none; }
+  body.hud-off.no-caption #caption { opacity: 0; pointer-events: none; }
 
   #tip { position: fixed; pointer-events: none; z-index: 8; padding: 8px 10px; border-radius: 9px; background: rgba(10,11,14,0.9);
     border: 1px solid var(--line); font-size: 11.5px; font-variant-numeric: tabular-nums; display: none; min-width: 170px; }
@@ -173,6 +180,8 @@ __LIBRARY_NOTICE__
   .lbl-nd .sm { margin-top: 6px; font-size: 12px; color: #c4c9d2; white-space: nowrap; text-shadow: 0 1px 4px #000; }
   @media (max-width: 1120px) {
     #toggles { flex-wrap: wrap; }
+    #story-bottom { flex-wrap: wrap; justify-content: center; gap: 10px; }
+    #badge { order: -1; flex-basis: auto; }
   }
   @media (max-width: 900px) {
     #ui { width: 240px; left: 10px; top: 64px; }
@@ -181,11 +190,12 @@ __LIBRARY_NOTICE__
     #togglebar { bottom: auto; top: 58px; left: auto; right: 10px; transform: none; width: auto; max-width: calc(100vw - 270px); }
     #right { right: 10px; top: auto; bottom: 10px; width: 46vw; }
     #modes { top: 10px; }
-    #caption { left: 12px; bottom: 96px; width: calc(100vw - 24px); }
-    #caption h2 { font-size: 21px; } #caption p { font-size: 14px; }
-    #rail { left: 12px; right: 12px; bottom: 12px; overflow-x: auto; }
-    #rail button { width: auto; flex: 1; }
-    #storyside, #storykeys { display: none; }
+    #story-bottom { left: 12px; right: 12px; bottom: 12px; flex-direction: column; align-items: stretch; gap: 8px; }
+    #caption { flex: none; min-width: 0; }
+    #badge { align-self: center; }
+    #rail { overflow-x: auto; }
+    #rail button { min-width: 0; flex: 1; }
+    #storyside { display: none; }
   }
   @media (max-width: 600px) {
     #ui { width: 180px; max-height: calc(100vh - 340px); }
@@ -242,11 +252,12 @@ __LIBRARY_NOTICE__
 <aside class="card" id="legend"></aside>
 <div id="right"><aside class="card" id="peaks"></aside></div>
 <div id="story">
-  <div id="badge" class="card"></div>
   <aside id="storyside" class="card"></aside>
-  <section id="caption" class="card"><div class="kicker" id="ckicker"></div><h2 id="ctitle"></h2><p id="cbody"></p></section>
-  <div id="storykeys">Space play/pause · ← → or 1–5 chapters · E explore · H hide panels</div>
-  <nav id="rail" class="card" aria-label="Chapters"></nav>
+  <div id="story-bottom">
+    <section id="caption" class="card"><div class="kicker" id="ckicker"></div><h2 id="ctitle"></h2><p id="cbody"></p></section>
+    <div id="badge" class="card"></div>
+    <nav id="rail" class="card" aria-label="Chapters"></nav>
+  </div>
 </div>
 <div id="tip"></div>
 <div id="status" role="alert">Loading survey…</div>

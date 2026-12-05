@@ -426,6 +426,8 @@ def test_viewer_hud_omits_verbose_explanatory_panels():
     assert 'id="notes"' not in html
     assert 'id="hint"' not in html
     assert 'id="kicker"' not in html
+    assert 'id="storykeys"' not in html
+    assert 'id="story-bottom"' in html
     assert "Gamma survey on a 3D tabletop" not in html
     assert 'data-scale="5"' not in html
     assert 'data-scale="10"' not in html
