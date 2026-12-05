@@ -1,0 +1,144 @@
+"""Optional offline WebGL checks. Install requirements-browser.txt and Chromium to run."""
+
+from dataclasses import replace
+from pathlib import Path
+
+import pytest
+from test_view3d import config as config
+from test_view3d import dem_bytes
+
+from hotspots.dataset import load_survey
+from hotspots.pipeline import run
+
+playwright = pytest.importorskip("playwright.sync_api")
+
+
+@pytest.fixture(scope="module")
+def browser():
+    with playwright.sync_playwright() as driver:
+        if not Path(driver.chromium.executable_path).exists():
+            pytest.skip("Playwright Chromium is not installed")
+        browser = driver.chromium.launch(
+            args=["--no-sandbox", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"]
+        )
+        yield browser
+        browser.close()
+
+
+@pytest.fixture
+def viewer(config, browser):
+    grid = load_survey(config.input)
+    west, east = grid.easting[[0, -1]]
+    south, north = grid.northing[[0, -1]]
+    dem = config.input.base_dir / "terrain.tif"
+    dem.write_bytes(dem_bytes((west - 30, south - 30, east + 30, north + 30), config.input.crs, 16))
+    config = replace(config, view3d=replace(config.view3d, dem_path=dem))
+    run(config, ["view3d"], log=lambda _: None)
+    page = browser.new_page(viewport={"width": 1280, "height": 900}, reduced_motion="reduce")
+    errors, requests = [], []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.on("request", lambda request: requests.append(request.url) if request.url.startswith("http") else None)
+    page.goto((config.output_dir / "view3d/index.html").as_uri() + "?shot=hero")
+    page.wait_for_function("window.__viewerReady === true")
+    yield page, errors, requests
+    assert not errors
+    assert not requests
+    page.close()
+
+
+def snapshot(page):
+    return page.evaluate("""() => {
+      const v = window.hotspotsViewer;
+      const positions = name => Array.from(v.scene.getObjectByName(name).geometry.attributes.position.array);
+      return { terrain: positions('terrain'), points: positions('measurements'), surface: positions('radiation'),
+        scale: v.terrainScale, camera: v.camera.position.toArray(),
+        isolines: v.scene.getObjectByName('isolines').children.filter(o => o.geometry)
+          .map(o => Array.from(o.geometry.attributes.position.array)),
+        values: v.quantities.map(q => Array.from(q.raw)) };
+    }""")
+
+
+def test_terrain_changes_geometry_without_changing_radiation_values(viewer):
+    page, _, _ = viewer
+    original = snapshot(page)
+    assert original["scale"] == 1
+    flat_surface = None
+    for factor in (0, 5, 10, 1):
+        page.locator(f'#terrain-controls [data-scale="{factor}"]').click()
+        page.wait_for_function(f"window.hotspotsViewer.terrainScale === {factor}")
+        page.evaluate("() => new Promise(requestAnimationFrame)")
+        current = snapshot(page)
+        assert current["values"] == original["values"]
+        assert current["camera"] == pytest.approx(original["camera"])
+        assert current["terrain"][::3] == original["terrain"][::3]
+        assert current["terrain"][2::3] == original["terrain"][2::3]
+        assert current["terrain"][1::3] == pytest.approx([y * factor for y in original["terrain"][1::3]], abs=1e-5)
+        for old, now in zip(original["points"][1::3], current["points"][1::3], strict=True):
+            assert now == pytest.approx((old - 0.15) * factor + 0.15, abs=1e-4)
+        # Terrain changes must not multiply the independent radiation height.
+        if factor == 0:
+            flat_surface = current["surface"][1::3]
+        expected = [
+            flat + (raised - flat) * factor
+            for flat, raised in zip(flat_surface, original["surface"][1::3], strict=True)
+        ]
+        assert current["surface"][1::3] == pytest.approx(expected, abs=1e-4)
+    assert current["isolines"] == original["isolines"]
+    assert page.locator('#terrain-controls [aria-pressed="true"]').count() == 1
+
+
+def test_terrain_changes_keep_disabled_peak_labels_hidden(viewer):
+    page, _, _ = viewer
+    assert page.locator(".lbl-peak").count() > 0
+    page.locator('#toggles [data-k="peaks"]').click()
+    for factor in (5, 0, 10, 1):
+        page.locator(f'#terrain-controls [data-scale="{factor}"]').click()
+        page.evaluate("() => new Promise(requestAnimationFrame)")
+        assert page.locator('#toggles [data-k="peaks"]').get_attribute("aria-pressed") == "false"
+        assert page.locator(".lbl-peak:visible").count() == 0
+    page.locator('#toggles [data-k="peaks"]').click()
+    page.wait_for_function("!!document.querySelector('.lbl-peak')?.offsetWidth")
+
+
+def test_explore_layers_and_story_restore_terrain(viewer):
+    page, _, _ = viewer
+    assert page.locator("#modes button").all_text_contents() == ["Explore", "Story"]
+    camera = snapshot(page)["camera"]
+    page.locator('#quantities [data-id="nuclide-0"]').click()
+    assert page.locator('#quantities [data-id="nuclide-0"]').get_attribute("aria-pressed") == "true"
+    assert snapshot(page)["camera"] == pytest.approx(camera)
+    page.locator('#terrain-controls [data-scale="5"]').click()
+    page.locator('[data-mode="story"]').click()
+    assert snapshot(page)["scale"] == 1
+    for time in (0, 15, 25, 38, 50):
+        page.evaluate("t => window.hotspotsViewer.story.renderAt(t)", time)
+        assert page.locator("#ctitle").text_content()
+        assert page.locator(".lbl-layer").count() == 0
+    page.locator('[data-mode="explore"]').click()
+    assert snapshot(page)["scale"] == 5
+    page.evaluate("window.hotspotsViewer.setMode('nuclides')")
+    assert page.locator('[data-mode="explore"]').get_attribute("aria-pressed") == "true"
+
+
+@pytest.mark.parametrize("width,height", [(1366, 900), (1024, 768), (768, 1024), (390, 844)])
+def test_map_controls_fit_viewport(viewer, width, height):
+    page, _, _ = viewer
+    page.set_viewport_size({"width": width, "height": height})
+    for button in page.locator("#terrain-controls button").all():
+        button.scroll_into_view_if_needed()
+        box = button.bounding_box()
+        assert box and box["x"] >= 0 and box["y"] >= 0
+        assert box["x"] + box["width"] <= width
+        assert box["y"] + box["height"] <= height
+        button.click()
+
+
+def test_missing_dem_disables_relief(config, browser):
+    run(config, ["view3d"], log=lambda _: None)
+    page = browser.new_page()
+    page.goto((config.output_dir / "view3d/index.html").as_uri() + "?terrain=10&shot=hero")
+    page.wait_for_function("window.__viewerReady === true")
+    assert page.locator("#terrain-controls button:disabled").count() == 3
+    assert snapshot(page)["scale"] == 0
+    assert "No elevation model" in page.locator("#terrain-note").text_content()
+    page.close()
