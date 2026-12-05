@@ -82,8 +82,10 @@ public struct GeoAlignFilter: Sendable {
     public func positionSigma(atMap point: EN) -> Double
 }
 public enum ControlSampleAging {
+    public static let driftPerMetre: Double
     public static let degradedDriftPerMetre: Double
     public static func sigma(_ sigma: Double, walkedSinceCapture walked: Double,
+                             driftPerMetre rate: Double = ControlSampleAging.driftPerMetre) -> Double
 }
 public enum SafetyMargin {
     public static func radius(distance d: Double, sigmaPos: Double, sigmaTheta: Double, k: Double = 2) -> Double
