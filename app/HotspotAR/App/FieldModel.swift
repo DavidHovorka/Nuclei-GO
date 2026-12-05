@@ -288,11 +288,20 @@ final class FieldModel: ObservableObject {
             guard let self else { return }
             self.status = message
             self.error = message
+            self.needsReset = true
+            self.alignmentSession.invalidatePose()
+            self.tracking = "unavailable"
+            self.hideOverlay()
+        }
+        camera.onInterruption = { [weak self] in
+            guard let self else { return }
+            self.calibrationTask?.cancel()
             self.alignmentSession.invalidatePose()
             self.tracking = "unavailable"
             self.hideOverlay()
         }
         camera.onReset = { [weak self] clearCalibration in
+            self?.needsReset = false
             self?.sessionReset(at: ProcessInfo.processInfo.systemUptime, clearCalibration: clearCalibration ? true : nil)
         }
         camera.shouldResumeAfterInterruption = { [weak self] in
@@ -407,7 +416,7 @@ final class FieldModel: ObservableObject {
         FieldDiagnostics.log.flush()
         alignmentSession.invalidatePose()
         tracking = "unavailable"
-        needsReset = true
+        // A pause keeps the AR world. Resume by relocalizing rather than discarding a valid calibration.
         hideOverlay()
     }
 
