@@ -46,6 +46,7 @@ from .export import (
     DOCUMENT_STEPS,
     DOCUMENTS,
     build_manifest,
+    control_point_links,
     dose_layers,
     nuclide_layers,
     quad_lonlat,
@@ -408,13 +409,51 @@ def link_in_manifest(ctx: Context, step: str) -> bool:
             documents.pop(key, None)
             if (ctx.config.output_dir / document).is_file():
                 documents[key] = document
+    if step == "controlpoints":
+        for key in ("site", "control_points"):
+            manifest.pop(key, None)
+        manifest.update(control_point_links(ctx.config.output_dir))
     write_json(path, manifest)
+    return True
+
+
+def remove_stale_control_points(ctx: Context) -> bool:
+    """Remove the control point outputs of an earlier run that do not fit this run; True when removed.
+
+    The app reads a ``site.json`` next to ``manifest.json`` even when the manifest does not link it, and its
+    ``relocation: null`` would replace the relocation of the manifest. Outputs are stale with a relocation (the
+    control points stay at the surveyed site) or when ``site.json`` belongs to another grid. Only a ``site.json``
+    next to ``control_points.geojson`` was written by this step; a hand-made ``site.json`` alone is kept.
+    """
+    out = ctx.config.output_dir
+    site = out / "site.json"
+    if not (out / "control_points.geojson").is_file():
+        return False
+    stale = ctx.config.relocation is not None
+    if not stale and site.is_file():
+        east, north = grid_area(ctx.grid).centre
+        try:
+            origin = read_geojson(site)["origin"]
+            stale = abs(float(origin["easting"]) - east) > 1e-3 or abs(float(origin["northing"]) - north) > 1e-3
+        except (OSError, ValueError, KeyError, TypeError):
+            stale = True
+    if not stale:
+        return False
+    site.unlink(missing_ok=True)
+    (out / "control_points.geojson").unlink()
+    for crop in (out / "control_points").glob("*.png"):
+        crop.unlink()
+    ctx.log(
+        "warning: controlpoints: removed site.json and control points of an earlier run (relocation or another grid)"
+    )
     return True
 
 
 def step_controlpoints(ctx: Context) -> None:
     summary = build_control_points(ctx.config, ctx.grid, ctx.dose, ctx.log)
     if summary is None:
+        if remove_stale_control_points(ctx) and link_in_manifest(ctx, "controlpoints"):
+            ctx.log("controlpoints: removed the links from manifest.json")
         return
     ctx.summary["controlpoints"] = summary
     ctx.done.add("controlpoints")

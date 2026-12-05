@@ -900,7 +900,10 @@ def build_control_points(
         log(f"warning: controlpoints: needs input.crs {SITE_CRS} (the site.json system); nothing written")
         return None
     if config.relocation is not None:
-        log("controlpoints: relocation is ignored; control points stay at the surveyed site")
+        # The points stay at the surveyed site, away from the moved layers, and the relocation: null of a site.json
+        # next to the manifest would replace the manifest relocation in the app.
+        log("controlpoints: skipped with a relocation; calibrate on points at the new place (site.json of your own)")
+        return None
     area = grid_area(grid)
     out = config.output_dir
     transform = transform or sjtsk_transform(True, log)
