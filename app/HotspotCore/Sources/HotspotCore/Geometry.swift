@@ -200,9 +200,12 @@ public enum YawSighting {
 
 public struct RenderSmoother: Sendable {
     private let timeConstant: Double
+    private let maximumAngularSpeed: Double
     private var previous: Alignment?
-    public init(timeConstant: Double = 1.5) {
+    public init(timeConstant: Double = 1.5, maximumAngularSpeedDegrees: Double = 1) {
         self.timeConstant = timeConstant.isFinite && timeConstant > 0 ? timeConstant : 1.5
+        maximumAngularSpeed = (maximumAngularSpeedDegrees.isFinite && maximumAngularSpeedDegrees > 0
+            ? maximumAngularSpeedDegrees : 1) * .pi / 180
     }
     public mutating func step(target: Alignment, userAR: ARPlanar, dt: Double) -> (shown: Alignment, needsCrossfade: Bool) {
         guard [target.theta, target.t.e, target.t.n, userAR.x, userAR.y].allSatisfy(\.isFinite) else {
@@ -215,7 +218,7 @@ public struct RenderSmoother: Sendable {
         let elapsed = dt.isFinite && dt > 0 ? min(dt, 0.1) : 0
         let fraction = -expm1(-elapsed / timeConstant)
         let angleDifference = wrapped(target.theta - previous.theta)
-        let angleLimit = elapsed * .pi / 180
+        let angleLimit = elapsed * maximumAngularSpeed
         let angleStep = min(angleLimit, max(-angleLimit, fraction * angleDifference))
         let theta = wrapped(previous.theta + angleStep)
         let positionFraction = distance > 0 ? min(fraction, 2.5 * elapsed / distance) : 0

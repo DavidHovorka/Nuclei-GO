@@ -110,7 +110,7 @@ private struct Replayer {
     let site: SitePackage
     let options: ReplayOptions
     var session: FieldAlignmentSession
-    var smoother = RenderSmoother()
+    var smoother = RenderSmoother(timeConstant: 0.35, maximumAngularSpeedDegrees: 30)
     var lastShown: Alignment?
     var lastPoseTime = -Double.infinity
     var lastPoseSample = -Double.infinity
@@ -146,15 +146,18 @@ private struct Replayer {
                 applyCheck(id: id, tap: tap, time: time)
                 return
             }
+            let wasCalibrated = session.filter.isControlPointCalibrated
             let before = errorAt(id: id, tap: tap)
             let outcome = session.apply(record)
             guard case let .controlPoint(_, residual) = outcome, let point = groundPoint(id) else {
                 ignored += 1
                 return
             }
-            // The app shows a new fit at once instead of smoothing it in.
-            smoother = RenderSmoother()
-            lastShown = nil
+            // Match the live first-fit snap and subsequent shared marker/layer smoothing.
+            if !wasCalibrated {
+                smoother = RenderSmoother(timeConstant: 0.35, maximumAngularSpeedDegrees: 30)
+                lastShown = nil
+            }
             let sigma = GroundSampling.sigma(pointSigma: point.sigma, range: range ?? 0)
             segmentTaps.append(SegmentTap(row: points.count, id: id, tap: tap, map: point.map, sigma: sigma, role: .calibration))
             points.append(ControlPointResult(pointId: id, segment: segment, t: time, role: .calibration,
@@ -181,7 +184,7 @@ private struct Replayer {
         case .reset:
             if let preReset { closeSegment(filter: preReset) }
             segment += 1
-            smoother = RenderSmoother()
+            smoother = RenderSmoother(timeConstant: 0.35, maximumAngularSpeedDegrees: 30)
             lastShown = nil
             lastPoseTime = -.infinity
             lastPoseSample = -.infinity
