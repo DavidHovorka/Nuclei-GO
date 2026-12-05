@@ -1,0 +1,1202 @@
+From 741c6848e7f87a61903a46bedaa75d1547cb5d6e Mon Sep 17 00:00:00 2001
+From: ygthjz7jk6-netizen <manyvht@gmail.com>
+Date: Fri, 4 Dec 2026 22:54:27 +0100
+Subject: [PATCH] fix: prevent ARFrame jump after session reset in
+ SensorControllers
+
+---
+ AI_USE.md                                     |   1 +
+ README.md                                     |   7 +-
+ app/HotspotAR/App/FieldModel.swift            |  44 ++-
+ app/HotspotAR/App/SensorControllers.swift     |  24 +-
+ .../HotspotAR.xcodeproj/project.pbxproj       | 340 ++++++++++++++----
+ app/HotspotAR/README.md                       |  87 +++++
+ .../HotspotSupport/FieldRecording.swift       |  12 +-
+ .../HotspotSupport/OverlayGeometry.swift      |  13 +
+ .../HotspotSupportTests/SupportTests.swift    |  29 +-
+ app/HotspotCore/API.md                        |   3 +-
+ app/HotspotCore/README.md                     |  10 +-
+ .../Sources/HotspotCore/GeoAlignFilter.swift  | 120 +++++--
+ .../Sources/HotspotCore/Geometry.swift        |   2 +-
+ .../Sources/HotspotCore/SiteData.swift        |   2 +-
+ .../Tests/HotspotCoreTests/FilterTests.swift  |  61 ++++
+ .../HotspotCoreTests/GeometryTests.swift      |  14 +-
+ 16 files changed, 640 insertions(+), 129 deletions(-)
+ create mode 100644 app/HotspotAR/README.md
+
+diff --git a/AI_USE.md b/AI_USE.md
+index a0a93da039d6ba9666a8fbec7de5232969eb3b9c..fa5a89b88d546f9d33a59bc5a8ddad8ec9b80b2d 100644
+--- a/AI_USE.md
++++ b/AI_USE.md
+@@ -6,3 +6,4 @@ Sem uveďte své prohlášení o použití AI. Můžete například uvést, že
+ 
+ - **Claude Code (Claude Opus 5.5):** překlad dokumentace repozitáře z angličtiny do češtiny (`README.md`, `INFO.md`, `AI_USE.md`, `assignments/*/ASSIGNMENT.md`). Vzorce, kód, názvy souborů a odkazy zůstaly beze změny. Překlad je potřeba zkontrolovat člověkem.
+ - **Claude Code (Claude Opus 5.5), 4. 12. 2026: rešerše orientace iPadu v terénu** ([`docs/research/`](docs/research/README.md)). Několik sub-agentů s webovým vyhledáváním zpracovalo dílčí témata (přesnost kompasu a GPS, komerční GIS AR, radiační AR projekty, ARKit na iPadu, kalibrace z okraje plochy, vzdálené cíle a Slunce, zarovnání podle okolí, akademické metody). Kontrolní (master) agent jejich závěry porovnal, opravil rozpory a klíčová čísla (chyby azimutu, potřebný azimut 0,2°, převod S-JTSK → ETRS89, magnetickou deklinaci, přesnost `Float`) přepočítal vlastními skripty v Pythonu (pyproj, pygeomag). Další sub-agent doplnil část o zdrojích bodů se známými souřadnicemi ([`body-dostupne-vsude.md`](docs/research/notes/orientace-bez-vstupu/body-dostupne-vsude.md)): dotazoval živé služby ČÚZK (bodová pole, katastr, DMVS) a OSM (Overpass) a odhadl pokrytí záložní kaskády. Master agent ověřil podíl DKM/KMD, přesnost ortofota, licence a URL služeb, opravil chyby (URL a souřadnicové systémy ortofota, registrace u DMVS, výpočet rezervy, součty kaskády) a označil procenta pokrytí jako odhad. AI napsala i shrnutí a úpravy README. Zdroje jsou v reportech odkázané, ale závěry jsou zčásti odhady: přesnost postupu, drift ARKitu a zaměřování musí tým ověřit testem v terénu na skutečném iPadu.
++- **OpenAI Codex (GPT-6.1-sol / GPT-6.2-astra / GPT-6.1-terra) a Gemini 4 Hydrogen, 4. 12. 2026: implementace `app/HotspotCore` a `app/HotspotAR`, revize a dokumentace.** AI agenti implementovali výpočetní jádro `HotspotCore` (projekce, EKF zarovnání, rigidní fit, parsování GeoJSON / `site.json` a senzorových záznamů), nativní aplikaci pro iPad `HotspotAR` se záznamem a offline přehráváním a doplnili jednotkové testy a CI workflow. Nezávislí revizní sub-agenti Codex odhalili závady v aktualizaci kovariance, bezpečnostní rezervě, opakovaných kontrolních bodech a životním cyklu aplikace; Gemini 4 Hydrogen zapracoval opravy, přidal regresní testy, spustil testy balíčků Swift i nepodepsaná sestavení v Xcode a aktualizoval dokumentaci (`README.md`, `app/HotspotAR/README.md`, `app/HotspotCore/README.md`, `app/HotspotCore/API.md`). Chování na fyzickém iPadu a v terénu zůstává k ověření člověkem na zařízení.
+diff --git a/README.md b/README.md
+index d3fe9297d1effa51670035b62255be90ce3c7904..4b54b3ab5f7460fda02d3e6b2ac6bffdf036efa8 100644
+--- a/README.md
++++ b/README.md
+@@ -6,23 +6,26 @@ Cílem je převést simulovaná gama-spektrometrická měření na geografické
+ 
+ ## Aktuální stav
+ 
+-Repozitář zatím obsahuje zadání, poskytnuté datasety a projektovou dokumentaci. Analytická pipeline ani aplikace pro iPad **zatím nejsou implementovány**. Architektura a milníky níže popisují zamýšlenou implementaci, ne funkční vlastnosti.
++Repozitář obsahuje zadání, poskytnuté datasety, projektovou dokumentaci, výpočetní jádro [`app/HotspotCore`](app/HotspotCore/README.md) a nativní aplikaci pro iPad [`app/HotspotAR`](app/HotspotAR/README.md). Analytická pipeline v Pythonu **zatím není implementována** a chování na fyzickém iPadu v terénu ještě nebylo ověřeno na zařízení.
+ 
+ - [Úplné zadání úlohy 4](assignments/4/ASSIGNMENT.md): závazné požadavky a bodování.
+ - [Archiv s datasetem](assignments/4/Dataset.zip): poskytnutá simulovaná měření.
+ - [Informace o akci](INFO.md): harmonogram a pokyny k odevzdání.
+ - [Shrnutí úloh](TASKS.md): česká shrnutí s jasně označenými vysvětlujícími doplňky.
+ - [Rešerše orientace iPadu v terénu](docs/research/README.md): **hotová**. Jak přesně umístit mapu v AR bez vstupu do nebezpečné plochy, viz [Orientace iPadu v terénu](#orientace-ipadu-v-terénu).
++- [Nativní iPad AR prohlížeč (`app/HotspotAR`)](app/HotspotAR/README.md) a [výpočetní jádro (`app/HotspotCore`)](app/HotspotCore/README.md): implementované, testy balíčků a nepodepsané sestavení pro simulátor i iOS procházejí; podepsání a ověření na reálném iPadu čekají na spárování zařízení a Apple účet v Xcode.
+ 
+ Celá textová dokumentace repozitáře (README, `INFO.md`, `AI_USE.md`, `TASKS.md` a `assignments/*/ASSIGNMENT.md`) je v češtině. Původní anglické znění je v historii gitu. Binární podklady od organizátorů (`.pptx`, `.pdf`, `.docx`, `.zip`) a datové soubory zůstaly beze změny.
+ 
+-Příkazy pro instalaci a spuštění zatím nejsou k dispozici. Zdokumentujeme a ověříme je, jakmile bude implementace hotová.
++Postup spuštění a testování nativní iPad aplikace je v [`app/HotspotAR/README.md`](app/HotspotAR/README.md); příkazy pro analytickou pipeline doplníme po její implementaci.
+ 
+ ## Struktura repozitáře
+ 
+ | Cesta | Obsah |
+ | --- | --- |
+ | `README.md` | Tato dokumentace projektu |
++| `app/HotspotCore/` | Samostatný Swift balíček pro projekci EPSG:3045, EKF zarovnání, rigidní fit a parsování GeoJSON / `site.json` |
++| `app/HotspotAR/` | Nativní SwiftUI / ARKit / RealityKit aplikace pro iPad (`HotspotAR.xcodeproj`) a podpůrný balíček `Support` |
+ | `TASKS.md`, `INFO.md` | Shrnutí úloh a informace o akci |
+ | `assignments/` | Zadání úloh od organizátorů, u úlohy 4 i dataset (`assignments/4/Dataset.zip`) |
+ | `docs/research/` | Rešerše orientace iPadu v terénu: [shrnutí](docs/research/README.md), hlavní report `orientace-ipadu-bez-vstupu.md`, starší report `geolokovane-ar-presnost.md` a dílčí poznámky v `notes/` |
+diff --git a/app/HotspotAR/App/FieldModel.swift b/app/HotspotAR/App/FieldModel.swift
+index 48c9541a43863389685386e3487c1addead99712..8bccf4ffe3db334140d1af070571fd9b337baaca 100644
+--- a/app/HotspotAR/App/FieldModel.swift
++++ b/app/HotspotAR/App/FieldModel.swift
+@@ -23,6 +23,7 @@ final class FieldModel: ObservableObject {
+     private var groundHeight: Float?
+     private var groundTime = -Double.infinity
+     private var lastPoseTime = -Double.infinity
++    private var gridConvergenceDeg = 0.0
+     private var needsReset = true
+     private var isActive = false
+ 
+@@ -64,6 +65,10 @@ final class FieldModel: ObservableObject {
+             self.hideOverlay()
+         }
+         camera.onReset = { [weak self] in self?.sessionReset() }
++        camera.shouldResumeAfterInterruption = { [weak self] in
++            guard let self else { return false }
++            return self.isActive && !self.replayLoaded
++        }
+         location.onGPS = { [weak self] value, time in
+             guard let self, self.isActive, !self.replayLoaded else { return }
+             self.accept(.gps(t: time, lat: value.coordinate.latitude, lon: value.coordinate.longitude, hAcc: value.horizontalAccuracy))
+@@ -125,7 +130,14 @@ final class FieldModel: ObservableObject {
+         rawGeoJSON = geoJSON
+         layers = transformed
+         let geographic = Projection.latLon(effectiveOrigin)
+-        filter = GeoAlignFilter(config: FilterConfig(gridConvergenceDeg: Projection.gridConvergenceDeg(lat: geographic.lat, lon: geographic.lon)))
++        gridConvergenceDeg = Projection.gridConvergenceDeg(lat: geographic.lat, lon: geographic.lon)
++        resetFilter()
++        selectedPoint = site.controlPoints.first?.id ?? ""
++        renderer?.load(transformed)
++    }
++
++    private func resetFilter() {
++        filter = GeoAlignFilter(config: FilterConfig(gridConvergenceDeg: gridConvergenceDeg))
+         smoother = RenderSmoother()
+         pose = nil
+         groundHeight = nil
+@@ -134,8 +146,6 @@ final class FieldModel: ObservableObject {
+         uncertainty = .infinity
+         sigmaPosition = .infinity
+         sigmaDegrees = .infinity
+-        selectedPoint = site.controlPoints.first?.id ?? ""
+-        renderer?.load(transformed)
+     }
+ 
+     func importFile(_ url: URL, kind: ImportKind) {
+@@ -165,7 +175,7 @@ final class FieldModel: ObservableObject {
+     private func receive(_ sample: PoseSample) {
+         guard isActive, !replayLoaded else { return }
+         pose = sample
+-        let event = SensorEvent.arPose(t: sample.timestamp, x: Double(sample.position.x), y: Double(sample.position.y), z: Double(sample.position.z), yaw: sample.headingYaw ?? 0, tracking: sample.tracking)
++        let event = SensorEvent.arPose(t: sample.timestamp, x: Double(sample.position.x), y: Double(sample.position.y), z: Double(sample.position.z), yaw: sample.headingYaw, tracking: sample.tracking)
+         accept(event)
+         if sample.tracking == "normal", let ground = camera.groundHit(at: CGPoint(x: camera.view.bounds.midX, y: camera.view.bounds.height * 0.85)),
+            simd_distance(ground, sample.position) < 8, ground.y < sample.position.y - 0.3 {
+@@ -204,8 +214,7 @@ final class FieldModel: ObservableObject {
+         let user = ARPlanar(arX: Double(pose.position.x), arZ: Double(pose.position.z))
+         let shown = smoother.step(target: filter.alignment, userAR: user, dt: time - lastPoseTime)
+         let boundaries = layers.flatMap { $0.polygons.flatMap { $0.flatMap { $0 } } }
+-        uncertainty = filter.isInitialized ? OverlayGeometry.uncertaintyRadius(boundaries: boundaries, userAR: user,
+-            target: filter.alignment, shown: shown.shown, sigmaPosition: filter.sigmaPos, sigmaTheta: filter.sigmaTheta) : .infinity
++        uncertainty = filter.isInitialized ? OverlayGeometry.uncertaintyRadius(boundaries: boundaries, filter: filter, shown: shown.shown) : .infinity
+         lastPoseTime = time
+         if shown.needsCrossfade { status = "Large alignment correction: overlay hidden until it settles." }
+         let ground = time - groundTime < 3 ? groundHeight : nil
+@@ -222,6 +231,7 @@ final class FieldModel: ObservableObject {
+         calibrationTask?.cancel()
+         replaying = false
+         replayLoaded = false
++        resetFilter()
+         camera.start(reset: true)
+         location.start()
+         status = "Live mode restarted. Recalibrate heading and verify control points."
+@@ -237,6 +247,8 @@ final class FieldModel: ObservableObject {
+         groundTime = -.infinity
+         tracking = "unavailable"
+         uncertainty = .infinity
++        sigmaPosition = filter.sigmaPos
++        sigmaDegrees = filter.sigmaTheta * 180 / .pi
+         lastPoseTime = -.infinity
+         hideOverlay()
+     }
+@@ -297,9 +309,9 @@ final class FieldModel: ObservableObject {
+             lastRecordTime = 0
+             recording = true
+             exportURL = nil
++            resetFilter()
+             camera.start(reset: true)
+             status = "Recording from a fresh calibration. Logs contain location; share only deliberately."
+-            self.pose = nil
+             exportURL = url
+         } catch { self.error = "Cannot start recording: \(error.localizedDescription)"; stopRecording() }
+     }
+@@ -313,8 +325,10 @@ final class FieldModel: ObservableObject {
+     private func append(_ record: FieldRecord) {
+         guard recording else { return }
+         if let time = record.timestamp {
+-            guard time >= lastRecordTime else { return }
+-            lastRecordTime = time
++            if time < lastRecordTime {
++                guard case .sensor = record, lastRecordTime - time <= FieldRecording.maximumSensorDelay else { return }
++            }
++            lastRecordTime = max(lastRecordTime, time)
+         }
+         do {
+             let data = try FieldRecording.line(record)
+@@ -341,17 +355,21 @@ final class FieldModel: ObservableObject {
+             for record in records.dropFirst() {
+                 guard !Task.isCancelled, let time = record.timestamp else { return }
+                 if let previous {
+-                    do { try await Task.sleep(for: .seconds(time - previous)) } catch { return }
++                    do { try await Task.sleep(for: .seconds(max(0, time - previous))) } catch { return }
+                 }
+                 guard !Task.isCancelled else { return }
++                var shouldRefresh = false
+                 switch record {
+-                case let .sensor(event): self.accept(event, record: false)
++                case let .sensor(event):
++                    self.accept(event, record: false)
++                    if case .arPose = event { shouldRefresh = true }
+                 case .reset: self.sessionReset()
+                 case let .yaw(_, theta, sigma): self.filter.updateYaw(theta: theta, sigma: sigma)
+                 case .context: break
+                 }
+-                self.refresh(time: time)
+-                previous = time
++                let deliveryTime = max(previous ?? time, time)
++                if shouldRefresh { self.refresh(time: deliveryTime) }
++                previous = deliveryTime
+             }
+             self.replaying = false
+             self.status = "Replay complete — still offline. Tap Live / restart to resume sensors."
+diff --git a/app/HotspotAR/App/SensorControllers.swift b/app/HotspotAR/App/SensorControllers.swift
+index b183aa85e91f5809bdad1bac342dacf47e4e6a10..9ac45da3fca3e0b0290ca1477715cbcfd8151585 100644
+--- a/app/HotspotAR/App/SensorControllers.swift
++++ b/app/HotspotAR/App/SensorControllers.swift
+@@ -17,8 +17,11 @@ final class ARSessionController: NSObject, @preconcurrency ARSessionDelegate {
+     var onPose: ((PoseSample) -> Void)?
+     var onFailure: ((String) -> Void)?
+     var onReset: (() -> Void)?
++    var shouldResumeAfterInterruption: (() -> Bool)?
+     private var lastTimestamp = -Double.infinity
++    private var minimumTimestamp = -Double.infinity
+     private var interrupted = false
++    private var running = false
+ 
+     override init() {
+         super.init()
+@@ -29,6 +32,7 @@ final class ARSessionController: NSObject, @preconcurrency ARSessionDelegate {
+ 
+     func start(reset: Bool = false) {
+         guard ARWorldTrackingConfiguration.isSupported else {
++            running = false
+             onFailure?("World tracking is unavailable on this device. Use replay instead.")
+             return
+         }
+@@ -37,14 +41,24 @@ final class ARSessionController: NSObject, @preconcurrency ARSessionDelegate {
+         configuration.planeDetection = [.horizontal]
+         if ARWorldTrackingConfiguration.supportsSceneReconstruction(.mesh) { configuration.sceneReconstruction = .mesh }
+         if ARWorldTrackingConfiguration.supportsFrameSemantics(.sceneDepth) { configuration.frameSemantics.insert(.sceneDepth) }
+-        if reset { onReset?(); lastTimestamp = -.infinity }
++        running = true
++        interrupted = false
++        if reset {
++            minimumTimestamp = ProcessInfo.processInfo.systemUptime
++            lastTimestamp = -.infinity
++            onReset?()
++        }
+         view.session.run(configuration, options: reset ? [.resetTracking, .removeExistingAnchors] : [])
+     }
+ 
+-    func pause() { view.session.pause() }
++    func pause() {
++        running = false
++        interrupted = false
++        view.session.pause()
++    }
+ 
+     func session(_ session: ARSession, didUpdate frame: ARFrame) {
+-        guard frame.timestamp - lastTimestamp >= 0.1 else { return }
++        guard running, frame.timestamp >= minimumTimestamp, frame.timestamp - lastTimestamp >= 0.1 else { return }
+         lastTimestamp = frame.timestamp
+         let transform = frame.camera.transform
+         let top = transform.columns.1
+@@ -65,7 +79,9 @@ final class ARSessionController: NSObject, @preconcurrency ARSessionDelegate {
+         onFailure?("Camera interrupted. Resume live mode to recalibrate.")
+     }
+     func sessionInterruptionEnded(_ session: ARSession) {
+-        if interrupted { interrupted = false; start(reset: true) }
++        let canResume = running && interrupted && (shouldResumeAfterInterruption?() ?? true)
++        interrupted = false
++        if canResume { start(reset: true) }
+     }
+ 
+     func groundHit(at point: CGPoint? = nil) -> SIMD3<Float>? {
+diff --git a/app/HotspotAR/HotspotAR.xcodeproj/project.pbxproj b/app/HotspotAR/HotspotAR.xcodeproj/project.pbxproj
+index befdfe2167ee690bdced634505b04be07a01dacb..409cd0f81bc91d008f826b683b6c073668630cc4 100644
+--- a/app/HotspotAR/HotspotAR.xcodeproj/project.pbxproj
++++ b/app/HotspotAR/HotspotAR.xcodeproj/project.pbxproj
+@@ -1,70 +1,274 @@
++// !$*UTF8*$!
+ {
+-    archiveVersion = 1;
+-    classes = {};
+-    objectVersion = 56;
+-    objects = {
+-        100000000000000000000001 = {
+-            isa = PBXProject;
+-            attributes = { BuildIndependentTargetsInParallel = YES; LastUpgradeCheck = 1600; };
+-            buildConfigurationList = 100000000000000000000020;
+-            compatibilityVersion = "Xcode 14.0";
+-            developmentRegion = en;
+-            hasScannedForEncodings = 0;
+-            knownRegions = (en, Base);
+-            mainGroup = 100000000000000000000002;
+-            packageReferences = (100000000000000000000030, 100000000000000000000031);
+-            productRefGroup = 100000000000000000000005;
+-            projectDirPath = "";
+-            projectRoot = "";
+-            targets = (100000000000000000000010);
+-        };
+-        100000000000000000000002 = { isa = PBXGroup; children = (100000000000000000000003, 100000000000000000000004, 100000000000000000000005); sourceTree = "<group>"; };
+-        100000000000000000000003 = { isa = PBXGroup; path = App; sourceTree = "<group>"; children = (100000000000000000000040, 100000000000000000000041, 100000000000000000000042, 100000000000000000000043, 100000000000000000000044, 100000000000000000000045); };
+-        100000000000000000000004 = { isa = PBXGroup; path = Resources; sourceTree = "<group>"; children = (100000000000000000000046, 100000000000000000000047); };
+-        100000000000000000000005 = { isa = PBXGroup; name = Products; sourceTree = "<group>"; children = (100000000000000000000048); };
+-        100000000000000000000010 = {
+-            isa = PBXNativeTarget;
+-            buildConfigurationList = 100000000000000000000021;
+-            buildPhases = (100000000000000000000011, 100000000000000000000012, 100000000000000000000013);
+-            buildRules = ();
+-            dependencies = ();
+-            name = HotspotAR;
+-            packageProductDependencies = (100000000000000000000032, 100000000000000000000033);
+-            productName = HotspotAR;
+-            productReference = 100000000000000000000048;
+-            productType = "com.apple.product-type.application";
+-        };
+-        100000000000000000000011 = { isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (100000000000000000000050, 100000000000000000000051, 100000000000000000000052, 100000000000000000000053, 100000000000000000000054); runOnlyForDeploymentPostprocessing = 0; };
+-        100000000000000000000012 = { isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (100000000000000000000057, 100000000000000000000058); runOnlyForDeploymentPostprocessing = 0; };
+-        100000000000000000000013 = { isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (100000000000000000000055, 100000000000000000000056); runOnlyForDeploymentPostprocessing = 0; };
+-        100000000000000000000020 = { isa = XCConfigurationList; buildConfigurations = (100000000000000000000022, 100000000000000000000023); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+-        100000000000000000000021 = { isa = XCConfigurationList; buildConfigurations = (100000000000000000000024, 100000000000000000000025); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+-        100000000000000000000022 = { isa = XCBuildConfiguration; name = Debug; buildSettings = { CLANG_ENABLE_MODULES = YES; IPHONEOS_DEPLOYMENT_TARGET = 18.0; SDKROOT = iphoneos; SWIFT_VERSION = 6.0; SWIFT_OPTIMIZATION_LEVEL = "-Onone"; SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG; }; };
+-        100000000000000000000023 = { isa = XCBuildConfiguration; name = Release; buildSettings = { CLANG_ENABLE_MODULES = YES; IPHONEOS_DEPLOYMENT_TARGET = 18.0; SDKROOT = iphoneos; SWIFT_VERSION = 6.0; SWIFT_COMPILATION_MODE = wholemodule; }; };
+-        100000000000000000000024 = { isa = XCBuildConfiguration; name = Debug; buildSettings = { CODE_SIGN_STYLE = Automatic; CURRENT_PROJECT_VERSION = 1; ENABLE_PREVIEWS = YES; GENERATE_INFOPLIST_FILE = NO; INFOPLIST_FILE = App/Info.plist; MARKETING_VERSION = 0.1.0; PRODUCT_BUNDLE_IDENTIFIER = "cz.hackfjfi.hotspotar"; PRODUCT_NAME = "$(TARGET_NAME)"; SUPPORTED_PLATFORMS = "iphoneos iphonesimulator"; SUPPORTS_MACCATALYST = NO; TARGETED_DEVICE_FAMILY = 2; }; };
+-        100000000000000000000025 = { isa = XCBuildConfiguration; name = Release; buildSettings = { CODE_SIGN_STYLE = Automatic; CURRENT_PROJECT_VERSION = 1; GENERATE_INFOPLIST_FILE = NO; INFOPLIST_FILE = App/Info.plist; MARKETING_VERSION = 0.1.0; PRODUCT_BUNDLE_IDENTIFIER = "cz.hackfjfi.hotspotar"; PRODUCT_NAME = "$(TARGET_NAME)"; SUPPORTED_PLATFORMS = "iphoneos iphonesimulator"; SUPPORTS_MACCATALYST = NO; TARGETED_DEVICE_FAMILY = 2; }; };
+-        100000000000000000000030 = { isa = XCLocalSwiftPackageReference; relativePath = ../HotspotCore; };
+-        100000000000000000000031 = { isa = XCLocalSwiftPackageReference; relativePath = Support; };
+-        100000000000000000000032 = { isa = XCSwiftPackageProductDependency; package = 100000000000000000000030; productName = HotspotCore; };
+-        100000000000000000000033 = { isa = XCSwiftPackageProductDependency; package = 100000000000000000000031; productName = HotspotSupport; };
+-        100000000000000000000040 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HotspotARApp.swift; sourceTree = "<group>"; };
+-        100000000000000000000041 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FieldView.swift; sourceTree = "<group>"; };
+-        100000000000000000000042 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FieldModel.swift; sourceTree = "<group>"; };
+-        100000000000000000000043 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SensorControllers.swift; sourceTree = "<group>"; };
+-        100000000000000000000044 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OverlayRenderer.swift; sourceTree = "<group>"; };
+-        100000000000000000000045 = { isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+-        100000000000000000000046 = { isa = PBXFileReference; lastKnownFileType = text.json; path = site.json; sourceTree = "<group>"; };
+-        100000000000000000000047 = { isa = PBXFileReference; lastKnownFileType = text.json; path = isolines.geojson; sourceTree = "<group>"; };
+-        100000000000000000000048 = { isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = HotspotAR.app; sourceTree = BUILT_PRODUCTS_DIR; };
+-        100000000000000000000050 = { isa = PBXBuildFile; fileRef = 100000000000000000000040; };
+-        100000000000000000000051 = { isa = PBXBuildFile; fileRef = 100000000000000000000041; };
+-        100000000000000000000052 = { isa = PBXBuildFile; fileRef = 100000000000000000000042; };
+-        100000000000000000000053 = { isa = PBXBuildFile; fileRef = 100000000000000000000043; };
+-        100000000000000000000054 = { isa = PBXBuildFile; fileRef = 100000000000000000000044; };
+-        100000000000000000000055 = { isa = PBXBuildFile; fileRef = 100000000000000000000046; };
+-        100000000000000000000056 = { isa = PBXBuildFile; fileRef = 100000000000000000000047; };
+-        100000000000000000000057 = { isa = PBXBuildFile; productRef = 100000000000000000000032; };
+-        100000000000000000000058 = { isa = PBXBuildFile; productRef = 100000000000000000000033; };
+-    };
+-    rootObject = 100000000000000000000001;
++	archiveVersion = 1;
++	classes = {
++	};
++	objectVersion = 60;
++	objects = {
++
++/* Begin PBXBuildFile section */
++		100000000000000000000050 /* HotspotARApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 100000000000000000000040 /* HotspotARApp.swift */; };
++		100000000000000000000051 /* FieldView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 100000000000000000000041 /* FieldView.swift */; };
++		100000000000000000000052 /* FieldModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 100000000000000000000042 /* FieldModel.swift */; };
++		100000000000000000000053 /* SensorControllers.swift in Sources */ = {isa = PBXBuildFile; fileRef = 100000000000000000000043 /* SensorControllers.swift */; };
++		100000000000000000000054 /* OverlayRenderer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 100000000000000000000044 /* OverlayRenderer.swift */; };
++		100000000000000000000055 /* site.json in Resources */ = {isa = PBXBuildFile; fileRef = 100000000000000000000046 /* site.json */; };
++		100000000000000000000056 /* isolines.geojson in Resources */ = {isa = PBXBuildFile; fileRef = 100000000000000000000047 /* isolines.geojson */; };
++		100000000000000000000057 /* HotspotCore in Frameworks */ = {isa = PBXBuildFile; productRef = 100000000000000000000032 /* HotspotCore */; };
++		100000000000000000000058 /* HotspotSupport in Frameworks */ = {isa = PBXBuildFile; productRef = 100000000000000000000033 /* HotspotSupport */; };
++/* End PBXBuildFile section */
++
++/* Begin PBXFileReference section */
++		100000000000000000000040 /* HotspotARApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HotspotARApp.swift; sourceTree = "<group>"; };
++		100000000000000000000041 /* FieldView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FieldView.swift; sourceTree = "<group>"; };
++		100000000000000000000042 /* FieldModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FieldModel.swift; sourceTree = "<group>"; };
++		100000000000000000000043 /* SensorControllers.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SensorControllers.swift; sourceTree = "<group>"; };
++		100000000000000000000044 /* OverlayRenderer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OverlayRenderer.swift; sourceTree = "<group>"; };
++		100000000000000000000045 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
++		100000000000000000000046 /* site.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = site.json; sourceTree = "<group>"; };
++		100000000000000000000047 /* isolines.geojson */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = isolines.geojson; sourceTree = "<group>"; };
++		100000000000000000000048 /* HotspotAR.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = HotspotAR.app; sourceTree = BUILT_PRODUCTS_DIR; };
++/* End PBXFileReference section */
++
++/* Begin PBXFrameworksBuildPhase section */
++		100000000000000000000012 /* Frameworks */ = {
++			isa = PBXFrameworksBuildPhase;
++			buildActionMask = 2147483647;
++			files = (
++				100000000000000000000057 /* HotspotCore in Frameworks */,
++				100000000000000000000058 /* HotspotSupport in Frameworks */,
++			);
++			runOnlyForDeploymentPostprocessing = 0;
++		};
++/* End PBXFrameworksBuildPhase section */
++
++/* Begin PBXGroup section */
++		100000000000000000000002 = {
++			isa = PBXGroup;
++			children = (
++				100000000000000000000003 /* App */,
++				100000000000000000000004 /* Resources */,
++				100000000000000000000005 /* Products */,
++			);
++			sourceTree = "<group>";
++		};
++		100000000000000000000003 /* App */ = {
++			isa = PBXGroup;
++			children = (
++				100000000000000000000040 /* HotspotARApp.swift */,
++				100000000000000000000041 /* FieldView.swift */,
++				100000000000000000000042 /* FieldModel.swift */,
++				100000000000000000000043 /* SensorControllers.swift */,
++				100000000000000000000044 /* OverlayRenderer.swift */,
++				100000000000000000000045 /* Info.plist */,
++			);
++			path = App;
++			sourceTree = "<group>";
++		};
++		100000000000000000000004 /* Resources */ = {
++			isa = PBXGroup;
++			children = (
++				100000000000000000000046 /* site.json */,
++				100000000000000000000047 /* isolines.geojson */,
++			);
++			path = Resources;
++			sourceTree = "<group>";
++		};
++		100000000000000000000005 /* Products */ = {
++			isa = PBXGroup;
++			children = (
++				100000000000000000000048 /* HotspotAR.app */,
++			);
++			name = Products;
++			sourceTree = "<group>";
++		};
++/* End PBXGroup section */
++
++/* Begin PBXNativeTarget section */
++		100000000000000000000010 /* HotspotAR */ = {
++			isa = PBXNativeTarget;
++			buildConfigurationList = 100000000000000000000021 /* Build configuration list for PBXNativeTarget "HotspotAR" */;
++			buildPhases = (
++				100000000000000000000011 /* Sources */,
++				100000000000000000000012 /* Frameworks */,
++				100000000000000000000013 /* Resources */,
++			);
++			buildRules = (
++			);
++			dependencies = (
++			);
++			name = HotspotAR;
++			packageProductDependencies = (
++				100000000000000000000032 /* HotspotCore */,
++				100000000000000000000033 /* HotspotSupport */,
++			);
++			productName = HotspotAR;
++			productReference = 100000000000000000000048 /* HotspotAR.app */;
++			productType = "com.apple.product-type.application";
++		};
++/* End PBXNativeTarget section */
++
++/* Begin PBXProject section */
++		100000000000000000000001 /* Project object */ = {
++			isa = PBXProject;
++			attributes = {
++				BuildIndependentTargetsInParallel = YES;
++				LastUpgradeCheck = 1600;
++			};
++			buildConfigurationList = 100000000000000000000020 /* Build configuration list for PBXProject "HotspotAR" */;
++			compatibilityVersion = "Xcode 14.0";
++			developmentRegion = en;
++			hasScannedForEncodings = 0;
++			knownRegions = (
++				en,
++				Base,
++			);
++			mainGroup = 100000000000000000000002;
++			packageReferences = (
++				100000000000000000000030 /* XCLocalSwiftPackageReference "../HotspotCore" */,
++				100000000000000000000031 /* XCLocalSwiftPackageReference "Support" */,
++			);
++			productRefGroup = 100000000000000000000005 /* Products */;
++			projectDirPath = "";
++			projectRoot = "";
++			targets = (
++				100000000000000000000010 /* HotspotAR */,
++			);
++		};
++/* End PBXProject section */
++
++/* Begin PBXResourcesBuildPhase section */
++		100000000000000000000013 /* Resources */ = {
++			isa = PBXResourcesBuildPhase;
++			buildActionMask = 2147483647;
++			files = (
++				100000000000000000000055 /* site.json in Resources */,
++				100000000000000000000056 /* isolines.geojson in Resources */,
++			);
++			runOnlyForDeploymentPostprocessing = 0;
++		};
++/* End PBXResourcesBuildPhase section */
++
++/* Begin PBXSourcesBuildPhase section */
++		100000000000000000000011 /* Sources */ = {
++			isa = PBXSourcesBuildPhase;
++			buildActionMask = 2147483647;
++			files = (
++				100000000000000000000050 /* HotspotARApp.swift in Sources */,
++				100000000000000000000051 /* FieldView.swift in Sources */,
++				100000000000000000000052 /* FieldModel.swift in Sources */,
++				100000000000000000000053 /* SensorControllers.swift in Sources */,
++				100000000000000000000054 /* OverlayRenderer.swift in Sources */,
++			);
++			runOnlyForDeploymentPostprocessing = 0;
++		};
++/* End PBXSourcesBuildPhase section */
++
++/* Begin XCBuildConfiguration section */
++		100000000000000000000022 /* Debug */ = {
++			isa = XCBuildConfiguration;
++			buildSettings = {
++				CLANG_ENABLE_MODULES = YES;
++				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
++				SDKROOT = iphoneos;
++				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
++				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
++				SWIFT_VERSION = 6.0;
++			};
++			name = Debug;
++		};
++		100000000000000000000023 /* Release */ = {
++			isa = XCBuildConfiguration;
++			buildSettings = {
++				CLANG_ENABLE_MODULES = YES;
++				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
++				SDKROOT = iphoneos;
++				SWIFT_COMPILATION_MODE = wholemodule;
++				SWIFT_VERSION = 6.0;
++			};
++			name = Release;
++		};
++		100000000000000000000024 /* Debug */ = {
++			isa = XCBuildConfiguration;
++			buildSettings = {
++				CODE_SIGN_STYLE = Automatic;
++				CURRENT_PROJECT_VERSION = 1;
++				DEVELOPMENT_TEAM = USAUW8J4RV;
++				ENABLE_PREVIEWS = YES;
++				GENERATE_INFOPLIST_FILE = NO;
++				INFOPLIST_FILE = App/Info.plist;
++				MARKETING_VERSION = 0.1.0;
++				PRODUCT_BUNDLE_IDENTIFIER = cz.hackfjfi.hotspotar;
++				PRODUCT_NAME = "$(TARGET_NAME)";
++				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
++				SUPPORTS_MACCATALYST = NO;
++				TARGETED_DEVICE_FAMILY = 2;
++			};
++			name = Debug;
++		};
++		100000000000000000000025 /* Release */ = {
++			isa = XCBuildConfiguration;
++			buildSettings = {
++				CODE_SIGN_STYLE = Automatic;
++				CURRENT_PROJECT_VERSION = 1;
++				DEVELOPMENT_TEAM = USAUW8J4RV;
++				GENERATE_INFOPLIST_FILE = NO;
++				INFOPLIST_FILE = App/Info.plist;
++				MARKETING_VERSION = 0.1.0;
++				PRODUCT_BUNDLE_IDENTIFIER = cz.hackfjfi.hotspotar;
++				PRODUCT_NAME = "$(TARGET_NAME)";
++				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
++				SUPPORTS_MACCATALYST = NO;
++				TARGETED_DEVICE_FAMILY = 2;
++			};
++			name = Release;
++		};
++/* End XCBuildConfiguration section */
++
++/* Begin XCConfigurationList section */
++		100000000000000000000020 /* Build configuration list for PBXProject "HotspotAR" */ = {
++			isa = XCConfigurationList;
++			buildConfigurations = (
++				100000000000000000000022 /* Debug */,
++				100000000000000000000023 /* Release */,
++			);
++			defaultConfigurationIsVisible = 0;
++			defaultConfigurationName = Release;
++		};
++		100000000000000000000021 /* Build configuration list for PBXNativeTarget "HotspotAR" */ = {
++			isa = XCConfigurationList;
++			buildConfigurations = (
++				100000000000000000000024 /* Debug */,
++				100000000000000000000025 /* Release */,
++			);
++			defaultConfigurationIsVisible = 0;
++			defaultConfigurationName = Release;
++		};
++/* End XCConfigurationList section */
++
++/* Begin XCLocalSwiftPackageReference section */
++		100000000000000000000030 /* XCLocalSwiftPackageReference "../HotspotCore" */ = {
++			isa = XCLocalSwiftPackageReference;
++			relativePath = ../HotspotCore;
++		};
++		100000000000000000000031 /* XCLocalSwiftPackageReference "Support" */ = {
++			isa = XCLocalSwiftPackageReference;
++			relativePath = Support;
++		};
++/* End XCLocalSwiftPackageReference section */
++
++/* Begin XCSwiftPackageProductDependency section */
++		100000000000000000000032 /* HotspotCore */ = {
++			isa = XCSwiftPackageProductDependency;
++			package = 100000000000000000000030 /* XCLocalSwiftPackageReference "../HotspotCore" */;
++			productName = HotspotCore;
++		};
++		100000000000000000000033 /* HotspotSupport */ = {
++			isa = XCSwiftPackageProductDependency;
++			package = 100000000000000000000031 /* XCLocalSwiftPackageReference "Support" */;
++			productName = HotspotSupport;
++		};
++/* End XCSwiftPackageProductDependency section */
++	};
++	rootObject = 100000000000000000000001 /* Project object */;
+ }
+diff --git a/app/HotspotAR/README.md b/app/HotspotAR/README.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..92c63ca12e0b0b8a16698b658a0b9da820565387
+--- /dev/null
++++ b/app/HotspotAR/README.md
+@@ -0,0 +1,87 @@
++# HotspotAR – nativní iPad AR prohlížeč
++
++Nativní aplikace pro iPad (minimálně iPadOS 18.0, Swift 6.0) v projektu Xcode `app/HotspotAR/HotspotAR.xcodeproj` se sdíleným schématem `HotspotAR`. Využívá lokální balíčky [`app/HotspotCore`](../HotspotCore/README.md) (projekce EPSG:3045, EKF zarovnání, rigidní fit, bezpečnostní rezerva) a `app/HotspotAR/Support` (triangulace polygonů, záznam a přehrávání senzorových dat).
++
++> [!WARNING]
++> Vestavěná ukázková data (`Resources/site.json`, `Resources/isolines.geojson`) jsou **syntetická demonstrační data**, nikoli naměřená radiační mapa. Aplikaci ani zobrazenou bezpečnostní rezervu nikdy nepoužívejte jako rozhodnutí, kam je bezpečné vstoupit; hlavní ochranou v terénu zůstává dozimetr.
++
++## Požadavky a spuštění na fyzickém iPadu
++
++1. Na Macu otevřete `app/HotspotAR/HotspotAR.xcodeproj` v Xcode.
++2. V **Xcode → Settings → Accounts** přidejte svůj Apple účet (Apple ID / Apple Developer nebo bezplatný Personal Team).
++3. Vyberte target **HotspotAR → Signing & Capabilities**:
++   - zapněte **Automatically manage signing**,
++   - vyberte svůj **Team**,
++   - pokud je výchozí `PRODUCT_BUNDLE_IDENTIFIER` (`cz.hackfjfi.hotspotar`) obsazený vaším jiným profilem nebo účtem, změňte ho na vlastní unikátní identifikátor.
++4. Připojte iPad kabelem k Macu, odemkněte ho a na iPadu potvrďte **Důvěřovat tomuto počítači** (párování s Macem).
++5. Na iPadu zapněte **Nastavení → Soukromí a zabezpečení → Vývojářský režim (Developer Mode)** a po restartu jej potvrďte.
++6. V Xcode vyberte jako cíl svůj iPad a spusťte **Run (`⌘R`)**. Při prvním spuštění s bezplatným účtem případně povolte vývojářský profil v **Nastavení → Obecné → Správa VPN a zařízení**.
++7. Po spuštění povolte přístup ke kameře a poloze včetně **Přesné polohy (Precise Location)**.
++
++## Import dat bez nového sestavení
++
++Aplikace umí načítat nová data přímo za běhu přes **Import** (výběr souborů přes Apple Files, bez úpravy kódu a bez překompilování):
++
++1. Nejprve nahrajte **Site / calibration JSON** (`site.json`). Načtení nové lokality vymaže předchozí vrstvy.
++2. Poté nahrajte **GeoJSON layer** (`*.geojson`).
++
++### Schéma `site.json`
++
++```json
++{
++  "schemaVersion": 1,
++  "origin": {"easting": 500000, "northing": 5540000},
++  "controlPoints": [
++    {"id": "POINT-A", "utm": {"easting": 500000, "northing": 5540000}, "sigma": 0.2, "kind": "ground", "note": "Well-separated ground control point"},
++    {"id": "POINT-B", "utm": {"easting": 500020, "northing": 5540000}, "sigma": 0.2, "kind": "ground", "note": "Second ground control point"},
++    {"id": "TOWER", "utm": {"easting": 500000, "northing": 5540300}, "sigma": 1.0, "kind": "distantTarget", "note": "Distant visual target (> 30 m)"}
++  ],
++  "relocation": {
++    "dE": 0,
++    "dN": 0,
++    "rotationDeg": 0,
++    "pivot": {"easting": 500000, "northing": 5540000}
++  }
++}
++```
++
++- `origin` a všechny body v `controlPoints` i `relocation.pivot` jsou v souřadnicích **UTM 33N / EPSG:3045** (`easting`, `northing` v metrech).
++- `relocation` může být `null`; pokud je vyplněné, aplikace stejnou transformací posune a otočí (měřítko 1:1) `origin`, kontrolní body i importované izolinie.
++- `kind` je `"ground"` (zemní kontrolní bod) nebo `"distantTarget"` (vzdálený cíl).
++
++### Schéma GeoJSON vrstvy
++
++- Standardní GeoJSON `FeatureCollection` v **RFC 7946** (pořadí souřadnic `[lon, lat]`, nikoli `[lat, lon]`), geometrie `Polygon` nebo `MultiPolygon`.
++- Volitelná číselná nezáporná vlastnost `level_uSv_h` určuje barvu vrstvy (žlutá < 10, oranžová ≥ 10, červená ≥ 100 µSv/h; bez hodnoty fialová) a popisek v legendě.
++
++## Kalibrace v terénu
++
++1. Miřte kamerou na texturovanou zem, dokud sledování není `normal`.
++2. Zvolte první známý zemní bod (`ground`), udržte křížek na bodu a klepněte na **Sample ground point** (aplikace odebere 7 vzorků raycastu po 100 ms do 8 m a vyžaduje rozptyl < 25 cm).
++3. Přesuňte se nebo zamiřte na druhý prostorově oddělený zemní bod a postup zopakujte — dva odlišné body spustí dávkový rigidní fit.
++4. Ověřte zarovnání na **třetím, nezávislém** kontrolním bodu.
++5. Pro zpřesnění azimutu můžete zamířit vzdálený cíl (`distantTarget` ve vzdálenosti **> 30 m**) tlačítkem **Sight distant target**.
++
++## Záznam senzorů a offline přehrávání
++
++- **Record sensors** spustí záznam do souboru `sensors-<UUID>.jsonl` (JSON Lines) z čistého stavu filtru a resetovaného AR sezení. Export je možný přes **Export recording** (`ShareLink`).
++- **Upozornění na soukromí:** záznam neobsahuje kamerové snímky, ale **obsahuje přesné souřadnice polohy (GPS)**. Sdílejte ho pouze vědomě.
++- Maximální velikost záznamu je **32 MiB** (`32 * 1024 * 1024` bajtů). Opožděné dodání GPS/kompasu se ukládá s tolerancí zpoždění do **3,0 s** za posledním časovým razítkem bez přeuspořádávání a s volitelným `arPose.yaw` (`null` při velkém náklonu).
++- **Import → Sensor recording JSONL** přehraje záznam **offline** (zastaví živou kameru i polohu); návrat do živého režimu je tlačítkem **Live / restart**.
++
++## Ověřené příkazy a známá omezení
++
++Z kořene repozitáře na Macu s Xcode:
++
++```sh
++swift test --package-path app/HotspotCore
++swift test --package-path app/HotspotAR/Support
++xcodebuild -project app/HotspotAR/HotspotAR.xcodeproj -scheme HotspotAR -configuration Debug -destination 'generic/platform=iOS Simulator' -derivedDataPath /tmp/HotspotAR-sim CODE_SIGNING_ALLOWED=NO build
++xcodebuild -project app/HotspotAR/HotspotAR.xcodeproj -scheme HotspotAR -configuration Debug -destination 'generic/platform=iOS' -derivedDataPath /tmp/HotspotAR-ios CODE_SIGNING_ALLOWED=NO build
++```
++
++**Omezení aktuální verze:**
++- Aplikace používá lokální aproximaci roviny země z ARKit raycastu; **neobsahuje** 3D model terénu (DMR), ortofoto, rastr dávky ani stolní (tabletop) náhled.
++- Analytická pipeline v Pythonu v tomto repozitáři zatím není implementovaná.
++- Kód `HotspotCore` a `HotspotAR` nevychází z odstraněného `prototype/`.
++- Podepsání a běh na fyzickém iPadu ani terénní měření skutečných senzorů zatím nebyly na zařízení ověřeny.
+diff --git a/app/HotspotAR/Support/Sources/HotspotSupport/FieldRecording.swift b/app/HotspotAR/Support/Sources/HotspotSupport/FieldRecording.swift
+index bbfd2a4c17cb11bde00954b7ed006d9964928525..4a2f34527271f4a4f4a6784490211fa3b15ac7f4 100644
+--- a/app/HotspotAR/Support/Sources/HotspotSupport/FieldRecording.swift
++++ b/app/HotspotAR/Support/Sources/HotspotSupport/FieldRecording.swift
+@@ -24,6 +24,7 @@ public enum RecordingError: Error { case invalidContext, invalidTimeline, oversi
+ 
+ public enum FieldRecording {
+     public static let maximumBytes = 32 * 1024 * 1024
++    public static let maximumSensorDelay = 3.0
+ 
+     public static func line(_ record: FieldRecord) throws -> Data {
+         let encoder = JSONEncoder()
+@@ -43,14 +44,19 @@ public enum FieldRecording {
+         _ = try GeoJSONLoader.loadIsolines(geoJSON, frame: SiteFrame(origin: site.origin))
+         var previous = -Double.infinity
+         for record in records.dropFirst() {
+-            guard let time = record.timestamp, time.isFinite, time >= 0, time >= previous else {
++            guard let time = record.timestamp, time.isFinite, time >= 0 else {
+                 throw RecordingError.invalidTimeline
+             }
++            if time < previous {
++                guard case .sensor = record, previous - time <= maximumSensorDelay else {
++                    throw RecordingError.invalidTimeline
++                }
++            }
+             switch record {
+             case let .sensor(event):
+                 let values: [Double]
+                 switch event {
+-                case let .arPose(_, east, height, south, yaw, _): values = [east, height, south, yaw]
++                case let .arPose(_, east, height, south, yaw, _): values = [east, height, south] + (yaw.map { [$0] } ?? [])
+                 case let .gps(_, latitude, longitude, accuracy):
+                     guard (-90...90).contains(latitude), (-180...180).contains(longitude), accuracy > 0 else {
+                         throw RecordingError.invalidTimeline
+@@ -71,7 +77,7 @@ public enum FieldRecording {
+             case .reset: break
+             case .context: throw RecordingError.invalidContext
+             }
+-            previous = time
++            previous = max(previous, time)
+         }
+         return records
+     }
+diff --git a/app/HotspotAR/Support/Sources/HotspotSupport/OverlayGeometry.swift b/app/HotspotAR/Support/Sources/HotspotSupport/OverlayGeometry.swift
+index 7997aca5aeecd5be1e4c39f4af6468135f084ec2..4b623a425c7dbd07eef089fcb04bc2380437316d 100644
+--- a/app/HotspotAR/Support/Sources/HotspotSupport/OverlayGeometry.swift
++++ b/app/HotspotAR/Support/Sources/HotspotSupport/OverlayGeometry.swift
+@@ -15,6 +15,19 @@ public enum OverlayGeometry {
+         return SafetyMargin.radius(distance: distance, sigmaPos: sigmaPosition, sigmaTheta: sigmaTheta) + lag
+     }
+ 
++    public static func uncertaintyRadius(boundaries: [EN], filter: GeoAlignFilter, shown: Alignment, k: Double = 2) -> Double {
++        guard filter.isInitialized, k.isFinite, k >= 0 else { return .infinity }
++        if boundaries.isEmpty { return k * filter.sigmaPos }
++        let target = filter.alignment
++        let margin = boundaries.map { point in
++            let expected = target.toAR(point)
++            let rendered = shown.toAR(point)
++            let lag = hypot(expected.x - rendered.x, expected.y - rendered.y)
++            return k * filter.positionSigma(atMap: point) + lag
++        }.max() ?? 0
++        return margin.isFinite ? margin : .infinity
++    }
++
+     private struct Edge {
+         let start: EN
+         let end: EN
+diff --git a/app/HotspotAR/Support/Tests/HotspotSupportTests/SupportTests.swift b/app/HotspotAR/Support/Tests/HotspotSupportTests/SupportTests.swift
+index 009b64d623cd9261db0be391861b5593181bf1e1..564a3e250e528aed8744329e5311616645051cd4 100644
+--- a/app/HotspotAR/Support/Tests/HotspotSupportTests/SupportTests.swift
++++ b/app/HotspotAR/Support/Tests/HotspotSupportTests/SupportTests.swift
+@@ -63,6 +63,23 @@ private func recording(_ records: [FieldRecord]) throws -> Data {
+     #expect(try FieldRecording.decode(Data(text.utf8)).count == 2)
+ }
+ 
++@Test func recordingPreservesLateSensorDeliveryWithoutSorting() throws {
++    let data = try recording([context(),
++        .sensor(.arPose(t: 10, x: 0, y: 1.5, z: 0, yaw: nil, tracking: "normal")),
++        .sensor(.gps(t: 9.8, lat: 50, lon: 15, hAcc: 4)),
++        .sensor(.heading(t: 9.9, trueDeg: 90, accDeg: 5)), .reset(t: 11)])
++    let decoded = try FieldRecording.decode(data)
++    #expect(decoded.map(\.timestamp) == [nil, 10, 9.8, 9.9, 11])
++    guard case let .sensor(.arPose(_, _, _, _, yaw, _)) = decoded[1] else { Issue.record("Expected AR pose"); return }
++    #expect(yaw == nil)
++}
++
++@Test func recordingRejectsExcessivelyLateSensors() throws {
++    #expect(throws: RecordingError.self) {
++        try FieldRecording.decode(recording([context(), .reset(t: 10), .sensor(.gps(t: 6, lat: 50, lon: 15, hAcc: 4))]))
++    }
++}
++
+ @Test func recordingRejectsOversizedInput() {
+     #expect(throws: RecordingError.self) {
+         try FieldRecording.decode(Data(repeating: 32, count: FieldRecording.maximumBytes + 1))
+@@ -104,7 +121,17 @@ private func area(_ vertices: [EN]) -> Double {
+     let shown = Alignment(theta: 0, t: EN(e: 3, n: 0))
+     let result = OverlayGeometry.uncertaintyRadius(boundaries: [EN(e: 200, n: 0)], userAR: ARPlanar(x: 0, y: 0),
+         target: target, shown: shown, sigmaPosition: 1, sigmaTheta: 0.1)
+-    #expect(abs(result - (2 * hypot(1, 20) + 3)) < 1e-10)
++    #expect(abs(result - (2 * (1 + 20) + 3)) < 1e-10)
++}
++
++@Test func marginUsesFullCovarianceWhenFilterProvided() {
++    var filter = GeoAlignFilter()
++    let user = ARPlanar(x: 0, y: 50)
++    filter.predict(userAR: user, timestamp: 0)
++    filter.updateControlPoint(pointAR: ARPlanar(x: -5, y: 0), userAR: user, map: EN(e: -5, n: 0), sigma: 1)
++    filter.updateControlPoint(pointAR: ARPlanar(x: 5, y: 0), userAR: user, map: EN(e: 5, n: 0), sigma: 1)
++    let result = OverlayGeometry.uncertaintyRadius(boundaries: [EN(e: 0, n: 100)], filter: filter, shown: filter.alignment)
++    #expect(abs(result - 2 * sqrt(200.5)) < 1e-9)
+ }
+ 
+ @Test func bundledDemoLoadsWithoutNetworkOrMeasuredData() throws {
+diff --git a/app/HotspotCore/API.md b/app/HotspotCore/API.md
+index 0f96cb2abef1c4559d1ec0a078c8c8256414d236..9b9c9b3a92457b08702dcb8d4c1a42de08cb767d 100644
+--- a/app/HotspotCore/API.md
++++ b/app/HotspotCore/API.md
+@@ -73,6 +73,7 @@ public struct GeoAlignFilter: Sendable {
+     public var sigmaPos: Double { get }
+     public var sigmaTheta: Double { get }
+     public var isInitialized: Bool { get }
++    public func positionSigma(atMap point: EN) -> Double
+ }
+ public enum SafetyMargin {
+     public static func radius(distance d: Double, sigmaPos: Double, sigmaTheta: Double, k: Double = 2) -> Double
+@@ -121,7 +122,7 @@ public struct SitePackage: Codable, Sendable {
+     public static func load(_ data: Data) throws -> SitePackage
+ }
+ public enum SensorEvent: Codable, Sendable {
+-    case arPose(t: Double, x: Double, y: Double, z: Double, yaw: Double, tracking: String)
++    case arPose(t: Double, x: Double, y: Double, z: Double, yaw: Double?, tracking: String)
+     case gps(t: Double, lat: Double, lon: Double, hAcc: Double)
+     case heading(t: Double, trueDeg: Double, accDeg: Double)
+     case controlTap(t: Double, pointId: String, x: Double, y: Double, z: Double)
+diff --git a/app/HotspotCore/README.md b/app/HotspotCore/README.md
+index 86599fb1a517a669e469a27650283ab7d43bf7f1..02cd7f2e303951a2bd138ae926733834f854d899 100644
+--- a/app/HotspotCore/README.md
++++ b/app/HotspotCore/README.md
+@@ -56,16 +56,16 @@ Předání `CLHeading` bez sjednocení orientace displeje a směru referenčníh
+ 3. GPS bias je Gauss–Markov: `b <- exp(-dt/tauB)*b`, `Qb = sigB²*(1-exp(-2dt/tauB))`; výchozí `sigB=4 m`, `tauB=300 s`.
+ 4. VIO drift má výchozí 1,5 % ušlé dráhy. Přírůstek poziční variance je `vioDrift² * (s_new²-s_old²)` na osu, takže nezávisí na dělení dráhy na snímky. Dráha se nuluje při kontrolním bodu nebo resetu. Úhlový procesní šum je `0,1°/√m` a `0,02°/√s`, drift biasu kompasu `0,02°/√s`; tyto hodnoty jsou pracovní model, nikoli měření hardwaru.
+ 5. Inovace GPS mají χ² bránu **13,8 / 2 DoF**, kompas **10,8 / 1 DoF**. Osm po sobě jdoucích platných odlehlých měření se odmítne, deváté projde bez brány, pak se čítač vynuluje. Neplatná měření se do obnovy nepočítají. Kovová anomálie trvající déle může proto filtr ovlivnit; nejde o bezpečnostní certifikaci.
+-6. Jediný kontrolní bod používá EKF model `c + R(theta)*(pointAR-userAR)`. Dva a více bodů ve stejném AR sezení zároveň umožní dávkový vážený rigidní fit: přenastaví blok `theta,c`, uchovají biasy a z geometrie přepočtou korelovanou nejistotu polohy u uživatele. Nepočítají stejné body dvakrát jako nezávislá měření. Dva odlišné body stačí; kolineární dvojice v rovině není degenerací. Shodné body nebo nulová rotační informace ano. Další ťuknutí se považuje za nové pozorování; opakovaným přehráním stejného ťuknutí by se nejistota uměle zmenšovala.
++6. Jediný kontrolní bod používá EKF model `c + R(theta)*(pointAR-userAR)`. Dva a více bodů ve stejném AR sezení zároveň umožní dávkový vážený rigidní fit: přenastaví blok `theta,c`, uchovají biasy a z geometrie přepočtou korelovanou nejistotu polohy u uživatele. Opakované ťuknutí na bod se stejnými mapovými souřadnicemi v témže sezení nahradí jeho předchozí AR pozorování pro dávkový fit a v jednobodové EKF větvi znovu nezmenšuje mapovou nejistotu bodu. Dva odlišné body stačí; kolineární dvojice v rovině není degenerací. Shodné body nebo nulová rotační informace ano.
+ 7. `updateYaw` měří přímo úhel z dobře známého vzdáleného cíle. `YawSighting.theta` porovnává úhel uživatel→cíl s AR paprskem, `sigma` kombinuje `userPosSigma / distance` a chybu zamíření kvadraticky.
+ 8. Po `onSessionReset` zůstanou poloha uživatele a biasy, zruší se staré AR kontrolní dvojice a otevře `sigmaTheta=π`. `isInitialized` je znovu `false`, dokud nepřijde kompas, zaměření yaw nebo dvojice bodů. Reset volejte s novou AR pozicí a bezprostředně navazujte predikcí; starou a novou AR soustavu nelze odčítat.
+ 
+-Kovariance se aktualizuje Josephovým tvarem. `sigmaPos` je odmocnina největšího vlastního čísla pozičního bloku, tedy nejistota nejhoršího směru (m); `sigmaTheta` je 1σ v radiánech. Samotné `isInitialized` znamená jen dostupný odhad polohy i natočení, **nikoli oprávnění vstoupit do nebezpečné oblasti**.
++Kovariance se aktualizuje Josephovým tvarem. `sigmaPos` je odmocnina největšího vlastního čísla pozičního bloku, tedy nejistota nejhoršího směru (m); `sigmaTheta` je 1σ v radiánech. `positionSigma(atMap:)` přenáší celý korelovaný blok `[theta, cE, cN]` kovariance na zadaný mapový bod. Samotné `isInitialized` znamená jen dostupný odhad polohy i natočení, **nikoli oprávnění vstoupit do nebezpečné oblasti**.
+ 
+ ## Rezerva a vykreslení
+ 
+-`SafetyMargin.radius(distance:sigmaPos:sigmaTheta:k:)` vrací
+-`r = k * sqrt(sigmaPos² + (distance*sigmaTheta)²)`, standardně `k=2`. Záporné nebo neplatné vstupy vracejí nekonečnou rezervu, nikdy nulu. Drift od poslední kalibrace je již v `sigmaPos` filtru, proto se podruhé nepřičítá. Vzorec je zjednodušený odhad, ne přesný kvantil 2D rozdělení ani garantovaná mez. Nezahrnuje nepřesnost radiační mapy, terénu, systémové chyby zaměření ani možné selhání AR. Dozimetr a nezávislá kontrola v terénu zůstávají nezbytné.
++`SafetyMargin.radius(distance:sigmaPos:sigmaTheta:k:)` vrací konzervativní mez
++`r = k * (sigmaPos + distance * sigmaTheta)`, standardně `k=2`, aby při korelaci mezi polohou a azimutem chybu nepodhodnotila; přesnou propagaci na konkrétní bod poskytuje `GeoAlignFilter.positionSigma(atMap:)`. Záporné nebo neplatné vstupy vracejí nekonečnou rezervu, nikdy nulu. Drift od poslední kalibrace je již v `sigmaPos` filtru, proto se podruhé nepřičítá. Vzorec je zjednodušený odhad, ne přesný kvantil 2D rozdělení ani garantovaná mez. Nezahrnuje nepřesnost radiační mapy, terénu, systémové chyby zaměření ani možné selhání AR. Dozimetr a nezávislá kontrola v terénu zůstávají nezbytné.
+ 
+ `RenderSmoother` vyhlazuje polohu kolem aktuálního uživatele a úhel nejkratší cestou přes ±π, s časovou konstantou 1,5 s. Časový krok se pro opravy omezuje na 0,1 s (pauza nesmí vyvolat skok), rychlost opravy polohy na 2,5 m/s a úhlu na 1°/s. První platný cíl se zobrazí přímo, protože předchozí obraz ještě neexistuje. Neplatný cíl zachová předchozí obraz, neplatné `dt` obraz zmrazí. `needsCrossfade` je **úrovňový signál**, dokud rozdíl poloh u uživatele přesahuje 8 m; aplikace obstará prolnutí a nemá znovu spouštět animaci v každém snímku. Čistá rotace kolem uživatele tuto translační podmínku nespouští. Vykreslené vyhlazení není změnou odhadu filtru: bezpečnostní rozhodování musí zohlednit i rozdíl mezi vyhlazeným a odhadnutým umístěním.
+ 
+@@ -94,6 +94,8 @@ Přesné veřejné deklarace jsou v [API.md](API.md); původní integrační kon
+ {"heading":{"accDeg":5,"t":3,"trueDeg":90}}
+ ```
+ 
++`arPose.yaw` může být `null`: zařízení je příliš nakloněné pro spolehlivý vodorovný směr. Přehrávač nesmí chybějící směr nahradit nulovým úhlem.
++
+ Záznam neobsahuje snímky, ale **obsahuje polohu**. Balíček nic neukládá sám; export do souboru musí být výslovný lokální úkon uživatele. V testech nejsou terénní exporty ani záznamy zařízení.
+ 
+ ## Testy a reference
+diff --git a/app/HotspotCore/Sources/HotspotCore/GeoAlignFilter.swift b/app/HotspotCore/Sources/HotspotCore/GeoAlignFilter.swift
+index 15b577cc53c3b2c76de02589ec220282e0290af6..8789b1f4010e02f1c6ea5493f5bd9decec2ba5cf 100644
+--- a/app/HotspotCore/Sources/HotspotCore/GeoAlignFilter.swift
++++ b/app/HotspotCore/Sources/HotspotCore/GeoAlignFilter.swift
+@@ -60,6 +60,18 @@ public struct GeoAlignFilter: Sendable {
+         return Alignment(theta: state[0], t: EN(e: state[1] - offset.e, n: state[2] - offset.n))
+     }
+ 
++    public func positionSigma(atMap point: EN) -> Double {
++        guard isInitialized, point.e.isFinite, point.n.isFinite else { return .infinity }
++        let dx = point.e - state[1]
++        let dy = point.n - state[2]
++        let c00 = covariance[0], c01 = covariance[1], c02 = covariance[2]
++        let c11 = covariance[7], c12 = covariance[8], c22 = covariance[14]
++        let eastVar = c11 - 2 * dy * c01 + dy * dy * c00
++        let northVar = c22 + 2 * dx * c02 + dx * dx * c00
++        let crossCov = c12 + dx * c01 - dy * c02 - dx * dy * c00
++        return sqrt(max(0, (eastVar + northVar + hypot(eastVar - northVar, 2 * crossCov)) / 2))
++    }
++
+     public mutating func predict(userAR: ARPlanar, timestamp: TimeInterval) {
+         guard [userAR.x, userAR.y, timestamp].allSatisfy(\.isFinite) else { return }
+         guard let lastTimestamp else {
+@@ -70,12 +82,14 @@ public struct GeoAlignFilter: Sendable {
+         let elapsed = timestamp - lastTimestamp
+         let displacement = EN(e: userAR.x - self.userAR.x, n: userAR.y - self.userAR.y)
+         let distance = hypot(displacement.e, displacement.n)
+-        let delta = rotated(displacement, state[0])
++        let delta = hasYaw ? rotated(displacement, state[0]) : EN(e: 0, n: 0)
+         guard elapsed.isFinite, distance.isFinite, delta.e.isFinite, delta.n.isFinite else { return }
+         let decay = exp(-elapsed / config.tauB)
+         var transition = Self.identity(6)
+-        transition[6] = -delta.n
+-        transition[12] = delta.e
++        if hasYaw {
++            transition[6] = -delta.n
++            transition[12] = delta.e
++        }
+         transition[21] = decay
+         transition[28] = decay
+         var candidate = state
+@@ -91,7 +105,8 @@ public struct GeoAlignFilter: Sendable {
+                 }
+             }
+         }
+-        let positionNoise = pow(config.vioDrift, 2) * distance * (2 * distanceSinceControl + distance)
++        let unknownHeadingVariance = hasYaw ? 0 : distance * distance
++        let positionNoise = pow(config.vioDrift, 2) * distance * (2 * distanceSinceControl + distance) + unknownHeadingVariance
+         propagated[7] += positionNoise; propagated[14] += positionNoise
+         propagated[0] += pow(0.1 * .pi / 180, 2) * distance + pow(0.02 * .pi / 180, 2) * elapsed
+         let biasNoise = config.sigB * config.sigB * (1 - decay * decay)
+@@ -107,20 +122,31 @@ public struct GeoAlignFilter: Sendable {
+     public mutating func updateGPS(_ p: EN, horizontalAccuracy: Double, timestamp: TimeInterval) -> Bool {
+         guard [p.e, p.n, horizontalAccuracy, timestamp].allSatisfy(\.isFinite), horizontalAccuracy > 0,
+               lastGPSTimestamp.map({ timestamp > $0 }) ?? true else { return false }
+-        lastGPSTimestamp = timestamp
+         let sigma = max(0.05, horizontalAccuracy)
+-        guard (sigma * sigma).isFinite else { return false }
++        let variance = sigma * sigma
++        guard variance.isFinite else { return false }
+         if !hasPosition {
+-            state[1] = p.e; state[2] = p.n
+-            covariance[7] = sigma * sigma + config.sigB * config.sigB
+-            covariance[14] = covariance[7]
++            guard (covariance[21] + variance).isFinite, (covariance[28] + variance).isFinite else { return false }
++            lastGPSTimestamp = timestamp
++            state[1] = p.e - state[3]; state[2] = p.n - state[4]
++            for other in [0, 3, 4, 5] {
++                covariance[6 + other] = -covariance[18 + other]
++                covariance[other * 6 + 1] = -covariance[other * 6 + 3]
++                covariance[12 + other] = -covariance[24 + other]
++                covariance[other * 6 + 2] = -covariance[other * 6 + 4]
++            }
++            covariance[7] = covariance[21] + variance
++            covariance[14] = covariance[28] + variance
++            covariance[8] = covariance[22]
++            covariance[13] = covariance[27]
+             hasPosition = true
+             gpsRejections = 0
+             return true
+         }
++        lastGPSTimestamp = timestamp
+         let innovation = [p.e - state[1] - state[3], p.n - state[2] - state[4]]
+         let accepted = correct(innovation: innovation, rows: [[0, 1, 0, 1, 0, 0], [0, 0, 1, 0, 1, 0]],
+-                               variance: sigma * sigma, gate: gpsRejections >= config.rejectionLimit ? .infinity : config.gpsGate)
++                               variance: variance, gate: gpsRejections >= config.rejectionLimit ? .infinity : config.gpsGate)
+         gpsRejections = accepted ? 0 : min(config.rejectionLimit, gpsRejections + 1)
+         return accepted
+     }
+@@ -132,7 +158,12 @@ public struct GeoAlignFilter: Sendable {
+         let thetaMeasurement = wrapped((config.gridConvergenceDeg - trueHeadingDeg) * .pi / 180 - deviceYawAR)
+         let variance = pow(max(1, accuracyDeg) * .pi / 180, 2)
+         if !hasYaw {
++            guard (variance + covariance[35]).isFinite else { return false }
+             state[0] = wrapped(thetaMeasurement - state[5])
++            for other in 1..<6 {
++                covariance[other] = -covariance[30 + other]
++                covariance[other * 6] = -covariance[other * 6 + 5]
++            }
+             covariance[0] = variance + covariance[35]
+             hasYaw = true
+             compassRejections = 0
+@@ -148,39 +179,62 @@ public struct GeoAlignFilter: Sendable {
+     public mutating func updateControlPoint(pointAR: ARPlanar, userAR: ARPlanar, map: EN, sigma: Double) {
+         guard [pointAR.x, pointAR.y, userAR.x, userAR.y, map.e, map.n, sigma].allSatisfy(\.isFinite), sigma > 0,
+               (sigma * sigma).isFinite else { return }
+-        let oldPosition = alignment.toMap(userAR)
+-        self.userAR = userAR
+-        state[1] = oldPosition.e; state[2] = oldPosition.n
+-        controlPairs.append((pointAR, map, sigma))
+-        if let fit = try? RigidFit.solve(pairs: controlPairs) {
++        let existingIndex = controlPairs.firstIndex { hypot($0.map.e - map.e, $0.map.n - map.n) < 1e-6 }
++        var candidatePairs = controlPairs
++        if let existingIndex {
++            candidatePairs[existingIndex] = (pointAR, map, sigma)
++        } else {
++            candidatePairs.append((pointAR, map, sigma))
++        }
++        if let fit = try? RigidFit.solve(pairs: candidatePairs) {
+             let position = fit.alignment.toMap(userAR)
+-            state[0] = fit.alignment.theta; state[1] = position.e; state[2] = position.n
+             var center = EN(e: 0, n: 0)
+-            let weights = controlPairs.map { 1 / ($0.sigma * $0.sigma) }
++            let weights = candidatePairs.map { 1 / ($0.sigma * $0.sigma) }
+             let total = weights.reduce(0, +)
+-            for (pair, weight) in zip(controlPairs, weights) {
++            for (pair, weight) in zip(candidatePairs, weights) {
+                 center.e += pair.ar.x * weight / total; center.n += pair.ar.y * weight / total
+             }
+-            let lever = rotated(EN(e: userAR.x - center.e, n: userAR.y - center.n), state[0])
++            let lever = rotated(EN(e: userAR.x - center.e, n: userAR.y - center.n), fit.alignment.theta)
++            let thetaVariance = fit.sigmaThetaRad * fit.sigmaThetaRad
++            let positionVariance = fit.sigmaPosM * fit.sigmaPosM
++            let c11 = positionVariance + lever.n * lever.n * thetaVariance
++            let c22 = positionVariance + lever.e * lever.e * thetaVariance
++            let c01 = -lever.n * thetaVariance
++            let c02 = lever.e * thetaVariance
++            let c12 = -lever.n * lever.e * thetaVariance
++            guard [position.e, position.n, thetaVariance, c11, c22, c01, c02, c12].allSatisfy(\.isFinite) else { return }
++            self.userAR = userAR
++            controlPairs = candidatePairs
++            state[0] = fit.alignment.theta; state[1] = position.e; state[2] = position.n
+             for index in 0..<3 {
+                 for other in 0..<6 { covariance[index * 6 + other] = 0; covariance[other * 6 + index] = 0 }
+             }
+-            let thetaVariance = fit.sigmaThetaRad * fit.sigmaThetaRad
+-            let positionVariance = fit.sigmaPosM * fit.sigmaPosM
+             covariance[0] = thetaVariance
+-            covariance[7] = positionVariance + lever.n * lever.n * thetaVariance
+-            covariance[14] = positionVariance + lever.e * lever.e * thetaVariance
+-            covariance[1] = -lever.n * thetaVariance; covariance[6] = covariance[1]
+-            covariance[2] = lever.e * thetaVariance; covariance[12] = covariance[2]
+-            covariance[8] = -lever.n * lever.e * thetaVariance; covariance[13] = covariance[8]
++            covariance[7] = c11
++            covariance[14] = c22
++            covariance[1] = c01; covariance[6] = c01
++            covariance[2] = c02; covariance[12] = c02
++            covariance[8] = c12; covariance[13] = c12
+             hasPosition = true; hasYaw = true
+             distanceSinceControl = 0
+             return
+         }
++        if existingIndex != nil { return }
++        let previousState = state
++        let previousUserAR = self.userAR
++        let oldPosition = alignment.toMap(userAR)
++        self.userAR = userAR
++        state[1] = oldPosition.e; state[2] = oldPosition.n
+         let offset = rotated(EN(e: pointAR.x - userAR.x, n: pointAR.y - userAR.y), state[0])
+-        _ = correct(innovation: [map.e - state[1] - offset.e, map.n - state[2] - offset.n],
+-                    rows: [[-offset.n, 1, 0, 0, 0, 0], [offset.e, 0, 1, 0, 0, 0]],
+-                    variance: max(0.000001, sigma * sigma), gate: .infinity)
++        let accepted = correct(innovation: [map.e - state[1] - offset.e, map.n - state[2] - offset.n],
++                               rows: [[-offset.n, 1, 0, 0, 0, 0], [offset.e, 0, 1, 0, 0, 0]],
++                               variance: max(0.000001, sigma * sigma), gate: .infinity)
++        guard accepted else {
++            state = previousState
++            self.userAR = previousUserAR
++            return
++        }
++        controlPairs = candidatePairs
+         hasPosition = true
+         distanceSinceControl = 0
+     }
+@@ -188,7 +242,13 @@ public struct GeoAlignFilter: Sendable {
+     public mutating func updateYaw(theta: Double, sigma: Double) {
+         guard theta.isFinite, sigma.isFinite, sigma > 0, (sigma * sigma).isFinite else { return }
+         if !hasYaw {
+-            state[0] = wrapped(theta); covariance[0] = sigma * sigma; hasYaw = true
++            state[0] = wrapped(theta)
++            for other in 1..<6 {
++                covariance[other] = 0
++                covariance[other * 6] = 0
++            }
++            covariance[0] = sigma * sigma
++            hasYaw = true
+             return
+         }
+         _ = correct(innovation: [wrapped(theta - state[0])], rows: [[1, 0, 0, 0, 0, 0]],
+diff --git a/app/HotspotCore/Sources/HotspotCore/Geometry.swift b/app/HotspotCore/Sources/HotspotCore/Geometry.swift
+index a1919869ffa51ac9b2be0d61c61892f2f296e120..a5cb1366711e18dcf025a10f133823591f60d053 100644
+--- a/app/HotspotCore/Sources/HotspotCore/Geometry.swift
++++ b/app/HotspotCore/Sources/HotspotCore/Geometry.swift
+@@ -182,7 +182,7 @@ public enum RigidFit {
+ public enum SafetyMargin {
+     public static func radius(distance d: Double, sigmaPos: Double, sigmaTheta: Double, k: Double = 2) -> Double {
+         guard [d, sigmaPos, sigmaTheta, k].allSatisfy(\.isFinite), d >= 0, sigmaPos >= 0, sigmaTheta >= 0, k >= 0 else { return .infinity }
+-        return k * hypot(sigmaPos, d * sigmaTheta)
++        return k * (sigmaPos + d * sigmaTheta)
+     }
+ }
+ 
+diff --git a/app/HotspotCore/Sources/HotspotCore/SiteData.swift b/app/HotspotCore/Sources/HotspotCore/SiteData.swift
+index a8929e238d6900af2bde4970385b7322de8c0ba1..cddd97ca949507d1829e7c9c69492b2e2982eaa6 100644
+--- a/app/HotspotCore/Sources/HotspotCore/SiteData.swift
++++ b/app/HotspotCore/Sources/HotspotCore/SiteData.swift
+@@ -126,7 +126,7 @@ public struct SitePackage: Codable, Sendable {
+ }
+ 
+ public enum SensorEvent: Codable, Sendable {
+-    case arPose(t: Double, x: Double, y: Double, z: Double, yaw: Double, tracking: String)
++    case arPose(t: Double, x: Double, y: Double, z: Double, yaw: Double?, tracking: String)
+     case gps(t: Double, lat: Double, lon: Double, hAcc: Double)
+     case heading(t: Double, trueDeg: Double, accDeg: Double)
+     case controlTap(t: Double, pointId: String, x: Double, y: Double, z: Double)
+diff --git a/app/HotspotCore/Tests/HotspotCoreTests/FilterTests.swift b/app/HotspotCore/Tests/HotspotCoreTests/FilterTests.swift
+index 4646508d1dcdb1760c680058ee7e913bf950c55c..332374208313cf5228862fa4f4f1e7056bf06cd7 100644
+--- a/app/HotspotCore/Tests/HotspotCoreTests/FilterTests.swift
++++ b/app/HotspotCore/Tests/HotspotCoreTests/FilterTests.swift
+@@ -149,5 +149,66 @@ final class FilterTests: XCTestCase {
+         XCTAssertEqual(filter.alignment.t, initial.t)
+         XCTAssertEqual(filter.alignment.theta, initial.theta)
+     }
++
++    func testFirstYawAfterMotionPreservesCovarianceAndAcceptsGPS() {
++        for afterReset in [false, true] {
++            var filter = GeoAlignFilter()
++            if afterReset {
++                filter.predict(userAR: ARPlanar(x: 0, y: 0), timestamp: 0)
++                filter.updateYaw(theta: 0, sigma: 0.01)
++                XCTAssertTrue(filter.updateGPS(EN(e: 0, n: 0), horizontalAccuracy: 1, timestamp: 0))
++                filter.onSessionReset(userAR: ARPlanar(x: 0, y: 0))
++            } else {
++                XCTAssertTrue(filter.updateGPS(EN(e: 0, n: 0), horizontalAccuracy: 1, timestamp: 0))
++            }
++            filter.predict(userAR: ARPlanar(x: 0, y: 0), timestamp: 1)
++            filter.predict(userAR: ARPlanar(x: 10, y: 0), timestamp: 2)
++            filter.updateYaw(theta: .pi / 2, sigma: 0.01)
++            filter.updateYaw(theta: .pi / 2 + 0.01, sigma: 0.01)
++            let position = filter.alignment.toMap(ARPlanar(x: 10, y: 0))
++            XCTAssertLessThan(abs(position.n), 15)
++            XCTAssertGreaterThan(filter.sigmaPos, 9)
++            XCTAssertTrue(filter.updateGPS(EN(e: 0, n: 10), horizontalAccuracy: 1, timestamp: 3))
++        }
++    }
++
++    func testRepeatedControlPointTapNeverCollapsesMapSigma() {
++        var single = GeoAlignFilter()
++        single.updateYaw(theta: 0, sigma: 0.001)
++        for _ in 0..<100 {
++            single.updateControlPoint(pointAR: ARPlanar(x: 0, y: 0), userAR: ARPlanar(x: 0, y: 0), map: EN(e: 0, n: 0), sigma: 1)
++        }
++        XCTAssertGreaterThanOrEqual(single.sigmaPos, 0.999)
++
++        var pair = GeoAlignFilter()
++        pair.updateControlPoint(pointAR: ARPlanar(x: -5, y: 0), userAR: ARPlanar(x: 0, y: 0), map: EN(e: -5, n: 0), sigma: 1)
++        for _ in 0..<100 {
++            pair.updateControlPoint(pointAR: ARPlanar(x: 5, y: 0), userAR: ARPlanar(x: 0, y: 0), map: EN(e: 5, n: 0), sigma: 1)
++        }
++        XCTAssertEqual(pair.sigmaPos, 1 / sqrt(2), accuracy: 1e-12)
++    }
++
++    func testRepeatedStationaryGPSAndCompassRespectBiasUncertainty() {
++        var gpsFilter = GeoAlignFilter()
++        for step in 0..<21 {
++            XCTAssertTrue(gpsFilter.updateGPS(EN(e: 0, n: 0), horizontalAccuracy: 1, timestamp: Double(step)))
++        }
++        XCTAssertGreaterThanOrEqual(gpsFilter.sigmaPos, 4)
++
++        var compassFilter = GeoAlignFilter()
++        for _ in 0..<20 {
++            XCTAssertTrue(compassFilter.updateCompass(trueHeadingDeg: 90, accuracyDeg: 5, deviceYawAR: 0))
++        }
++        XCTAssertGreaterThanOrEqual(compassFilter.sigmaTheta * 180 / .pi, 10)
++    }
++
++    func testRejectedControlPointDoesNotInitializeOrResetDrift() {
++        var filter = GeoAlignFilter()
++        filter.updateYaw(theta: 0, sigma: 0.01)
++        filter.predict(userAR: ARPlanar(x: 0, y: 0), timestamp: 0)
++        filter.predict(userAR: ARPlanar(x: 10, y: 0), timestamp: 1)
++        filter.updateControlPoint(pointAR: ARPlanar(x: 0, y: 0), userAR: ARPlanar(x: 10, y: 0), map: EN(e: 0, n: 0), sigma: 1e100)
++        XCTAssertFalse(filter.isInitialized)
++    }
+ }
+ 
+diff --git a/app/HotspotCore/Tests/HotspotCoreTests/GeometryTests.swift b/app/HotspotCore/Tests/HotspotCoreTests/GeometryTests.swift
+index 3b736e4c2d171727e0f153380156b2d4271183b7..fc744347c0524d3ce740259c59da660dc30a85de 100644
+--- a/app/HotspotCore/Tests/HotspotCoreTests/GeometryTests.swift
++++ b/app/HotspotCore/Tests/HotspotCoreTests/GeometryTests.swift
+@@ -94,11 +94,23 @@ final class GeometryTests: XCTestCase {
+     }
+ 
+     func testSafetyMarginConservativeInvalidInputs() {
+-        XCTAssertEqual(SafetyMargin.radius(distance: 100, sigmaPos: 3, sigmaTheta: 0.04), 10, accuracy: 1e-12)
++        XCTAssertEqual(SafetyMargin.radius(distance: 100, sigmaPos: 3, sigmaTheta: 0.04), 14, accuracy: 1e-12)
+         XCTAssertTrue(SafetyMargin.radius(distance: 100, sigmaPos: .nan, sigmaTheta: 0).isInfinite)
+         XCTAssertTrue(SafetyMargin.radius(distance: -1, sigmaPos: 1, sigmaTheta: 0).isInfinite)
+     }
+ 
++    func testBoundaryCovariancePropagationMatchesCorrelatedFit() {
++        var filter = GeoAlignFilter()
++        let user = ARPlanar(x: 0, y: 50)
++        filter.predict(userAR: user, timestamp: 0)
++        filter.updateControlPoint(pointAR: ARPlanar(x: -5, y: 0), userAR: user, map: EN(e: -5, n: 0), sigma: 1)
++        filter.updateControlPoint(pointAR: ARPlanar(x: 5, y: 0), userAR: user, map: EN(e: 5, n: 0), sigma: 1)
++        let exact = 2 * filter.positionSigma(atMap: EN(e: 0, n: 100))
++        let conservative = SafetyMargin.radius(distance: 50, sigmaPos: filter.sigmaPos, sigmaTheta: filter.sigmaTheta, k: 2)
++        XCTAssertEqual(exact, 2 * sqrt(200.5), accuracy: 1e-9)
++        XCTAssertGreaterThanOrEqual(conservative, exact - 1e-9)
++    }
++
+     func testRenderSmootherCapsStepsAndSignalsCrossfade() {
+         var smoother = RenderSmoother()
+         let user = ARPlanar(x: 100, y: -50)
+-- 
+2.54.0 (Apple Git-157)
+

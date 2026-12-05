@@ -1,0 +1,632 @@
+diff --git a/app/HotspotAR/App/FieldModel.swift b/app/HotspotAR/App/FieldModel.swift
+index 8bccf4ffe3db334140d1af070571fd9b337baaca..096b49100aca4aa0763f5c977b05c89ce4b35591 100644
+--- a/app/HotspotAR/App/FieldModel.swift
++++ b/app/HotspotAR/App/FieldModel.swift
+@@ -78,6 +78,7 @@ final class FieldModel: ObservableObject {
+             self.accept(.heading(t: time, trueDeg: value.trueHeading, accDeg: value.headingAccuracy))
+         }
+         location.onStatus = { [weak self] value in self?.locationStatus = value }
++        if loadFromDocuments() { return }
+         do {
+             guard let siteURL = Bundle.main.url(forResource: "site", withExtension: "json"),
+                   let layerURL = Bundle.main.url(forResource: "isolines", withExtension: "geojson") else {
+@@ -88,6 +89,33 @@ final class FieldModel: ObservableObject {
+         } catch { self.error = "Cannot load bundled demo: \(error.localizedDescription)" }
+     }
+ 
++    /// Loads `site.json` and `isolines.geojson` copied into the app's Documents folder
++    /// (Finder/Files file sharing or `devicectl device copy to`). Returns false when absent.
++    private func loadFromDocuments() -> Bool {
++        guard let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else { return false }
++        let siteURL = documents.appendingPathComponent("site.json")
++        let layerURL = documents.appendingPathComponent("isolines.geojson")
++        guard FileManager.default.fileExists(atPath: siteURL.path), FileManager.default.fileExists(atPath: layerURL.path) else {
++            return false
++        }
++        do {
++            for url in [siteURL, layerURL] {
++                let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
++                guard size <= FieldRecording.maximumBytes else { throw RecordingError.oversizedRecording }
++            }
++            try configure(site: SitePackage.load(Data(contentsOf: siteURL)), geoJSON: Data(contentsOf: layerURL))
++            demo = layers.contains { $0.properties["synthetic"] == "true" }
++            let points = layers.reduce(0) { $0 + $1.polygons.flatMap { $0 }.reduce(0) { $0 + $1.count } }
++            status = "Loaded site.json + isolines.geojson from Documents: \(layers.count) layers, \(points) vertices."
++            print("HotspotAR: \(status)")
++            return true
++        } catch {
++            self.error = "Cannot load site.json + isolines.geojson from Documents: \(error.localizedDescription)"
++            print("HotspotAR: Documents load failed: \(error)")
++            return false
++        }
++    }
++
+     func activate() {
+         isActive = true
+         guard !replayLoaded else { return }
+diff --git a/app/HotspotAR/tools/deploy-synthetic.sh b/app/HotspotAR/tools/deploy-synthetic.sh
+new file mode 100755
+index 0000000000000000000000000000000000000000..810451d6652f8c1edeb1f02c78b00ccd1ed9df82
+--- /dev/null
++++ b/app/HotspotAR/tools/deploy-synthetic.sh
+@@ -0,0 +1,98 @@
++#!/usr/bin/env bash
++# Generate all synthetic scenarios, export them as HotspotAR layers and copy them
++# into the app's Documents folder on a connected iPad or an iOS Simulator.
++#
++# Usage (from anywhere):
++#   app/HotspotAR/tools/deploy-synthetic.sh --device <UDID> [options]
++#   app/HotspotAR/tools/deploy-synthetic.sh --simulator <UDID> [options]
++#
++# Options:
++#   --active <scene>   scenario copied to Documents/ root and loaded at app start (default: moved)
++#   --layer <name>     layer file used as the active isolines.geojson: all-layers (default),
++#                      isolines, dose-detail, nuclide-Cs-137, nuclide-Co-60
++#   --install          build (signed for a device, unsigned for a simulator) and install the app first
++#   --skip-generate    reuse synthetic/output/ instead of regenerating
++#   --no-launch        do not (re)launch the app after copying
++# Environment: BUNDLE_ID (default cz.hackfjfi.hotspotar), PYTHON (default .venv/bin/python)
++set -euo pipefail
++
++repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
++bundle_id="${BUNDLE_ID:-cz.hackfjfi.hotspotar}"
++python="${PYTHON:-$repo/.venv/bin/python}"
++target="" udid="" active="moved" layer="all-layers" install=0 generate=1 launch=1
++
++usage() { sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
++while [[ $# -gt 0 ]]; do
++  case "$1" in
++    --device) target=device; udid="${2:?}"; shift 2 ;;
++    --simulator) target=simulator; udid="${2:?}"; shift 2 ;;
++    --active) active="${2:?}"; shift 2 ;;
++    --layer) layer="${2:?}"; shift 2 ;;
++    --install) install=1; shift ;;
++    --skip-generate) generate=0; shift ;;
++    --no-launch) launch=0; shift ;;
++    -h|--help) usage 0 ;;
++    *) echo "error: unknown argument" >&2; usage 2 ;;
++  esac
++done
++[[ -n "$target" ]] || { echo "error: pass --device <UDID> or --simulator <UDID>" >&2; usage 2; }
++
++cd "$repo"
++datasets="synthetic/output/datasets"
++export_dir="synthetic/output/ar"
++
++if [[ $generate -eq 1 ]]; then
++  echo "==> Generating all scenarios (fixed seeds from synthetic/scenarios/*.json)"
++  "$python" -m synthgen make synthetic/scenarios/*.json --out "$datasets" --overwrite
++  echo "==> Exporting HotspotAR layers"
++  "$python" -m synthgen ar-export "$datasets"/*/ --out "$export_dir"
++fi
++[[ -f "$export_dir/$active/site.json" ]] || { echo "error: scenario '$active' was not exported" >&2; exit 1; }
++active_layer="$export_dir/$active/$layer.geojson"
++[[ -f "$active_layer" ]] || { echo "error: layer '$layer' does not exist for scenario '$active'" >&2; exit 1; }
++
++derived="${DERIVED_DATA:-${TMPDIR:-/tmp}/HotspotAR-deploy}"
++project="app/HotspotAR/HotspotAR.xcodeproj"
++
++if [[ "$target" == device ]]; then
++  if [[ $install -eq 1 ]]; then
++    echo "==> Building signed app for the device (uses the team from the Xcode project)"
++    xcodebuild -project "$project" -scheme HotspotAR -configuration Debug -destination "id=$udid" \
++      -derivedDataPath "$derived/ios" -allowProvisioningUpdates build -quiet
++    xcrun devicectl device install app --device "$udid" "$derived/ios/Build/Products/Debug-iphoneos/HotspotAR.app"
++  fi
++  copy() {
++    xcrun devicectl device copy to --device "$udid" --domain-type appDataContainer \
++      --domain-identifier "$bundle_id" --source "$1" --destination "$2" >/dev/null
++  }
++  echo "==> Copying all scenarios to Documents/scenarios/"
++  copy "$export_dir" Documents/scenarios
++  echo "==> Activating '$active' ($layer) as Documents/site.json + Documents/isolines.geojson"
++  copy "$export_dir/$active/site.json" Documents/site.json
++  copy "$active_layer" Documents/isolines.geojson
++  if [[ $launch -eq 1 ]]; then
++    xcrun devicectl device process launch --device "$udid" --terminate-existing "$bundle_id" >/dev/null
++    echo "==> Launched; the app reads Documents/ at start (status line shows the loaded layer count)."
++  fi
++else
++  xcrun simctl boot "$udid" 2>/dev/null || true
++  xcrun simctl bootstatus "$udid" -b >/dev/null
++  if [[ $install -eq 1 ]]; then
++    echo "==> Building unsigned app for the iOS Simulator"
++    # A specific simulator id as destination fails to resolve the local packages; the generic one works.
++    xcodebuild -project "$project" -scheme HotspotAR -configuration Debug -destination 'generic/platform=iOS Simulator' \
++      -derivedDataPath "$derived/sim" CODE_SIGNING_ALLOWED=NO build -quiet
++    xcrun simctl install "$udid" "$derived/sim/Build/Products/Debug-iphonesimulator/HotspotAR.app"
++  fi
++  container="$(xcrun simctl get_app_container "$udid" "$bundle_id" data)"
++  echo "==> Copying all scenarios to $container/Documents/scenarios/"
++  mkdir -p "$container/Documents/scenarios"
++  cp -R "$export_dir"/. "$container/Documents/scenarios/"
++  cp "$export_dir/$active/site.json" "$container/Documents/site.json"
++  cp "$active_layer" "$container/Documents/isolines.geojson"
++  if [[ $launch -eq 1 ]]; then
++    xcrun simctl launch --terminate-running-process "$udid" "$bundle_id" >/dev/null
++    echo "==> Launched in the simulator (ARKit is unavailable there; only loading and UI are checked)."
++  fi
++fi
++echo "Done: $active / $layer active; all scenarios are in Documents/scenarios/."
+diff --git a/synthgen/arexport.py b/synthgen/arexport.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..2ac8f9ccaf0b4eaf2e3afa8930afebcf5300d9a1
+--- /dev/null
++++ b/synthgen/arexport.py
+@@ -0,0 +1,366 @@
++"""Export a generated dataset as HotspotAR input: `site.json` and an isoline GeoJSON layer.
++
++The iPad app (app/HotspotAR) reads a site/calibration package in EPSG:3045 and a
++RFC 7946 FeatureCollection of Polygon/MultiPolygon features with an optional
++`level_uSv_h` property. This module thresholds a dose-rate GeoTIFF at the given
++levels, traces the pixel-exact outlines of every region above the level (outer
++rings and holes), simplifies them and converts them to WGS 84.
++"""
++
++from __future__ import annotations
++
++import json
++import math
++from collections import defaultdict
++from collections.abc import Callable
++from dataclasses import dataclass
++from pathlib import Path
++
++import numpy as np
++from pyproj import Transformer
++
++from synthgen.errors import SynthgenError
++from synthgen.geotiff import EPSG_ETRS89_UTM33N, RasterTransform, read_raster
++
++DEFAULT_LEVELS_USV_H = (1.0, 10.0, 100.0)
++DEFAULT_TOLERANCE_M = 0.3
++DEFAULT_NUCLIDE_FRACTIONS = (0.05, 0.25, 0.5)
++# The app refuses layers with more vertices than this (FieldModel.configure).
++APP_MAX_VERTICES = 4000
++SITE_NAME = "site.json"
++LAYER_NAME = "isolines.geojson"
++DETAIL_NAME = "dose-detail.geojson"
++ALL_LAYERS_NAME = "all-layers.geojson"
++DETAIL_LEVELS_USV_H = (0.2, 0.5, 1.0, 2.0, 5.0, 10.0, 20.0, 50.0, 100.0)
++_TO_WGS84 = Transformer.from_crs(EPSG_ETRS89_UTM33N, 4326, always_xy=True)
++
++Ring = list[tuple[float, float]]
++
++
++@dataclass(frozen=True)
++class ArExport:
++    site: dict
++    layer: dict
++    vertices: int
++    tolerance_m: float
++
++
++def trace_regions(mask: np.ndarray) -> list[list[tuple[int, int]]]:
++    """Return closed boundary loops of True cells on the pixel-corner lattice.
++
++    Cell (row j, col i) covers corners (i, j)..(i + 1, j + 1). Loops keep the
++    region on their left in index space (i to the right, j up), so outer rings
++    have positive signed area and holes negative. Diagonally touching cells are
++    kept as separate regions.
++    """
++    padded = np.pad(np.asarray(mask, dtype=bool), 1)
++    outgoing: dict[tuple[int, int], list[tuple[int, int]]] = defaultdict(list)
++    rows, cols = np.nonzero(padded)
++    for pj, pi in zip(rows.tolist(), cols.tolist(), strict=True):
++        i, j = pi - 1, pj - 1
++        if not padded[pj - 1, pi]:
++            outgoing[(i, j)].append((i + 1, j))
++        if not padded[pj, pi + 1]:
++            outgoing[(i + 1, j)].append((i + 1, j + 1))
++        if not padded[pj + 1, pi]:
++            outgoing[(i + 1, j + 1)].append((i, j + 1))
++        if not padded[pj, pi - 1]:
++            outgoing[(i, j + 1)].append((i, j))
++
++    loops = []
++    while outgoing:
++        start = next(iter(outgoing))
++        loop = [start]
++        previous, current = start, _take(outgoing, start, None)
++        while current != start:
++            loop.append(current)
++            direction = (current[0] - previous[0], current[1] - previous[1])
++            previous, current = current, _take(outgoing, current, direction)
++        loop.append(start)
++        loops.append(loop)
++    return loops
++
++
++def _take(outgoing, vertex, direction):
++    candidates = outgoing[vertex]
++    if len(candidates) == 1 or direction is None:
++        chosen = candidates[0]
++    else:
++        # Saddle vertex: turn left so the loop hugs the current cell.
++        left = (-direction[1], direction[0])
++        chosen = next(c for c in candidates if (c[0] - vertex[0], c[1] - vertex[1]) == left)
++    candidates.remove(chosen)
++    if not candidates:
++        del outgoing[vertex]
++    return chosen
++
++
++def signed_area(ring: Ring) -> float:
++    return 0.5 * sum(x0 * y1 - x1 * y0 for (x0, y0), (x1, y1) in zip(ring, ring[1:], strict=False))
++
++
++def simplify_ring(ring: Ring, tolerance: float) -> Ring:
++    """Douglas-Peucker simplification of a closed ring; returns a closed ring or [] if degenerate."""
++    points = ring[:-1]
++    if len(points) < 3:
++        return []
++    # Split at the point farthest from the first one so both halves are open polylines.
++    far = max(range(len(points)), key=lambda k: math.dist(points[0], points[k]))
++    first = _douglas_peucker(points[: far + 1], tolerance)
++    second = _douglas_peucker([*points[far:], points[0]], tolerance)
++    result = first[:-1] + second
++    if len(result) < 4 or abs(signed_area(result)) < 1e-9:
++        return []
++    return result
++
++
++def _douglas_peucker(points: Ring, tolerance: float) -> Ring:
++    keep = [False] * len(points)
++    keep[0] = keep[-1] = True
++    stack = [(0, len(points) - 1)]
++    while stack:
++        start, end = stack.pop()
++        (ax, ay), (bx, by) = points[start], points[end]
++        length = math.hypot(bx - ax, by - ay)
++        best, best_index = -1.0, -1
++        for k in range(start + 1, end):
++            px, py = points[k]
++            if length == 0:
++                distance = math.hypot(px - ax, py - ay)
++            else:
++                distance = abs((bx - ax) * (ay - py) - (ax - px) * (by - ay)) / length
++            if distance > best:
++                best, best_index = distance, k
++        if best > tolerance:
++            keep[best_index] = True
++            stack += [(start, best_index), (best_index, end)]
++    return [p for p, k in zip(points, keep, strict=True) if k]
++
++
++def _point_in_ring(point: tuple[float, float], ring: Ring) -> bool:
++    x, y = point
++    inside = False
++    for (x0, y0), (x1, y1) in zip(ring, ring[1:], strict=False):
++        if (y0 > y) != (y1 > y) and x < x0 + (y - y0) * (x1 - x0) / (y1 - y0):
++            inside = not inside
++    return inside
++
++
++def level_polygons(
++    values: np.ndarray,
++    transform: RasterTransform,
++    level: float,
++    tolerance: float,
++    min_area_m2: float,
++    upper: float | None = None,
++) -> list[list[Ring]]:
++    """Polygons (outer ring followed by holes) in EPSG:3045 covering cells with level <= value < upper.
++
++    Without `upper` the region is cumulative (value >= level).
++
++    Values are treated as point samples at x0 + col * step_x, y0 + row * step_y (the
++    synthgen and reference GeoTIFFs put the first CSV point at the transform origin,
++    see docs/dataset.md), so each cell is centred on its sample.
++    """
++    rings = []
++    mask = np.isfinite(values) & (values >= level)
++    if upper is not None:
++        mask &= values < upper
++    for loop in trace_regions(mask):
++        projected = [
++            (transform.x0 + (i - 0.5) * transform.step_x, transform.y0 + (j - 0.5) * transform.step_y) for i, j in loop
++        ]
++        # The lattice is CCW in index space; a negative step mirrors it.
++        orientation = 1.0 if transform.step_x * transform.step_y > 0 else -1.0
++        area = orientation * signed_area(projected)
++        if abs(area) <= min_area_m2 and min_area_m2 > 0:
++            continue
++        ring = simplify_ring(projected, tolerance)
++        if ring:
++            rings.append((area, projected, ring))
++    outers = [(a, raw, r) for a, raw, r in rings if a > 0]
++    polygons: list[list[Ring]] = [[_ccw(r)] for _, _, r in outers]
++    for area, raw, ring in rings:
++        if area > 0:
++            continue
++        probe = _probe_inside(raw)
++        containing = [k for k, (_, outer_raw, _) in enumerate(outers) if _point_in_ring(probe, outer_raw)]
++        if containing:
++            smallest = min(containing, key=lambda k: outers[k][0])
++            polygons[smallest].append(_cw(ring))
++    return polygons
++
++
++def _probe_inside(ring: Ring) -> tuple[float, float]:
++    # Midpoint of the first edge; it lies strictly inside every ring that encloses this one.
++    (x0, y0), (x1, y1) = ring[0], ring[1]
++    return ((x0 + x1) / 2, (y0 + y1) / 2)
++
++
++def _ccw(ring: Ring) -> Ring:
++    return ring if signed_area(ring) > 0 else ring[::-1]
++
++
++def _cw(ring: Ring) -> Ring:
++    return ring if signed_area(ring) < 0 else ring[::-1]
++
++
++def _to_lonlat(ring: Ring) -> list[list[float]]:
++    xs, ys = zip(*ring, strict=True)
++    lons, lats = _TO_WGS84.transform(xs, ys)
++    return [[round(lon, 8), round(lat, 8)] for lon, lat in zip(lons, lats, strict=True)]
++
++
++def _site(transform: RasterTransform, shape: tuple[int, int], scene: str) -> dict:
++    rows, cols = shape
++    # Outermost sample points of the grid.
++    xs = sorted((transform.x0, transform.x0 + (cols - 1) * transform.step_x))
++    ys = sorted((transform.y0, transform.y0 + (rows - 1) * transform.step_y))
++    centre = {"easting": round((xs[0] + xs[1]) / 2, 3), "northing": round((ys[0] + ys[1]) / 2, 3)}
++    note = "SYNTHETIC grid corner from synthgen; not a surveyed point."
++    return {
++        "schemaVersion": 1,
++        "origin": centre,
++        "controlPoints": [
++            {"id": "SYN-SW", "utm": {"easting": round(xs[0], 3), "northing": round(ys[0], 3)}, "sigma": 0.2,
++             "kind": "ground", "note": note},
++            {"id": "SYN-SE", "utm": {"easting": round(xs[1], 3), "northing": round(ys[0], 3)}, "sigma": 0.2,
++             "kind": "ground", "note": note},
++            {"id": "SYN-NW", "utm": {"easting": round(xs[0], 3), "northing": round(ys[1], 3)}, "sigma": 0.2,
++             "kind": "ground", "note": "SYNTHETIC independent check point (grid corner)."},
++            {"id": "SYN-TOWER", "utm": {"easting": centre["easting"], "northing": round(centre["northing"] + 300, 3)},
++             "sigma": 1.0, "kind": "distantTarget", "note": "SYNTHETIC distant target; no real landmark."},
++        ],
++        "relocation": None,
++        "synthetic": True,
++        "scene": scene,
++    }  # fmt: skip
++
++
++def _read_projected(tif: Path):
++    raster = read_raster(tif)
++    if raster.epsg not in (None, EPSG_ETRS89_UTM33N):
++        raise SynthgenError("GeoTIFF must be in EPSG:3045.")
++    return raster
++
++
++def isoline_layer(
++    values: np.ndarray,
++    transform: RasterTransform,
++    levels: tuple[float, ...],
++    properties: Callable[[float], dict],
++    feature_id: Callable[[float], str],
++    tolerance_m: float = DEFAULT_TOLERANCE_M,
++    min_area_m2: float = 0.0,
++    max_vertices: int = APP_MAX_VERTICES,
++) -> tuple[dict, int, float]:
++    """FeatureCollection with one MultiPolygon band [level, next level) per level.
++
++    Bands do not overlap, so semi-transparent layers are not drawn on top of each other;
++    the highest band is open-ended. Simplification coarsens until the app's vertex limit fits.
++    """
++    if not levels or any(not math.isfinite(v) or v <= 0 for v in levels):
++        raise SynthgenError("Isoline levels must be positive numbers.")
++    tolerance = tolerance_m
++    for _ in range(12):
++        features, vertices = [], 0
++        ordered = sorted(levels)
++        for level, upper in zip(ordered, [*ordered[1:], None], strict=True):
++            polygons = level_polygons(values, transform, level, tolerance, min_area_m2, upper)
++            if not polygons:
++                continue
++            vertices += sum(len(ring) for polygon in polygons for ring in polygon)
++            features.append({
++                "type": "Feature",
++                "id": feature_id(level),
++                "properties": properties(level),
++                "geometry": {"type": "MultiPolygon",
++                             "coordinates": [[_to_lonlat(ring) for ring in polygon] for polygon in polygons]},
++            })  # fmt: skip
++        if vertices <= max_vertices:
++            return {"type": "FeatureCollection", "features": features}, vertices, tolerance
++        tolerance *= 2
++    raise SynthgenError("Isolines need too many vertices for the app even after simplification.")
++
++
++def build_export(
++    dose_tif: Path,
++    scene: str = "synthetic",
++    levels_usv_h: tuple[float, ...] = DEFAULT_LEVELS_USV_H,
++    tolerance_m: float = DEFAULT_TOLERANCE_M,
++    min_area_m2: float = 0.0,
++    max_vertices: int = APP_MAX_VERTICES,
++) -> ArExport:
++    """Build the site package and dose isoline layer from a dose GeoTIFF in Sv/h."""
++    raster = _read_projected(dose_tif)
++    values = np.asarray(raster.values, dtype=float) * 1e6
++    layer, vertices, tolerance = isoline_layer(
++        values,
++        raster.transform,
++        tuple(levels_usv_h),
++        lambda level: {"level_uSv_h": level, "synthetic": True, "scene": scene},
++        lambda level: f"dose-{level:g}uSv_h",
++        tolerance_m,
++        min_area_m2,
++        max_vertices,
++    )
++    site = _site(raster.transform, raster.values.shape, scene)
++    return ArExport(site=site, layer=layer, vertices=vertices, tolerance_m=tolerance)
++
++
++def nuclide_layer(
++    cps_tif: Path,
++    nuclide: str,
++    scene: str = "synthetic",
++    fractions: tuple[float, ...] = DEFAULT_NUCLIDE_FRACTIONS,
++    tolerance_m: float = DEFAULT_TOLERANCE_M,
++    min_area_m2: float = 0.0,
++) -> tuple[dict, int] | None:
++    """Isolines of one nuclide's noise-free count rate at fractions of its maximum; None if it is absent.
++
++    The layer has no `level_uSv_h` (count rate is not a dose), so the app draws it in its
++    neutral colour; `level_cps`, `fraction_of_max` and `nuclide` are kept as properties.
++    """
++    raster = _read_projected(cps_tif)
++    values = np.asarray(raster.values, dtype=float)
++    peak = float(np.nanmax(values)) if values.size else 0.0
++    if not math.isfinite(peak) or peak <= 0:
++        return None
++    by_level = {round(peak * f, 6): f for f in fractions}
++    layer, vertices, _ = isoline_layer(
++        values,
++        raster.transform,
++        tuple(by_level),
++        lambda level: {"nuclide": nuclide, "level_cps": level, "fraction_of_max": by_level[level],
++                       "synthetic": True, "scene": scene},  # fmt: skip
++        lambda level: f"{nuclide}-{by_level[level]:g}max",
++        tolerance_m,
++        min_area_m2,
++    )
++    return layer, vertices
++
++
++def relocate(site: dict, target_e: float, target_n: float) -> dict:
++    """Return a copy of the site whose relocation moves the origin to the target (EPSG:3045)."""
++    origin = site["origin"]
++    moved = dict(site)
++    moved["relocation"] = {
++        "dE": round(target_e - origin["easting"], 3),
++        "dN": round(target_n - origin["northing"], 3),
++        "rotationDeg": 0,
++        "pivot": dict(origin),
++    }
++    return moved
++
++
++def write_json(path: Path, value: dict, pretty: bool = False) -> None:
++    text = json.dumps(value, indent=2) if pretty else json.dumps(value, separators=(",", ":"))
++    path.write_text(text + "\n", encoding="utf-8")
++
++
++def write_export(export: ArExport, out_dir: Path) -> tuple[Path, Path]:
++    out_dir.mkdir(parents=True, exist_ok=True)
++    site_path, layer_path = out_dir / SITE_NAME, out_dir / LAYER_NAME
++    write_json(site_path, export.site, pretty=True)
++    write_json(layer_path, export.layer)
++    return site_path, layer_path
+diff --git a/synthgen/cli.py b/synthgen/cli.py
+index 3b7e673200a64f68bee0668263be9a6e2543c531..0b9596b5b9c5cf2f959933edcea659260e5cefee 100644
+--- a/synthgen/cli.py
++++ b/synthgen/cli.py
+@@ -1,4 +1,4 @@
+-"""Command-line interface: `python -m synthgen {learn,make,validate}`."""
++"""Command-line interface: `python -m synthgen {learn,make,validate,ar-export}`."""
+ 
+ from __future__ import annotations
+ 
+@@ -122,6 +122,74 @@ def _cmd_make(args: argparse.Namespace) -> int:
+     return 0
+ 
+ 
++def _cmd_ar_export(args: argparse.Namespace) -> int:
++    from synthgen.arexport import (
++        ALL_LAYERS_NAME,
++        APP_MAX_VERTICES,
++        DEFAULT_LEVELS_USV_H,
++        DETAIL_LEVELS_USV_H,
++        DETAIL_NAME,
++        ArExport,
++        build_export,
++        nuclide_layer,
++        relocate,
++        write_export,
++        write_json,
++    )
++    from synthgen.scene import _TO_PROJECTED
++
++    if (args.relocate_lat is None) != (args.relocate_lon is None):
++        raise SynthgenError("Use --relocate-lat and --relocate-lon together.")
++    names = [d.resolve().name for d in args.datasets]
++    if len(set(names)) != len(names):
++        raise SynthgenError("Two dataset directories have the same name, so their output directories would collide.")
++    for i, (dataset, scene) in enumerate(zip(args.datasets, names, strict=True)):
++        where = f"dataset {i + 1} of {len(names)}"
++        out = args.out / scene if len(names) > 1 or args.per_scene_dirs else args.out
++        dose = dataset / TRUTH_DIR / "dose_Sv_h.tif" if args.source == "truth" else dataset / TIF_NAME
++        if not dose.is_file():
++            raise SynthgenError(f"{where}: no dose GeoTIFF; generate it with `make` first.")
++        try:
++            export = build_export(
++                dose,
++                scene=scene,
++                levels_usv_h=tuple(args.levels) if args.levels else DEFAULT_LEVELS_USV_H,
++                tolerance_m=args.tolerance,
++                min_area_m2=args.min_area,
++            )
++            if args.relocate_lat is not None:
++                target_e, target_n = _TO_PROJECTED.transform(args.relocate_lon, args.relocate_lat)
++                export = ArExport(
++                    relocate(export.site, target_e, target_n), export.layer, export.vertices, export.tolerance_m
++                )
++            write_export(export, out)
++            detail = build_export(
++                dose, scene=scene, levels_usv_h=DETAIL_LEVELS_USV_H, tolerance_m=args.tolerance, min_area_m2=args.min_area
++            )
++            write_json(out / DETAIL_NAME, detail.layer)
++            nuclides, combined, combined_vertices = [], list(export.layer["features"]), export.vertices
++            for cps in sorted((dataset / TRUTH_DIR).glob("*_cps.tif")):
++                nuclide = cps.name.removesuffix("_cps.tif")
++                result = nuclide_layer(cps, nuclide, scene=scene, tolerance_m=args.tolerance, min_area_m2=args.min_area)
++                if result is not None:
++                    write_json(out / f"nuclide-{nuclide}.geojson", result[0])
++                    nuclides.append(nuclide)
++                    combined += result[0]["features"]
++                    combined_vertices += result[1]
++            if combined_vertices <= APP_MAX_VERTICES:
++                write_json(out / ALL_LAYERS_NAME, {"type": "FeatureCollection", "features": combined})
++        except SynthgenError as exc:
++            raise SynthgenError(f"{where}: {exc}") from None
++        truth = dataset / TRUTH_DIR / "truth.json"
++        if truth.is_file():
++            (out / "truth.json").write_bytes(truth.read_bytes())
++        print(
++            f"{scene}: {len(export.layer['features'])} dose isoline levels, {export.vertices} vertices, "
++            f"tolerance {export.tolerance_m:g} m, nuclide layers: {', '.join(nuclides) or 'none'} -> {out}"
++        )
++    return 0
++
++
+ def _cmd_validate(args: argparse.Namespace) -> int:
+     for scene in _load_scenes(args.scenes):
+         g = scene.grid
+@@ -161,6 +229,24 @@ def build_parser() -> argparse.ArgumentParser:
+     validate = sub.add_parser("validate", help="check scene files without generating")
+     validate.add_argument("scenes", type=Path, nargs="+")
+     validate.set_defaults(func=_cmd_validate)
++
++    ar = sub.add_parser("ar-export", help="export a generated dataset as HotspotAR site.json + isolines.geojson")
++    ar.add_argument("datasets", type=Path, nargs="+", help="dataset directories written by `make`")
++    ar.add_argument(
++        "--out", type=Path, required=True, help="output directory; with several datasets, one subdirectory each"
++    )
++    ar.add_argument("--per-scene-dirs", action="store_true", help="use a subdirectory even for a single dataset")
++    ar.add_argument(
++        "--source", choices=("truth", "map"), default="truth", help="noise-free truth dose or noisy Complete_dose_map"
++    )
++    ar.add_argument("--levels", type=float, nargs="+", help="isoline levels in uSv/h (default 1 10 100)")
++    ar.add_argument("--tolerance", type=float, default=0.3, help="Douglas-Peucker tolerance in metres")
++    ar.add_argument(
++        "--min-area", type=float, default=0.0, help="drop islands and holes up to this area in m2 (e.g. 4 for noisy maps)"
++    )
++    ar.add_argument("--relocate-lat", type=float, help="move the site centre here for a desk test (WGS 84)")
++    ar.add_argument("--relocate-lon", type=float, help="longitude for --relocate-lat")
++    ar.set_defaults(func=_cmd_ar_export)
+     return parser
+ 
+ 

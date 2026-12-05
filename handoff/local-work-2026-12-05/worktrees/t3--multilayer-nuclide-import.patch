@@ -1,0 +1,2132 @@
+diff --git a/AI_USE.md b/AI_USE.md
+index fa5a89b88d546f9d33a59bc5a8ddad8ec9b80b2d..2b23c16336ad44515f954f0738093fa8b9c43a82 100644
+--- a/AI_USE.md
++++ b/AI_USE.md
+@@ -7,3 +7,4 @@ Sem uveďte své prohlášení o použití AI. Můžete například uvést, že
+ - **Claude Code (Claude Opus 5.5):** překlad dokumentace repozitáře z angličtiny do češtiny (`README.md`, `INFO.md`, `AI_USE.md`, `assignments/*/ASSIGNMENT.md`). Vzorce, kód, názvy souborů a odkazy zůstaly beze změny. Překlad je potřeba zkontrolovat člověkem.
+ - **Claude Code (Claude Opus 5.5), 4. 12. 2026: rešerše orientace iPadu v terénu** ([`docs/research/`](docs/research/README.md)). Několik sub-agentů s webovým vyhledáváním zpracovalo dílčí témata (přesnost kompasu a GPS, komerční GIS AR, radiační AR projekty, ARKit na iPadu, kalibrace z okraje plochy, vzdálené cíle a Slunce, zarovnání podle okolí, akademické metody). Kontrolní (master) agent jejich závěry porovnal, opravil rozpory a klíčová čísla (chyby azimutu, potřebný azimut 0,2°, převod S-JTSK → ETRS89, magnetickou deklinaci, přesnost `Float`) přepočítal vlastními skripty v Pythonu (pyproj, pygeomag). Další sub-agent doplnil část o zdrojích bodů se známými souřadnicemi ([`body-dostupne-vsude.md`](docs/research/notes/orientace-bez-vstupu/body-dostupne-vsude.md)): dotazoval živé služby ČÚZK (bodová pole, katastr, DMVS) a OSM (Overpass) a odhadl pokrytí záložní kaskády. Master agent ověřil podíl DKM/KMD, přesnost ortofota, licence a URL služeb, opravil chyby (URL a souřadnicové systémy ortofota, registrace u DMVS, výpočet rezervy, součty kaskády) a označil procenta pokrytí jako odhad. AI napsala i shrnutí a úpravy README. Zdroje jsou v reportech odkázané, ale závěry jsou zčásti odhady: přesnost postupu, drift ARKitu a zaměřování musí tým ověřit testem v terénu na skutečném iPadu.
+ - **OpenAI Codex (GPT-6.1-sol / GPT-6.2-astra / GPT-6.1-terra) a Gemini 4 Hydrogen, 4. 12. 2026: implementace `app/HotspotCore` a `app/HotspotAR`, revize a dokumentace.** AI agenti implementovali výpočetní jádro `HotspotCore` (projekce, EKF zarovnání, rigidní fit, parsování GeoJSON / `site.json` a senzorových záznamů), nativní aplikaci pro iPad `HotspotAR` se záznamem a offline přehráváním a doplnili jednotkové testy a CI workflow. Nezávislí revizní sub-agenti Codex odhalili závady v aktualizaci kovariance, bezpečnostní rezervě, opakovaných kontrolních bodech a životním cyklu aplikace; Gemini 4 Hydrogen zapracoval opravy, přidal regresní testy, spustil testy balíčků Swift i nepodepsaná sestavení v Xcode a aktualizoval dokumentaci (`README.md`, `app/HotspotAR/README.md`, `app/HotspotCore/README.md`, `app/HotspotCore/API.md`). Chování na fyzickém iPadu a v terénu zůstává k ověření člověkem na zařízení.
++- **Claude Code (Claude Opus 5.5), 4. 12. 2026: vícevrstvý import do `HotspotCore` a `HotspotAR`.** Na základě revize PR #7 AI agent (sub-agent orchestrátoru T3 Code) implementoval parsování `level_cps`, `nuclide` a jednotek (µSv/h vs. counts/s) v GeoJSON, legendy a barvy vrstev, sadu samostatných přepínatelných vrstev (`LayerStack`), import, který vrstvy přidává místo přepsání, volitelné čtení `manifest.json` z analytické pipeline (`ResultsManifest`, `ResultsLoader`) a ukládání všech vrstev do kontextu senzorového záznamu. Doplnil XCTest a Swift Testing testy se syntetickými fixture, spustil `swift test` obou balíčků a nepodepsaná sestavení aplikace pro simulátor i iOS, jednorázově (mimo testy a Git) ověřil načtení výstupu pipeline z PR #3 a aktualizoval `README.md`, `app/HotspotAR/README.md`, `app/HotspotCore/README.md` a `app/HotspotCore/API.md`. Chování na fyzickém iPadu zůstává k ověření člověkem.
+diff --git a/README.md b/README.md
+index 641cbb92791c7967242d455d21f21717e37d9882..922c7fe1cfee1fdf435758d8c039c23c9fea1ac3 100644
+--- a/README.md
++++ b/README.md
+@@ -16,7 +16,7 @@ Repozitář obsahuje zadání, poskytnuté datasety, projektovou dokumentaci, ge
+ - [Shrnutí úloh](TASKS.md): česká shrnutí s jasně označenými vysvětlujícími doplňky.
+ - [Rešerše orientace iPadu v terénu](docs/research/README.md): **hotová**. Jak přesně umístit mapu v AR bez vstupu do nebezpečné plochy, viz [Orientace iPadu v terénu](#orientace-ipadu-v-terénu).
+ - [Fúze GPS, ARKitu a kompasu](docs/research/fuze-polohy-gps-arkit.md): vztah výzkumného modelu ke skutečné aplikaci, reprodukovatelné syntetické experimenty a postup ověření v terénu.
+-- [Nativní iPad AR prohlížeč (`app/HotspotAR`)](app/HotspotAR/README.md) a [výpočetní jádro (`app/HotspotCore`)](app/HotspotCore/README.md): implementované, testy balíčků a nepodepsané sestavení pro simulátor i iOS procházejí; podepsání a ověření na reálném iPadu čekají na spárování zařízení a Apple účet v Xcode.
++- [Nativní iPad AR prohlížeč (`app/HotspotAR`)](app/HotspotAR/README.md) a [výpočetní jádro (`app/HotspotCore`)](app/HotspotCore/README.md): implementované, testy balíčků a nepodepsané sestavení pro simulátor i iOS procházejí; podepsání a ověření na reálném iPadu čekají na spárování zařízení a Apple účet v Xcode. Aplikace načte celou složku výsledků s `manifest.json` (nebo libovolné soubory GeoJSON) jako samostatné, přepínatelné vrstvy: izolinie dávkového příkonu v µSv/h a mapy čistých četností každého nuklidu v counts/s s legendou a verdiktem. Rastry (GeoTIFF/PNG) zatím nevykresluje.
+ 
+ Celá textová dokumentace repozitáře (README, `INFO.md`, `AI_USE.md`, `TASKS.md` a `assignments/*/ASSIGNMENT.md`) je v češtině. Původní anglické znění je v historii gitu. Binární podklady od organizátorů (`.pptx`, `.pdf`, `.docx`, `.zip`) a datové soubory zůstaly beze změny.
+ 
+@@ -50,7 +50,7 @@ Testy generují data jen do dočasných adresářů a poskytnutý dataset neměn
+ | Cesta | Obsah |
+ | --- | --- |
+ | `README.md` | Tato dokumentace projektu |
+-| `app/HotspotCore/` | Samostatný Swift balíček pro projekci EPSG:3045, EKF zarovnání, rigidní fit a parsování GeoJSON / `site.json` |
++| `app/HotspotCore/` | Samostatný Swift balíček pro projekci EPSG:3045, EKF zarovnání, rigidní fit, parsování GeoJSON (`level_uSv_h`, `level_cps`, `nuclide`) / `site.json`, sadu vrstev s legendami a čtení `manifest.json` |
+ | `app/HotspotAR/` | Nativní SwiftUI / ARKit / RealityKit aplikace pro iPad (`HotspotAR.xcodeproj`) a podpůrný balíček `Support` |
+ | `TASKS.md`, `INFO.md` | Shrnutí úloh a informace o akci |
+ | `assignments/` | Zadání úloh od organizátorů, u úlohy 4 i dataset (`assignments/4/Dataset.zip`) |
+@@ -117,6 +117,7 @@ Kontrakt souborů je potřeba definovat dřív, než se analýza a vizualizace z
+ - Verzovaný manifest popíše cesty k vrstvám, jednotky, souřadnicové systémy, geografický rozsah a původ datasetu. Obsahuje i informace o mřížce, spektrální okna a nastavení zpracování potřebná k interpretaci výsledků.
+ - Exportovaná složka nebo ZIP bude obsahovat manifest a odkazované soubory. Aplikace je načte za běhu, místo aby měla jeden dataset zabudovaný ve své binárce.
+ - Ke standardním výstupům mohou být přiloženy soubory specifické pro prohlížeč, ale musí z nich jít reprodukovatelně vygenerovat.
++- **Stav na straně iPadu:** `HotspotCore` čte manifest schématu `hotspots-results-manifest` verze 1 (`ResultsManifest`, `ResultsLoader`). Každá vrstva `kind: "polygons"` se načte jako samostatná vrstva; klíč úrovně (`level_property`), jednotka (`uSv/h` nebo `counts/s`), nuklid, verdikt a barvy (`styles`) se přebírají z manifestu, takže dávka a jednotlivé nuklidy zůstanou rozlišené. Bez manifestu aplikace načte všechny `*.geojson` ve složce a jednotky a nuklidy odvodí z vlastností `level_uSv_h` / `level_cps`, `unit`, `nuclide` a z `metadata` kolekce. Přesun z manifestu se zatím nepoužívá automaticky; platí `relocation` v `site.json`.
+ - Analytické výsledky ponecháme v **původních souřadnicích**. Případný přesun pro demonstraci uložíme zvlášť v konfiguraci a použijeme ho jen při zobrazení.
+ 
+ ### Nativní prohlížeč pro iPad
+@@ -255,6 +256,7 @@ Po dohodě na kontraktu souborů může práce běžet nezávisle: analýza, viz
+ - Kompas iPadu (10–20°) a GPS (3–5 m) samy na přesné umístění nestačí. Přesnost ~0,5 m závisí na kalibraci z okraje a na dostupnosti kontrolních bodů a výhledu na vzdálený cíl.
+ - Drift ARKitu venku na našem iPadu zatím nikdo nezměřil (literatura 0,5–2 % ušlé vzdálenosti). Do rezervy ho proto započítáváme a po delší chůzi je nutná rekontrola.
+ - AR je navigační pomůcka, ne bezpečnostní systém. Hlavní ochranou při vstupu do plochy zůstává dozimetr.
++- iPad aplikace zatím nevykresluje rastrové vrstvy z manifestu (GeoTIFF, PNG) a nepoužívá automaticky `relocation` z manifestu; přesun se zadává v `site.json`. Počet vrcholů všech vrstev je omezen na 12 000.
+ 
+ ## Užitečné open-source projekty
+ 
+diff --git a/app/HotspotAR/App/FieldModel.swift b/app/HotspotAR/App/FieldModel.swift
+index 8bccf4ffe3db334140d1af070571fd9b337baaca..3f584d8e318ee174b454be3f547126a32f253ff2 100644
+--- a/app/HotspotAR/App/FieldModel.swift
++++ b/app/HotspotAR/App/FieldModel.swift
+@@ -14,7 +14,8 @@ final class FieldModel: ObservableObject {
+     private var smoother = RenderSmoother()
+     private var pose: PoseSample?
+     private var frame = SiteFrame(origin: UTM33(easting: 500000, northing: 5540000))
+-    private var rawGeoJSON = Data()
++    private var sourceFrame = SiteFrame(origin: UTM33(easting: 500000, northing: 5540000))
++    private var demoLayersLoaded = false
+     private var file: FileHandle?
+     private var recordingBytes = 0
+     private var lastRecordTime = 0.0
+@@ -28,10 +29,11 @@ final class FieldModel: ObservableObject {
+     private var isActive = false
+ 
+     @Published private(set) var site: SitePackage?
+-    @Published private(set) var layers: [DoseLayer] = []
++    /// Every imported layer (dose rate and each nuclide), already in the effective (relocated) site frame.
++    @Published private(set) var stack = LayerStack()
+     @Published private(set) var tracking = "unavailable"
+     @Published private(set) var locationStatus = "Location not started"
+-    @Published private(set) var status = "Load site.json and a GeoJSON layer, then calibrate."
++    @Published private(set) var status = "Load site.json and GeoJSON layers or a results folder, then calibrate."
+     @Published private(set) var uncertainty = Double.infinity
+     @Published private(set) var sigmaPosition = Double.infinity
+     @Published private(set) var sigmaDegrees = Double.infinity
+@@ -45,6 +47,7 @@ final class FieldModel: ObservableObject {
+     @Published var selectedPoint = ""
+     @Published var error: String?
+ 
++    var layers: [IsolineLayer] { stack.layers }
+     var groundPoints: [ControlPoint] { site?.controlPoints.filter { $0.kind == .ground } ?? [] }
+     var targets: [ControlPoint] { site?.controlPoints.filter { $0.kind == .distantTarget } ?? [] }
+     var quality: String {
+@@ -83,7 +86,12 @@ final class FieldModel: ObservableObject {
+                   let layerURL = Bundle.main.url(forResource: "isolines", withExtension: "geojson") else {
+                 throw RecordingError.invalidContext
+             }
+-            try configure(site: SitePackage.load(Data(contentsOf: siteURL)), geoJSON: Data(contentsOf: layerURL))
++            let site = try SitePackage.load(Data(contentsOf: siteURL))
++            let demoLayer = try IsolineLayer.load(Data(contentsOf: layerURL), frame: SiteFrame(origin: site.origin),
++                                                  descriptor: LayerDescriptor(id: "demo", title: "Synthetic demo dose rate"),
++                                                  fallbackID: "demo")
++            try configure(site: site, layers: LayerStack([demoLayer]))
++            demoLayersLoaded = true
+             status = "SYNTHETIC DEMO — not a measured radiation map. Import your own site."
+         } catch { self.error = "Cannot load bundled demo: \(error.localizedDescription)" }
+     }
+@@ -109,31 +117,43 @@ final class FieldModel: ObservableObject {
+         hideOverlay()
+     }
+ 
+-    private func configure(site: SitePackage, geoJSON: Data) throws {
++    /// Sets a new site and its layers. `layers` are in the site's source frame (before relocation).
++    private func configure(site: SitePackage, layers: LayerStack) throws {
+         let sourceFrame = SiteFrame(origin: site.origin)
+-        let loaded = try GeoJSONLoader.loadIsolines(geoJSON, frame: sourceFrame)
+-        let count = loaded.reduce(0) { $0 + $1.polygons.flatMap { $0 }.reduce(0) { $0 + $1.count } }
+-        guard count <= 4000 else { throw RecordingError.oversizedRecording }
+-        let relocation = site.relocation
+-        let effectiveOrigin = relocation?.apply(site.origin) ?? site.origin
++        let effectiveOrigin = site.relocation?.apply(site.origin) ?? site.origin
+         let effectiveFrame = SiteFrame(origin: effectiveOrigin)
+-        let transformed = loaded.map { layer in
+-            DoseLayer(id: layer.id, levelMicroSvPerHour: layer.levelMicroSvPerHour,
+-                polygons: layer.polygons.map { polygon in polygon.map { ring in ring.map { point in
+-                    effectiveFrame.local(relocation?.apply(sourceFrame.utm(point)) ?? sourceFrame.utm(point))
+-                } } }, properties: layer.properties)
+-        }
+-        let allPoints = transformed.flatMap { $0.polygons.flatMap { $0.flatMap { $0 } } }
+-        guard allPoints.allSatisfy({ hypot($0.e, $0.n) < 10000 }) else { throw RecordingError.invalidContext }
++        let transformed = try relocated(layers, site: site, from: sourceFrame, to: effectiveFrame)
+         self.site = site
++        self.sourceFrame = sourceFrame
+         frame = effectiveFrame
+-        rawGeoJSON = geoJSON
+-        layers = transformed
++        stack = transformed
++        demoLayersLoaded = false
+         let geographic = Projection.latLon(effectiveOrigin)
+         gridConvergenceDeg = Projection.gridConvergenceDeg(lat: geographic.lat, lon: geographic.lon)
+         resetFilter()
+         selectedPoint = site.controlPoints.first?.id ?? ""
+-        renderer?.load(transformed)
++        renderer?.load(stack)
++    }
++
++    private func relocated(_ layers: LayerStack, site: SitePackage, from source: SiteFrame, to target: SiteFrame) throws -> LayerStack {
++        let relocation = site.relocation
++        let moved = layers.mapped { point in target.local(relocation?.apply(source.utm(point)) ?? source.utm(point)) }
++        let points = moved.layers.flatMap { $0.features.flatMap { $0.polygons.flatMap { $0.flatMap { $0 } } } }
++        guard points.allSatisfy({ hypot($0.e, $0.n) < 10000 }) else { throw RecordingError.invalidContext }
++        return moved
++    }
++
++    /// Appends layers (each file stays a separate layer); existing layers are never replaced. The bundled
++    /// synthetic demo layer is dropped before the first user layer is added. Calibration is kept.
++    private func addLayers(_ newLayers: [IsolineLayer]) throws -> [String] {
++        guard let site else { throw RecordingError.invalidContext }
++        var updated = demoLayersLoaded ? LayerStack() : stack
++        let moved = try relocated(LayerStack(newLayers), site: site, from: sourceFrame, to: frame)
++        let identifiers = try updated.add(contentsOf: moved.layers)
++        stack = updated
++        demoLayersLoaded = false
++        renderer?.load(stack)
++        return identifiers
+     }
+ 
+     private func resetFilter() {
+@@ -148,30 +168,58 @@ final class FieldModel: ObservableObject {
+         sigmaDegrees = .infinity
+     }
+ 
+-    func importFile(_ url: URL, kind: ImportKind) {
++    func importFiles(_ urls: [URL], kind: ImportKind) {
+         guard !recording, !busy else { error = "Stop recording or calibration before importing."; return }
+-        let access = url.startAccessingSecurityScopedResource()
+-        defer { if access { url.stopAccessingSecurityScopedResource() } }
++        guard !urls.isEmpty else { return }
+         do {
+-            let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
+-            guard size <= FieldRecording.maximumBytes else { throw RecordingError.oversizedRecording }
+-            let data = try Data(contentsOf: url)
+-            if kind == .replay { try startReplay(data); return }
+-            guard !replayLoaded else { throw RecordingError.invalidContext }
+-            if kind == .site {
+-                let newSite = try SitePackage.load(data)
+-                try configure(site: newSite, geoJSON: Data("{\"type\":\"FeatureCollection\",\"features\":[]}".utf8))
++            switch kind {
++            case .replay:
++                guard urls.count == 1 else { throw RecordingError.invalidContext }
++                try startReplay(read(urls[0]))
++                return
++            case .site:
++                guard !replayLoaded, urls.count == 1 else { throw RecordingError.invalidContext }
++                let newSite = try SitePackage.load(read(urls[0]))
++                try configure(site: newSite, layers: LayerStack())
+                 demo = false
+-                status = "Site loaded. Import a GeoJSON layer next; previous layers were cleared."
+-            } else {
+-                guard let site else { throw RecordingError.invalidContext }
+-                try configure(site: site, geoJSON: data)
+-                status = "Loaded \(layers.count) layers. Calibrate using known control points."
++                status = "Site loaded. Import GeoJSON layers or a results folder next; previous layers were cleared."
++                camera.start(reset: true)
++            case .layers:
++                guard !replayLoaded else { throw RecordingError.invalidContext }
++                let loaded = try urls.map { url in
++                    try IsolineLayer.load(read(url), frame: sourceFrame, descriptor: nil,
++                                          fallbackID: url.deletingPathExtension().lastPathComponent).withSource(url.lastPathComponent)
++                }
++                let identifiers = try addLayers(loaded)
++                status = "Added \(identifiers.count) layer(s); \(stack.layers.count) loaded in total."
++            case .results:
++                guard !replayLoaded, urls.count == 1 else { throw RecordingError.invalidContext }
++                let directory = urls[0]
++                let access = directory.startAccessingSecurityScopedResource()
++                defer { if access { directory.stopAccessingSecurityScopedResource() } }
++                let results = try ResultsLoader.load(directory: directory, frame: sourceFrame)
++                let identifiers = try addLayers(results.layers)
++                var message = "Added \(identifiers.count) layer(s) from \(results.manifest == nil ? "GeoJSON files" : "manifest.json")."
++                if !results.warnings.isEmpty { message += " Warnings: " + results.warnings.joined(separator: "; ") + "." }
++                status = message
+             }
+-            camera.start(reset: true)
+         } catch { self.error = "Import failed: \(error.localizedDescription). Check the file format and site coordinates." }
+     }
+ 
++    private func read(_ url: URL) throws -> Data {
++        let access = url.startAccessingSecurityScopedResource()
++        defer { if access { url.stopAccessingSecurityScopedResource() } }
++        let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
++        guard size <= FieldRecording.maximumBytes else { throw RecordingError.oversizedRecording }
++        return try Data(contentsOf: url)
++    }
++
++    func removeLayer(_ id: String) {
++        guard !recording else { error = "Stop recording before removing layers."; return }
++        stack.remove(id: id)
++        renderer?.load(stack)
++    }
++
+     private func receive(_ sample: PoseSample) {
+         guard isActive, !replayLoaded else { return }
+         pose = sample
+@@ -213,7 +261,7 @@ final class FieldModel: ObservableObject {
+         sigmaDegrees = filter.sigmaTheta * 180 / .pi
+         let user = ARPlanar(arX: Double(pose.position.x), arZ: Double(pose.position.z))
+         let shown = smoother.step(target: filter.alignment, userAR: user, dt: time - lastPoseTime)
+-        let boundaries = layers.flatMap { $0.polygons.flatMap { $0.flatMap { $0 } } }
++        let boundaries = stack.visibleLayers.flatMap { $0.features.flatMap { $0.polygons.flatMap { $0.flatMap { $0 } } } }
+         uncertainty = filter.isInitialized ? OverlayGeometry.uncertaintyRadius(boundaries: boundaries, filter: filter, shown: shown.shown) : .infinity
+         lastPoseTime = time
+         if shown.needsCrossfade { status = "Large alignment correction: overlay hidden until it settles." }
+@@ -291,8 +339,11 @@ final class FieldModel: ObservableObject {
+         status = "Distant target applied. Verify on an independent point."
+     }
+ 
+-    func layerVisible(_ index: Int) -> Bool { renderer?.visibleLayers.contains(index) ?? false }
+-    func toggleLayer(_ index: Int) { renderer?.toggle(index); objectWillChange.send() }
++    func layerVisible(_ id: String) -> Bool { stack.isVisible(id) }
++    func setLayerVisible(_ id: String, _ visible: Bool) {
++        stack.setVisible(id, visible)
++        renderer?.setVisible(Set(stack.visibleLayers.map(\.id)))
++    }
+ 
+     func startRecording() {
+         guard !recording, !replayLoaded, !busy, let site, pose != nil, tracking == "normal" else {
+@@ -301,7 +352,7 @@ final class FieldModel: ObservableObject {
+         do {
+             let directory = try FileManager.default.url(for: .documentDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
+             let url = directory.appendingPathComponent("sensors-\(UUID().uuidString).jsonl")
+-            let context = try FieldRecording.line(.context(version: 1, site: site, geoJSON: rawGeoJSON))
++            let context = try FieldRecording.line(.context(version: 1, site: site, geoJSON: stack.bundle()))
+             try context.write(to: url, options: .atomic)
+             file = try FileHandle(forWritingTo: url)
+             try file?.seekToEnd()
+@@ -341,7 +392,7 @@ final class FieldModel: ObservableObject {
+     private func startReplay(_ data: Data) throws {
+         let records = try FieldRecording.decode(data)
+         guard let first = records.first, case let .context(_, site, geoJSON) = first else { throw RecordingError.invalidContext }
+-        try configure(site: site, geoJSON: geoJSON)
++        try configure(site: site, layers: LayerStack.load(bundle: geoJSON, frame: SiteFrame(origin: site.origin)))
+         replayTask?.cancel()
+         camera.pause()
+         location.stop()
+@@ -377,4 +428,5 @@ final class FieldModel: ObservableObject {
+     }
+ }
+ 
+-enum ImportKind { case site, layer, replay }
++enum ImportKind { case site, layers, results, replay }
++
+diff --git a/app/HotspotAR/App/FieldView.swift b/app/HotspotAR/App/FieldView.swift
+index 232f919e21f54cc4e10c6754ed0de7a81e53812b..d11dd18f7e576ef185dedfdf232f4ceaeeca77dd 100644
+--- a/app/HotspotAR/App/FieldView.swift
++++ b/app/HotspotAR/App/FieldView.swift
+@@ -50,9 +50,10 @@ struct FieldView: View {
+         .onChange(of: scenePhase) { _, phase in
+             if phase == .active { model.activate() } else { model.deactivate() }
+         }
+-        .fileImporter(isPresented: $importing, allowedContentTypes: [.json, .data, .plainText]) { result in
++        .fileImporter(isPresented: $importing, allowedContentTypes: contentTypes(importKind),
++                      allowsMultipleSelection: importKind == .layers) { result in
+             switch result {
+-            case let .success(url): model.importFile(url, kind: importKind)
++            case let .success(urls): model.importFiles(urls, kind: importKind)
+             case let .failure(error): model.error = "Cannot open file: \(error.localizedDescription)"
+             }
+         }
+@@ -82,7 +83,8 @@ struct FieldView: View {
+         HStack {
+             Menu("Import") {
+                 Button("Site / calibration JSON") { open(.site) }
+-                Button("GeoJSON layer") { open(.layer) }
++                Button("GeoJSON layers (adds, multi-select)") { open(.layers) }
++                Button("Results folder (manifest.json)") { open(.results) }
+                 Button("Sensor recording JSONL") { open(.replay) }
+             }.disabled(model.recording || model.busy)
+             Spacer()
+@@ -115,15 +117,37 @@ struct FieldView: View {
+     private var layers: some View {
+         VStack(alignment: .leading, spacing: 8) {
+             Text("Layers").font(.headline)
+-            ForEach(Array(model.layers.enumerated()), id: \.offset) { index, layer in
+-                Toggle(isOn: Binding(get: { model.layerVisible(index) }, set: { _ in model.toggleLayer(index) })) {
++            if model.layers.isEmpty {
++                Text("No layers. Import GeoJSON files or a results folder.").font(.caption).foregroundStyle(.secondary)
++            }
++            ForEach(model.layers) { layer in
++                VStack(alignment: .leading, spacing: 4) {
+                     HStack {
+-                        Circle().fill(Color(uiColor: OverlayRenderer.color(layer.levelMicroSvPerHour))).frame(width: 12, height: 12)
+-                        Text(layer.levelMicroSvPerHour.map { "\(metric($0)) µSv/h" } ?? layer.id)
++                        Toggle(isOn: Binding(get: { model.layerVisible(layer.id) }, set: { model.setLayerVisible(layer.id, $0) })) {
++                            VStack(alignment: .leading, spacing: 2) {
++                                Text(layer.descriptor.title).font(.subheadline.weight(.semibold))
++                                if !layer.descriptor.subtitle.isEmpty {
++                                    Text(layer.descriptor.subtitle).font(.caption)
++                                        .foregroundStyle(layer.descriptor.present == false ? Color.orange : Color.secondary)
++                                }
++                            }
++                        }
++                        Button(role: .destructive) { model.removeLayer(layer.id) } label: { Image(systemName: "trash") }
++                            .buttonStyle(.borderless).disabled(model.recording).accessibilityLabel("Remove \(layer.descriptor.title)")
++                    }
++                    if layer.features.isEmpty {
++                        Text("No area reaches the lowest level.").font(.caption).foregroundStyle(.secondary)
++                    }
++                    ForEach(Array(layer.legend.enumerated()), id: \.offset) { _, entry in
++                        HStack(spacing: 6) {
++                            Circle().fill(Color(uiColor: OverlayRenderer.color(entry.color))).frame(width: 10, height: 10)
++                            Text(entry.label).font(.caption).monospacedDigit()
++                        }
+                     }
+                 }
+             }
+             Slider(value: $model.opacity, in: 0.1...1) { Text("Layer opacity") }
++            Text("Count-rate maps (counts/s) show where a nuclide's photopeak is elevated; they are not dose rates.").font(.caption)
+             Text("Cyan bands show estimated alignment uncertainty, not a verified exclusion zone.").font(.caption)
+         }
+     }
+@@ -139,6 +163,13 @@ struct FieldView: View {
+     }
+ 
+     private func open(_ kind: ImportKind) { importKind = kind; importing = true }
++    private func contentTypes(_ kind: ImportKind) -> [UTType] {
++        switch kind {
++        case .results: [.folder]
++        case .layers: [UTType(filenameExtension: "geojson"), .json, .data, .plainText].compactMap { $0 }
++        case .site, .replay: [.json, .data, .plainText]
++        }
++    }
+     private func metric(_ value: Double) -> String { value.isFinite ? String(format: "%.2f", value) : "—" }
+ }
+ 
+diff --git a/app/HotspotAR/App/OverlayRenderer.swift b/app/HotspotAR/App/OverlayRenderer.swift
+index 0bcafd8a8f59df7e2b6f430e06dd4b4f7babbb44..322a93e12fbb7d317f255ce0c517acee420e66bd 100644
+--- a/app/HotspotAR/App/OverlayRenderer.swift
++++ b/app/HotspotAR/App/OverlayRenderer.swift
+@@ -8,53 +8,59 @@ final class OverlayRenderer {
+     private let anchor = AnchorEntity(world: .zero)
+     private let root = Entity()
+     private var pivot = EN(e: 0, n: 0)
+-    private var entities: [Entity] = []
++    private var entities: [(id: String, entity: Entity)] = []
+     private var warning = Entity()
+-    private var layers: [DoseLayer] = []
++    private var layers: [IsolineLayer] = []
+     private var lastRadius = -1.0
+-    var visibleLayers: Set<Int> = []
++    private(set) var visibleLayers: Set<String> = []
+ 
+     init(view: ARView) {
+         anchor.addChild(root)
+         view.scene.addAnchor(anchor)
+     }
+ 
+-    static func color(_ level: Double?) -> UIColor {
+-        guard let level else { return .systemPurple }
+-        if level >= 100 { return .systemRed }
+-        if level >= 10 { return .systemOrange }
+-        return .systemYellow
++    static func color(_ rgba: RGBA) -> UIColor {
++        UIColor(red: CGFloat(rgba.r) / 255, green: CGFloat(rgba.g) / 255, blue: CGFloat(rgba.b) / 255, alpha: 1)
+     }
+ 
+-    func load(_ layers: [DoseLayer]) {
+-        self.layers = layers
+-        visibleLayers = Set(layers.indices)
+-        pivot = layers.first?.polygons.first?.first?.first ?? EN(e: 0, n: 0)
++    /// Rebuilds the scene: one entity per layer, one child per feature. Fills and outlines use the layer's RGB
++    /// (manifest style or default palette); the manifest alpha is meant for 2D maps and is replaced by the
++    /// app's fill transparency and opacity slider.
++    func load(_ stack: LayerStack) {
++        layers = stack.layers
++        visibleLayers = Set(stack.visibleLayers.map(\.id))
++        pivot = layers.lazy.flatMap(\.features).first?.polygons.first?.first?.first ?? EN(e: 0, n: 0)
+         root.children.removeAll()
+         entities = []
+-        for (index, layer) in layers.enumerated() {
++        var featureIndex = 0
++        for layer in layers {
+             let entity = Entity()
+-            for polygon in layer.polygons {
+-                let vertices = OverlayGeometry.triangles(rings: polygon)
+-                if !vertices.isEmpty {
+-                    var descriptor = MeshDescriptor(name: "isoline-\(index)")
+-                    descriptor.positions = MeshBuffers.Positions(vertices.map { SIMD3(Float($0.e - pivot.e), Float(index) * 0.006, -Float($0.n - pivot.n)) })
+-                    descriptor.normals = MeshBuffers.Normals(Array(repeating: SIMD3<Float>(0, 1, 0), count: vertices.count))
+-                    descriptor.primitives = .triangles(vertices.indices.map { UInt32($0) })
+-                    if let mesh = try? MeshResource.generate(from: [descriptor]) {
+-                        var material = UnlitMaterial(color: Self.color(layer.levelMicroSvPerHour).withAlphaComponent(0.3))
+-                        material.faceCulling = .none
+-                        entity.addChild(ModelEntity(mesh: mesh, materials: [material]))
++            for feature in layer.features {
++                let color = Self.color(layer.color(for: feature))
++                let height = Float(featureIndex % 64) * 0.006
++                featureIndex += 1
++                for polygon in feature.polygons {
++                    let vertices = OverlayGeometry.triangles(rings: polygon)
++                    if !vertices.isEmpty {
++                        var descriptor = MeshDescriptor(name: "isoline-\(featureIndex)")
++                        descriptor.positions = MeshBuffers.Positions(vertices.map { SIMD3(Float($0.e - pivot.e), height, -Float($0.n - pivot.n)) })
++                        descriptor.normals = MeshBuffers.Normals(Array(repeating: SIMD3<Float>(0, 1, 0), count: vertices.count))
++                        descriptor.primitives = .triangles(vertices.indices.map { UInt32($0) })
++                        if let mesh = try? MeshResource.generate(from: [descriptor]) {
++                            var material = UnlitMaterial(color: color.withAlphaComponent(0.3))
++                            material.faceCulling = .none
++                            entity.addChild(ModelEntity(mesh: mesh, materials: [material]))
++                        }
+                     }
+-                }
+-                for ring in polygon {
+-                    for (start, end) in zip(ring, ring.dropFirst()) {
+-                        entity.addChild(segment(start, end, width: 0.08, color: Self.color(layer.levelMicroSvPerHour)))
++                    for ring in polygon {
++                        for (start, end) in zip(ring, ring.dropFirst()) {
++                            entity.addChild(segment(start, end, width: 0.08, color: color))
++                        }
+                     }
+                 }
+             }
+             root.addChild(entity)
+-            entities.append(entity)
++            entities.append((layer.id, entity))
+         }
+         warning = Entity()
+         root.addChild(warning)
+@@ -79,14 +85,14 @@ final class OverlayRenderer {
+         root.isEnabled = true
+         root.position = SIMD3(Float(position.x), groundHeight + 0.025, -Float(position.y))
+         root.orientation = simd_quatf(angle: -Float(alignment.theta), axis: SIMD3(0, 1, 0))
+-        for (index, entity) in entities.enumerated() {
+-            entity.isEnabled = visibleLayers.contains(index)
++        for (id, entity) in entities {
++            entity.isEnabled = visibleLayers.contains(id)
+             entity.components.set(OpacityComponent(opacity: Float(opacity)))
+         }
+         if abs(lastRadius - radius) > 0.5 {
+             warning.children.removeAll()
+-            for (index, layer) in layers.enumerated() where visibleLayers.contains(index) {
+-                for polygon in layer.polygons {
++            for layer in layers where visibleLayers.contains(layer.id) {
++                for polygon in layer.features.flatMap(\.polygons) {
+                     for ring in polygon {
+                         for (start, end) in zip(ring, ring.dropFirst()) {
+                             warning.addChild(segment(start, end, width: max(0.1, 2 * radius), color: UIColor.systemCyan.withAlphaComponent(0.12)))
+@@ -99,8 +105,8 @@ final class OverlayRenderer {
+         warning.components.set(OpacityComponent(opacity: Float(opacity)))
+     }
+ 
+-    func toggle(_ index: Int) {
+-        if visibleLayers.contains(index) { visibleLayers.remove(index) } else { visibleLayers.insert(index) }
++    func setVisible(_ ids: Set<String>) {
++        visibleLayers = ids
+         lastRadius = -1
+     }
+ }
+diff --git a/app/HotspotAR/README.md b/app/HotspotAR/README.md
+index 67c7096d780b8fcc6bd86b5c0d3110963594b11e..72930c23bfa83b4e0c9dcd29f5f44d217e480ad9 100644
+--- a/app/HotspotAR/README.md
++++ b/app/HotspotAR/README.md
+@@ -23,7 +23,12 @@ Nativní aplikace pro iPad (minimálně iPadOS 18.0, Swift 6.0) v projektu Xcode
+ Aplikace umí načítat nová data přímo za běhu přes **Import** (výběr souborů přes Apple Files, bez úpravy kódu a bez překompilování):
+ 
+ 1. Nejprve nahrajte **Site / calibration JSON** (`site.json`). Načtení nové lokality vymaže předchozí vrstvy.
+-2. Poté nahrajte **GeoJSON layer** (`*.geojson`).
++2. Poté přidejte vrstvy jedním ze dvou způsobů. Oba vrstvy **přidávají**, nikdy nepřepisují dříve načtené:
++   - **Results folder (manifest.json)** – vyberte celou složku `results/` z analytické pipeline (např. zkopírovanou do aplikace Soubory). Je-li v ní `manifest.json`, načte se každá vrstva `kind: "polygons"` v pořadí manifestu jako samostatná vrstva s názvem, jednotkou, nuklidem, verdiktem a barvami z manifestu: izolinie dávkového příkonu `isolines_total.geojson` a pro každý nuklid `maps/<nuklid>_cps.geojson`. Bez manifestu se načtou všechny `*.geojson` ve složce a jejích podsložkách. Celá složka je nutná, protože iPadOS aplikaci nedovolí číst soubory vedle samostatně vybraného `manifest.json`.
++   - **GeoJSON layers (adds, multi-select)** – jeden nebo více souborů `*.geojson`, každý se stane samostatnou vrstvou.
++3. Při shodném ID se nová vrstva přejmenuje (`-2`, `-3` …). Vestavěná syntetická demo vrstva se při prvním importu vlastní vrstvy odebere. Přidání vrstvy nemaže kalibraci ani nerestartuje AR sezení.
++
++V panelu **Layers** má každá vrstva přepínač viditelnosti, název, jednotku a verdikt nuklidu (`identified` / `not identified`, oranžově), legendu všech úrovní s barvami a tlačítko pro odebrání. Vrstva nuklidu, jehož žádná plocha nedosáhla nejnižší úrovně (typicky nepřítomný nuklid), zůstane v seznamu s textem „No area reaches the lowest level.“ Odhad rezervy (azurové pásy) se počítá jen z viditelných vrstev.
+ 
+ ### Schéma `site.json`
+ 
+@@ -51,8 +56,13 @@ Aplikace umí načítat nová data přímo za běhu přes **Import** (výběr so
+ 
+ ### Schéma GeoJSON vrstvy
+ 
+-- Standardní GeoJSON `FeatureCollection` v **RFC 7946** (pořadí souřadnic `[lon, lat]`, nikoli `[lat, lon]`), geometrie `Polygon` nebo `MultiPolygon`.
+-- Volitelná číselná nezáporná vlastnost `level_uSv_h` určuje barvu vrstvy (žlutá < 10, oranžová ≥ 10, červená ≥ 100 µSv/h; bez hodnoty fialová) a popisek v legendě.
++- Standardní GeoJSON `FeatureCollection` v **RFC 7946** (pořadí souřadnic `[lon, lat]`, nikoli `[lat, lon]`), geometrie `Polygon` nebo `MultiPolygon`. Jeden soubor = jedna vrstva = jedna veličina.
++- Úroveň prvku nese buď `level_uSv_h` (dávkový příkon H*(10) v µSv/h), nebo `level_cps` (čistá četnost ve fotopíku v counts/s). Obě najednou jsou chyba. Volitelně `unit` (`uSv/h`, `µSv/h`, `counts/s`, `cps` …) a `nuclide` (např. `Cs-137`); výchozí hodnoty může dát `metadata` kolekce (`nuclide`, `unit`, `present`), jak je zapisuje pipeline.
++- Popisky legendy: `≥ 1 µSv/h` pro dávku, `Cs-137 ≥ 20 counts/s` pro nuklid. Četnost se nikdy nezobrazuje jako dávka.
++- Barvy: styl úrovně z manifestu (`styles[].rgba`, použije se RGB; průhlednost řídí aplikace a posuvník), jinak výchozí paleta – dávka podle intervalů pipeline (zelená < 1, žlutá ≥ 1, oranžová ≥ 2, červená ≥ 5, tmavě červená ≥ 10, purpurová ≥ 100 µSv/h), nuklidy jedním odstínem (Cs-137 modrá, Co-60 fialová, Co-57 zelená, Ir-192 oranžová) od světlého po tmavý podle úrovně; prvek bez úrovně je fialový.
++- Podrobná pravidla validace a formát manifestu: [HotspotCore README](../HotspotCore/README.md#úrovně-jednotky-a-nuklidy).
++
++Přesun z `relocation` v `manifest.json` se nepoužije automaticky (zobrazí se varování): aplikace přesouvá mapu i kontrolní body podle `site.json`. Odpovídající hodnoty pro `site.json` vrací `ResultsManifest.Relocation.siteRelocation()`.
+ 
+ ## Kalibrace v terénu
+ 
+@@ -66,7 +76,7 @@ Omezení fúze, přesný význam resetů a postup nezávislé kontroly při chů
+ 
+ ## Záznam senzorů a offline přehrávání
+ 
+-- **Record sensors** spustí záznam do souboru `sensors-<UUID>.jsonl` (JSON Lines) z čistého stavu filtru a resetovaného AR sezení. Export je možný přes **Export recording** (`ShareLink`).
++- **Record sensors** spustí záznam do souboru `sensors-<UUID>.jsonl` (JSON Lines) z čistého stavu filtru a resetovaného AR sezení. První řádek (kontext) obsahuje `site.json` a všechny načtené vrstvy včetně popisů (formát `LayerStack.bundle()`); starší záznamy s jedinou GeoJSON kolekcí se přehrají jako jedna vrstva. Export je možný přes **Export recording** (`ShareLink`).
+ - **Upozornění na soukromí:** záznam neobsahuje kamerové snímky, ale **obsahuje přesné souřadnice polohy (GPS)**. Sdílejte ho pouze vědomě.
+ - Maximální velikost záznamu je **32 MiB** (`32 * 1024 * 1024` bajtů). Opožděné dodání GPS/kompasu se ukládá s tolerancí zpoždění do **3,0 s** za posledním časovým razítkem bez přeuspořádávání a s volitelným `arPose.yaw` (`null` při velkém náklonu).
+ - **Import → Sensor recording JSONL** přehraje záznam **offline** (zastaví živou kameru i polohu); návrat do živého režimu je tlačítkem **Live / restart**.
+@@ -83,7 +93,9 @@ xcodebuild -project app/HotspotAR/HotspotAR.xcodeproj -scheme HotspotAR -configu
+ ```
+ 
+ **Omezení aktuální verze:**
+-- Aplikace používá lokální aproximaci roviny země z ARKit raycastu; **neobsahuje** 3D model terénu (DMR), ortofoto, rastr dávky ani stolní (tabletop) náhled.
+-- Analytická pipeline v Pythonu v tomto repozitáři zatím není implementovaná.
++- Aplikace používá lokální aproximaci roviny země z ARKit raycastu; **neobsahuje** 3D model terénu (DMR), ortofoto ani stolní (tabletop) náhled.
++- Rastrové vrstvy z manifestu (GeoTIFF `*.tif`, PNG překryvy) se zatím nevykreslují; zobrazují se jen polygonové izolinie dávky a nuklidů.
++- Limity vrstev: nejvýše 32 vrstev, 4000 vrcholů na vrstvu a 12 000 celkem (reálný výstup pipeline má asi 3300). Každý úsek hranice je samostatná entita RealityKit; výkon s plným počtem vrstev na iPadu zatím nebyl změřen.
++- Analytická pipeline v Pythonu je v samostatném PR (#3); společné načtení jejího výstupu (`results/` s `manifest.json`, dávkou a čtyřmi nuklidy) bylo ověřeno jednorázovým skriptem přes `ResultsLoader` na Macu, ne na iPadu.
+ - Kód `HotspotCore` a `HotspotAR` nevychází z odstraněného `prototype/`.
+ - Podepsání a běh na fyzickém iPadu ani terénní měření skutečných senzorů zatím nebyly na zařízení ověřeny.
+diff --git a/app/HotspotAR/Support/Sources/HotspotSupport/FieldRecording.swift b/app/HotspotAR/Support/Sources/HotspotSupport/FieldRecording.swift
+index 4a2f34527271f4a4f4a6784490211fa3b15ac7f4..e820edc3cb60fca610606229d3e70f24bbd953d3 100644
+--- a/app/HotspotAR/Support/Sources/HotspotSupport/FieldRecording.swift
++++ b/app/HotspotAR/Support/Sources/HotspotSupport/FieldRecording.swift
+@@ -2,6 +2,7 @@ import Foundation
+ import HotspotCore
+ 
+ public enum FieldRecord: Codable, Sendable {
++    /// `geoJSON` is a `LayerStack.bundle()` (all layers) or, in older recordings, one plain FeatureCollection.
+     case context(version: Int, site: SitePackage, geoJSON: Data)
+     case sensor(SensorEvent)
+     case reset(t: Double)
+@@ -41,7 +42,7 @@ public enum FieldRecording {
+             throw RecordingError.invalidContext
+         }
+         _ = try SitePackage.load(JSONEncoder().encode(site))
+-        _ = try GeoJSONLoader.loadIsolines(geoJSON, frame: SiteFrame(origin: site.origin))
++        _ = try LayerStack.load(bundle: geoJSON, frame: SiteFrame(origin: site.origin))
+         var previous = -Double.infinity
+         for record in records.dropFirst() {
+             guard let time = record.timestamp, time.isFinite, time >= 0 else {
+diff --git a/app/HotspotAR/Support/Tests/HotspotSupportTests/SupportTests.swift b/app/HotspotAR/Support/Tests/HotspotSupportTests/SupportTests.swift
+index 564a3e250e528aed8744329e5311616645051cd4..1641edbca9462c626e4250b6ab087c647ddd0299 100644
+--- a/app/HotspotAR/Support/Tests/HotspotSupportTests/SupportTests.swift
++++ b/app/HotspotAR/Support/Tests/HotspotSupportTests/SupportTests.swift
+@@ -143,3 +143,41 @@ private func area(_ vertices: [EN]) -> Double {
+     #expect(layers.count == 3)
+     #expect(layers.allSatisfy { $0.properties["synthetic"] == "true" })
+ }
++
++private func syntheticLayer(_ properties: String, name: String) -> Data {
++    let feature = "{\"type\":\"Feature\",\"properties\":{\(properties)},\"geometry\":{\"type\":\"Polygon\","
++        + "\"coordinates\":[[[15,50],[15.0005,50],[15.0005,50.0005],[15,50]]]}}"
++    return Data("{\"type\":\"FeatureCollection\",\"name\":\"\(name)\",\"features\":[\(feature)]}".utf8)
++}
++
++@Test func recordingContextCarriesEveryLayer() throws {
++    let frame = SiteFrame(origin: origin)
++    let stack = try LayerStack([
++        IsolineLayer.load(syntheticLayer("\"level_uSv_h\":1", name: "dose"), frame: frame, fallbackID: "dose"),
++        IsolineLayer.load(syntheticLayer("\"level_cps\":5,\"nuclide\":\"Cs-137\"", name: "cs"), frame: frame, fallbackID: "cs")
++    ])
++    let record = FieldRecord.context(version: 1, site: SitePackage(origin: origin), geoJSON: try stack.bundle())
++    let decoded = try FieldRecording.decode(recording([record, .reset(t: 1)]))
++    guard case let .context(_, site, geoJSON) = decoded[0] else { Issue.record("Expected context"); return }
++    let restored = try LayerStack.load(bundle: geoJSON, frame: SiteFrame(origin: site.origin))
++    #expect(restored.layers.map(\.id) == ["dose", "cs"])
++    #expect(restored.layers[1].features.first?.nuclide == "Cs-137")
++    #expect(restored.layers[1].features.first?.levelMicroSvPerHour == nil)
++}
++
++@Test func recordingRejectsMalformedLayerBundle() throws {
++    let bundle = Data("{\"type\":\"FeatureCollection\",\"features\":[],\"hotspot_layers\":{\"version\":9,\"layers\":[]}}".utf8)
++    #expect(throws: (any Error).self) {
++        try FieldRecording.decode(recording([.context(version: 1, site: SitePackage(origin: origin), geoJSON: bundle)]))
++    }
++}
++
++@Test func bundledDemoIsOneDoseLayer() throws {
++    let resources = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
++        .deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Resources")
++    let site = try SitePackage.load(Data(contentsOf: resources.appendingPathComponent("site.json")))
++    let data = try Data(contentsOf: resources.appendingPathComponent("isolines.geojson"))
++    let layer = try IsolineLayer.load(data, frame: SiteFrame(origin: site.origin), fallbackID: "demo")
++    #expect(layer.descriptor.unit == .microSievertPerHour)
++    #expect(layer.legend.allSatisfy { $0.label.hasSuffix("µSv/h") })
++}
+diff --git a/app/HotspotCore/API.md b/app/HotspotCore/API.md
+index 9b9c9b3a92457b08702dcb8d4c1a42de08cb767d..8f58815407b2f4c4a5dbaa65db12a71cea19f5f1 100644
+--- a/app/HotspotCore/API.md
++++ b/app/HotspotCore/API.md
+@@ -1,6 +1,6 @@
+ # Veřejné API HotspotCore
+ 
+-Deklarace bez těl metod; automaticky syntetizované metody `Codable` a `Equatable` plynou z uvedených konformit. Všechny podpisy integračního kontraktu jsou zachované. Konstruktory, parametry `FilterConfig`, `ARPlanar(x:y:)`, `CoreError` a `Relocation.apply(_:)` jsou navíc. Význam jednotek, směrů a časů je v [README](README.md).
++Deklarace bez těl metod; automaticky syntetizované metody `Codable` a `Equatable` plynou z uvedených konformit. Všechny podpisy integračního kontraktu jsou zachované. Konstruktory, parametry `FilterConfig`, `ARPlanar(x:y:)`, `CoreError` a `Relocation.apply(_:)` jsou navíc. Vícevrstvý import (jednotky, nuklidy, `LayerStack`, `ResultsManifest`, `ResultsLoader`) je rozšíření; `DoseLayer.levelMicroSvPerHour` a `GeoJSONLoader.loadIsolines` zůstaly zdrojově kompatibilní (`levelMicroSvPerHour` je nyní odvozená vlastnost, která pro četnosti vrací `nil`). Význam jednotek, směrů a časů je v [README](README.md).
+ 
+ ```swift
+ import Foundation
+@@ -42,6 +42,7 @@ public struct Alignment: Codable, Sendable {
+ }
+ public enum CoreError: Error, Equatable {
+     case insufficientPoints, degenerateGeometry, invalidValue, invalidGeoJSON, invalidSitePackage
++    case invalidManifest, layerLimitExceeded, noLayersFound
+ }
+ public enum RigidFit {
+     public static func solve(pairs: [(ar: ARPlanar, map: EN, sigma: Double)]) throws -> (alignment: Alignment, rmsResidual: Double, residuals: [Double], sigmaThetaRad: Double, sigmaPosM: Double)
+@@ -88,13 +89,166 @@ public enum YawSighting {
+ }
+ public struct DoseLayer: Sendable {
+     public let id: String
+-    public let levelMicroSvPerHour: Double?
++    public let level: Double?
++    public let unit: MeasurementUnit?
++    public let nuclide: String?
+     public let polygons: [[[EN]]]
+     public let properties: [String: String]
++    public var levelMicroSvPerHour: Double? { get }   // level only when unit == .microSievertPerHour
++    public var label: String { get }                  // "≥ 1 µSv/h", "Cs-137 ≥ 20 counts/s", otherwise id
+     public init(id: String, levelMicroSvPerHour: Double?, polygons: [[[EN]]], properties: [String: String])
++    public init(id: String, level: Double?, unit: MeasurementUnit?, nuclide: String?, polygons: [[[EN]]], properties: [String: String])
++    public func mapped(_ transform: (EN) -> EN) -> DoseLayer
++}
++public struct GeoJSONCollectionInfo: Equatable, Sendable {
++    public var name: String?
++    public var nuclide: String?
++    public var unit: MeasurementUnit?
++    public var present: Bool?
++    public init(name: String? = nil, nuclide: String? = nil, unit: MeasurementUnit? = nil, present: Bool? = nil)
+ }
+ public enum GeoJSONLoader {
++    public static let knownLevelProperties: [String: MeasurementUnit]   // level_uSv_h, level_cps
+     public static func loadIsolines(_ data: Data, frame: SiteFrame) throws -> [DoseLayer]
++    public static func loadCollection(_ data: Data, frame: SiteFrame, levelProperty: String? = nil,
++                                      unit expectedUnit: MeasurementUnit? = nil) throws -> (features: [DoseLayer], info: GeoJSONCollectionInfo)
++}
++public enum MeasurementUnit: String, Codable, Sendable, CaseIterable {
++    case microSievertPerHour = "uSv/h"
++    case countsPerSecond = "counts/s"
++    public var symbol: String { get }
++    public var levelProperty: String { get }
++    public init?(text: String)
++}
++public struct RGBA: Equatable, Hashable, Codable, Sendable {   // JSON: [r, g, b, a]
++    public var r: UInt8
++    public var g: UInt8
++    public var b: UInt8
++    public var a: UInt8
++    public init(r: UInt8, g: UInt8, b: UInt8, a: UInt8 = 255)
++}
++public struct LevelStyle: Equatable, Codable, Sendable {
++    public var level: Double
++    public var rgba: RGBA
++    public init(level: Double, rgba: RGBA)
++}
++public enum LayerPalette {
++    public static let unknown: RGBA
++    public static func color(level: Double?, unit: MeasurementUnit?, nuclide: String?, levels: [Double]) -> RGBA
++    public static func doseColor(_ level: Double) -> RGBA
++}
++public enum LevelFormat {
++    public static func number(_ value: Double) -> String
++    public static func label(level: Double?, unit: MeasurementUnit?, nuclide: String?) -> String?
++}
++public struct LegendEntry: Equatable, Sendable {
++    public let level: Double?
++    public let label: String
++    public let color: RGBA
++    public init(level: Double?, label: String, color: RGBA)
++}
++public struct LayerDescriptor: Equatable, Codable, Sendable {
++    public var id: String
++    public var title: String
++    public var unit: MeasurementUnit?
++    public var nuclide: String?
++    public var present: Bool?
++    public var levelProperty: String?
++    public var styles: [LevelStyle]
++    public var source: String?
++    public init(id: String, title: String, unit: MeasurementUnit? = nil, nuclide: String? = nil, present: Bool? = nil,
++                levelProperty: String? = nil, styles: [LevelStyle] = [], source: String? = nil)
++    public var subtitle: String { get }   // "counts/s · not identified"
++}
++public struct IsolineLayer: Sendable, Identifiable {
++    public private(set) var descriptor: LayerDescriptor
++    public let features: [DoseLayer]
++    public let geoJSON: Data
++    public var id: String { get }
++    public var pointCount: Int { get }
++    public var levels: [Double] { get }
++    public var legend: [LegendEntry] { get }
++    public init(descriptor: LayerDescriptor, features: [DoseLayer], geoJSON: Data)
++    public static func load(_ data: Data, frame: SiteFrame, descriptor: LayerDescriptor? = nil, fallbackID: String) throws -> IsolineLayer
++    public func color(for feature: DoseLayer) -> RGBA
++    public func mapped(_ transform: (EN) -> EN) -> IsolineLayer
++    public func withSource(_ source: String) -> IsolineLayer
++}
++public struct LayerStack: Sendable {
++    public static let maximumLayers: Int            // 32
++    public static let maximumPointsPerLayer: Int    // 4000
++    public static let maximumTotalPoints: Int       // 12000
++    public static let bundleMember: String          // "hotspot_layers"
++    public private(set) var layers: [IsolineLayer]
++    public private(set) var hiddenIDs: Set<String>
++    public init()
++    public init(_ layers: [IsolineLayer]) throws
++    public var pointCount: Int { get }
++    public var visibleLayers: [IsolineLayer] { get }
++    public var isEmpty: Bool { get }
++    @discardableResult public mutating func add(_ layer: IsolineLayer) throws -> String
++    @discardableResult public mutating func add(contentsOf newLayers: [IsolineLayer]) throws -> [String]
++    public mutating func remove(id: String)
++    public mutating func removeAll()
++    public func isVisible(_ id: String) -> Bool
++    public mutating func setVisible(_ id: String, _ visible: Bool)
++    public mutating func toggle(_ id: String)
++    public func mapped(_ transform: (EN) -> EN) -> LayerStack
++    public func bundle() throws -> Data
++    public static func load(bundle data: Data, frame: SiteFrame) throws -> LayerStack
++}
++public struct ResultsManifest: Decodable, Sendable {
++    public static let schemaName: String   // "hotspots-results-manifest"
++    public static let fileName: String     // "manifest.json"
++    public let schema: String
++    public let schemaVersion: Int
++    public let toolVersion: String?
++    public let crs: CRS?
++    public let relocation: Relocation?
++    public let verdicts: [Verdict]
++    public let layers: [Layer]
++    public struct CRS: Decodable, Sendable { public let source: String?; public let sourceEPSG: Int?; public let geographic: String? }
++    public struct Verdict: Decodable, Sendable { public let nuclide: String; public let present: Bool; public let method: String?; public let score: Double? }
++    public struct FileReference: Decodable, Sendable { public let path: String }
++    public struct GeoJSONReference: Decodable, Sendable { public let path: String; public let levelProperty: String }
++    public struct Layer: Decodable, Sendable {
++        public let id: String
++        public let kind: String
++        public let title: String
++        public let quantity: String?
++        public let unit: String?
++        public let nuclide: String?
++        public let present: Bool?
++        public let geojson: GeoJSONReference?
++        public let levels: [Double]?
++        public let levelsReached: [Double]?
++        public let styles: [LevelStyle]?
++        public let geotiff: FileReference?
++        public let overlay: FileReference?
++        public var measurementUnit: MeasurementUnit? { get }
++    }
++    public struct Relocation: Decodable, Sendable {
++        public struct Target: Decodable, Sendable { public let lat: Double; public let lon: Double }
++        public let anchorSource: UTM33
++        public let anchorTarget: Target
++        public let rotationDeg: Double
++        public let rotationSense: String?
++        public func siteRelocation() -> SitePackage.Relocation
++    }
++    public var polygonLayers: [Layer] { get }
++    public var rasterLayers: [Layer] { get }
++    public static func load(_ data: Data) throws -> ResultsManifest
++    public func descriptor(for layer: Layer) -> LayerDescriptor
++    public static func isSafeRelativePath(_ path: String) -> Bool
++}
++public struct LoadedResults: Sendable {
++    public let layers: [IsolineLayer]
++    public let manifest: ResultsManifest?
++    public let warnings: [String]
++}
++public enum ResultsLoader {
++    public static let maximumFileBytes: Int   // 32 MiB
++    public static func load(directory: URL, frame: SiteFrame) throws -> LoadedResults
+ }
+ public struct ControlPoint: Codable, Sendable {
+     public let id: String
+diff --git a/app/HotspotCore/README.md b/app/HotspotCore/README.md
+index 634619146d0e74d584e4675d6ace99b7d9683059..47806b42632eb4c6a7132b6760cefe2a346303a6 100644
+--- a/app/HotspotCore/README.md
++++ b/app/HotspotCore/README.md
+@@ -9,6 +9,7 @@ Samostatný Swift package bez závislostí pro iOS 17 a macOS 14 (Swift tools 6.
+ - EKF se stavem `[theta, cE, cN, bE, bN, beta]`, GPS/VIO/kompas, body a vzdálené cíle, zachování polohy po restartu AR.
+ - Vyhlazení vykreslení a signál pro prolnutí, odhad bezpečnostní rezervy.
+ - GeoJSON `Polygon`/`MultiPolygon` v lon/lat, `site.json` a JSON Lines senzorových událostí bez snímků a bez síťových přenosů.
++- Vícevrstvé mapy: úrovně dávkového příkonu (`level_uSv_h`, µSv/h) i čistých četností nuklidů (`level_cps`, counts/s) s názvem nuklidu, legendy a barvy, sada samostatných vrstev (`LayerStack`) a volitelné čtení `manifest.json` z analytické pipeline (`ResultsManifest`, `ResultsLoader`).
+ 
+ ## Osy, úhly a kompas
+ 
+@@ -71,9 +72,44 @@ Kovariance se aktualizuje Josephovým tvarem. `sigmaPos` je odmocnina největš
+ 
+ ## Soubory a API
+ 
+-Přesné veřejné deklarace jsou v [API.md](API.md); původní integrační kontrakt je zachován. Navíc jsou veřejné konstruktory datových typů, konfigurovatelné parametry filtru, `ARPlanar(x:y:)`, `CoreError` a `SitePackage.Relocation.apply(_:)`.
++Přesné veřejné deklarace jsou v [API.md](API.md); původní integrační kontrakt je zachován. Navíc jsou veřejné konstruktory datových typů, konfigurovatelné parametry filtru, `ARPlanar(x:y:)`, `CoreError`, `SitePackage.Relocation.apply(_:)` a vícevrstvé API (`Layers.swift`: jednotky, legendy, `IsolineLayer`, `LayerStack`; `Manifest.swift`: `ResultsManifest`, `ResultsLoader`).
+ 
+-`GeoJSONLoader` očekává `FeatureCollection` s geometrií `Polygon` nebo `MultiPolygon`. Hierarchie je `polygons → rings → points`, první kruh je vnější, další jsou otvory; jejich pořadí se zachovává. Kruhy musí mít alespoň čtyři body a být uzavřené. Pořadí GeoJSON je **lon,lat**, nikoli lat,lon; výšky se validují a ignorují. Chybné geometrii nebo dávce parser nevymýšlí náhradní hodnoty. `level_uSv_h` je volitelné nezáporné číslo (ne řetězec nebo boolean); vlastnosti se zachovají jako řetězce, složené hodnoty jako kanonický JSON. ID pochází z `Feature.id`, poté `properties.id`, jinak `feature-N`. Prázdná kolekce je platná.
++`GeoJSONLoader` očekává `FeatureCollection` s geometrií `Polygon` nebo `MultiPolygon`. Hierarchie je `polygons → rings → points`, první kruh je vnější, další jsou otvory; jejich pořadí se zachovává. Kruhy musí mít alespoň čtyři body a být uzavřené. Pořadí GeoJSON je **lon,lat**, nikoli lat,lon; výšky se validují a ignorují. Chybné geometrii nebo úrovni parser nevymýšlí náhradní hodnoty. `level_uSv_h` i `level_cps` jsou volitelná nezáporná čísla (ne řetězec nebo boolean); vlastnosti se zachovají jako řetězce, složené hodnoty jako kanonický JSON. ID pochází z `Feature.id`, poté `properties.id`, jinak `feature-N`. Prázdná kolekce je platná.
++
++### Úrovně, jednotky a nuklidy
++
++Dávkový příkon a čistá četnost ve fotopíku jsou různé veličiny a jádro je nikdy nepřevádí ani nezaměňuje. Každý prvek (`DoseLayer`) nese `level`, `unit` (`MeasurementUnit.microSievertPerHour` nebo `.countsPerSecond`) a volitelně `nuclide`:
++
++| Zdroj informace | Co určuje |
++| --- | --- |
++| vlastnost `level_uSv_h` | úroveň v µSv/h (izolinie dávkového příkonu) |
++| vlastnost `level_cps` | úroveň v counts/s (mapa čisté četnosti nuklidu) |
++| vlastnost `unit` | jednotka; rozpoznané zápisy jsou např. `uSv/h`, `µSv/h`, `μSv/h`, `uSv_h`, `counts/s`, `cps`. Nerozpoznaný text zůstane jen ve `properties` |
++| vlastnost `nuclide` | radionuklid, např. `Cs-137` (neprázdný řetězec) |
++| `metadata.nuclide`, `metadata.unit`, `metadata.present` kolekce | výchozí hodnoty pro všechny prvky; tak je zapisuje pipeline |
++| `level_property` a `unit` z manifestu | který klíč nese úroveň a v jaké jednotce |
++
++Prvek s oběma klíči `level_uSv_h` a `level_cps`, rozpor jednotky s klíčem úrovně, rozpor nuklidu prvku s metadaty kolekce, záporná nebo nečíselná úroveň a nuklid jiného typu než řetězec se odmítnou (`CoreError.invalidGeoJSON`). Jedna vrstva smí obsahovat jen jednu veličinu. `levelMicroSvPerHour` je odvozená vlastnost a pro četnosti vrací `nil`, aby se četnost nikdy nevykládala jako dávka. Popisky (`DoseLayer.label`, `LevelFormat`) nezávisí na lokalizaci: `≥ 1 µSv/h`, `Cs-137 ≥ 20 counts/s`.
++
++### Vrstvy a legenda
++
++`IsolineLayer.load` načte jeden soubor GeoJSON jako jednu vrstvu. Hodnoty z `LayerDescriptor` (z manifestu) mají přednost před metadaty GeoJSON; chybějící název se odvodí (`H*(10) dose rate`, `Cs-137 net count rate`, jinak `name` kolekce nebo ID). Prvkům bez nuklidu nebo jednotky se doplní hodnoty vrstvy. `subtitle` ukazuje jednotku a verdikt (`identified` / `not identified`). Legenda má jeden řádek na úroveň vzestupně. Barva úrovně je styl z manifestu (`styles[].rgba`); bez něj se použije `LayerPalette`: dávka podle stejných intervalů jako v pipeline (0,2 / 1 / 2 / 5 / 10 / 100 µSv/h), četnosti jedním odstínem na nuklid (Cs-137 modrá, Co-60 fialová, Co-57 zelená, Ir-192 oranžová, ostatní tyrkysová) od světlé po tmavou podle pořadí úrovně.
++
++`LayerStack` drží více vrstev současně (dávka a každý nuklid zvlášť). `add` **nikdy nenahrazuje** existující vrstvu: při shodném ID přidá příponu `-2`, `-3` … `add(contentsOf:)` přidá všechny vrstvy, nebo při chybě žádnou. Viditelnost se přepíná podle ID (`setVisible`, `toggle`, `visibleLayers`), vrstvu lze odebrat (`remove`). Limity: 32 vrstev, 4000 vrcholů na vrstvu, 12 000 celkem (reálný výstup pipeline má asi 3300), jinak `CoreError.layerLimitExceeded`. `mapped` transformuje všechny vrcholy (přesun lokality) a zachová viditelnost.
++
++`bundle()` uloží celou sadu jako `FeatureCollection` bez prvků s cizím členem `hotspot_layers` (`{"version": 1, "layers": [{"descriptor": …, "geojson": …}]}`), takže starší čtečky vidí platnou prázdnou kolekci. `LayerStack.load(bundle:frame:)` ji obnoví; obyčejná `FeatureCollection` (starší záznamy, vestavěné demo) se načte jako jedna vrstva. Tento formát používá kontext senzorového záznamu.
++
++### `manifest.json` a složka výsledků
++
++`ResultsManifest.load` čte manifest pipeline (`schema = "hotspots-results-manifest"`, `schema_version = 1`, viz `hotspots/export.py`). Ověřuje schéma a verzi, unikátní neprázdná ID vrstev, `crs.geographic = EPSG:4326` (je-li uvedeno), u vrstev `kind = "polygons"` bezpečnou relativní cestu (`/`, bez `..`, `.`, absolutní cesty, `\`, `:` a `~`), neprázdné `level_property`, rozpoznanou jednotku a shodu jednotky s `level_cps` / `level_uSv_h`, barvy jako čtyři čísla 0–255 a platný `relocation`. Neznámé klíče se ignorují. `descriptor(for:)` vytvoří popis vrstvy; chybí-li u vrstvy `present`, vezme se z `verdicts` podle nuklidu.
++
++`ResultsLoader.load(directory:frame:)`:
++
++1. Pokud složka obsahuje `manifest.json`, načte každou vrstvu `polygons` v pořadí manifestu jako samostatnou `IsolineLayer`. Chybějící soubor vrstvy je varování, ne chyba. Rastrové vrstvy (`raster`: GeoTIFF, PNG) jsou v `rasterLayers` popsané, ale nenačítají se.
++2. Bez manifestu načte všechny `*.geojson` ve složce a podsložkách do hloubky 3 (skryté soubory přeskočí), seřazené podle relativní cesty; ID je relativní cesta bez přípony.
++3. Žádná vrstva → `CoreError.noLayersFound`; soubory nad 32 MiB → `layerLimitExceeded`; cesta mimo složku (i přes symbolický odkaz) → `invalidManifest`.
++
++`relocation` z manifestu se automaticky **nepoužije**: aplikace transformuje mapu i kontrolní body podle `site.json` a dvě různé transformace by se nesměly sčítat. Loader proto vrátí varování a `Relocation.siteRelocation()` převede přesun z manifestu (kotva EPSG:3045 → cíl WGS 84, otočení po směru hodinových ručiček) na ekvivalentní `site.json` `relocation` (rotace proti směru, měřítko 1:1). EPSG:3045 a mřížka UTM 33N aplikace se považují za tutéž rovinu.
+ 
+ `SitePackage.load` přijímá `schemaVersion=1`, konečný počátek, libovolný počet bodů včetně nuly, unikátní neprázdná ID a kladné konečné sigma. Přesun obsahuje pouze posun a rotaci kolem pivotu; měřítko je pevné 1:1. Načítání **neaplikuje přesun automaticky**. Aplikace musí stejným `relocation.apply` transformovat počátek, všechny kontrolní body i geometrii mapy. Při načtení je neznámý JSON klíč ignorován standardním `Codable`; nezavádí další parametr transformace.
+ 
+@@ -107,7 +143,7 @@ swift test --package-path app/HotspotCore
+ cmp AGENTS.md CLAUDE.md
+ ```
+ 
+-Testy pokrývají šest předem vypočtených bodů projekce v ČR (tolerance 1 mm na souřadnici), inverzi, znaménka konvergence/kompasu, rigidní fit se šumem a bez zrcadlení, degenerace, syntetickou trajektorii a kontrolní body, restart, brány a obnovu, NaN/overflow, drift, vyhlazení, GeoJSON, validaci balíčku a senzorový záznam. Čísla projekce byla vytvořena před implementací tímto výpočtem, nikoli odvozena z testované Swift implementace:
++Testy pokrývají šest předem vypočtených bodů projekce v ČR (tolerance 1 mm na souřadnici), inverzi, znaménka konvergence/kompasu, rigidní fit se šumem a bez zrcadlení, degenerace, syntetickou trajektorii a kontrolní body, restart, brány a obnovu, NaN/overflow, drift, vyhlazení, GeoJSON, validaci balíčku a senzorový záznam. `LayerTests`, `LayerStackTests`, `ManifestTests` a `ResultsLoaderTests` pokrývají `level_cps` / `level_uSv_h`, jednotky, nuklidy a jejich rozpory, legendy a barvy, přidávání vrstev bez přepsání, viditelnost, limity, bundle záznamu, manifest (platný, neplatné varianty, bezpečné cesty, převod přesunu) a načtení složky s manifestem i bez něj. Fixture jsou syntetické čtverce, nikoli data z průzkumu. Čísla projekce byla vytvořena před implementací tímto výpočtem, nikoli odvozena z testované Swift implementace:
+ 
+ ```sh
+ /Users/theo/Desktop/Hackaton/data/_venv/bin/python -I -c 'from pyproj import Transformer, Proj; transform = Transformer.from_crs(4326, 3045, always_xy=True); projection = Proj("EPSG:3045"); points = [(50.0966,14.4153),(49.2,16.6),(49.75,13.38),(50.77,15.06),(48.98,14.47),(49.83,18.28)]; [print(lat,lon,transform.transform(lon,lat),projection.get_factors(lon,lat).meridian_convergence) for lat,lon in points]'
+diff --git a/app/HotspotCore/Sources/HotspotCore/Geometry.swift b/app/HotspotCore/Sources/HotspotCore/Geometry.swift
+index a5cb1366711e18dcf025a10f133823591f60d053..9dea0832bbbf4747ded91c58b2681c90507485dc 100644
+--- a/app/HotspotCore/Sources/HotspotCore/Geometry.swift
++++ b/app/HotspotCore/Sources/HotspotCore/Geometry.swift
+@@ -134,6 +134,7 @@ public struct Alignment: Codable, Sendable {
+ 
+ public enum CoreError: Error, Equatable {
+     case insufficientPoints, degenerateGeometry, invalidValue, invalidGeoJSON, invalidSitePackage
++    case invalidManifest, layerLimitExceeded, noLayersFound
+ }
+ 
+ public enum RigidFit {
+diff --git a/app/HotspotCore/Sources/HotspotCore/Layers.swift b/app/HotspotCore/Sources/HotspotCore/Layers.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..0325295fad5cdf50ef47fa71e4314479b4fc02fa
+--- /dev/null
++++ b/app/HotspotCore/Sources/HotspotCore/Layers.swift
+@@ -0,0 +1,360 @@
++import Foundation
++
++/// Unit of a contour level. Dose rates and net count rates are different quantities and are never converted.
++public enum MeasurementUnit: String, Codable, Sendable, CaseIterable {
++    /// Ambient dose equivalent rate H*(10) in µSv/h (`level_uSv_h`).
++    case microSievertPerHour = "uSv/h"
++    /// Net count rate in a photopeak window in counts per second (`level_cps`).
++    case countsPerSecond = "counts/s"
++
++    /// Text for labels and legends.
++    public var symbol: String {
++        switch self {
++        case .microSievertPerHour: "µSv/h"
++        case .countsPerSecond: "counts/s"
++        }
++    }
++
++    /// GeoJSON property that carries a level in this unit.
++    public var levelProperty: String {
++        switch self {
++        case .microSievertPerHour: "level_uSv_h"
++        case .countsPerSecond: "level_cps"
++        }
++    }
++
++    /// Accepts the spellings used by the analysis pipeline and common variants, for example `uSv/h`, `µSv/h`,
++    /// `μSv/h`, `uSv_h`, `counts/s`, `cps` or `counts per second`. Returns `nil` for anything else.
++    public init?(text: String) {
++        let normalized = text.lowercased()
++            .replacingOccurrences(of: "\u{00B5}", with: "u")
++            .replacingOccurrences(of: "\u{03BC}", with: "u")
++            .filter { !$0.isWhitespace }
++        switch normalized {
++        case "usv/h", "usv_h", "usvh", "usv/hr", "microsievertperhour", "microsieverts/h": self = .microSievertPerHour
++        case "counts/s", "count/s", "cps", "countspersecond", "countpersecond", "counts_s", "counts/sec": self = .countsPerSecond
++        default: return nil
++        }
++    }
++}
++
++/// 8-bit colour with alpha. JSON form is the array `[r, g, b, a]`, the same as in the pipeline manifest.
++public struct RGBA: Equatable, Hashable, Codable, Sendable {
++    public var r: UInt8
++    public var g: UInt8
++    public var b: UInt8
++    public var a: UInt8
++    public init(r: UInt8, g: UInt8, b: UInt8, a: UInt8 = 255) { self.r = r; self.g = g; self.b = b; self.a = a }
++
++    public init(from decoder: Decoder) throws {
++        var container = try decoder.unkeyedContainer()
++        var values: [UInt8] = []
++        while !container.isAtEnd { values.append(try container.decode(UInt8.self)) }
++        guard values.count == 4 else {
++            throw DecodingError.dataCorruptedError(in: container, debugDescription: "RGBA needs four values 0-255")
++        }
++        self.init(r: values[0], g: values[1], b: values[2], a: values[3])
++    }
++
++    public func encode(to encoder: Encoder) throws {
++        var container = encoder.unkeyedContainer()
++        try container.encode(contentsOf: [r, g, b, a])
++    }
++
++    func mixed(with other: RGBA, _ t: Double) -> RGBA {
++        func channel(_ a: UInt8, _ b: UInt8) -> UInt8 { UInt8((Double(a) + (Double(b) - Double(a)) * t).rounded()) }
++        return RGBA(r: channel(r, other.r), g: channel(g, other.g), b: channel(b, other.b), a: channel(a, other.a))
++    }
++}
++
++/// Colour of one contour level, as listed in the manifest `styles`.
++public struct LevelStyle: Equatable, Codable, Sendable {
++    public var level: Double
++    public var rgba: RGBA
++    public init(level: Double, rgba: RGBA) { self.level = level; self.rgba = rgba }
++}
++
++/// Default colours when a layer brings no explicit styles. Dose colours follow the pipeline's dose bins;
++/// count-rate colours use one hue per nuclide, from light (lowest level) to dark (highest level).
++public enum LayerPalette {
++    public static let unknown = RGBA(r: 175, g: 82, b: 222)
++
++    public static func color(level: Double?, unit: MeasurementUnit?, nuclide: String?, levels: [Double]) -> RGBA {
++        guard let level, let unit else { return unknown }
++        switch unit {
++        case .microSievertPerHour: return doseColor(level)
++        case .countsPerSecond:
++            let (light, dark) = ramp(nuclide)
++            let sorted = Array(Set(levels + [level])).sorted()
++            guard sorted.count > 1, let rank = sorted.firstIndex(of: level) else { return dark }
++            return light.mixed(with: dark, Double(rank) / Double(sorted.count - 1))
++        }
++    }
++
++    public static func doseColor(_ level: Double) -> RGBA {
++        if level >= 100 { return RGBA(r: 110, g: 1, b: 107) }
++        if level >= 10 { return RGBA(r: 153, g: 0, b: 13) }
++        if level >= 5 { return RGBA(r: 227, g: 26, b: 28) }
++        if level >= 2 { return RGBA(r: 253, g: 141, b: 60) }
++        if level >= 1 { return RGBA(r: 254, g: 224, b: 72) }
++        if level >= 0.2 { return RGBA(r: 166, g: 217, b: 106) }
++        return RGBA(r: 26, g: 152, b: 80)
++    }
++
++    static func ramp(_ nuclide: String?) -> (light: RGBA, dark: RGBA) {
++        switch nuclide?.lowercased().replacingOccurrences(of: " ", with: "") {
++        case "cs-137", "cs137": (RGBA(r: 148, g: 196, b: 223), RGBA(r: 8, g: 60, b: 125))
++        case "co-60", "co60": (RGBA(r: 182, g: 182, b: 216), RGBA(r: 71, g: 15, b: 132))
++        case "co-57", "co57": (RGBA(r: 186, g: 228, b: 179), RGBA(r: 35, g: 120, b: 60))
++        case "ir-192", "ir192": (RGBA(r: 253, g: 208, b: 162), RGBA(r: 200, g: 70, b: 0))
++        default: (RGBA(r: 199, g: 233, b: 233), RGBA(r: 1, g: 108, b: 89))
++        }
++    }
++}
++
++/// Locale-independent formatting of levels for labels.
++public enum LevelFormat {
++    public static func number(_ value: Double) -> String {
++        if value == value.rounded(), abs(value) < 1e15 { return String(Int64(value)) }
++        return String(format: "%g", value)
++    }
++
++    /// `≥ 1 µSv/h`, `Cs-137 ≥ 20 counts/s`; `nil` without a level.
++    public static func label(level: Double?, unit: MeasurementUnit?, nuclide: String?) -> String? {
++        guard let level else { return nil }
++        let value = "≥ \(number(level))" + (unit.map { " \($0.symbol)" } ?? "")
++        return nuclide.map { "\($0) \(value)" } ?? value
++    }
++}
++
++/// One legend row of a layer.
++public struct LegendEntry: Equatable, Sendable {
++    public let level: Double?
++    public let label: String
++    public let color: RGBA
++    public init(level: Double?, label: String, color: RGBA) { self.level = level; self.label = label; self.color = color }
++}
++
++/// What a layer shows. Comes from a manifest entry, the GeoJSON `metadata`, or the features themselves.
++public struct LayerDescriptor: Equatable, Codable, Sendable {
++    public var id: String
++    public var title: String
++    public var unit: MeasurementUnit?
++    public var nuclide: String?
++    /// Nuclide verdict of the analysis; `false` means the nuclide was not identified (the map is still shown).
++    public var present: Bool?
++    /// GeoJSON property holding the level; `nil` detects `level_uSv_h` or `level_cps`.
++    public var levelProperty: String?
++    public var styles: [LevelStyle]
++    /// File the layer was read from, relative to the imported folder, or a file name.
++    public var source: String?
++
++    public init(id: String, title: String, unit: MeasurementUnit? = nil, nuclide: String? = nil, present: Bool? = nil,
++                levelProperty: String? = nil, styles: [LevelStyle] = [], source: String? = nil) {
++        self.id = id; self.title = title; self.unit = unit; self.nuclide = nuclide; self.present = present
++        self.levelProperty = levelProperty; self.styles = styles; self.source = source
++    }
++
++    /// Second line of a layer row, for example `counts/s · not identified`.
++    public var subtitle: String {
++        var parts: [String] = []
++        if let unit { parts.append(unit.symbol) }
++        switch present {
++        case true?: parts.append("identified")
++        case false?: parts.append("not identified")
++        case nil: break
++        }
++        return parts.joined(separator: " · ")
++    }
++
++    static func defaultTitle(unit: MeasurementUnit?, nuclide: String?, name: String?, fallback: String) -> String {
++        if let nuclide, unit == .countsPerSecond { return "\(nuclide) net count rate" }
++        if unit == .microSievertPerHour, nuclide == nil { return "H*(10) dose rate" }
++        if let nuclide { return nuclide }
++        return name ?? fallback
++    }
++}
++
++/// One imported file: the isoline features of a single quantity (the dose rate, or one nuclide's count rate).
++public struct IsolineLayer: Sendable, Identifiable {
++    public private(set) var descriptor: LayerDescriptor
++    public let features: [DoseLayer]
++    /// Original GeoJSON bytes, kept so a recording can reproduce the layer exactly.
++    public let geoJSON: Data
++
++    public var id: String { descriptor.id }
++    public var pointCount: Int { features.reduce(0) { $0 + $1.polygons.reduce(0) { $0 + $1.reduce(0) { $0 + $1.count } } } }
++    /// Distinct levels of the features, ascending.
++    public var levels: [Double] { Array(Set(features.compactMap(\.level))).sorted() }
++
++    public init(descriptor: LayerDescriptor, features: [DoseLayer], geoJSON: Data) {
++        self.descriptor = descriptor; self.features = features; self.geoJSON = geoJSON
++    }
++
++    /// Parses one GeoJSON file into a layer. Values in `descriptor` (for example from a manifest) take
++    /// precedence over the GeoJSON `metadata`; a contradiction between them and the features is an error.
++    public static func load(_ data: Data, frame: SiteFrame, descriptor: LayerDescriptor? = nil, fallbackID: String) throws -> IsolineLayer {
++        let parsed = try GeoJSONLoader.loadCollection(data, frame: frame, levelProperty: descriptor?.levelProperty, unit: descriptor?.unit)
++        let units = Set(parsed.features.compactMap(\.unit))
++        guard units.count <= 1 else { throw CoreError.invalidGeoJSON }
++        let unit = descriptor?.unit ?? units.first ?? parsed.info.unit
++        let nuclides = Set(parsed.features.compactMap(\.nuclide))
++        if let declared = descriptor?.nuclide, nuclides.contains(where: { $0 != declared }) { throw CoreError.invalidGeoJSON }
++        let nuclide = descriptor?.nuclide ?? (nuclides.count == 1 ? nuclides.first : nil) ?? parsed.info.nuclide
++        let identifier = (descriptor?.id ?? fallbackID).trimmingCharacters(in: .whitespacesAndNewlines)
++        guard !identifier.isEmpty else { throw CoreError.invalidGeoJSON }
++        let title = descriptor?.title.trimmingCharacters(in: .whitespacesAndNewlines).nonEmpty
++            ?? LayerDescriptor.defaultTitle(unit: unit, nuclide: nuclide, name: parsed.info.name, fallback: identifier)
++        let resolved = LayerDescriptor(id: identifier, title: title, unit: unit, nuclide: nuclide,
++                                       present: descriptor?.present ?? parsed.info.present,
++                                       levelProperty: descriptor?.levelProperty, styles: descriptor?.styles ?? [],
++                                       source: descriptor?.source)
++        let features = parsed.features.map { feature in
++            DoseLayer(id: feature.id, level: feature.level, unit: feature.unit ?? unit,
++                      nuclide: feature.nuclide ?? (nuclides.count <= 1 ? nuclide : nil),
++                      polygons: feature.polygons, properties: feature.properties)
++        }
++        return IsolineLayer(descriptor: resolved, features: features, geoJSON: data)
++    }
++
++    /// Colour of a feature: the explicit style of its level, otherwise `LayerPalette`.
++    public func color(for feature: DoseLayer) -> RGBA {
++        if let level = feature.level,
++           let style = descriptor.styles.first(where: { abs($0.level - level) <= 1e-9 * max(1, abs(level)) }) {
++            return style.rgba
++        }
++        return LayerPalette.color(level: feature.level, unit: feature.unit, nuclide: feature.nuclide ?? descriptor.nuclide, levels: levels)
++    }
++
++    /// One row per distinct level (ascending), then features without a level.
++    public var legend: [LegendEntry] {
++        var seen = Set<String>()
++        var entries: [(Double, LegendEntry)] = []
++        for feature in features {
++            let label = feature.label
++            guard seen.insert(label).inserted else { continue }
++            entries.append((feature.level ?? .infinity, LegendEntry(level: feature.level, label: label, color: color(for: feature))))
++        }
++        return entries.enumerated().sorted { ($0.element.0, $0.offset) < ($1.element.0, $1.offset) }.map(\.element.1)
++    }
++
++    /// The same layer with every vertex transformed (for example by a site relocation).
++    public func mapped(_ transform: (EN) -> EN) -> IsolineLayer {
++        IsolineLayer(descriptor: descriptor, features: features.map { $0.mapped(transform) }, geoJSON: geoJSON)
++    }
++
++    func renamed(_ identifier: String) -> IsolineLayer {
++        var copy = self
++        copy.descriptor.id = identifier
++        return copy
++    }
++}
++
++/// Ordered set of layers that are shown together. Adding never replaces an existing layer.
++public struct LayerStack: Sendable {
++    public static let maximumLayers = 32
++    public static let maximumPointsPerLayer = 4000
++    public static let maximumTotalPoints = 12000
++    /// Foreign member of a FeatureCollection that carries a whole stack (used by sensor recordings).
++    public static let bundleMember = "hotspot_layers"
++
++    public private(set) var layers: [IsolineLayer] = []
++    public private(set) var hiddenIDs: Set<String> = []
++
++    public init() {}
++
++    /// Adds all layers or none of them.
++    public init(_ layers: [IsolineLayer]) throws {
++        try add(contentsOf: layers)
++    }
++
++    public var pointCount: Int { layers.reduce(0) { $0 + $1.pointCount } }
++    public var visibleLayers: [IsolineLayer] { layers.filter { !hiddenIDs.contains($0.id) } }
++    public var isEmpty: Bool { layers.isEmpty }
++
++    /// Appends a layer. A clashing id gets a numeric suffix (`-2`, `-3`, …); the returned id is the stored one.
++    @discardableResult
++    public mutating func add(_ layer: IsolineLayer) throws -> String {
++        guard layers.count < Self.maximumLayers, layer.pointCount <= Self.maximumPointsPerLayer,
++              pointCount + layer.pointCount <= Self.maximumTotalPoints else { throw CoreError.layerLimitExceeded }
++        let existing = Set(layers.map(\.id))
++        var identifier = layer.id
++        var suffix = 2
++        while existing.contains(identifier) { identifier = "\(layer.id)-\(suffix)"; suffix += 1 }
++        layers.append(identifier == layer.id ? layer : layer.renamed(identifier))
++        return identifier
++    }
++
++    /// Adds all layers or, if any of them fails, none.
++    @discardableResult
++    public mutating func add(contentsOf newLayers: [IsolineLayer]) throws -> [String] {
++        var copy = self
++        let identifiers = try newLayers.map { try copy.add($0) }
++        self = copy
++        return identifiers
++    }
++
++    public mutating func remove(id: String) {
++        layers.removeAll { $0.id == id }
++        hiddenIDs.remove(id)
++    }
++
++    public mutating func removeAll() {
++        layers = []
++        hiddenIDs = []
++    }
++
++    public func isVisible(_ id: String) -> Bool { layers.contains { $0.id == id } && !hiddenIDs.contains(id) }
++
++    public mutating func setVisible(_ id: String, _ visible: Bool) {
++        guard layers.contains(where: { $0.id == id }) else { return }
++        if visible { hiddenIDs.remove(id) } else { hiddenIDs.insert(id) }
++    }
++
++    public mutating func toggle(_ id: String) { setVisible(id, !isVisible(id)) }
++
++    /// The same stack (including visibility) with every vertex transformed.
++    public func mapped(_ transform: (EN) -> EN) -> LayerStack {
++        var copy = self
++        copy.layers = layers.map { $0.mapped(transform) }
++        return copy
++    }
++
++    /// A GeoJSON FeatureCollection without features whose foreign member `hotspot_layers` holds every layer's
++    /// descriptor and original GeoJSON. Readers that do not know the member see an empty, valid collection.
++    public func bundle() throws -> Data {
++        let encoder = JSONEncoder()
++        encoder.outputFormatting = [.sortedKeys]
++        let entries: [[String: Any]] = try layers.map { layer in
++            ["descriptor": try JSONSerialization.jsonObject(with: encoder.encode(layer.descriptor)),
++             "geojson": try JSONSerialization.jsonObject(with: layer.geoJSON)]
++        }
++        let root: [String: Any] = ["type": "FeatureCollection", "features": [],
++                                   Self.bundleMember: ["version": 1, "layers": entries]]
++        return try JSONSerialization.data(withJSONObject: root, options: [.sortedKeys])
++    }
++
++    /// Reads `bundle()` output. A plain FeatureCollection (older recordings, the bundled demo) becomes one layer.
++    public static func load(bundle data: Data, frame: SiteFrame) throws -> LayerStack {
++        guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any] else { throw CoreError.invalidGeoJSON }
++        guard let member = root[bundleMember] else {
++            let layer = try IsolineLayer.load(data, frame: frame, fallbackID: "isolines")
++            return try LayerStack([layer])
++        }
++        guard let bundle = member as? [String: Any], bundle["version"] as? Int == 1,
++              let entries = bundle["layers"] as? [[String: Any]] else { throw CoreError.invalidGeoJSON }
++        let decoder = JSONDecoder()
++        let layers: [IsolineLayer] = try entries.map { entry in
++            guard let descriptorObject = entry["descriptor"], let geoJSONObject = entry["geojson"] else { throw CoreError.invalidGeoJSON }
++            let descriptor = try decoder.decode(LayerDescriptor.self, from: JSONSerialization.data(withJSONObject: descriptorObject))
++            let geoJSON = try JSONSerialization.data(withJSONObject: geoJSONObject, options: [.sortedKeys])
++            return try IsolineLayer.load(geoJSON, frame: frame, descriptor: descriptor, fallbackID: descriptor.id)
++        }
++        guard Set(layers.map(\.id)).count == layers.count else { throw CoreError.invalidGeoJSON }
++        return try LayerStack(layers)
++    }
++}
++
++extension String {
++    var nonEmpty: String? { isEmpty ? nil : self }
++}
+diff --git a/app/HotspotCore/Sources/HotspotCore/Manifest.swift b/app/HotspotCore/Sources/HotspotCore/Manifest.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..d4eeabaf069fd7e496eb21bc2a45ce1e1e5d71bb
+--- /dev/null
++++ b/app/HotspotCore/Sources/HotspotCore/Manifest.swift
+@@ -0,0 +1,243 @@
++import Foundation
++
++/// `manifest.json` written by the analysis pipeline (`hotspots/export.py`, schema `hotspots-results-manifest`,
++/// version 1). Only the parts the viewer uses are typed; unknown keys are ignored.
++public struct ResultsManifest: Decodable, Sendable {
++    public static let schemaName = "hotspots-results-manifest"
++    public static let fileName = "manifest.json"
++
++    public let schema: String
++    public let schemaVersion: Int
++    public let toolVersion: String?
++    public let crs: CRS?
++    public let relocation: Relocation?
++    public let verdicts: [Verdict]
++    public let layers: [Layer]
++
++    public struct CRS: Decodable, Sendable {
++        public let source: String?
++        public let sourceEPSG: Int?
++        public let geographic: String?
++        enum CodingKeys: String, CodingKey { case source, sourceEPSG = "source_epsg", geographic }
++    }
++
++    public struct Verdict: Decodable, Sendable {
++        public let nuclide: String
++        public let present: Bool
++        public let method: String?
++        public let score: Double?
++    }
++
++    public struct FileReference: Decodable, Sendable {
++        public let path: String
++    }
++
++    public struct GeoJSONReference: Decodable, Sendable {
++        public let path: String
++        public let levelProperty: String
++        enum CodingKeys: String, CodingKey { case path, levelProperty = "level_property" }
++    }
++
++    public struct Layer: Decodable, Sendable {
++        public let id: String
++        /// `polygons` (isolines, loaded) or `raster` (GeoTIFF/PNG, listed but not rendered by the iPad app).
++        public let kind: String
++        public let title: String
++        public let quantity: String?
++        public let unit: String?
++        public let nuclide: String?
++        public let present: Bool?
++        public let geojson: GeoJSONReference?
++        public let levels: [Double]?
++        public let levelsReached: [Double]?
++        public let styles: [LevelStyle]?
++        public let geotiff: FileReference?
++        public let overlay: FileReference?
++
++        enum CodingKeys: String, CodingKey {
++            case id, kind, title, quantity, unit, nuclide, present, geojson, levels, styles, geotiff, overlay
++            case levelsReached = "levels_reached"
++        }
++
++        public var measurementUnit: MeasurementUnit? { unit.flatMap(MeasurementUnit.init(text:)) }
++    }
++
++    /// Demonstration move of the results: `anchor_source` (EPSG:3045) is placed at `anchor_target` (WGS 84)
++    /// and the results are rotated clockwise by `rotation_deg` around it.
++    public struct Relocation: Decodable, Sendable {
++        public struct Target: Decodable, Sendable {
++            public let lat: Double
++            public let lon: Double
++        }
++        public let anchorSource: UTM33
++        public let anchorTarget: Target
++        public let rotationDeg: Double
++        public let rotationSense: String?
++        enum CodingKeys: String, CodingKey {
++            case anchorSource = "anchor_source", anchorTarget = "anchor_target"
++            case rotationDeg = "rotation_deg", rotationSense = "rotation_sense"
++        }
++
++        /// The equivalent `site.json` relocation (counter-clockwise `rotationDeg`, scale 1:1). EPSG:3045 and the
++        /// app's UTM 33N grid are treated as the same plane, as everywhere else in the app.
++        public func siteRelocation() -> SitePackage.Relocation {
++            let target = Projection.utm33(lat: anchorTarget.lat, lon: anchorTarget.lon)
++            let clockwise = rotationSense?.lowercased() != "counterclockwise"
++            return SitePackage.Relocation(dE: target.easting - anchorSource.easting, dN: target.northing - anchorSource.northing,
++                                          rotationDeg: clockwise ? -rotationDeg : rotationDeg, pivot: anchorSource)
++        }
++    }
++
++    enum CodingKeys: String, CodingKey {
++        case schema, crs, relocation, verdicts, layers
++        case schemaVersion = "schema_version", toolVersion = "tool_version"
++    }
++
++    public init(from decoder: Decoder) throws {
++        let container = try decoder.container(keyedBy: CodingKeys.self)
++        schema = try container.decode(String.self, forKey: .schema)
++        schemaVersion = try container.decode(Int.self, forKey: .schemaVersion)
++        toolVersion = try container.decodeIfPresent(String.self, forKey: .toolVersion)
++        crs = try container.decodeIfPresent(CRS.self, forKey: .crs)
++        relocation = try container.decodeIfPresent(Relocation.self, forKey: .relocation)
++        verdicts = try container.decodeIfPresent([Verdict].self, forKey: .verdicts) ?? []
++        layers = try container.decode([Layer].self, forKey: .layers)
++    }
++
++    /// Isoline layers, in manifest order.
++    public var polygonLayers: [Layer] { layers.filter { $0.kind == "polygons" } }
++    /// Raster layers (GeoTIFF / PNG overlays); described, not rendered by the iPad app.
++    public var rasterLayers: [Layer] { layers.filter { $0.kind == "raster" } }
++
++    public static func load(_ data: Data) throws -> ResultsManifest {
++        let manifest: ResultsManifest
++        do { manifest = try JSONDecoder().decode(ResultsManifest.self, from: data) } catch { throw CoreError.invalidManifest }
++        guard manifest.schema == schemaName, manifest.schemaVersion == 1,
++              manifest.layers.allSatisfy({ !$0.id.isEmpty }),
++              Set(manifest.layers.map(\.id)).count == manifest.layers.count else { throw CoreError.invalidManifest }
++        if let geographic = manifest.crs?.geographic, geographic != "EPSG:4326" { throw CoreError.invalidManifest }
++        for layer in manifest.polygonLayers {
++            guard let reference = layer.geojson, isSafeRelativePath(reference.path), !reference.levelProperty.isEmpty else {
++                throw CoreError.invalidManifest
++            }
++            if layer.unit != nil, layer.measurementUnit == nil { throw CoreError.invalidManifest }
++            if let implied = GeoJSONLoader.knownLevelProperties[reference.levelProperty], let unit = layer.measurementUnit, unit != implied {
++                throw CoreError.invalidManifest
++            }
++            guard (layer.styles ?? []).allSatisfy({ $0.level.isFinite }) else { throw CoreError.invalidManifest }
++        }
++        if let relocation = manifest.relocation {
++            guard relocation.anchorSource.easting.isFinite, relocation.anchorSource.northing.isFinite,
++                  relocation.rotationDeg.isFinite, (-90...90).contains(relocation.anchorTarget.lat),
++                  (-180...180).contains(relocation.anchorTarget.lon),
++                  [nil, "clockwise", "counterclockwise"].contains(relocation.rotationSense?.lowercased()) else {
++                throw CoreError.invalidManifest
++            }
++        }
++        return manifest
++    }
++
++    /// Descriptor of a polygon layer: title, unit, nuclide, verdict (from the layer or the `verdicts` list),
++    /// level property and colours.
++    public func descriptor(for layer: Layer) -> LayerDescriptor {
++        let present = layer.present ?? layer.nuclide.flatMap { nuclide in verdicts.first { $0.nuclide == nuclide }?.present }
++        return LayerDescriptor(id: layer.id, title: layer.title,
++                               unit: layer.measurementUnit ?? layer.geojson.flatMap { GeoJSONLoader.knownLevelProperties[$0.levelProperty] },
++                               nuclide: layer.nuclide, present: present, levelProperty: layer.geojson?.levelProperty,
++                               styles: layer.styles ?? [], source: layer.geojson?.path)
++    }
++
++    /// Relative, `/`-separated, without `..`, `.` components, a scheme or a leading slash.
++    public static func isSafeRelativePath(_ path: String) -> Bool {
++        guard !path.isEmpty, !path.hasPrefix("/"), !path.hasPrefix("~"), !path.contains("\\"), !path.contains(":"),
++              !path.contains("\0") else { return false }
++        return path.split(separator: "/", omittingEmptySubsequences: false).allSatisfy { !$0.isEmpty && $0 != "." && $0 != ".." }
++    }
++}
++
++/// Layers read from a results folder.
++public struct LoadedResults: Sendable {
++    public let layers: [IsolineLayer]
++    public let manifest: ResultsManifest?
++    /// Non-fatal problems, for example a layer file listed in the manifest that is missing.
++    public let warnings: [String]
++}
++
++/// Reads a pipeline results folder: with `manifest.json` every `polygons` layer it lists, otherwise every
++/// `*.geojson` in the folder and its subfolders (sorted by relative path).
++public enum ResultsLoader {
++    public static let maximumFileBytes = 32 * 1024 * 1024
++    static let maximumDepth = 3
++
++    public static func load(directory: URL, frame: SiteFrame) throws -> LoadedResults {
++        let root = directory.standardizedFileURL.resolvingSymlinksInPath()
++        let manifestURL = root.appendingPathComponent(ResultsManifest.fileName)
++        if FileManager.default.fileExists(atPath: manifestURL.path) {
++            let manifest = try ResultsManifest.load(read(manifestURL))
++            var layers: [IsolineLayer] = []
++            var warnings: [String] = []
++            for entry in manifest.polygonLayers {
++                guard let reference = entry.geojson else { continue }
++                let url = try resolve(reference.path, in: root)
++                guard FileManager.default.fileExists(atPath: url.path) else {
++                    warnings.append("Missing layer file \(reference.path)")
++                    continue
++                }
++                layers.append(try IsolineLayer.load(read(url), frame: frame, descriptor: manifest.descriptor(for: entry), fallbackID: entry.id))
++            }
++            if manifest.relocation != nil {
++                warnings.append("The manifest relocation is not applied; use the relocation in site.json")
++            }
++            guard !layers.isEmpty else { throw CoreError.noLayersFound }
++            return LoadedResults(layers: layers, manifest: manifest, warnings: warnings)
++        }
++        let files = geoJSONFiles(in: root)
++        guard !files.isEmpty else { throw CoreError.noLayersFound }
++        let layers = try files.map { relative in
++            let identifier = String(relative.dropLast(".geojson".count))
++            return try IsolineLayer.load(read(root.appendingPathComponent(relative)), frame: frame,
++                                         descriptor: nil, fallbackID: identifier).withSource(relative)
++        }
++        return LoadedResults(layers: layers, manifest: nil, warnings: [])
++    }
++
++    /// Relative paths of `*.geojson` files, hidden files and folders skipped.
++    static func geoJSONFiles(in root: URL) -> [String] {
++        guard let enumerator = FileManager.default.enumerator(at: root, includingPropertiesForKeys: [.isRegularFileKey],
++                                                              options: [.skipsHiddenFiles, .skipsPackageDescendants]) else { return [] }
++        var result: [String] = []
++        let prefix = root.path.hasSuffix("/") ? root.path : root.path + "/"
++        for case let url as URL in enumerator {
++            if enumerator.level > maximumDepth { enumerator.skipDescendants(); continue }
++            guard url.pathExtension.lowercased() == "geojson",
++                  (try? url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true else { continue }
++            let path = url.standardizedFileURL.resolvingSymlinksInPath().path
++            guard path.hasPrefix(prefix) else { continue }
++            result.append(String(path.dropFirst(prefix.count)))
++        }
++        return result.sorted()
++    }
++
++    static func resolve(_ path: String, in root: URL) throws -> URL {
++        guard ResultsManifest.isSafeRelativePath(path) else { throw CoreError.invalidManifest }
++        let url = root.appendingPathComponent(path).standardizedFileURL.resolvingSymlinksInPath()
++        let prefix = root.path.hasSuffix("/") ? root.path : root.path + "/"
++        guard url.path.hasPrefix(prefix) else { throw CoreError.invalidManifest }
++        return url
++    }
++
++    static func read(_ url: URL) throws -> Data {
++        let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
++        guard size <= maximumFileBytes else { throw CoreError.layerLimitExceeded }
++        return try Data(contentsOf: url)
++    }
++}
++
++extension IsolineLayer {
++    /// The same layer with `descriptor.source` set (for example to the imported file name).
++    public func withSource(_ source: String) -> IsolineLayer {
++        var descriptor = self.descriptor
++        descriptor.source = source
++        return IsolineLayer(descriptor: descriptor, features: features, geoJSON: geoJSON)
++    }
++}
+diff --git a/app/HotspotCore/Sources/HotspotCore/SiteData.swift b/app/HotspotCore/Sources/HotspotCore/SiteData.swift
+index cddd97ca949507d1829e7c9c69492b2e2982eaa6..29840f62690c5bf3644f4ac6093ea5ba7bba6e57 100644
+--- a/app/HotspotCore/Sources/HotspotCore/SiteData.swift
++++ b/app/HotspotCore/Sources/HotspotCore/SiteData.swift
+@@ -1,23 +1,72 @@
+ import Foundation
+ 
++/// One GeoJSON feature: an area at or above one contour level of one quantity.
+ public struct DoseLayer: Sendable {
+     public let id: String
+-    public let levelMicroSvPerHour: Double?
++    /// Contour level in `unit`, or `nil` when the feature carries no level.
++    public let level: Double?
++    /// Unit of `level`; `nil` when neither the level key nor any metadata names a unit.
++    public let unit: MeasurementUnit?
++    /// Radionuclide of a net count rate map (for example `Cs-137`); `nil` for the dose rate.
++    public let nuclide: String?
+     public let polygons: [[[EN]]]
+     public let properties: [String: String]
++    /// The level when it is an H*(10) dose rate in µSv/h, otherwise `nil` (count rates are not doses).
++    public var levelMicroSvPerHour: Double? { unit == .microSievertPerHour ? level : nil }
++    /// Short legend text, for example `≥ 1 µSv/h` or `Cs-137 ≥ 20 counts/s`.
++    public var label: String { LevelFormat.label(level: level, unit: unit, nuclide: nuclide) ?? id }
++
+     public init(id: String, levelMicroSvPerHour: Double?, polygons: [[[EN]]], properties: [String: String]) {
+-        self.id = id; self.levelMicroSvPerHour = levelMicroSvPerHour
++        self.init(id: id, level: levelMicroSvPerHour, unit: levelMicroSvPerHour == nil ? nil : .microSievertPerHour,
++                  nuclide: nil, polygons: polygons, properties: properties)
++    }
++
++    public init(id: String, level: Double?, unit: MeasurementUnit?, nuclide: String?, polygons: [[[EN]]], properties: [String: String]) {
++        self.id = id; self.level = level; self.unit = unit; self.nuclide = nuclide
+         self.polygons = polygons; self.properties = properties
+     }
++
++    /// The same feature with every vertex transformed, for example by a site relocation.
++    public func mapped(_ transform: (EN) -> EN) -> DoseLayer {
++        DoseLayer(id: id, level: level, unit: unit, nuclide: nuclide,
++                  polygons: polygons.map { $0.map { $0.map(transform) } }, properties: properties)
++    }
++}
++
++/// Collection-level information of a GeoJSON file (`name` and the foreign member `metadata`).
++public struct GeoJSONCollectionInfo: Equatable, Sendable {
++    public var name: String?
++    public var nuclide: String?
++    public var unit: MeasurementUnit?
++    public var present: Bool?
++    public init(name: String? = nil, nuclide: String? = nil, unit: MeasurementUnit? = nil, present: Bool? = nil) {
++        self.name = name; self.nuclide = nuclide; self.unit = unit; self.present = present
++    }
+ }
+ 
+ public enum GeoJSONLoader {
++    /// Level properties recognised without a manifest, with the unit each one implies.
++    public static let knownLevelProperties: [String: MeasurementUnit] = [
++        "level_uSv_h": .microSievertPerHour,
++        "level_cps": .countsPerSecond
++    ]
++
+     public static func loadIsolines(_ data: Data, frame: SiteFrame) throws -> [DoseLayer] {
++        try loadCollection(data, frame: frame).features
++    }
++
++    /// Parses a FeatureCollection. `levelProperty` (from a manifest) selects the level key; without it the
++    /// keys in `knownLevelProperties` are detected. `unit` is the unit the caller expects for every level.
++    public static func loadCollection(_ data: Data, frame: SiteFrame, levelProperty: String? = nil,
++                                      unit expectedUnit: MeasurementUnit? = nil) throws -> (features: [DoseLayer], info: GeoJSONCollectionInfo) {
+         guard frame.origin.easting.isFinite, frame.origin.northing.isFinite,
+               let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+               root["type"] as? String == "FeatureCollection",
+               let features = root["features"] as? [[String: Any]] else { throw CoreError.invalidGeoJSON }
+-        return try features.enumerated().map { index, feature in
++        if let levelProperty, levelProperty.isEmpty { throw CoreError.invalidGeoJSON }
++        let info = try collectionInfo(root)
++        if let expectedUnit, let metadataUnit = info.unit, expectedUnit != metadataUnit { throw CoreError.invalidGeoJSON }
++        let parsed: [DoseLayer] = try features.enumerated().map { index, feature in
+             guard feature["type"] as? String == "Feature",
+                   let geometry = feature["geometry"] as? [String: Any],
+                   let type = geometry["type"] as? String,
+@@ -48,10 +97,13 @@ public enum GeoJSONLoader {
+             if feature["properties"] is NSNull { rawProperties = [:] }
+             else if let properties = feature["properties"] as? [String: Any] { rawProperties = properties }
+             else { throw CoreError.invalidGeoJSON }
+-            var level: Double?
+-            if let rawLevel = rawProperties["level_uSv_h"], !(rawLevel is NSNull) {
+-                guard let value = number(rawLevel), value >= 0 else { throw CoreError.invalidGeoJSON }
+-                level = value
++            let (level, unit) = try levelAndUnit(rawProperties, levelProperty: levelProperty,
++                                                 expectedUnit: expectedUnit, metadataUnit: info.unit)
++            var nuclide = info.nuclide
++            if let rawNuclide = rawProperties["nuclide"], !(rawNuclide is NSNull) {
++                guard let value = nonEmptyString(rawNuclide) else { throw CoreError.invalidGeoJSON }
++                if let collection = info.nuclide, collection != value { throw CoreError.invalidGeoJSON }
++                nuclide = value
+             }
+             var properties: [String: String] = [:]
+             for (key, value) in rawProperties {
+@@ -66,11 +118,64 @@ public enum GeoJSONLoader {
+             else if let value = feature["id"], let numeric = number(value) { identifier = String(numeric) }
+             else if let value = rawProperties["id"] as? String { identifier = value }
+             else { identifier = "feature-\(index)" }
+-            return DoseLayer(id: identifier, levelMicroSvPerHour: level, polygons: polygons, properties: properties)
++            return DoseLayer(id: identifier, level: level, unit: unit, nuclide: nuclide, polygons: polygons, properties: properties)
+         }
++        return (parsed, info)
++    }
++
++    private static func levelAndUnit(_ properties: [String: Any], levelProperty: String?, expectedUnit: MeasurementUnit?,
++                                     metadataUnit: MeasurementUnit?) throws -> (Double?, MeasurementUnit?) {
++        func present(_ key: String) -> Bool {
++            guard let value = properties[key] else { return false }
++            return !(value is NSNull)
++        }
++        var levelKey: String?
++        if let levelProperty {
++            // A different known level key next to the manifest's one would make the level ambiguous.
++            guard !knownLevelProperties.keys.contains(where: { $0 != levelProperty && present($0) }) else { throw CoreError.invalidGeoJSON }
++            if present(levelProperty) { levelKey = levelProperty }
++        } else {
++            let found = knownLevelProperties.keys.filter(present)
++            guard found.count <= 1 else { throw CoreError.invalidGeoJSON }
++            levelKey = found.first
++        }
++        var unit = expectedUnit ?? metadataUnit
++        if let key = levelKey, let implied = knownLevelProperties[key] {
++            if let unit, unit != implied { throw CoreError.invalidGeoJSON }
++            unit = implied
++        }
++        if let rawUnit = properties["unit"], !(rawUnit is NSNull) {
++            // An unknown unit text is kept only as a property; a recognised but different unit is a contradiction.
++            if let text = rawUnit as? String, let declared = MeasurementUnit(text: text) {
++                if let unit, unit != declared { throw CoreError.invalidGeoJSON }
++                unit = declared
++            } else if !(rawUnit is String) { throw CoreError.invalidGeoJSON }
++        }
++        guard let key = levelKey, let rawLevel = properties[key] else { return (nil, unit) }
++        guard let value = number(rawLevel), value >= 0 else { throw CoreError.invalidGeoJSON }
++        return (value, unit)
++    }
++
++    private static func collectionInfo(_ root: [String: Any]) throws -> GeoJSONCollectionInfo {
++        var info = GeoJSONCollectionInfo()
++        if let name = root["name"] { info.name = nonEmptyString(name) }
++        guard let metadata = root["metadata"] as? [String: Any] else { return info }
++        if let value = metadata["nuclide"], !(value is NSNull) {
++            guard let nuclide = nonEmptyString(value) else { throw CoreError.invalidGeoJSON }
++            info.nuclide = nuclide
++        }
++        if let value = metadata["unit"] as? String { info.unit = MeasurementUnit(text: value) }
++        if let value = metadata["present"] as? NSNumber, String(cString: value.objCType) == "c" { info.present = value.boolValue }
++        return info
++    }
++
++    private static func nonEmptyString(_ value: Any) -> String? {
++        guard let string = value as? String else { return nil }
++        let trimmed = string.trimmingCharacters(in: .whitespacesAndNewlines)
++        return trimmed.isEmpty ? nil : trimmed
+     }
+ 
+-    private static func number(_ value: Any) -> Double? {
++    static func number(_ value: Any) -> Double? {
+         guard let value = value as? NSNumber, String(cString: value.objCType) != "c", value.doubleValue.isFinite else { return nil }
+         return value.doubleValue
+     }
+diff --git a/app/HotspotCore/Tests/HotspotCoreTests/LayerTests.swift b/app/HotspotCore/Tests/HotspotCoreTests/LayerTests.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..1f6a00916a4169513be27b0b5778987b3bd64151
+--- /dev/null
++++ b/app/HotspotCore/Tests/HotspotCoreTests/LayerTests.swift
+@@ -0,0 +1,276 @@
++import Foundation
++import XCTest
++import HotspotCore
++
++/// Synthetic fixtures only: small squares near 49 N / 15 E, not survey data.
++enum LayerFixtures {
++    static let frame = SiteFrame(origin: Projection.utm33(lat: 49, lon: 15))
++
++    static func square(_ offset: Double = 0, size: Double = 0.0005) -> String {
++        let west = 15 + offset, south = 49 + offset
++        return "[[[\(west),\(south)],[\(west + size),\(south)],[\(west + size),\(south + size)],[\(west),\(south + size)],[\(west),\(south)]]]"
++    }
++
++    static func feature(_ properties: String, offset: Double = 0) -> String {
++        "{\"type\":\"Feature\",\"properties\":{\(properties)},\"geometry\":{\"type\":\"Polygon\",\"coordinates\":\(square(offset))}}"
++    }
++
++    static func collection(_ features: [String], extra: String = "") -> Data {
++        Data("{\"type\":\"FeatureCollection\"\(extra),\"features\":[\(features.joined(separator: ","))]}".utf8)
++    }
++
++    static let dose = collection([
++        feature("\"level_uSv_h\":2.0"),
++        feature("\"level_uSv_h\":1.0", offset: 0.001)
++    ])
++
++    static func nuclide(_ name: String, levels: [Double], present: Bool = true) -> Data {
++        collection(levels.enumerated().map { index, level in
++            feature("\"level_cps\":\(level),\"nuclide\":\"\(name)\",\"unit\":\"counts/s\"", offset: Double(index) * 0.001)
++        }, extra: ",\"name\":\"\(name)_cps\",\"metadata\":{\"nuclide\":\"\(name)\",\"unit\":\"counts/s\",\"present\":\(present)}")
++    }
++}
++
++final class LayerTests: XCTestCase {
++    private let frame = LayerFixtures.frame
++
++    func testCountRateLevelNuclideAndUnitAreParsed() throws {
++        let features = try GeoJSONLoader.loadIsolines(LayerFixtures.nuclide("Cs-137", levels: [2, 20]), frame: frame)
++        XCTAssertEqual(features.count, 2)
++        XCTAssertEqual(features[1].level, 20)
++        XCTAssertEqual(features[1].unit, .countsPerSecond)
++        XCTAssertEqual(features[1].nuclide, "Cs-137")
++        XCTAssertNil(features[1].levelMicroSvPerHour, "a count rate must not be reported as a dose rate")
++        XCTAssertEqual(features[1].label, "Cs-137 ≥ 20 counts/s")
++        XCTAssertEqual(features[1].properties["unit"], "counts/s")
++    }
++
++    func testDoseLevelKeepsMicroSievertMeaning() throws {
++        let features = try GeoJSONLoader.loadIsolines(LayerFixtures.dose, frame: frame)
++        XCTAssertEqual(features[0].unit, .microSievertPerHour)
++        XCTAssertEqual(features[0].levelMicroSvPerHour, 2)
++        XCTAssertNil(features[0].nuclide)
++        XCTAssertEqual(features[1].label, "≥ 1 µSv/h")
++        let legacy = DoseLayer(id: "legacy", levelMicroSvPerHour: 3, polygons: [], properties: [:])
++        XCTAssertEqual(legacy.unit, .microSievertPerHour)
++        XCTAssertEqual(legacy.level, 3)
++        XCTAssertNil(DoseLayer(id: "none", levelMicroSvPerHour: nil, polygons: [], properties: [:]).unit)
++    }
++
++    func testCollectionMetadataFillsNuclideUnitAndVerdict() throws {
++        let data = LayerFixtures.collection([LayerFixtures.feature("\"level_cps\":5")],
++            extra: ",\"name\":\"Co-60_cps\",\"metadata\":{\"nuclide\":\"Co-60\",\"unit\":\"counts/s\",\"present\":false}")
++        let parsed = try GeoJSONLoader.loadCollection(data, frame: frame)
++        XCTAssertEqual(parsed.info, GeoJSONCollectionInfo(name: "Co-60_cps", nuclide: "Co-60", unit: .countsPerSecond, present: false))
++        XCTAssertEqual(parsed.features[0].nuclide, "Co-60")
++        XCTAssertEqual(parsed.features[0].unit, .countsPerSecond)
++    }
++
++    func testAmbiguousOrContradictoryLevelsAreRejected() {
++        let cases: [Data] = [
++            LayerFixtures.collection([LayerFixtures.feature("\"level_cps\":5,\"level_uSv_h\":1")]),
++            LayerFixtures.collection([LayerFixtures.feature("\"level_cps\":-1")]),
++            LayerFixtures.collection([LayerFixtures.feature("\"level_cps\":true")]),
++            LayerFixtures.collection([LayerFixtures.feature("\"level_cps\":\"5\"")]),
++            LayerFixtures.collection([LayerFixtures.feature("\"level_cps\":5,\"nuclide\":7")]),
++            LayerFixtures.collection([LayerFixtures.feature("\"level_cps\":5,\"nuclide\":\"  \"")]),
++            LayerFixtures.collection([LayerFixtures.feature("\"level_cps\":5,\"unit\":\"uSv/h\"")]),
++            LayerFixtures.collection([LayerFixtures.feature("\"level_cps\":5,\"unit\":12")]),
++            LayerFixtures.collection([LayerFixtures.feature("\"level_uSv_h\":1")], extra: ",\"metadata\":{\"unit\":\"counts/s\"}"),
++            LayerFixtures.collection([LayerFixtures.feature("\"level_cps\":5,\"nuclide\":\"Co-60\"")], extra: ",\"metadata\":{\"nuclide\":\"Cs-137\"}")
++        ]
++        for data in cases { XCTAssertThrowsError(try GeoJSONLoader.loadIsolines(data, frame: frame)) }
++    }
++
++    func testUnrecognisedUnitTextIsKeptAsProperty() throws {
++        let data = LayerFixtures.collection([LayerFixtures.feature("\"level_cps\":5,\"unit\":\"furlongs\"")])
++        let feature = try XCTUnwrap(GeoJSONLoader.loadIsolines(data, frame: frame).first)
++        XCTAssertEqual(feature.unit, .countsPerSecond)
++        XCTAssertEqual(feature.properties["unit"], "furlongs")
++    }
++
++    func testExplicitLevelPropertyAndUnit() throws {
++        let data = LayerFixtures.collection([LayerFixtures.feature("\"custom_level\":7")])
++        let parsed = try GeoJSONLoader.loadCollection(data, frame: frame, levelProperty: "custom_level", unit: .countsPerSecond)
++        XCTAssertEqual(parsed.features[0].level, 7)
++        XCTAssertEqual(parsed.features[0].unit, .countsPerSecond)
++        XCTAssertThrowsError(try GeoJSONLoader.loadCollection(LayerFixtures.dose, frame: frame, levelProperty: "level_cps"))
++        XCTAssertThrowsError(try GeoJSONLoader.loadCollection(LayerFixtures.dose, frame: frame, levelProperty: "level_uSv_h", unit: .countsPerSecond))
++        XCTAssertThrowsError(try GeoJSONLoader.loadCollection(LayerFixtures.dose, frame: frame, levelProperty: ""))
++    }
++
++    func testUnitSpellings() {
++        for text in ["uSv/h", "µSv/h", "μSv/h", "uSv_h", " USV/H "] { XCTAssertEqual(MeasurementUnit(text: text), .microSievertPerHour, text) }
++        for text in ["counts/s", "cps", "counts per second", "count/s"] { XCTAssertEqual(MeasurementUnit(text: text), .countsPerSecond, text) }
++        XCTAssertNil(MeasurementUnit(text: "Sv"))
++        XCTAssertEqual(MeasurementUnit.countsPerSecond.levelProperty, "level_cps")
++        XCTAssertEqual(MeasurementUnit.microSievertPerHour.symbol, "µSv/h")
++    }
++
++    func testLevelFormatIsLocaleIndependent() {
++        XCTAssertEqual(LevelFormat.number(2000), "2000")
++        XCTAssertEqual(LevelFormat.number(0.2), "0.2")
++        XCTAssertEqual(LevelFormat.label(level: 0.5, unit: .microSievertPerHour, nuclide: nil), "≥ 0.5 µSv/h")
++        XCTAssertEqual(LevelFormat.label(level: 5, unit: nil, nuclide: nil), "≥ 5")
++        XCTAssertNil(LevelFormat.label(level: nil, unit: .countsPerSecond, nuclide: "Cs-137"))
++    }
++
++    func testLayerTitlesSubtitlesAndLegend() throws {
++        let cesium = try IsolineLayer.load(LayerFixtures.nuclide("Cs-137", levels: [20, 2, 5]), frame: frame, fallbackID: "maps/Cs-137_cps")
++        XCTAssertEqual(cesium.id, "maps/Cs-137_cps")
++        XCTAssertEqual(cesium.descriptor.title, "Cs-137 net count rate")
++        XCTAssertEqual(cesium.descriptor.subtitle, "counts/s · identified")
++        XCTAssertEqual(cesium.levels, [2, 5, 20])
++        XCTAssertEqual(cesium.legend.map(\.label), ["Cs-137 ≥ 2 counts/s", "Cs-137 ≥ 5 counts/s", "Cs-137 ≥ 20 counts/s"])
++        let colors = cesium.legend.map(\.color)
++        XCTAssertGreaterThan(Int(colors[0].r) + Int(colors[0].g), Int(colors[2].r) + Int(colors[2].g), "higher levels are darker")
++        XCTAssertNotEqual(colors[0], colors[1])
++
++        let dose = try IsolineLayer.load(LayerFixtures.dose, frame: frame, fallbackID: "isolines_total")
++        XCTAssertEqual(dose.descriptor.title, "H*(10) dose rate")
++        XCTAssertEqual(dose.descriptor.subtitle, "µSv/h")
++        XCTAssertEqual(dose.legend.map(\.label), ["≥ 1 µSv/h", "≥ 2 µSv/h"])
++        XCTAssertEqual(dose.legend[0].color, LayerPalette.doseColor(1))
++        XCTAssertNotEqual(LayerPalette.doseColor(1), LayerPalette.doseColor(100))
++
++        let absent = try IsolineLayer.load(LayerFixtures.nuclide("Ir-192", levels: [], present: false), frame: frame, fallbackID: "ir")
++        XCTAssertEqual(absent.descriptor.subtitle, "counts/s · not identified")
++        XCTAssertTrue(absent.legend.isEmpty)
++
++        let unlabelled = try IsolineLayer.load(LayerFixtures.collection([LayerFixtures.feature("")]), frame: frame, fallbackID: "plain")
++        XCTAssertEqual(unlabelled.legend, [LegendEntry(level: nil, label: "feature-0", color: LayerPalette.unknown)])
++        XCTAssertEqual(unlabelled.descriptor.title, "plain")
++    }
++
++    func testNuclidesGetDistinctColours() throws {
++        let cesium = try IsolineLayer.load(LayerFixtures.nuclide("Cs-137", levels: [5]), frame: frame, fallbackID: "cs")
++        let cobalt = try IsolineLayer.load(LayerFixtures.nuclide("Co-60", levels: [5]), frame: frame, fallbackID: "co")
++        XCTAssertNotEqual(cesium.legend[0].color, cobalt.legend[0].color)
++    }
++
++    func testDescriptorOverridesAndStyles() throws {
++        let style = RGBA(r: 1, g: 2, b: 3, a: 4)
++        let descriptor = LayerDescriptor(id: "Co-60_cps_contours", title: "Co-60 contours", unit: .countsPerSecond, nuclide: "Co-60",
++                                         present: true, levelProperty: "level_cps", styles: [LevelStyle(level: 5, rgba: style)])
++        let data = LayerFixtures.collection([LayerFixtures.feature("\"level_cps\":5"), LayerFixtures.feature("\"level_cps\":10", offset: 0.001)])
++        let layer = try IsolineLayer.load(data, frame: frame, descriptor: descriptor, fallbackID: "ignored")
++        XCTAssertEqual(layer.id, "Co-60_cps_contours")
++        XCTAssertEqual(layer.descriptor.title, "Co-60 contours")
++        XCTAssertEqual(layer.features[0].nuclide, "Co-60", "the layer nuclide is copied to features without one")
++        XCTAssertEqual(layer.color(for: layer.features[0]), style)
++        XCTAssertNotEqual(layer.color(for: layer.features[1]), style)
++        XCTAssertThrowsError(try IsolineLayer.load(LayerFixtures.nuclide("Cs-137", levels: [5]), frame: frame, descriptor: descriptor, fallbackID: "x"))
++        let doseDescriptor = LayerDescriptor(id: "dose", title: "", unit: .microSievertPerHour)
++        XCTAssertThrowsError(try IsolineLayer.load(data, frame: frame, descriptor: doseDescriptor, fallbackID: "x"))
++        let mixed = LayerFixtures.collection([LayerFixtures.feature("\"level_cps\":5"), LayerFixtures.feature("\"level_uSv_h\":1")])
++        XCTAssertThrowsError(try IsolineLayer.load(mixed, frame: frame, fallbackID: "mixed"), "one layer holds one quantity")
++    }
++
++    func testRGBAJSONIsAFourElementArray() throws {
++        let decoded = try JSONDecoder().decode(RGBA.self, from: Data("[254,224,72,190]".utf8))
++        XCTAssertEqual(decoded, RGBA(r: 254, g: 224, b: 72, a: 190))
++        XCTAssertEqual(String(decoding: try JSONEncoder().encode(decoded), as: UTF8.self), "[254,224,72,190]")
++        for bad in ["[1,2,3]", "[1,2,3,256]", "[1,2,3,4,5]", "{\"r\":1}"] {
++            XCTAssertThrowsError(try JSONDecoder().decode(RGBA.self, from: Data(bad.utf8)), bad)
++        }
++    }
++}
++
++final class LayerStackTests: XCTestCase {
++    private let frame = LayerFixtures.frame
++
++    private func layer(_ id: String, _ data: Data = LayerFixtures.dose) throws -> IsolineLayer {
++        try IsolineLayer.load(data, frame: frame, fallbackID: id)
++    }
++
++    func testAddingNeverReplacesExistingLayers() throws {
++        var stack = LayerStack()
++        XCTAssertEqual(try stack.add(layer("isolines_total")), "isolines_total")
++        XCTAssertEqual(try stack.add(layer("Cs-137", LayerFixtures.nuclide("Cs-137", levels: [2]))), "Cs-137")
++        XCTAssertEqual(try stack.add(layer("isolines_total")), "isolines_total-2")
++        XCTAssertEqual(try stack.add(layer("isolines_total")), "isolines_total-3")
++        XCTAssertEqual(stack.layers.map(\.id), ["isolines_total", "Cs-137", "isolines_total-2", "isolines_total-3"])
++        XCTAssertEqual(stack.layers[1].features[0].nuclide, "Cs-137")
++        XCTAssertEqual(stack.pointCount, stack.layers.reduce(0) { $0 + $1.pointCount })
++    }
++
++    func testVisibilityToggleAndRemoval() throws {
++        var stack = try LayerStack([layer("dose"), layer("Co-60", LayerFixtures.nuclide("Co-60", levels: [1]))])
++        XCTAssertTrue(stack.isVisible("dose"))
++        stack.toggle("dose")
++        XCTAssertFalse(stack.isVisible("dose"))
++        XCTAssertEqual(stack.visibleLayers.map(\.id), ["Co-60"])
++        stack.toggle("dose")
++        XCTAssertEqual(stack.visibleLayers.map(\.id), ["dose", "Co-60"])
++        stack.setVisible("missing", true)
++        XCTAssertFalse(stack.isVisible("missing"))
++        stack.setVisible("Co-60", false)
++        stack.remove(id: "Co-60")
++        XCTAssertEqual(stack.layers.map(\.id), ["dose"])
++        XCTAssertTrue(stack.hiddenIDs.isEmpty)
++        stack.removeAll()
++        XCTAssertTrue(stack.isEmpty)
++    }
++
++    func testLimitsAreEnforcedAtomically() throws {
++        var stack = LayerStack()
++        let small = try layer("small")
++        let huge = IsolineLayer(descriptor: LayerDescriptor(id: "huge", title: "huge"),
++                                features: [DoseLayer(id: "f", levelMicroSvPerHour: 1,
++                                                     polygons: [[Array(repeating: EN(e: 0, n: 0), count: LayerStack.maximumPointsPerLayer + 1)]],
++                                                     properties: [:])], geoJSON: Data())
++        XCTAssertThrowsError(try stack.add(contentsOf: [small, huge])) { XCTAssertEqual($0 as? CoreError, .layerLimitExceeded) }
++        XCTAssertTrue(stack.isEmpty, "a failed batch adds nothing")
++        for index in 0..<LayerStack.maximumLayers { try stack.add(layer("l\(index)")) }
++        XCTAssertThrowsError(try stack.add(small))
++        XCTAssertEqual(stack.layers.count, LayerStack.maximumLayers)
++    }
++
++    func testMappedTransformsEveryVertexAndKeepsVisibility() throws {
++        var stack = try LayerStack([layer("dose")])
++        stack.setVisible("dose", false)
++        let moved = stack.mapped { EN(e: $0.e + 10, n: $0.n - 5) }
++        let before = stack.layers[0].features[0].polygons[0][0][0]
++        let after = moved.layers[0].features[0].polygons[0][0][0]
++        XCTAssertEqual(after.e, before.e + 10, accuracy: 1e-9)
++        XCTAssertEqual(after.n, before.n - 5, accuracy: 1e-9)
++        XCTAssertFalse(moved.isVisible("dose"))
++        XCTAssertEqual(moved.layers[0].features[0].unit, .microSievertPerHour)
++    }
++
++    func testBundleRoundTripKeepsEveryLayerAndDescriptor() throws {
++        let styled = LayerDescriptor(id: "Cs-137_cps_contours", title: "Cs-137 contours", unit: .countsPerSecond, nuclide: "Cs-137",
++                                     present: true, levelProperty: "level_cps",
++                                     styles: [LevelStyle(level: 2, rgba: RGBA(r: 9, g: 8, b: 7, a: 6))], source: "maps/Cs-137_cps.geojson")
++        let stack = try LayerStack([
++            layer("isolines_total"),
++            IsolineLayer.load(LayerFixtures.nuclide("Cs-137", levels: [2, 5]), frame: frame, descriptor: styled, fallbackID: "x")
++        ])
++        let bundle = try stack.bundle()
++        let legacyView = try GeoJSONLoader.loadIsolines(bundle, frame: frame)
++        XCTAssertTrue(legacyView.isEmpty, "readers without bundle support see an empty collection")
++        let restored = try LayerStack.load(bundle: bundle, frame: frame)
++        XCTAssertEqual(restored.layers.map(\.id), ["isolines_total", "Cs-137_cps_contours"])
++        XCTAssertEqual(restored.layers[1].descriptor, styled)
++        XCTAssertEqual(restored.layers[1].features.map(\.level), [2, 5])
++        XCTAssertEqual(restored.layers[0].features.map(\.levelMicroSvPerHour), [2, 1])
++        XCTAssertEqual(restored.pointCount, stack.pointCount)
++    }
++
++    func testPlainFeatureCollectionLoadsAsOneLayer() throws {
++        let stack = try LayerStack.load(bundle: LayerFixtures.dose, frame: frame)
++        XCTAssertEqual(stack.layers.map(\.id), ["isolines"])
++        XCTAssertEqual(stack.layers[0].features.count, 2)
++        let empty = try LayerStack.load(bundle: Data("{\"type\":\"FeatureCollection\",\"features\":[]}".utf8), frame: frame)
++        XCTAssertEqual(empty.layers.count, 1)
++        XCTAssertTrue(empty.layers[0].features.isEmpty)
++    }
++
++    func testMalformedBundlesAreRejected() {
++        for member in ["{\"version\":2,\"layers\":[]}", "[]", "{\"version\":1,\"layers\":[{\"descriptor\":{}}]}",
++                       "{\"version\":1,\"layers\":[{\"descriptor\":{\"id\":\"a\",\"title\":\"a\",\"styles\":[]},\"geojson\":{\"type\":\"Point\"}}]}"] {
++            let data = Data("{\"type\":\"FeatureCollection\",\"features\":[],\"hotspot_layers\":\(member)}".utf8)
++            XCTAssertThrowsError(try LayerStack.load(bundle: data, frame: frame), member)
++        }
++    }
++}
+diff --git a/app/HotspotCore/Tests/HotspotCoreTests/ManifestTests.swift b/app/HotspotCore/Tests/HotspotCoreTests/ManifestTests.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..30b830782b192b9086e26418197ea9a8de79690d
+--- /dev/null
++++ b/app/HotspotCore/Tests/HotspotCoreTests/ManifestTests.swift
+@@ -0,0 +1,186 @@
++import Foundation
++import XCTest
++import HotspotCore
++
++/// The manifest mirrors the structure of the pipeline's `results/manifest.json` with synthetic values.
++private func manifestJSON(relocation: String = "null", doseUnit: String = "uSv/h", cesiumPath: String = "maps/Cs-137_cps.geojson",
++                          extraLayer: String = "") -> String {
++    """
++    {"schema":"hotspots-results-manifest","schema_version":1,"tool_version":"0.1.0",
++     "crs":{"source":"EPSG:3045","source_epsg":3045,"geographic":"EPSG:4326"},
++     "relocation":\(relocation),
++     "verdicts":[{"nuclide":"Cs-137","present":true,"method":"auto","score":264.0},
++                 {"nuclide":"Ir-192","present":false,"method":"auto","score":3.0}],
++     "layers":[
++      {"id":"dose","kind":"raster","title":"H*(10) dose rate","unit":"uSv/h",
++       "geotiff":{"path":"dose_uSv_h.tif","value_range":{"min":0.1,"max":49.6},"nodata":"NaN"},
++       "overlay":{"path":"dose_uSv_h.png","quantity":"same","color_scale":{"type":"stepped","bins":[]}}},
++      {"id":"isolines_total","kind":"polygons","title":"H*(10) dose rate isolines","unit":"\(doseUnit)",
++       "geojson":{"path":"isolines_total.geojson","level_property":"level_uSv_h"},
++       "levels":[1.0,2.0,5.0],"levels_reached":[1.0,2.0],
++       "styles":[{"level":1.0,"rgba":[254,224,72,190]},{"level":2.0,"rgba":[253,141,60,205]}]},
++      {"id":"Cs-137_cps_contours","kind":"polygons","title":"Cs-137 net count rate contours","unit":"counts/s",
++       "nuclide":"Cs-137","present":true,"baseline_cps":9.2,"noise_cps":0.4,
++       "geojson":{"path":"\(cesiumPath)","level_property":"level_cps"},
++       "levels":[2.0,5.0],"levels_reached":[2.0,5.0],
++       "styles":[{"level":2.0,"rgba":[148,196,223,150]},{"level":5.0,"rgba":[122,182,217,159]}]},
++      {"id":"Ir-192_cps_contours","kind":"polygons","title":"Ir-192 net count rate contours","unit":"counts/s",
++       "nuclide":"Ir-192","geojson":{"path":"maps/Ir-192_cps.geojson","level_property":"level_cps"},
++       "levels":[2.0],"levels_reached":[],"styles":[{"level":2.0,"rgba":[231,92,12,190]}]}\(extraLayer)
++     ],
++     "documents":{"kmz":"results.kmz"}}
++    """
++}
++
++final class ManifestTests: XCTestCase {
++    private let frame = LayerFixtures.frame
++
++    func testManifestDescribesPolygonAndRasterLayers() throws {
++        let manifest = try ResultsManifest.load(Data(manifestJSON().utf8))
++        XCTAssertEqual(manifest.toolVersion, "0.1.0")
++        XCTAssertEqual(manifest.crs?.sourceEPSG, 3045)
++        XCTAssertNil(manifest.relocation)
++        XCTAssertEqual(manifest.polygonLayers.map(\.id), ["isolines_total", "Cs-137_cps_contours", "Ir-192_cps_contours"])
++        XCTAssertEqual(manifest.rasterLayers.map(\.id), ["dose"])
++        XCTAssertEqual(manifest.rasterLayers[0].geotiff?.path, "dose_uSv_h.tif")
++
++        let dose = manifest.descriptor(for: manifest.polygonLayers[0])
++        XCTAssertEqual(dose.unit, .microSievertPerHour)
++        XCTAssertEqual(dose.levelProperty, "level_uSv_h")
++        XCTAssertNil(dose.nuclide)
++        XCTAssertEqual(dose.styles.first, LevelStyle(level: 1, rgba: RGBA(r: 254, g: 224, b: 72, a: 190)))
++        XCTAssertEqual(dose.source, "isolines_total.geojson")
++
++        let cesium = manifest.descriptor(for: manifest.polygonLayers[1])
++        XCTAssertEqual(cesium.unit, .countsPerSecond)
++        XCTAssertEqual(cesium.nuclide, "Cs-137")
++        XCTAssertEqual(cesium.present, true)
++        XCTAssertEqual(cesium.title, "Cs-137 net count rate contours")
++
++        let iridium = manifest.descriptor(for: manifest.polygonLayers[2])
++        XCTAssertEqual(iridium.present, false, "the verdict list fills a missing layer verdict")
++    }
++
++    func testInvalidManifestsAreRejected() {
++        let valid = manifestJSON()
++        let cases = [
++            "{}",
++            "[]",
++            valid.replacingOccurrences(of: "hotspots-results-manifest", with: "other"),
++            valid.replacingOccurrences(of: "\"schema_version\":1", with: "\"schema_version\":2"),
++            valid.replacingOccurrences(of: "\"geographic\":\"EPSG:4326\"", with: "\"geographic\":\"EPSG:3045\""),
++            manifestJSON(doseUnit: "counts/s"),
++            manifestJSON(doseUnit: "rem"),
++            manifestJSON(cesiumPath: "../outside.geojson"),
++            manifestJSON(cesiumPath: "/etc/hosts"),
++            manifestJSON(cesiumPath: "maps//Cs.geojson"),
++            manifestJSON(extraLayer: ",{\"id\":\"dose\",\"kind\":\"raster\",\"title\":\"duplicate\"}"),
++            manifestJSON(extraLayer: ",{\"id\":\"nogeo\",\"kind\":\"polygons\",\"title\":\"missing geojson\"}"),
++            manifestJSON(relocation: "{\"anchor_source\":{\"easting\":1,\"northing\":2},\"anchor_target\":{\"lat\":95,\"lon\":15},\"rotation_deg\":0}"),
++            manifestJSON(relocation: "{\"anchor_source\":{\"easting\":1,\"northing\":2},\"anchor_target\":{\"lat\":50,\"lon\":15},\"rotation_deg\":0,\"rotation_sense\":\"sideways\"}")
++        ]
++        for json in cases {
++            XCTAssertThrowsError(try ResultsManifest.load(Data(json.utf8))) { XCTAssertEqual($0 as? CoreError, .invalidManifest) }
++        }
++    }
++
++    func testSafeRelativePaths() {
++        for path in ["a.geojson", "maps/Cs-137_cps.geojson"] { XCTAssertTrue(ResultsManifest.isSafeRelativePath(path), path) }
++        for path in ["", "/a", "../a", "a/../b", "./a", "a\\b", "file:a", "~/a", "a/"] {
++            XCTAssertFalse(ResultsManifest.isSafeRelativePath(path), path)
++        }
++    }
++
++    func testManifestRelocationConvertsToSiteRelocation() throws {
++        let source = Projection.utm33(lat: 50.0966, lon: 14.4153)
++        let json = manifestJSON(relocation: """
++            {"anchor_source":{"easting":\(source.easting),"northing":\(source.northing)},"anchor_source_lonlat":[14.4153,50.0966],
++             "anchor_target":{"lat":49.2,"lon":16.6},"rotation_deg":90,"rotation_sense":"clockwise"}
++            """)
++        let manifest = try ResultsManifest.load(Data(json.utf8))
++        let relocation = try XCTUnwrap(manifest.relocation).siteRelocation()
++        let target = Projection.utm33(lat: 49.2, lon: 16.6)
++        let anchor = relocation.apply(source)
++        XCTAssertEqual(anchor.easting, target.easting, accuracy: 1e-6)
++        XCTAssertEqual(anchor.northing, target.northing, accuracy: 1e-6)
++        // A point 10 m north of the anchor ends 10 m east of the target after a 90° clockwise turn.
++        let north = relocation.apply(UTM33(easting: source.easting, northing: source.northing + 10))
++        XCTAssertEqual(north.easting - target.easting, 10, accuracy: 1e-6)
++        XCTAssertEqual(north.northing - target.northing, 0, accuracy: 1e-6)
++    }
++}
++
++final class ResultsLoaderTests: XCTestCase {
++    private let frame = LayerFixtures.frame
++    private var directory: URL!
++
++    override func setUpWithError() throws {
++        directory = FileManager.default.temporaryDirectory.appendingPathComponent("hotspot-results-\(UUID().uuidString)")
++        try FileManager.default.createDirectory(at: directory.appendingPathComponent("maps"), withIntermediateDirectories: true)
++    }
++
++    override func tearDownWithError() throws {
++        try? FileManager.default.removeItem(at: directory)
++    }
++
++    private func write(_ path: String, _ data: Data) throws {
++        try data.write(to: directory.appendingPathComponent(path))
++    }
++
++    private func writeLayers() throws {
++        try write("isolines_total.geojson", LayerFixtures.dose)
++        try write("maps/Cs-137_cps.geojson", LayerFixtures.nuclide("Cs-137", levels: [2, 5]))
++        try write("maps/Ir-192_cps.geojson", LayerFixtures.nuclide("Ir-192", levels: [], present: false))
++    }
++
++    func testManifestFolderLoadsDoseAndEveryNuclideAsSeparateLayers() throws {
++        try writeLayers()
++        try write("manifest.json", Data(manifestJSON().utf8))
++        let results = try ResultsLoader.load(directory: directory, frame: frame)
++        XCTAssertNotNil(results.manifest)
++        XCTAssertEqual(results.warnings, [])
++        XCTAssertEqual(results.layers.map(\.id), ["isolines_total", "Cs-137_cps_contours", "Ir-192_cps_contours"])
++        XCTAssertEqual(results.layers[0].features.map(\.levelMicroSvPerHour), [2, 1])
++        XCTAssertEqual(results.layers[0].legend.map(\.color), [RGBA(r: 254, g: 224, b: 72, a: 190), RGBA(r: 253, g: 141, b: 60, a: 205)])
++        XCTAssertEqual(results.layers[1].features.map(\.nuclide), ["Cs-137", "Cs-137"])
++        XCTAssertEqual(results.layers[1].legend.map(\.label), ["Cs-137 ≥ 2 counts/s", "Cs-137 ≥ 5 counts/s"])
++        XCTAssertEqual(results.layers[2].descriptor.present, false)
++        XCTAssertTrue(results.layers[2].features.isEmpty)
++        var stack = LayerStack()
++        try stack.add(contentsOf: results.layers)
++        XCTAssertEqual(stack.layers.count, 3)
++    }
++
++    func testMissingLayerFileAndRelocationAreWarnings() throws {
++        try writeLayers()
++        try FileManager.default.removeItem(at: directory.appendingPathComponent("maps/Ir-192_cps.geojson"))
++        try write("manifest.json", Data(manifestJSON(relocation:
++            "{\"anchor_source\":{\"easting\":1,\"northing\":2},\"anchor_target\":{\"lat\":50,\"lon\":15},\"rotation_deg\":0}").utf8))
++        let results = try ResultsLoader.load(directory: directory, frame: frame)
++        XCTAssertEqual(results.layers.count, 2)
++        XCTAssertEqual(results.warnings.count, 2)
++        XCTAssertTrue(results.warnings[0].contains("maps/Ir-192_cps.geojson"))
++    }
++
++    func testFolderWithoutManifestLoadsEveryGeoJSON() throws {
++        try writeLayers()
++        try write("notes.txt", Data("ignored".utf8))
++        try write(".hidden.geojson", LayerFixtures.dose)
++        let results = try ResultsLoader.load(directory: directory, frame: frame)
++        XCTAssertNil(results.manifest)
++        XCTAssertEqual(results.layers.map(\.id), ["isolines_total", "maps/Cs-137_cps", "maps/Ir-192_cps"])
++        XCTAssertEqual(results.layers.map(\.descriptor.title), ["H*(10) dose rate", "Cs-137 net count rate", "Ir-192 net count rate"])
++        XCTAssertEqual(results.layers[1].descriptor.source, "maps/Cs-137_cps.geojson")
++    }
++
++    func testEmptyFolderAndBadLayerFilesFail() throws {
++        XCTAssertThrowsError(try ResultsLoader.load(directory: directory, frame: frame)) { XCTAssertEqual($0 as? CoreError, .noLayersFound) }
++        try write("manifest.json", Data(manifestJSON().utf8))
++        XCTAssertThrowsError(try ResultsLoader.load(directory: directory, frame: frame)) { XCTAssertEqual($0 as? CoreError, .noLayersFound) }
++        try writeLayers()
++        try write("maps/Cs-137_cps.geojson", LayerFixtures.dose)
++        XCTAssertThrowsError(try ResultsLoader.load(directory: directory, frame: frame), "a dose file under a count-rate entry is rejected")
++        try write("manifest.json", Data("{\"schema\":\"x\"}".utf8))
++        XCTAssertThrowsError(try ResultsLoader.load(directory: directory, frame: frame)) { XCTAssertEqual($0 as? CoreError, .invalidManifest) }
++    }
++}
