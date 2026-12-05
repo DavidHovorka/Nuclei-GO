@@ -553,11 +553,13 @@ final class FieldModel: ObservableObject {
         if compassIssue != issue { compassIssue = issue }
         if case let .controlPoint(identifier, residual) = result {
             updatePointResiduals()
-            // The first fit replaces a coarse GPS estimate immediately. Later deliberate refits settle quickly
-            // through the same smoother for both markers and layers instead of making the markers jump.
-            if !wasCalibrated {
+            // The first accepted fit replaces a coarse GPS estimate immediately. Later deliberate refits settle
+            // quickly through the same smoother for both markers and layers instead of making the markers jump.
+            // A tap that does not produce a fit yet (one point, or a rejected one) keeps the smoother, so the
+            // overlay does not jump to the newest GPS alignment.
+            if !wasCalibrated, filter.isControlPointCalibrated {
                 smoother = RenderSmoother(timeConstant: 0.35, maximumAngularSpeedDegrees: 30)
-                if filter.isControlPointCalibrated, case let .controlTap(time, _, _, height, _, _) = event {
+                if case let .controlTap(time, _, _, height, _, _) = event {
                     groundHeight = Float(height)
                     groundTime = time
                 }
