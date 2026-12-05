@@ -34,7 +34,7 @@ extension SitePackage {
     }
 }
 
-/// Distances and texts for sampling a ground point with the LiDAR raycast.
+/// Distances and guidance for sampling a ground point with horizontal-plane raycasts.
 public enum GroundSampling {
     /// Hits farther than this from the camera are rejected; plane raycasts get unreliable at grazing angles.
     public static let maximumRange = 15.0
@@ -64,23 +64,16 @@ public enum GroundSampling {
                       distance, qualifier, recommendedRange)
     }
 
-    /// Error shown when no stable ground hit was found.
-    /// - Parameters:
-    ///   - distance: estimated distance from the user to the point, if known.
-    ///   - farHit: range of a ground hit that was rejected for being beyond `maximumRange`, if any.
+    /// A usable ground hit must be below the camera and within the bounded plane-raycast range.
+    /// Invalid geometry must allow the next raycast result or fallback target to be tried.
+    public static func acceptsHit(range: Double, verticalOffset: Double) -> Bool {
+        range.isFinite && (0...maximumRange).contains(range)
+            && verticalOffset.isFinite && verticalOffset < -0.3
+    }
+
+    /// Short field guidance when the target cannot be captured. Czech wording was requested for field use.
     public static func noGroundText(distance: Double?, farHit: Double?) -> String {
-        var parts: [String] = []
-        if let farHit, farHit.isFinite {
-            parts.append(String(format: "The ground under the crosshair is %.0f m away; sampling works up to %.0f m.", farHit, maximumRange))
-        } else {
-            parts.append(String(format: "No flat ground found under the crosshair within %.0f m.", maximumRange))
-        }
-        if let distance, distance.isFinite, distance > recommendedRange {
-            parts.append(String(format: "The point is about %.0f m away: walk to within ~%.0f m of it.", distance, recommendedRange))
-        }
-        parts.append("Aim the crosshair lower, at the mark itself, and sweep the iPad slowly over the ground first. "
-            + "Plain, wet or shiny surfaces may not be detected; textured pavement or grass works best.")
-        return parts.joined(separator: " ")
+        "Přijděte blíž k bodu a namiřte na zem."
     }
 
     /// Warning appended to the status after a sample beyond `comfortableRange`, or nil for a close sample.
