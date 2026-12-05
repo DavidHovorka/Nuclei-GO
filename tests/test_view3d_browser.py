@@ -98,16 +98,48 @@ def test_terrain_changes_geometry_without_changing_radiation_values(viewer):
     assert page.locator("#terrain-controls button").all_text_contents() == ["Flat", "Terrain"]
     assert page.locator('#terrain-controls [aria-pressed="true"]').count() == 1
     assert page.locator("#notes").count() == 0
+    assert page.locator("#right").count() == 0
     assert page.locator("#hint").count() == 0
     assert page.locator("#terrain-note").text_content() == ""
     assert page.locator("#legend .enc").count() == 0
-    assert page.locator("#peaks .pk-note").text_content() == "Click a hotspot to focus"
+    assert page.locator("#quantities .layer.open .pk-note").text_content() == "Click a hotspot to focus"
     assert "1 mSv" in page.locator("#ctx").text_content()
-    assert page.locator("#peaks .pk .t").count() == page.locator("#peaks .pk").count() > 0
+    attribution = page.evaluate("JSON.parse(document.getElementById('scene-data').textContent).attribution")
+    assert page.locator("#credit").text_content() == (attribution or "")
+    assert page.locator("#terrain-controls .seg button.on").count() == 1
+    open_peaks = page.locator("#quantities .layer.open .pk")
+    assert open_peaks.count() > 0
+    assert page.locator("#quantities .layer.open .pk .t").count() == open_peaks.count()
+    # Map layers block sits in the top-right corner on desktop.
+    layers_box = page.locator("#layers").bounding_box()
+    assert layers_box and layers_box["x"] > 900 and layers_box["y"] <= 30
+    # Clicking the active layer toggles its nested hotspots open and closed.
+    dose_btn = page.locator('#quantities [data-id="dose"]')
+    assert dose_btn.get_attribute("aria-expanded") == "true"
+    dose_btn.click()
+    assert dose_btn.get_attribute("aria-expanded") == "false"
+    assert page.locator("#quantities .layer.open").count() == 0
+    dose_btn.click()
+    assert dose_btn.get_attribute("aria-expanded") == "true"
+    assert page.locator("#quantities .layer.open .pk").count() == open_peaks.count()
     assert "°" in page.locator("#coords").text_content()
     toggle_ys = {round(b.bounding_box()["y"]) for b in page.locator("#toggles button").all()}
     assert len(toggle_ys) == 1
     assert page.locator(".lbl-axis").count() == 0
+    base = page.evaluate("""() => {
+      const v = window.hotspotsViewer;
+      const plinth = v.scene.getObjectByName('plinth');
+      plinth.geometry.computeBoundingBox();
+      return {
+        plinthTop: plinth.position.y + plinth.geometry.boundingBox.max.y,
+        wallsTerrain: v.scene.getObjectByName('terrain-walls').visible,
+      };
+    }""")
+    assert -0.1 <= base["plinthTop"] <= 0.0
+    assert base["wallsTerrain"] is True
+    page.locator('#terrain-controls [data-scale="0"]').click()
+    page.wait_for_function("window.hotspotsViewer.terrainScale === 0")
+    assert page.evaluate("window.hotspotsViewer.scene.getObjectByName('terrain-walls').visible") is False
 
 
 def test_terrain_changes_keep_disabled_peak_labels_hidden(viewer):
@@ -125,7 +157,7 @@ def test_terrain_changes_keep_disabled_peak_labels_hidden(viewer):
 
 def test_explore_layers_and_story_restore_terrain(viewer):
     page, _, _ = viewer
-    assert page.locator("#modes button").all_text_contents() == ["Explore", "Story"]
+    assert page.locator("#modes button").all_text_contents() == ["Explore", "Guided tour"]
     camera = snapshot(page)["camera"]
     page.locator('#quantities [data-id="nuclide-0"]').click()
     assert page.locator('#quantities [data-id="nuclide-0"]').get_attribute("aria-pressed") == "true"
