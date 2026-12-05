@@ -48,6 +48,8 @@ public struct CalibrationCheck: Equatable, Sendable {
     public let fitHeadingSigmaDeg: Double
     /// Longest distance between two sampled map points.
     public let baselineM: Double
+    /// Largest measurement sigma among the checked samples, including any range inflation.
+    public let maximumPointSigmaM: Double
     /// True when three or more points lie almost on one line, so a bad point may not be identifiable.
     public let nearCollinear: Bool
     /// Advisory only: the geometry exceeds the former 5 degree acceptance limit.
@@ -70,13 +72,16 @@ public struct CalibrationCheck: Equatable, Sendable {
     public static let collinearRatio = 0.1
 
     public static func evaluate(_ samples: [CalibrationSample]) -> CalibrationCheck {
+        let samples: [CalibrationSample] = samples.filter { !ControlPoint.isCheckPointID($0.id) }
+        let maximumPointSigma = samples.map(\.sigma).max() ?? .infinity
         guard samples.count >= 2,
               let fit = try? RigidFit.solve(pairs: samples.map { ($0.ar, $0.map, $0.agedSigma) }) else {
             return CalibrationCheck(decision: samples.count >= 2 ? .poorGeometry : .insufficient, suspectID: nil,
                                     suspectPairIDs: [],
                                     residuals: [:], leaveOneOut: [:], chiSquare: 0, chiSquareLimit: 0,
                                     geometryHeadingSigmaDeg: .infinity, fitHeadingSigmaDeg: .infinity,
-                                    baselineM: baseline(samples), nearCollinear: collinear(samples), geometryWeak: true)
+                                    baselineM: baseline(samples), maximumPointSigmaM: maximumPointSigma,
+                                    nearCollinear: collinear(samples), geometryWeak: true)
         }
         var residuals: [String: Double] = [:]
         for (sample, residual) in zip(samples, fit.residuals) { residuals[sample.id] = residual }
@@ -117,7 +122,8 @@ public struct CalibrationCheck: Equatable, Sendable {
         return CalibrationCheck(decision: decision, suspectID: suspectID, suspectPairIDs: pairIDs,
                                 residuals: residuals, leaveOneOut: leaveOneOut, chiSquare: chi, chiSquareLimit: limit,
                                 geometryHeadingSigmaDeg: geometrySigma, fitHeadingSigmaDeg: fitSigma,
-                                baselineM: span, nearCollinear: collinear(samples), geometryWeak: geometrySigma > weakHeadingSigmaDeg)
+                                baselineM: span, maximumPointSigmaM: maximumPointSigma,
+                                nearCollinear: collinear(samples), geometryWeak: geometrySigma > weakHeadingSigmaDeg)
     }
 
     /// The unique sample whose removal leaves at least two samples that pass the residual test.
