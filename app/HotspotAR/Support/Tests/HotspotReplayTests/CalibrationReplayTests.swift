@@ -145,12 +145,21 @@ private let calibration = [
     #expect(try #require(displaced.fitResidual) < 0.45)
 }
 
-@Test func controlPointResetsSmootherLikeTheApp() throws {
-    let report = try replay([Segment(truth: firstTruth, taps: calibration)])
+@Test func firstRigidFitResetsSmootherLikeTheApp() throws {
+    let report = try replay([Segment(truth: firstTruth, taps: Array(calibration.prefix(2)))])
     let index = try #require(report.samples.lastIndex { $0.event == "controlPoint" })
     let nextPose = try #require(report.samples[(index + 1)...].first { $0.event == "pose" })
     #expect(try #require(nextPose.smootherLag) < 1e-6)
     #expect(report.summary.maxSmootherLag != nil)
+}
+
+@Test func subsequentRefitPreservesSmootherAndSettlesLikeTheApp() throws {
+    let taps = Array(calibration.prefix(2)) + [Tap(id: "C", pose: 150, offset: EN(e: 0.4, n: -0.3))]
+    let report = try replay([Segment(truth: firstTruth, taps: taps)])
+    let index = try #require(report.samples.lastIndex { $0.event == "controlPoint" })
+    let nextPose = try #require(report.samples[(index + 1)...].first { $0.event == "pose" })
+    #expect(try #require(nextPose.smootherLag) > 0.01)
+    #expect(try #require(report.samples.last?.smootherLag) < 0.001)
 }
 
 @Test func segmentsAreEvaluatedInTheirOwnARFrame() throws {
