@@ -5,7 +5,9 @@ repository ``config.yaml`` (only the input is replaced) and compared with the tr
 
 * verdict of every candidate against the nuclides placed in the scene, with the map and spectral significance;
 * for every nuclide placed in the scene, the distance from the strongest map peak to the nearest true source;
-* for every absent nuclide, the number of contour polygons on its map (false structures, e.g. cross-talk).
+* for every absent nuclide, the number of contour polygons on its map (false structures, e.g. cross-talk);
+* the unexplained local photopeaks reported by :mod:`hotspots.anomalies` (synthetic data contain none, so every
+  report there is a false alarm; a candidate placed in the scene but too weak for a verdict may appear labelled).
 
 Scenarios: the provided dataset, every ``synthetic/scenarios/*.json``, stress variants of ``replica.json`` with
 stronger or weaker sources (``cs3``, ``cs10``, ``cs30``, ``cs10co``, ``co10``) and, with ``--random N``, ``N``
@@ -43,6 +45,7 @@ import numpy as np
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
+from hotspots.anomalies import find_features  # noqa: E402
 from hotspots.config import Config, InputConfig, load_config  # noqa: E402
 from hotspots.pipeline import Context, nuclide_maps  # noqa: E402
 from synthgen.cli import DEFAULT_REFERENCE, load_reference_config  # noqa: E402
@@ -122,6 +125,8 @@ def evaluate(cfg: Config, truth: dict[str, list[tuple[float, float]]]) -> dict[s
             e, n = float(grid.easting[col]), float(grid.northing[row])
             entry["peak_offset_m"] = round(min(math.hypot(e - se, n - sn) for se, sn in truth[name]), 1)
         result[name] = entry
+    present = {name for name, v in ctx.verdicts.items() if v.present}
+    result["features"] = [f.as_dict() for f in find_features(grid, cfg, ctx.stripping, present)]
     return result
 
 
@@ -160,15 +165,18 @@ def _cell(entry: dict[str, Any]) -> str:
 def markdown(results: dict[str, dict[str, Any]]) -> str:
     named = {k: v for k, v in results.items() if not k.startswith(("bgx", "rndx"))}
     lines = [
-        "| Scénář | Pravda | " + " | ".join(CANDIDATES) + " | Odchylka píku mapy (m) | Polygony nepřítomných |",
-        "| --- | --- | " + " | ".join("---" for _ in CANDIDATES) + " | --- | ---: |",
+        "| Scénář | Pravda | "
+        + " | ".join(CANDIDATES)
+        + " | Odchylka píku mapy (m) | Polygony nepřítomných | Nevysvětlené píky |",
+        "| --- | --- | " + " | ".join("---" for _ in CANDIDATES) + " | --- | ---: | --- |",
     ]
     for name, res in named.items():
         truth = ", ".join(n for n in CANDIDATES if res[n]["truth"]) or "nic"
         offsets = ", ".join(f"{n} {res[n]['peak_offset_m']:g}" for n in CANDIDATES if "peak_offset_m" in res[n])
         false_polygons = sum(res[n]["polygons"] for n in CANDIDATES if not res[n]["truth"])
         cells = " | ".join(_cell(res[n]) for n in CANDIDATES)
-        lines.append(f"| `{name}` | {truth} | {cells} | {offsets or '−'} | {false_polygons} |")
+        features = ", ".join(f"{f['energy_keV']:.0f} keV" for f in res["features"]) or "0"
+        lines.append(f"| `{name}` | {truth} | {cells} | {offsets or '−'} | {false_polygons} | {features} |")
     errors = sum(res[n]["present"] != res[n]["truth"] for res in results.values() for n in CANDIDATES)
     lines.append("")
     lines.append(f"Scenarios: {len(results)}, verdicts: {len(results) * len(CANDIDATES)}, wrong verdicts: {errors}.")
@@ -186,7 +194,8 @@ def markdown(results: dict[str, dict[str, Any]]) -> str:
         top_text = ", ".join(f"{n} {s:.2f}" for n, s in top.items())
         lines.append(
             f"{prefix}: {len(group)} grids, false positives {false_pos}, missed {missed}; "
-            f"highest score of an absent nuclide: {top_text}."
+            f"highest score of an absent nuclide: {top_text}; "
+            f"unexplained peaks reported: {sum(len(v['features']) for v in group.values())}."
         )
     return "\n".join(lines)
 
