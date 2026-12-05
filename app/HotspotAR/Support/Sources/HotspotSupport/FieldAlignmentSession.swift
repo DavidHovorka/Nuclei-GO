@@ -34,7 +34,7 @@ public enum AlignmentChangeTrigger {
         case .gps: return hadPosition ? "gps" : "gps_initialization"
         case .heading: return hadHeading ? "heading" : "heading_initialization"
         case .controlPoint: return "control_point"
-        case .ignored, .pose, .reset, .yaw, .bearing: return nil
+        case .ignored, .pose, .reset, .yaw, .bearing, .checkPoint: return nil
         }
     }
 }
@@ -43,6 +43,7 @@ public struct FieldAlignmentSession: Sendable {
     public enum Outcome: Equatable, Sendable {
         case ignored, pose, gps, heading, reset, yaw, bearing
         case controlPoint(id: String, residual: Double)
+        case checkPoint(CheckPointVerification)
     }
 
     public struct CaptureResult: Equatable, Sendable {
@@ -52,6 +53,7 @@ public struct FieldAlignmentSession: Sendable {
 
     /// The live capture logger must distinguish a retained tap from one applied to the alignment.
     public func captureResult(for outcome: Outcome) -> CaptureResult {
+        if case .checkPoint = outcome { return CaptureResult(outcome: "accepted", reason: "verification_only") }
         guard case .controlPoint = outcome else {
             return CaptureResult(outcome: "rejected", reason: "alignment_rejected")
         }
@@ -83,6 +85,15 @@ public struct FieldAlignmentSession: Sendable {
     /// Tracked AR distance walked in this AR world, summed between consecutive normal poses.
     public private(set) var walkedDistance = 0.0
     private var lastWalkedPosition: ARPlanar?
+    private var lastWalkedTime: Double?
+    private static let maximumWalkInterval = 1.0
+    private static let maximumWalkSpeed = 5.0
+    private var lastAcceptedCalibrationWalked: Double?
+    /// Bounded history in the current AR world. Independent checks never become retained samples.
+    public private(set) var checkPointVerifications: [CheckPointVerification] = []
+    public var canVerifyCheckPoint: Bool {
+        filter.isControlPointCalibrated && !isAlignmentFrozen && !calibrationRejected
+    }
     /// Set by the latest control tap when it replaced an earlier sample of the same point, otherwise nil.
     public private(set) var lastReplacement: ControlPointReplacement?
     /// Largest tracked distance walked since any sample of the filter's current control fit was captured; nil
@@ -249,7 +260,7 @@ public struct FieldAlignmentSession: Sendable {
 
     private func retainedPairs(excluding excluded: Set<String>) -> [CalibrationSample] {
         site.controlPoints.compactMap { point -> CalibrationSample? in
-            guard !excluded.contains(point.id), let tap = observations[point.id] else { return nil }
+            guard !point.isCheckPoint, !excluded.contains(point.id), let tap = observations[point.id] else { return nil }
             let map: EN = frame.local(site.relocation?.apply(point.utm) ?? point.utm)
             let sigma: Double = observationSigmas[point.id] ?? max(0.1, point.sigma)
             return CalibrationSample(id: point.id, ar: tap, map: map, sigma: sigma,
@@ -312,7 +323,10 @@ public struct FieldAlignmentSession: Sendable {
             observationWalked = [:]
             appliedWalked = [:]
             walkedDistance = 0
+            lastAcceptedCalibrationWalked = nil
+            checkPointVerifications = []
             lastWalkedPosition = nil
+            lastWalkedTime = nil
             lastReplacement = nil
             excludedPointIDs = []
             rejectedPointIDs = []
@@ -326,7 +340,7 @@ public struct FieldAlignmentSession: Sendable {
                   azimuth.isFinite, !calibrationRejected, observations[identifier] == nil,
                   !sightedPointIDs.contains(identifier),
                   !pendingBearings.contains(where: { $0.id == identifier }),
-                  let point = site.controlPoints.first(where: { $0.id == identifier }) else { return .ignored }
+                  let point = site.controlPoints.first(where: { $0.id == identifier && !$0.isCheckPoint }) else { return .ignored }
             let target = frame.local(site.relocation?.apply(point.utm) ?? point.utm)
             if filter.isInitialized {
                 let user = filter.alignment.toMap(pose.planar)
@@ -363,7 +377,7 @@ public struct FieldAlignmentSession: Sendable {
                 pose = current
                 driftGuidance.observe(position: current.planar, timestamp: time, trackingNormal: state == "normal")
                 if state == "normal" { filter.predict(userAR: current.planar, timestamp: time) }
-                if state == "normal" { recordWalk(to: current.planar) }
+                recordWalk(to: current.planar, at: time, trackingNormal: state == "normal")
                 return .pose
             case let .gps(time, latitude, longitude, accuracy):
                 guard time > lastGPSTimestamp, (-90...90).contains(latitude), (-180...180).contains(longitude),
@@ -389,7 +403,7 @@ public struct FieldAlignmentSession: Sendable {
                     bearingInitialization = nil
                 }
                 return accepted ? .heading : .ignored
-            case let .controlTap(_, identifier, east, height, south, range):
+            case let .controlTap(_, identifier, east, height, south, range, captureSigma):
                 guard let point = site.controlPoints.first(where: { $0.id == identifier && $0.kind == .ground }),
                       let pose, pose.tracking == "normal", abs(time - pose.timestamp) < 1,
                       [east, height, south].allSatisfy(\.isFinite), (range ?? 0).isFinite else { return .ignored }
@@ -397,7 +411,19 @@ public struct FieldAlignmentSession: Sendable {
                 let tap = ARPlanar(arX: east, arZ: south)
                 // A far raycast hit is less precise, so the sample counts less. The range is recorded with the tap;
                 // older recordings without it keep the original point sigma.
-                let sigma = GroundSampling.sigma(pointSigma: point.sigma, range: range ?? 0)
+                let sigma = GroundSampling.sigma(pointSigma: point.sigma, range: range ?? 0, captureSigma: captureSigma)
+                if point.isCheckPoint {
+                    guard canVerifyCheckPoint, let lastAcceptedCalibrationWalked,
+                          let verification = CheckPointVerification.measure(
+                            pointID: identifier, timestamp: time, tap: tap, catalogue: map,
+                            alignment: filter.alignment, calibrated: canVerifyCheckPoint,
+                            walkedSinceCalibration: max(0, walkedDistance - lastAcceptedCalibrationWalked),
+                            captureSigma: sigma, calibrationPointCount: sampledPointCount,
+                            geometry: calibrationCheck) else { return .ignored }
+                    checkPointVerifications.append(verification)
+                    if checkPointVerifications.count > 20 { checkPointVerifications.removeFirst() }
+                    return .checkPoint(verification)
+                }
                 let wasRejected = calibrationRejected
                 lastReplacement = replacementInfo(of: identifier, by: tap)
                 observations[identifier] = tap
@@ -415,12 +441,14 @@ public struct FieldAlignmentSession: Sendable {
                     // The tap is kept so it can be undone, but the alignment stays at the last consistent fit.
                     rejectedPointIDs.insert(identifier)
                     if let suspect = check.suspectID { rejectedPointIDs.insert(suspect) }
+                    rejectedPointIDs.formUnion(check.suspectPairIDs)
                 case .insufficient:
                     pendingBearings.removeAll { $0.id == identifier }
                     if !filter.isInitialized, !pendingBearings.isEmpty {
                         attemptBearingInitialization(at: pose.planar)
                     }
                 case .accepted:
+                    lastAcceptedCalibrationWalked = walkedDistance
                     if filter.isControlPointCalibrated, !wasRejected, !isAlignmentFrozen {
                         filter.updateControlPoint(pointAR: tap, userAR: pose.planar, map: map, sigma: sigma)
                     } else {
@@ -447,12 +475,23 @@ public struct FieldAlignmentSession: Sendable {
     }
 
     /// Sums tracked movement like `GeoAlignFilter.predict`: between consecutive normal poses of one AR world.
-    private mutating func recordWalk(to position: ARPlanar) {
-        if let last = lastWalkedPosition {
+    /// Like `DriftGuidance`, a tracking gap, a pause in pose callbacks or an implausible speed breaks the chain:
+    /// a recovered or relocalized pose may have jumped rather than been walked to, so that step adds nothing.
+    private mutating func recordWalk(to position: ARPlanar, at time: Double, trackingNormal: Bool) {
+        guard trackingNormal else {
+            lastWalkedPosition = nil
+            lastWalkedTime = nil
+            return
+        }
+        if let last = lastWalkedPosition, let lastTime = lastWalkedTime {
             let step: Double = hypot(position.x - last.x, position.y - last.y)
-            if step.isFinite { walkedDistance += step }
+            let elapsed: Double = time - lastTime
+            let continuous: Bool = elapsed > 0 && elapsed <= Self.maximumWalkInterval
+                && step <= Self.maximumWalkSpeed * elapsed
+            if step.isFinite, continuous { walkedDistance += step }
         }
         lastWalkedPosition = position
+        lastWalkedTime = time
     }
 
     private func replacementInfo(of identifier: String, by tap: ARPlanar) -> ControlPointReplacement? {
