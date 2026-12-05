@@ -38,6 +38,8 @@ Postup spuštění a testování nativní iPad aplikace je v [`app/HotspotAR/REA
 3. Vrstvy mají vlastní přepínače, názvy, úrovně a jednotky: dávka `level_uSv_h` v µSv/h, nuklidy `level_cps` v counts/s. Prázdné nuklidové obrysy zůstávají v seznamu. **GeoJSON layer** umožňuje vybrat více souborů a přidává je místo nahrazování kolekce; dosavadní viditelnost se zachová.
 4. Pro druhý dataset vymažte vrstvy a vyberte jeho výsledkovou složku. Počátek se odvodí z `grid.centre_lonlat`, nové sestavení aplikace není potřeba. Kalibraci proveďte znovu. Import nového `site.json` záměrně mění lokalitu a vrstvy vymaže.
 
+Kontrolní body lze přibalit jako `results/site.json`. Volitelné odkazy `site` a `control_points` v manifestu přidají místopisná metadata z `control_points.geojson` a PNG výřezy. Karty v **Calibration** zobrazují poznámku, σ, zdroj, místopis, přibližnou vzdálenost podle GPS a **Sample**. Po třech zaměřených bodech se odchylka nad 3σ označí **Suspicious**; **Exclude and refit** přepočte zarovnání bez vybraného bodu, pokud zůstanou dva odlišné body. [Přesný kontrakt a omezení](app/HotspotAR/README.md#karty-kontrolních-bodů-a-volitelné-soubory) popisuje dokumentace aplikace. Tyto změny nebyly ověřeny na fyzickém iPadu.
+
 ### Test v terénu mimo skutečnou lokalitu
 
 Data z poskytnutého datasetu leží na Letné. Pro test jinde aplikace celou lokalitu (kontrolní body i všechny vrstvy) přesune tuhou transformací bez změny měřítka:
@@ -46,6 +48,10 @@ Data z poskytnutého datasetu leží na Letné. Pro test jinde aplikace celou lo
 2. Na volné ploše vyznačte stejný trojúhelník páskou: AB = BC = CA = strana. C leží **vlevo** od směru A → B. Pro plný 100 × 100 m dataset je potřeba velká volná plocha; menší plocha stačí na test části mapy kolem bodů.
 3. V aplikaci: **Import → Site / calibration JSON** (soubor z kroku 1), počkejte na GPS a kompas, postavte se na A, zamiřte kamerou podél pásky na B a stiskněte **Place site here**. `SitePackage.placed(anchor:toward:at:bearingDeg:)` nastaví `relocation` tak, aby A leželo na aktuální poloze GPS a směr A → B odpovídal směru kamery podle filtru. Pak **Import → Analysis results folder / manifest**; vrstvy převezmou stejný přesun. Při stisku po importu vrstev se přesunou i ony.
 4. Zaměřte A a B tlačítky **Sample**. Tím se mapa přichytí k pásce a chyba GPS a kompasu z kroku 3 přestane hrát roli. Oranžová značka C ukáže nezávislou kontrolu přesnosti.
+
+### Mapa s ortofotem a body z leteckého snímku
+
+Tlačítko **Map** otevře mapu s ortofotem ČÚZK (CC BY 4.0, © ČÚZK), obrysem plochy, volitelnými izoliniemi, kontrolními body barevně podle σ, fajfkami u zaměřených bodů a polohou uživatele. Klepnutí na bod ukáže vzdálenost a směr („22 m, 40° right“) a poznámku. Dlouhý stisk přidá zemní kontrolní bod se σ 0,3 m v EPSG:3045, který jde hned zaměřit v AR, smazat a exportovat v `site.json`. Bez sítě chybí jen dlaždice. Podrobnosti v [dokumentaci aplikace](app/HotspotAR/README.md#mapa-s-ortofotem-a-kontrolní-body-z-leteckého-snímku).
 
 GPS (jednotky metrů) a kompas (10–20°) určují jen hrubé první umístění; po zaměření dvou bodů filtr kompas ignoruje a GPS jen pomalu doplňuje polohu. Na fyzickém iPadu venku zatím nebylo ověřeno.
 
@@ -278,6 +284,7 @@ Ověření postupu 5. 12. 2026: na macOS s Pythonem 3.14.5 byla vytvořena čist
 | `app/HotspotCore/` | Samostatný Swift balíček pro projekci EPSG:3045, EKF zarovnání, rigidní fit a parsování GeoJSON / `site.json` |
 | `app/HotspotCore/Sources/HotspotCore/AnalysisManifest.swift`, `LayerCollection.swift` | Analytický manifest, společné umístění a limit celé kolekce |
 | `app/HotspotAR/App/LayerImport.swift`, `LayerListView.swift`, `GroundTexture.swift` | Import složky a více souborů, přepínače vrstev a rastr na zemi |
+| `app/HotspotAR/App/MapView.swift`, `OrthophotoMapView.swift`, `MapContent.swift`, `app/HotspotCore/Sources/HotspotCore/MapNavigation.swift`, `SiteEditing.swift` | Mapa s ortofotem, navigace k bodům a body vybrané na leteckém snímku |
 | `scripts/generate_ar_fixtures.py`, `app/HotspotCore/Tests/HotspotCoreTests/Fixtures/` | Výroba a malé syntetické fixture skutečné pipeline pro Swift testy importu |
 | `app/HotspotAR/` | Nativní SwiftUI / ARKit / RealityKit aplikace pro iPad (`HotspotAR.xcodeproj`) a podpůrný balíček `Support` |
 | `app/HotspotAR/Support/Sources/HotspotReplay/`, `hotspot-replay/` | Přehrání senzorového záznamu a metriky přesnosti kalibrace (knihovna a CLI `hotspot-replay`) |

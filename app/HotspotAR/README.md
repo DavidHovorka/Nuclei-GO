@@ -29,11 +29,33 @@ Aplikace umí načítat nová data přímo za běhu přes **Import** (výběr so
 
 Alternativně použijte **Clear all layers → Import → Analysis results folder / manifest** a vyberte celou výstupní složku `results/` s podsložkou `maps/`. Manifest schématu 1 se načte včetně dávkových izolinií (`level_uSv_h`, µSv/h), nuklidových obrysů (`level_cps`, counts/s), názvů nuklidů, úrovní a PNG rastrů. V seznamu jsou samostatné přepínače všech vrstev včetně prázdných obrysů. Rastry mají poloprůhlednou texturu na rovině země s rohy `quad_lonlat` v pořadí JZ–JV–SV–SZ a severem nahoře. Ponechte `outputs.png_overlays: true`; GeoTIFF bez PNG aplikace nevykreslí. Výběr samotného manifestu může být omezen oprávněními poskytovatele Souborů, proto je preferovaná složka. Import nic nestahuje ze sítě a odmítá absolutní cesty, `..` i symlinky ven ze zvolené složky.
 
-Manifest při prvním importu po vymazání odvodí lokalitu ze středu mřížky a převede svůj `relocation` do jediné konfigurace `SitePackage.Relocation`. Při přidávání do neprázdné kolekce nebo po výslovném importu lokality zůstává dosavadní lokalita i přesun pro všechny vrstvy společný. Kladné stupně manifestu jsou po směru hodinových ručiček vůči skutečnému severu; kladné `rotationDeg` v `site.json` jsou proti směru hodinových ručiček v projektované rovině. Převod zahrnuje změnu znaménka a rozdíl konvergence poledníků. `SitePackage.placed` přesouvá obrysy i rastry stejným postupem. Pro jiný dataset použijte **Clear all layers**, vyberte druhou složku a znovu kalibrujte; aplikaci není nutné sestavovat znovu. Pro vlastní kontrolní body načtěte lokalitu a pak manifest.
+Manifest při prvním importu po vymazání odvodí lokalitu ze středu mřížky a převede svůj `relocation` do jediné konfigurace `SitePackage.Relocation`. Při přidávání do neprázdné kolekce nebo po výslovném importu lokality zůstává dosavadní lokalita i přesun pro všechny vrstvy společný. Kladné stupně manifestu jsou po směru hodinových ručiček vůči skutečnému severu; kladné `rotationDeg` v `site.json` jsou proti směru hodinových ručiček v projektované rovině. Převod zahrnuje změnu znaménka a rozdíl konvergence poledníků. `SitePackage.placed` přesouvá obrysy i rastry stejným postupem. Pro jiný dataset použijte **Clear all layers**, vyberte druhou složku a znovu kalibrujte; aplikaci není nutné sestavovat znovu. Pro vlastní kontrolní body vložte `site.json` přímo do složky výsledků, nebo načtěte lokalitu samostatně a pak manifest.
 
 Limity importu jsou 32 MiB pro jeden manifest se soubory a pro uložené PNG, 64 vrstev manifestu, 256 vykreslovaných položek, souhrnně 4000 vrcholů a 4096 × 4096 pixelů na PNG. Dosavadní viditelnost vrstev se při přidání zachová. Celý manifest je atomický; více vybraných GeoJSON se zpracovává jednotlivě. **Clear all layers** vymaže kolekci, nikoli původní soubory. Záznam senzorů je s analytickými vrstvami zablokovaný: formát JSONL neobsahuje jejich PNG a metadata. Pro záznam použijte pouze GeoJSON.
 
 Implementace je oddělená v `LayerImport.swift`, `LayerListView.swift` a `GroundTexture.swift`; `FieldModel`, `FieldView` a `OverlayRenderer` obsahují napojení do existujícího toku. Výpočetní parser, společné umístění a limit kolekce jsou v `HotspotCore/AnalysisManifest.swift` a `LayerCollection.swift`.
+
+### Karty kontrolních bodů a volitelné soubory
+
+Při prvním importu po **Clear all layers** se automaticky načte `results/site.json`, pokud existuje. Výslovně načtená lokalita a lokalita neprázdné kolekce mají nadále přednost. Manifest schématu 1 může obsahovat následující volitelné klíče:
+
+```json
+{
+  "site": "site.json",
+  "control_points": {
+    "geojson": "control_points.geojson",
+    "images": {"POINT-A": "control_points/POINT-A.png"}
+  }
+}
+```
+
+Jde o doplněk existujícího manifestu, nikoli úplný manifest. `site` odkazuje na lokalitu; bez tohoto klíče se hledá sourozenecký `site.json`. `control_points.geojson` odkazuje na `FeatureCollection`, kde `properties.id` (případně textové `feature.id`) odpovídá `controlPoints[].id` v lokalitě. Volitelné textové vlastnosti jsou `note`, `source` a `description_url` (odkaz HTTP nebo HTTPS). Poznámka v `site.json` má přednost. Souřadnice a σ aplikace přebírá výhradně z `site.json`; metadata je nepřepisují. `images` přiřazuje identifikátory bodů k PNG výřezům, v jejichž středu leží bod. Křížek doplní aplikace. Metadata a obrázky se načtou pouze při výslovném odkazu v manifestu; všechny klíče i jednotlivé odkazy jsou volitelné. Současný Python export tyto doplňky nevytváří.
+
+Cesty jsou relativní vůči zvolené složce. Stejné kontroly proti průchodu mimo složku, symlinkům a souhrnnému limitu 32 MiB platí pro lokalitu, metadata i obrázky. PNG má nejvýše 4096 × 4096 pixelů, metadata i seznam obrázků nejvýše 1000 položek. Neplatný nebo chybějící výslovně odkazovaný soubor odmítne celý import. Aplikace načte soubory do paměti ještě při aktivním přístupu k vybrané složce, takže karta nezávisí na pozdějším oprávnění. Odkaz na místopis se otevře až po klepnutí; samotný import je lokální.
+
+V sekci **Calibration** má každý zemní bod kartu s výřezem (pokud je dostupný), poznámkou, σ, zdrojem, odkazem **Point description** a přibližnou vzdáleností podle GPS ne starší než 15 s. **Sample** používá stejných sedm raycast vzorků jako dosavadní kalibrace. Po každém zaměření se přepočítají rezidua všech zaměřených bodů; po alespoň třech zahrnutých bodech se reziduum větší než 3σ označí **Suspicious**. Jde o reziduum vůči fitu, nikoli nezávislé měření přesnosti.
+
+**Exclude and refit** vyřadí bod a znovu vypočte zarovnání pouze ze zbývajících vzorků. Musí zbýt alespoň dva prostorově odlišné body a sledování musí být `normal`; při neúspěchu se původní fit zachová. Vyřazený bod zůstává v kartě označený **Excluded** s odchylkou vůči novému fitu. **Sample again** jej novým zaměřením vrátí do výpočtu. Reset AR nebo **Live / restart** vymaže vzorky i vyřazení. Vyřazování je během záznamu a offline přehrávání zablokované, protože dosavadní formát JSONL tuto akci neukládá. Obrázky a metadata se mezi spuštěními neukládají.
 
 ### Ověření druhého datasetu
 
@@ -88,6 +110,28 @@ Omezení fúze, přesný význam resetů a postup nezávislé kontroly při chů
 4a. Po zaměření každého bodu aplikace vypíše potvrzení a v sekci Calibration označí bod zeleně (reziduum v cm). Po dvou zaměřených bodech se v AR objeví značky všech známých zemních bodů: zelené u zaměřených, **oranžové tam, kde má ležet ještě nezaměřený bod**. Od dvou zaměřených bodů filtr přestane poslouchat kompas (jeho chyby uvnitř budov jsou systematické a pomalu by otáčely zkalibrovanou mapu); obnovení kompasu vyžaduje reset sezení nebo **Live / restart**. Každý zaměřený bod přepne překryv na nový fit okamžitě (bez vyhlazování) a značky bodů se kreslí přímo podle filtru, aby po velké opravě natočení neležely metry vedle pásky.
 5. Pro zpřesnění azimutu můžete zamířit vzdálený cíl (`distantTarget` ve vzdálenosti **> 30 m**) tlačítkem **Sight distant target**.
 
+## Mapa s ortofotem a kontrolní body z leteckého snímku
+
+Tlačítko **Map** v horní liště otevře mapu přes celou obrazovku (`App/MapView.swift`, `App/OrthophotoMapView.swift`, `App/MapContent.swift`). Kamera a AR sezení běží dál na pozadí; **Close** vrací do AR.
+
+- **Podklad:** ortofoto ČÚZK (Ortofoto ČR, služba `ORTOFOTO_WM` ve Web Mercatoru EPSG:3857, dlaždice `https://ags.cuzk.gov.cz/arcgis1/rest/services/ORTOFOTO_WM/MapServer/tile/{z}/{y}/{x}`) přes `MKTileOverlay`, licence CC BY 4.0 s atribucí „© ČÚZK“ v rohu mapy. Přepínač **Orthophoto / Apple Maps** vrací běžnou mapu Apple. Dlaždice končí na úrovni přiblížení 20, proto je nejbližší přiblížení omezené.
+- **Vrstvy:** obrys plochy průzkumu (konvexní obal všech načtených vrstev včetně rohů rastrů `quad_lonlat`, tyrkysová přerušovaná čára), volitelně izolinie (**Isolines**, barvy jako v AR), kontrolní body barevně podle σ (≤ 0,15 m zelená, ≤ 0,3 m žlutá, jinak šedá), zaměřené body s fajfkou (`FieldModel.sampledPoints`), vzdálené cíle se symbolem zaměřovače, poloha uživatele a tlačítko **Follow heading** pro sledování polohy se směrem.
+- **Přesun lokality:** pokud `site.json` obsahuje `relocation` (také po **Place site here**), mapa ukazuje body i vrstvy po přesunu (`SitePackage.Relocation.apply`).
+- **Výběr bodu:** klepnutí na bod zobrazí kartu se σ, stavem zaměření, poznámkou `note` a navigací od uživatele, např. „22 m, 40° right“ (doprava), „left“ (doleva), „straight ahead“ (rovně) nebo „behind you“ (za vámi). Bez kompasu karta uvádí skutečný azimut. Výpočet (vzdálenost po kouli, azimut, relativní směr, barva podle σ, obrys plochy) je v `HotspotCore/MapNavigation.swift` s testy.
+- **Bez sítě:** dlaždice se nenačtou (prázdné pozadí), ale body, obrys, izolinie, poloha i navigace fungují dál, protože se počítají lokálně.
+
+### Výběr kontrolního bodu na leteckém snímku
+
+Kde nejsou katastrální ani geodetické body, lze bod vybrat přímo na ortofotu (roh chodníku, patka lampy, roh poklopu). Ortofoto má polohovou chybu kolem 0,2 m, s ručním výběrem se počítá σ = 0,3 m.
+
+1. Na mapě s ortofotem dlouze podržte prst na ostrém prvku na zemi. Vznikne nový zemní bod `ORTHO-<n>` (`kind: ground`, `sigma: 0.3`, `note: "picked on orthophoto"`) se souřadnicemi v EPSG:3045. Při přesunuté lokalitě se uloží souřadnice před přesunem, takže se bod zobrazí přesně tam, kde byl vybrán.
+2. Pokud už jsou nějaké body zaměřené, aplikace se nejdřív zeptá: úprava kontrolních bodů restartuje kalibraci a zaměřené vzorky se smažou. Doporučený postup je proto vybrat všechny body na mapě a teprve potom zaměřovat.
+3. Na kartě bodu tlačítko **Sample <id> in AR** vybere bod a zavře mapu; v AR ho zaměřte tlačítkem **Sample <id>** v sekci Calibration stejně jako ostatní zemní body.
+4. Body vybrané na ortofotu jde na kartě smazat tlačítkem **Delete** (s potvrzením). Body z původního `site.json` mapa nemaže.
+5. Každá úprava se uloží do `Documents/site-edited.json` (původní `site.json` se nepřepisuje). Tlačítko **Export site.json** nabídne aktuální lokalitu přes share sheet, aby šla přiložit k výsledkům. Znovu ji načtete přes **Import → Site / calibration JSON**.
+
+Úpravy jsou neměnné kopie: `SitePackage.adding`, `removing`, `pickedPoint` a `encodedJSON` v `HotspotCore/SiteEditing.swift` vracejí nový balíček a jsou pokryté testy (přidání, odebrání, jedinečné id, převod lat/lon → EPSG:3045 tam a zpět i s přesunem, shoda kódování se `SitePackage.load`). Do aplikace je přebírá jediná metoda `FieldModel.replaceSite`, která zachová načtené vrstvy. Během záznamu senzorů, kalibrace nebo přehrávání jsou úpravy zablokované.
+
 ## Záznam senzorů a offline přehrávání
 
 - **Record sensors** spustí záznam do souboru `sensors-<UUID>.jsonl` (JSON Lines) z čistého stavu filtru a resetovaného AR sezení. Export je možný přes **Export recording** (`ShareLink`).
@@ -133,12 +177,14 @@ xcodebuild -project app/HotspotAR/HotspotAR.xcodeproj -scheme HotspotAR -configu
 xcodebuild -project app/HotspotAR/HotspotAR.xcodeproj -scheme HotspotAR -configuration Debug -destination 'generic/platform=iOS' -derivedDataPath .cache/HotspotAR-ios CODE_SIGNING_ALLOWED=NO build
 ```
 
-Workflow `.github/workflows/ipad-checks.yml` spouští oba Swift balíčky a nepodepsaná sestavení pro iOS Simulator i zařízení na macOS. Kontroluje také shodu verze sestavené aplikace s `MARKETING_VERSION`. Aktuální verze je 0.1.1 (2); podepisovací tým si každý vývojář nastavuje lokálně v Xcode. CI neověřuje vzhled ani přesnost na fyzickém zařízení.
+Workflow `.github/workflows/ipad-checks.yml` spouští oba Swift balíčky a nepodepsaná sestavení pro iOS Simulator i zařízení na macOS. Kontroluje také shodu verze sestavené aplikace s `MARKETING_VERSION`. Aktuální verze je 0.1.4 (2); podepisovací tým si každý vývojář nastavuje lokálně v Xcode. CI neověřuje vzhled ani přesnost na fyzickém zařízení.
 
 **Omezení aktuální verze:**
-- Aplikace používá lokální aproximaci roviny země z ARKit raycastu; **neobsahuje** 3D model terénu (DMR), ortofoto ani stolní (tabletop) náhled. Dávkový a nuklidový rastr už načítá jako PNG, ne jako výškový terén.
+- Aplikace používá lokální aproximaci roviny země z ARKit raycastu; **neobsahuje** 3D model terénu (DMR) ani stolní (tabletop) náhled; ortofoto je jen v 2D mapě (**Map**), ne v AR. Dávkový a nuklidový rastr už načítá jako PNG, ne jako výškový terén. Volitelné výřezy ortofota jsou součástí karet kontrolních bodů.
 - Analytický import podporuje jen schéma manifestu 1 a okolí UTM 33N (6–24° východně, 0–84° severně); rozsah vrstvy musí zůstat do 10 km od počátku. Nuklidové polygony mají fialovou barvu a textové úrovně; úplná RGBA legenda zatím není implementovaná. Nové vrstvy se automaticky neukládají mezi spuštěními aplikace.
 - Kód `HotspotCore` a `HotspotAR` nevychází z odstraněného `prototype/`.
 - Dne 5. 12. kolem 00:14 Europe/Prague bylo ověřeno podepsané sestavení, instalace aktualizace bez odinstalování a úspěšné spuštění na fyzickém iPadu Pro 11″ (3. generace). Po instalaci zůstaly všechny tři senzorové záznamy zachovány. Kontrola vzhledu AR člověkem na zařízení, chůze s touto verzí a absolutní přesnost proti nezávislým bodům zatím ověřeny nejsou.
 - Nový záznam z 00:03 obsahuje kompas s nahlášenou nejistotou přibližně 36°. Filtr podle stávajícího limitu 25° správně odmítne azimut a bez kontrolních bodů se neinicializuje; aplikace nyní tento důvod zobrazuje. Limit nebyl uvolněn kvůli demonstraci.
 - Výstražný pás má konzervativní čtvercové spoje rohů a poloměr zaokrouhlený nahoru po 0,25 m. Výplně, pásy a obrysy jsou v oddělených výškových pásmech. Pás používá jednu mesh na vrstvu, nikoli novou entitu pro každou hranu při změně poloměru; výkon RealityKit na fyzickém zařízení ale zatím nebyl změřen.
+
+Izolinie na mapě zachovávají vnitřní otvory polygonů. Navigace nepoužívá polohu starší než 15 sekund; při chybě nebo odebrání oprávnění se poslední poloha a směr vymažou. Přípravu geometrie mapy ověřují testy `SurveyMapContentTests` v `HotspotCore`.
