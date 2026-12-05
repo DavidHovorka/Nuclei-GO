@@ -311,7 +311,7 @@ Tým má **iPad Pro Wi‑Fi + Cellular**, tedy s vestavěnou GPS a LiDARem, bez 
 
 Kompas (chyba 10–20°) ani GPS (chyba 3–5 m) na přesné umístění mapy nestačí. Rozhoduje natočení: aby roh mapy 141 m od středu seděl na 0,5 m, musí být azimut přesný asi na **0,2°**. Cílem je proto přesnost **~0,5 m** po kalibraci z okraje plochy, nikoli slib „0,5 m všude“. Aplikace vždy zobrazí aktuální nejistotu a podle ní zvětší nebezpečná místa (bezpečnostní rezerva). Postup je popsaný v sekci [Orientace iPadu v terénu](#orientace-ipadu-v-terénu).
 
-ARKit běží s `worldAlignment = .gravity`; GPS, kompas a kalibrační body zpracovává EKF a vykreslení se vyhlazuje. Kompas zůstává vstupem filtru i po kalibraci, takže dlouhá magnetická anomálie může odhad ovlivnit. Při ztrátě sledování se překryv skryje; po resetu nebo návratu ověřit zarovnání na nezávislém bodu. Rozdíly mezi resetem AR a úplným restartem filtru, propagaci nejistoty i testovací postup popisuje [fúze polohy](docs/research/fuze-polohy-gps-arkit.md). Na geografické sledování od Applu (`ARGeoTrackingConfiguration`) ani na Google VPS se nespoléháme; jejich dostupnost na místě je neověřená.
+ARKit běží s `worldAlignment = .gravity`; GPS, kompas a kalibrační body zpracovává EKF a vykreslení se vyhlazuje. Jakmile natočení určí aspoň dva zaměřené zemní body, filtr kompas ignoruje: test v budově ukázal, že systematická chyba kompasu jinak za 17 s pootočila zkalibrovanou mapu asi o 24°. Po každém zaměřeném bodu se zobrazení přepne na nový fit okamžitě, bez vyhlazení. Vyhlazení otáčí nejvýš o 1° za sekundu, takže po opravě natočení o 178° zůstávaly značky bodů 1–5 m vedle (ověřeno přehráním záznamu). Značky známých bodů navíc kreslíme přímo podle filtru, ne podle vyhlazeného překryvu. Při ztrátě sledování se překryv skryje; po resetu nebo návratu ověřit zarovnání na nezávislém bodu. Rozdíly mezi resetem AR a úplným restartem filtru, propagaci nejistoty i testovací postup popisuje [fúze polohy](docs/research/fuze-polohy-gps-arkit.md). Na geografické sledování od Applu (`ARGeoTrackingConfiguration`) ani na Google VPS se nespoléháme; jejich dostupnost na místě je neověřená.
 
 Kalibrace na bodech se známými souřadnicemi z ČÚZK geografické umístění podle zadání nenahrazuje, ale zpřesňuje: mapa zůstává svázaná s geografickými souřadnicemi, GPS a kompas dávají výchozí odhad. Ruční posuvník azimutu a posunu slouží jen k doladění po automatické kalibraci. Kvalitu určení polohy zobrazíme a kalibraci uděláme explicitní. Při chůzi ověříme výšku kamery, umístění na zem, drift a viditelnost.
 
@@ -330,7 +330,7 @@ Do plochy nesmíme vstoupit, dokud aplikace neukáže bezpečná místa. Kalibra
 5. **Kontrola na nezávislém bodě**, který nebyl ve výpočtu: chyba ≤ 0,3 m, jinak se nevstupuje.
 6. **Bezpečnostní rezerva:** nebezpečná místa se zvětší o r = k · √(σ₀² + (d · σθ)² + (c · s)²), k = 2.
 7. **Vstup** jen tam, kde je rezerva malá (< ~1 m). Po ~50 m chůze rekontrola na věž. Dozimetr zůstává hlavní ochranou.
-8. **V aplikaci:** všechna geo čísla v `Double`, do RealityKitu jen malé lokální offsety jako `Float`. ARKit běží s `.gravity` a kompas zůstává vstupem filtru i po kalibraci (viz výše).
+8. **V aplikaci:** všechna geo čísla v `Double`, do RealityKitu jen malé lokální offsety jako `Float`. ARKit běží s `.gravity`; po zaměření dvou zemních bodů filtr kompas ignoruje (viz výše).
 
 **Odkud vzít body** (podrobně v [rešerši, kapitola 9](docs/research/README.md#9-odkud-vzít-body)):
 
