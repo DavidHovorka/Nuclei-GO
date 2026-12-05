@@ -64,6 +64,9 @@ struct MapView: View {
         .safeAreaInset(edge: .top) { toolbar }
         .onAppear { screen.start() }
         .onDisappear { screen.stop() }
+        .onChange(of: problem) { _, value in
+            if let value { FieldDiagnostics.log.record("user_error", ["screen": "map", "text": value]) }
+        }
         .onReceive(model.$site.combineLatest(model.$layers)) { value in screen.rebuild(site: value.0, layers: value.1) }
         .onReceive(screen.$location) { location in if let location { nearby.update(location) } }
         .confirmationDialog("Use this registry point for calibration?",

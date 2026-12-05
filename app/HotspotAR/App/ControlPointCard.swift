@@ -6,14 +6,11 @@ import UIKit
 
 @MainActor
 struct ControlPointCard: View {
-    let point: ControlPoint
-    /// Human label ("Survey mark A"); the raw id is shown only under Details.
+    /// Human label ("Survey mark A"); technical metadata is recorded in Diagnostics.
     let name: String
     let detail: ControlPointDetail?
     let residual: ControlPointResidual?
     let distance: Double?
-    /// False when GPS is missing, stale or too imprecise, so the distance is shown as a rough hint only.
-    let distanceReliable: Bool
     let origin: ControlPointOrigin
     let sampling: Bool
     let sampleDisabled: Bool
@@ -23,7 +20,6 @@ struct ControlPointCard: View {
     let exclude: () -> Void
     let undo: () -> Void
     @State private var image: UIImage?
-    @State private var showingDetails = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -42,57 +38,41 @@ struct ControlPointCard: View {
                 }
                 VStack(alignment: .leading, spacing: 4) {
                     Text(name).font(.headline)
-                    Label(origin.label, systemImage: originSymbol)
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(origin == .synthetic ? Color.orange : Color.primary)
-                    Text(String(format: "σ %.2f m", point.sigma)).font(.caption)
-                    if let distance {
-                        Text(String(format: distanceReliable ? "About %.0f m away" : "About %.0f m away, GPS uncertain", distance))
-                            .font(.caption)
-                            .foregroundStyle(distanceReliable ? Color.primary : Color.secondary)
+                    if origin == .synthetic {
+                        Label("Ukázkový bod", systemImage: "exclamationmark.triangle")
+                            .font(.caption).foregroundStyle(.orange)
+                    } else if origin == .openStreetMap {
+                        Text("Ověř bod v terénu").font(.caption).foregroundStyle(.orange)
                     }
-                    if residual == nil, let approach = GroundSampling.approachText(distance: distance, reliable: distanceReliable) {
-                        Label(approach, systemImage: "figure.walk")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(.orange)
+                    if residual == nil, let distance, distance > GroundSampling.recommendedRange {
+                        Label("Přibliž se", systemImage: "figure.walk")
+                            .font(.caption.weight(.semibold)).foregroundStyle(.orange)
                     }
-                    if let url = detail?.descriptionURL { Link("Point description", destination: url).font(.caption) }
-                    DisclosureGroup("Details", isExpanded: $showingDetails) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("ID: \(point.id)").textSelection(.enabled)
-                            if let note = point.note ?? detail?.note { Text(note) }
-                            if let source = detail?.source { Text("Source: \(source)").foregroundStyle(.secondary) }
-                        }
-                        .font(.caption)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                    .font(.caption)
+                    if let url = detail?.descriptionURL { Link("Místopis", destination: url).font(.caption) }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             if let residual {
-                Label(residualText(residual), systemImage: residual.excluded ? "minus.circle" : residual.suspicious ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
+                Label(residual.excluded ? "Vynechán" : residual.suspicious ? "Ověř zaměření" : "Zaměřeno", systemImage: residual.excluded ? "minus.circle" : residual.suspicious ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
                     .font(.caption)
                     .foregroundStyle(residual.excluded ? Color.secondary : residual.suspicious ? Color.orange : Color.green)
-            } else {
-                Label("Not sampled", systemImage: "circle").font(.caption).foregroundStyle(.secondary)
             }
             HStack {
-                Button(sampling ? "Sampling…" : residual?.excluded == true ? "Sample again" : "Sample") { sample() }
+                Button(sampling ? "Měřím…" : "Zaměřit") { sample() }
                     .buttonStyle(.borderedProminent)
                     .disabled(sampleDisabled)
-                    .accessibilityLabel("Sample \(name)")
+                    .accessibilityLabel("Zaměřit \(name)")
                 if let residual, !residual.excluded {
-                    Button("Exclude and refit", role: .destructive) { exclude() }
+                    Button(role: .destructive) { exclude() } label: { Image(systemName: "minus.circle") }
                         .buttonStyle(.bordered)
                         .disabled(excludeDisabled)
-                        .accessibilityLabel("Exclude \(name) and refit")
+                        .accessibilityLabel("Vynechat \(name) a přepočítat")
                 }
                 if residual != nil {
-                    Button { undo() } label: { Label("Undo sample", systemImage: "arrow.uturn.backward") }
+                    Button { undo() } label: { Image(systemName: "arrow.uturn.backward") }
                         .buttonStyle(.bordered)
                         .disabled(undoDisabled)
-                        .accessibilityLabel("Undo sample of \(name)")
+                        .accessibilityLabel("Zrušit zaměření \(name)")
                 }
             }
         }
@@ -107,22 +87,5 @@ struct ControlPointCard: View {
                   ] as CFDictionary) else { return }
             image = UIImage(cgImage: thumbnail)
         }
-    }
-
-    private var originSymbol: String {
-        switch origin {
-        case .synthetic: return "exclamationmark.triangle"
-        case .mapPicked: return "hand.tap"
-        case .registry: return "building.columns"
-        case .openStreetMap: return "map"
-        case .imported: return "doc"
-        }
-    }
-
-    private func residualText(_ value: ControlPointResidual) -> String {
-        let measurement = String(format: "Residual %.1f cm", value.metres * 100)
-        if value.excluded { return "Excluded. " + measurement }
-        if value.suspicious { return "Suspicious (> 3σ). " + measurement }
-        return "Sampled. " + measurement
     }
 }

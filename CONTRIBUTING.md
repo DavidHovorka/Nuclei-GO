@@ -30,6 +30,24 @@ scripts/ipad_install.sh origin/main --with-results   # navíc nahraje results/ d
 
 Skript sestaví zadaný commit v čisté kopii, nainstaluje ho, zapíše `Documents/BUILD.txt` s commitem a aplikaci spustí. Podpis vyžaduje vlastní Apple tým v ignorovaném souboru `.ipad-install.env` (`HOTSPOT_TEAM=…`, volitelně `HOTSPOT_DEVICE=<UDID>`). Výsledek testu na iPadu zapiš do PR.
 
+## Stažení diagnostiky po testu na iPadu
+
+Na Macu se spárovaným iPadem a Xcode spusť z kořene repozitáře:
+
+```bash
+scripts/ipad_pull_diagnostics.sh
+```
+
+Skript načte stejné `.ipad-install.env` jako instalátor. Použije `HOTSPOT_DEVICE`, nebo vybere první dostupný iPad; Apple podpisový tým nepotřebuje. Výchozí bundle je `cz.hackfjfi.hotspotar`, jiný lze nastavit přes `HOTSPOT_BUNDLE_ID`. Přenos přes `devicectl` funguje po kabelu i místní síti, pokud je iPad spárovaný a dosažitelný. Při chybě připoj kabel, odemkni iPad a potvrď důvěru Macu.
+
+Každé spuštění vytvoří úplný snímek v ignorované `.cache/ipad-diagnostics/<UTC timestamp>/`: `Documents/Diagnostics/` (JSONL log pro každý běh), `Documents/sensors-*.jsonl` (senzorové záznamy), `Documents/BUILD.txt`, seznam souborů v `Documents` a informace o zařízení včetně modelu, systému a údajů o úložišti, které dané Xcode poskytne. Chybějící diagnostická složka nebo `BUILD.txt` nebrání stažení ostatních dat. Přerušené přenosy zůstanou v `incomplete/`; skript skončí chybou a vypíše pokyn k opakování. Při práci s aktivním záznamem může poslední JSONL řádek zůstat nedokončený; pro konzistentní kopii nejprve zastav záznam v aplikaci.
+
+Terminál vypíše počty běhů a záznamů, celkovou velikost a verzi/commit, pokud je `BUILD.txt` obsahuje. Soubor `summary.json` obsahuje velikost každého souboru a nejnovější diagnostický soubor podle času změny. Starší instalátor zapisuje pouze commit, takže údaj o verzi může chybět. Opakované spuštění nic nepřeskakuje: přibývající záznam se tak vždy stáhne znovu.
+
+**Stažená data obsahují přesnou polohu a identifikátory zařízení. Nikdy je necommituj ani nepřikládej k issues nebo PR. Sdílej je pouze na vlastních počítačích týmu.** Do terminálu se syrový výstup zařízení nevypisuje; zůstává v lokálním snímku s přístupem omezeným na uživatele.
+
+Pro automatickou zálohu lze do `scripts/ipad_build_watch.sh` před každé volání instalátoru přidat `scripts/ipad_pull_diagnostics.sh`. Neúspěšné stažení je vhodné nejprve vyřešit a teprve potom instalovat. Tento návod samotný watcher nemění.
+
 ## Soukromí
 
 Senzorové záznamy (`sensors-*.jsonl`) obsahují přesnou polohu. Necommituj je, nepřikládej k issue a nesdílej bez souhlasu. Do repozitáře nepatří osobní cesty, e-maily ani podpisový tým.
