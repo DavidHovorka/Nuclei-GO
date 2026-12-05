@@ -21,6 +21,7 @@ final class ARSessionController: NSObject, @preconcurrency ARSessionDelegate {
     let view = ARView(frame: .zero, cameraMode: .ar, automaticallyConfigureSession: false)
     var onPose: ((PoseSample) -> Void)?
     var onFailure: ((String) -> Void)?
+    var onInterruption: (() -> Void)?
     var onReset: ((Bool) -> Void)?
     var shouldResumeAfterInterruption: (() -> Bool)?
     private var lastTimestamp = -Double.infinity
@@ -78,6 +79,8 @@ final class ARSessionController: NSObject, @preconcurrency ARSessionDelegate {
             lastMapping = ""
             onReset?(clearCalibration)
         }
+        FieldDiagnostics.log.record("ar_session_lifecycle", ["action": "run", "reset_tracking": String(reset),
+            "preserved_world": String(!reset)])
         view.session.run(configuration, options: reset ? [.resetTracking, .removeExistingAnchors] : [])
     }
 
@@ -85,11 +88,12 @@ final class ARSessionController: NSObject, @preconcurrency ARSessionDelegate {
         cancelGroundCapture(reason: "session_pause")
         running = false
         interrupted = false
+        FieldDiagnostics.log.record("ar_session_lifecycle", ["action": "pause", "preserved_world": "true"])
         view.session.pause()
     }
 
     func session(_ session: ARSession, didUpdate frame: ARFrame) {
-        guard running, frame.timestamp >= minimumTimestamp, frame.timestamp - lastTimestamp >= 0.1 else { return }
+        guard running, !interrupted, frame.timestamp >= minimumTimestamp, frame.timestamp - lastTimestamp >= 0.1 else { return }
         lastTimestamp = frame.timestamp
         let transform = frame.camera.transform
         let top = transform.columns.1
@@ -136,18 +140,27 @@ final class ARSessionController: NSObject, @preconcurrency ARSessionDelegate {
     }
 
     func session(_ session: ARSession, didFailWithError error: any Error) {
+        running = false
         cancelGroundCapture(reason: "session_failed")
+        FieldDiagnostics.log.record("ar_session_lifecycle", ["action": "failed"])
         onFailure?("Camera tracking failed. Check camera access and restart live mode.")
     }
     func sessionWasInterrupted(_ session: ARSession) {
-        cancelGroundCapture(reason: "session_interrupted")
         interrupted = true
-        onFailure?("Camera interrupted. Resume live mode to recalibrate.")
+        cancelGroundCapture(reason: "session_interrupted")
+        FieldDiagnostics.log.record("ar_session_lifecycle", ["action": "interrupted", "preserved_world": "true"])
+        onInterruption?()
+    }
+    func sessionShouldAttemptRelocalization(_ session: ARSession) -> Bool {
+        let attempt = running && (shouldResumeAfterInterruption?() ?? true)
+        FieldDiagnostics.log.record("ar_session_lifecycle", ["action": "relocalization", "attempt": String(attempt)])
+        return attempt
     }
     func sessionInterruptionEnded(_ session: ARSession) {
         let canResume = running && interrupted && (shouldResumeAfterInterruption?() ?? true)
         interrupted = false
-        if canResume { start(reset: true) }
+        // Relocalize in the existing world. Resetting here discards the ground fit and its observations.
+        if canResume { start() }
     }
 
     /// A token prevents a cancelled task's defer from disabling a later capture's depth configuration.
@@ -177,7 +190,7 @@ final class ARSessionController: NSObject, @preconcurrency ARSessionDelegate {
 
     func endGroundCapture(_ id: UUID, reason: String = "finished") {
         guard depthCaptureID == id else { return }
-        if depthStartedAt != nil,
+        if depthStartedAt != nil, running, !interrupted,
            let configuration = view.session.configuration?.copy() as? ARWorldTrackingConfiguration {
             configuration.frameSemantics.remove(.sceneDepth)
             view.session.run(configuration, options: [])

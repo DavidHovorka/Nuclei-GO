@@ -64,6 +64,32 @@ private let triangle = ["a": EN(e: 0, n: 0), "b": EN(e: 25, n: 0), "c": EN(e: 10
     #expect(!check.isUsable)
 }
 
+/// Issue #35: a tape layout at home is precise despite being shorter than the old 4 m cutoff.
+@Test func preciseTwoMetreBaselineIsAccepted() {
+    for baseline in [2.0, 2.2] {
+        // Live ground sampling retains a 0.1 m floor even when the surveyed points have sigma 0.03 m.
+        for sigma in [0.03, 0.1] {
+            let map = ["a": EN(e: 0, n: 0), "b": EN(e: baseline, n: 0)]
+            let check = CalibrationCheck.evaluate(samples(map, sigma: sigma))
+            #expect(check.decision == .accepted)
+            #expect(!check.geometryWeak)
+            #expect(check.geometryHeadingSigmaDeg <= CalibrationCheck.weakHeadingSigmaDeg)
+        }
+    }
+}
+
+@Test func shortOSMBaselineStillCannotCalibrate() {
+    let check = CalibrationCheck.evaluate(samples(["a": EN(e: 0, n: 0), "b": EN(e: 2, n: 0)], sigma: 3))
+    #expect(check.decision == .poorGeometry)
+    #expect(!check.isUsable)
+}
+
+@Test func preciseCoincidentPointsStillCannotCalibrate() {
+    let check = CalibrationCheck.evaluate(samples(["a": EN(e: 0, n: 0), "b": EN(e: 0, n: 0)], sigma: 0.03))
+    #expect(check.decision == .poorGeometry)
+    #expect(!check.isUsable)
+}
+
 @Test func nearCollinearPointsAreFlaggedAndCannotNameSuspect() {
     let line = ["a": EN(e: 0, n: 0), "b": EN(e: 15, n: 0.3), "c": EN(e: 30, n: 0)]
     let clean = CalibrationCheck.evaluate(samples(line))
@@ -162,12 +188,23 @@ private let triangle = ["a": EN(e: 0, n: 0), "b": EN(e: 25, n: 0), "c": EN(e: 10
 
 @Test func fitSigmaAloneCannotRejectSubMetreResiduals() {
     let pair = [
-        CalibrationSample(id: "A", ar: ARPlanar(x: 0, y: 0), map: EN(e: 0, n: 0), sigma: 0.01),
-        CalibrationSample(id: "B", ar: ARPlanar(x: 2.2, y: 0), map: EN(e: 4, n: 0), sigma: 0.01)
+        // Sigma 0.35 m: chi-square 13.2 exceeds its limit 11.2, yet both 0.9 m residuals stay below the 1 m floor.
+        CalibrationSample(id: "A", ar: ARPlanar(x: 0, y: 0), map: EN(e: 0, n: 0), sigma: 0.35),
+        CalibrationSample(id: "B", ar: ARPlanar(x: 2.2, y: 0), map: EN(e: 4, n: 0), sigma: 0.35)
     ]
     let check = CalibrationCheck.evaluate(pair)
     #expect(check.chiSquare > check.chiSquareLimit)
-    #expect(check.fitHeadingSigmaDeg > CalibrationCheck.maximumHeadingSigmaDeg)
     #expect(check.decision == .accepted)
     #expect(check.residuals.values.allSatisfy { $0 < CalibrationCheck.minimumInconsistencyM })
+}
+
+/// Two precise taps made almost at the same spot cannot stand in for marks 2 m apart (Greptile on #121).
+@Test func preciseOverlappingCapturesAreRejected() {
+    let pair = [
+        CalibrationSample(id: "A", ar: ARPlanar(x: 0, y: 0), map: EN(e: 0, n: 0), sigma: 0.1),
+        CalibrationSample(id: "B", ar: ARPlanar(x: 0, y: 0.1), map: EN(e: 2, n: 0), sigma: 0.1)
+    ]
+    let check = CalibrationCheck.evaluate(pair)
+    #expect(check.decision != .accepted)
+    #expect(!check.isUsable)
 }
