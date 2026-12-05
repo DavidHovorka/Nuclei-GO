@@ -91,7 +91,14 @@ final class FieldModel: ObservableObject {
     @Published private(set) var busy = false
     @Published private(set) var demo = true
     @Published private(set) var exportURL: URL?
-    @Published private(set) var controlPointDetails: [String: ControlPointDetail] = [:]
+    @Published private(set) var controlPointDetails: [String: ControlPointDetail] = [:] {
+        didSet {
+            for (id, detail) in controlPointDetails {
+                FieldDiagnostics.log.record("point_metadata", ["point_id": id, "source": detail.source ?? "",
+                    "note": detail.note ?? "", "description_url": detail.descriptionURL?.absoluteString ?? ""])
+            }
+        }
+    }
     @Published private(set) var pointResiduals: [String: ControlPointResidual] = [:]
     @Published private(set) var sampledPoints: [String: Double] = [:]
     /// Human labels ("Survey mark A") shown instead of raw point ids such as registry codes.
@@ -99,7 +106,7 @@ final class FieldModel: ObservableObject {
     @Published var opacity = 0.65
     @Published var selectedPoint = ""
     @Published var error: String? {
-        didSet { if let error { FieldDiagnostics.log.record("user_error", ["text": error]) } }
+        didSet { if let error { FieldDiagnostics.log.record("user_error", ["text": error, "shown_text": visibleError]) } }
     }
     @Published private var compassIssue: String?
 
@@ -122,6 +129,36 @@ final class FieldModel: ObservableObject {
         return "Estimated alignment only — check independent points"
     }
 
+    /// Only actionable guidance belongs in the camera view; full status and estimates go to Diagnostics.
+    var scanGuidance: String? {
+        if replayLoaded { return "Přehrávání bez kamery" }
+        if tracking != "normal" { return "Namiř na zem" }
+        if groundPoints.isEmpty { return "Přidej body na mapě" }
+        if busy { return "Drž iPad klidně" }
+        if sampledPoints.count < 2 { return "Zaměř dva známé body" }
+        return "Ověř nezávislý bod"
+    }
+
+    var visibleError: String {
+        guard let error else { return "" }
+        if error == GroundSampling.noGroundText(distance: nil, farHit: nil) { return error }
+        if error.hasPrefix("Ground samples moved") { return "Drž iPad klidně a zkus bod znovu." }
+        if error.contains("storage") || error.contains("recording size") { return "Zkontroluj volné místo a zopakuj akci." }
+        if error.contains("Import") || error.contains("import") || error.contains("file") {
+            return "Zkontroluj přístup a formát dat, pak je načti znovu."
+        }
+        if error.contains("Camera") || error.contains("camera") || error.contains("World tracking") {
+            return "Povol kameru a restartuj živý režim."
+        }
+        if error.contains("GPS") || error.contains("heading") { return "Počkej na polohu a směr. Pak zkus znovu." }
+        if error.contains("target over 30") { return "Zvol cíl vzdálený přes 30 m." }
+        if error.contains("Aim the camera") { return "Namiř podél země na druhý bod." }
+        if error.contains("exclude") { return "Ponech alespoň dva různé zaměřené body." }
+        if error.contains("recording") || error.contains("record") { return "Zastav záznam a zkus znovu." }
+        if error.contains("tracking") || error.contains("sample") { return "Namiř na zem a zkus znovu." }
+        return "Akci zopakuj. Pokud selže, restartuj živý režim."
+    }
+
     init() {
         FieldDiagnostics.startRun("app_launch")
         FieldDiagnostics.log.record("status", ["text": status])
@@ -140,6 +177,7 @@ final class FieldModel: ObservableObject {
         camera.onFailure = { [weak self] message in
             guard let self else { return }
             self.status = message
+            self.error = message
             self.alignmentSession.invalidatePose()
             self.tracking = "unavailable"
             self.hideOverlay()
@@ -267,7 +305,8 @@ final class FieldModel: ObservableObject {
         pointNames = ControlPointNames(points: site.controlPoints)
         for point in site.controlPoints {
             FieldDiagnostics.log.record("point_details", ["id": point.id, "name": pointNames.name(point.id),
-                "sigma_m": String(point.sigma), "note": point.note ?? "", "kind": String(describing: point.kind)])
+                "sigma_m": String(point.sigma), "note": point.note ?? "", "kind": String(describing: point.kind),
+                "origin": pointOrigin(point).label])
         }
         sourceLayers = append ? sourceLayers + loaded : loaded
         rawGeoJSON = combinedGeoJSON
