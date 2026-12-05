@@ -45,7 +45,7 @@ public struct ControlPointResult: Codable, Equatable, Sendable {
     public enum Role: String, Codable, Sendable {
         /// The tap was applied to the filter, as in the app.
         case calibration
-        /// The tap was withheld from the filter (`ReplayOptions.checkPointIDs`).
+        /// The tap was withheld from the filter (`CHECK-` prefix or `ReplayOptions.checkPointIDs`).
         case check
     }
 
@@ -136,7 +136,9 @@ private struct Replayer {
 
     init(site: SitePackage, options: ReplayOptions) {
         self.site = site
-        self.options = options
+        var resolved = options
+        resolved.checkPointIDs.formUnion(site.controlPoints.filter(\.isCheckPoint).map(\.id))
+        self.options = resolved
         session = FieldAlignmentSession(site: site)
     }
 
@@ -156,7 +158,11 @@ private struct Replayer {
             ignored += 1
             return
         }
-        if case let .sensor(.controlTap(_, id, x, _, z, range)) = record {
+        if case let .removeBearing(_, id) = record, options.checkPointIDs.contains(id) {
+            ignored += 1
+            return
+        }
+        if case let .sensor(.controlTap(_, id, x, _, z, range, captureSigma)) = record {
             let tap = ARPlanar(arX: x, arZ: z)
             if options.checkPointIDs.contains(id) {
                 applyCheck(id: id, tap: tap, time: time)
@@ -169,12 +175,13 @@ private struct Replayer {
                 ignored += 1
                 return
             }
-            // Match the live first-fit snap and subsequent shared marker/layer smoothing.
-            if !wasCalibrated {
+            // Match the live first-fit snap and subsequent shared marker/layer smoothing. A tap without an
+            // accepted fit keeps the smoother, as in the app.
+            if !wasCalibrated, session.filter.isControlPointCalibrated {
                 smoother = RenderSmoother(timeConstant: 0.35, maximumAngularSpeedDegrees: 30)
                 lastShown = nil
             }
-            let sigma = GroundSampling.sigma(pointSigma: point.sigma, range: range ?? 0)
+            let sigma = GroundSampling.sigma(pointSigma: point.sigma, range: range ?? 0, captureSigma: captureSigma)
             segmentTaps.append(SegmentTap(row: points.count, id: id, tap: tap, map: point.map, sigma: sigma, role: .calibration))
             points.append(ControlPointResult(pointId: id, segment: segment, t: time, role: .calibration,
                                              errorBefore: before.error, sigmaBefore: before.sigma,
@@ -219,13 +226,15 @@ private struct Replayer {
         case .gps: sample(time: time, event: "gps")
         case .heading: sample(time: time, event: "heading")
         case .bearing: sample(time: time, event: "bearing")
+        case .bearingRemoved: sample(time: time, event: "bearingRemoved")
         case .yaw: sample(time: time, event: "yaw")
         case .controlPoint: sample(time: time, event: "controlPoint")
+        case .checkPoint: sample(time: time, event: "checkPoint")
         }
     }
 
     mutating func applyCheck(id: String, tap: ARPlanar, time: Double) {
-        guard let point = groundPoint(id), let pose = session.pose, pose.tracking == "normal",
+        guard session.canVerifyCheckPoint, let point = groundPoint(id), let pose = session.pose, pose.tracking == "normal",
               abs(time - pose.timestamp) < 1, tap.x.isFinite, tap.y.isFinite else {
             ignored += 1
             return

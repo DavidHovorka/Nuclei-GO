@@ -51,12 +51,24 @@ public enum AnalysisManifest {
             let title: String
             let unit: String
             let nuclide: String?
+            let present: Bool?
             let geojson: GeoJSON?
             let levels: [Double]?
             let overlay: Overlay?
             let quad_lonlat: [[Double]]?
             struct GeoJSON: Decodable { let path: String; let level_property: String }
-            struct Overlay: Decodable { let path: String }
+            struct Overlay: Decodable {
+                let path: String
+                let color_scale: ColorScale?
+            }
+            struct ColorScale: Decodable {
+                let bins: [Bin]
+                struct Bin: Decodable {
+                    let low: Double?
+                    let high: Double?
+                    let rgba: [Int]
+                }
+            }
         }
     }
 
@@ -114,9 +126,16 @@ public enum AnalysisManifest {
             guard !layer.id.isEmpty, !layer.title.isEmpty,
                   layer.unit == "uSv/h" || layer.unit == "counts/s",
                   (layer.levels ?? []).allSatisfy({ $0.isFinite && $0 >= 0 }) else { throw CoreError.invalidSitePackage }
-            let metadata = ["analysis_manifest": "true", "import_group": "\(batch)/\(layer.id)", "title": layer.title,
+            let nuclide: String = layer.nuclide?.trimmingCharacters(in: .whitespaces) ?? ""
+            // A nuclide's raster and contours share one toggle; other layers keep one toggle per manifest layer.
+            let group: String = nuclide.isEmpty ? "\(batch)/\(layer.id)" : "\(batch)/nuclide/\(nuclide)"
+            var metadata = ["analysis_manifest": "true", "import_group": group, "title": layer.title,
                             "unit": layer.unit == "uSv/h" ? "µSv/h" : layer.unit,
-                            "nuclide": layer.nuclide ?? "", "levels": (layer.levels ?? []).map { String($0) }.joined(separator: ", ")]
+                            "nuclide": nuclide, "levels": (layer.levels ?? []).map { String($0) }.joined(separator: ", ")]
+            if let present = layer.present { metadata["present"] = present ? "true" : "false" }
+            if let bins = try colorScale(layer.overlay?.color_scale), let text = ColorScaleBin.encode(bins) {
+                metadata["color_scale"] = text
+            }
             switch layer.kind {
             case "polygons":
                 guard let reference = layer.geojson,
@@ -148,6 +167,18 @@ public enum AnalysisManifest {
             throw CoreError.invalidGeoJSON
         }
         return AnalysisPackage(site: site, layers: layers, controlPointDetails: details)
+    }
+
+    /// Validated colour scale bins, or nil when the manifest has none.
+    private static func colorScale(_ scale: Manifest.Layer.ColorScale?) throws -> [ColorScaleBin]? {
+        guard let scale else { return nil }
+        guard scale.bins.count <= 64 else { throw CoreError.invalidSitePackage }
+        return try scale.bins.map { bin in
+            guard bin.rgba.count == 4, bin.rgba.allSatisfy({ (0...255).contains($0) }),
+                  bin.low?.isFinite ?? true, bin.high?.isFinite ?? true else { throw CoreError.invalidSitePackage }
+            let color = LayerColor(r: UInt8(bin.rgba[0]), g: UInt8(bin.rgba[1]), b: UInt8(bin.rgba[2]), a: UInt8(bin.rgba[3]))
+            return ColorScaleBin(low: bin.low, high: bin.high, rgba: color)
+        }
     }
 
     private static func coordinate(_ pair: [Double]) throws -> UTM33 {
