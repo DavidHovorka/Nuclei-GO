@@ -373,6 +373,8 @@ final class MapScreenModel: NSObject, ObservableObject, @preconcurrency CLLocati
     @Published private(set) var status = "Waiting for location permission"
     private let manager = CLLocationManager()
     private var generation = 0
+    private var running = false
+    private var rebuildTask: Task<Void, Never>?
 
     override init() {
         super.init()
@@ -381,7 +383,13 @@ final class MapScreenModel: NSObject, ObservableObject, @preconcurrency CLLocati
         manager.headingFilter = 2
     }
 
+    deinit {
+        rebuildTask?.cancel()
+    }
+
     func start() {
+        guard !running else { return }
+        running = true
         UIDevice.current.beginGeneratingDeviceOrientationNotifications()
         updateHeadingOrientation()
         manager.requestWhenInUseAuthorization()
@@ -389,6 +397,10 @@ final class MapScreenModel: NSObject, ObservableObject, @preconcurrency CLLocati
     }
 
     func stop() {
+        rebuildTask?.cancel()
+        rebuildTask = nil
+        guard running else { return }
+        running = false
         manager.stopUpdatingLocation()
         manager.stopUpdatingHeading()
         UIDevice.current.endGeneratingDeviceOrientationNotifications()
@@ -398,9 +410,10 @@ final class MapScreenModel: NSObject, ObservableObject, @preconcurrency CLLocati
     func rebuild(site: SitePackage?, layers: [DoseLayer]) {
         generation += 1
         let current = generation
-        Task { [weak self] in
+        rebuildTask?.cancel()
+        rebuildTask = Task { [weak self] in
             let built = await Task.detached(priority: .userInitiated) { SurveyMapContent(site: site, layers: layers) }.value
-            guard let self, self.generation == current else { return }
+            guard let self, !Task.isCancelled, self.generation == current else { return }
             self.content = built
         }
     }

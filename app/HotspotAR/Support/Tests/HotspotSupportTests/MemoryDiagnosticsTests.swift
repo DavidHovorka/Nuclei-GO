@@ -1,0 +1,99 @@
+import Foundation
+import Testing
+@testable import HotspotSupport
+
+@Test func processMemoryUsageReadsPositiveFootprint() throws {
+    let usage = try #require(ProcessMemoryUsage.current())
+    #expect(usage.physFootprintBytes > 0)
+    #expect(usage.residentBytes > 0)
+}
+
+@Test func memoryFootprintEventFormatsFieldsAndUnavailableFallback() {
+    let counts = MemoryFootprintCounts(
+        layers: 6,
+        rasters: 2,
+        rasterPNGBytes: 1_500_000,
+        rkEntities: 240,
+        rkTextures: 2,
+        rkWarningMeshes: 6,
+        rkMarkers: 4,
+        thermalState: 1
+    )
+    let usage = ProcessMemoryUsage(physFootprintBytes: 262_144_000, residentBytes: 314_572_800)
+    let populated = MemoryFootprintEvent(trigger: .periodic, memory: usage, counts: counts).fields
+    #expect(populated["trigger"] == "periodic")
+    #expect(populated["phys_footprint_bytes"] == "262144000")
+    #expect(populated["phys_footprint_mib"] == "250.0")
+    #expect(populated["resident_bytes"] == "314572800")
+    #expect(populated["thermal_state"] == "1")
+    #expect(populated["layers"] == "6")
+    #expect(populated["rasters"] == "2")
+    #expect(populated["raster_png_bytes"] == "1500000")
+    #expect(populated["rk_entities"] == "240")
+    #expect(populated["rk_textures"] == "2")
+    #expect(populated["rk_warning_meshes"] == "6")
+    #expect(populated["rk_markers"] == "4")
+
+    let missing = MemoryFootprintEvent(trigger: .memoryWarning, memory: nil, counts: counts).fields
+    #expect(missing["trigger"] == "memory_warning")
+    #expect(missing["phys_footprint_bytes"] == "unavailable")
+    #expect(missing["phys_footprint_mib"] == "unavailable")
+    #expect(missing["resident_bytes"] == "unavailable")
+}
+
+@Test func memorySamplingScheduleRespectsIntervalAndMemoryWarnings() {
+    var schedule = MemorySamplingSchedule(interval: 30)
+    #expect(schedule.shouldRecord(at: .nan) == false)
+    #expect(schedule.shouldRecord(at: 100) == true)
+    #expect(schedule.nextDelay(at: 100) == 30)
+    #expect(schedule.shouldRecord(at: 110) == false)
+    #expect(schedule.nextDelay(at: 110) == 20)
+    // Forced memory_warning samples always record without shifting the periodic cadence.
+    #expect(schedule.shouldRecord(at: 115, force: true) == true)
+    #expect(schedule.lastSampleTime == 100)
+    #expect(schedule.shouldRecord(at: 129.9) == false)
+    #expect(schedule.shouldRecord(at: 130) == true)
+    #expect(schedule.lastSampleTime == 130)
+    schedule.reset()
+    #expect(schedule.lastSampleTime == nil)
+    #expect(schedule.shouldRecord(at: 131) == true)
+}
+
+@Test func hourlyMemoryFootprintLogVolumeStaysWellWithinCap() throws {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let log = DiagnosticsLog(directory: directory)
+    log.startRun(event: "app_launch")
+    let usage = ProcessMemoryUsage(physFootprintBytes: 512_000_000, residentBytes: 640_000_000)
+    let counts = MemoryFootprintCounts(
+        layers: 24,
+        rasters: 8,
+        rasterPNGBytes: 12_582_912,
+        rkEntities: 2500,
+        rkTextures: 8,
+        rkWarningMeshes: 24,
+        rkMarkers: 12,
+        thermalState: 2
+    )
+    let fields = MemoryFootprintEvent(trigger: .periodic, memory: usage, counts: counts).fields
+    // 120 samples = 1 hour at 30 s cadence.
+    for _ in 0..<120 {
+        log.record(MemoryFootprintEvent.eventName, fields)
+    }
+    log.flush()
+    let files = try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
+    let file = try #require(files.first)
+    let data = try Data(contentsOf: file)
+    let text = String(decoding: data, as: UTF8.self)
+    let lines = text.split(separator: "\n")
+    #expect(lines.count == 121)
+    #expect(!text.contains("\"log_limit\""))
+    // 1 hour of memory_footprint samples should stay under 64 KiB (< 3.2% of the 2 MiB run cap).
+    #expect(data.count < 64 * 1024)
+    let sampleLine = try #require(lines.last)
+    let row = try #require(JSONSerialization.jsonObject(with: Data(sampleLine.utf8)) as? [String: Any])
+    #expect(row["event"] as? String == "memory_footprint")
+    let loggedFields = try #require(row["fields"] as? [String: String])
+    #expect(loggedFields["phys_footprint_bytes"] == "512000000")
+    #expect(loggedFields["rk_entities"] == "2500")
+}
