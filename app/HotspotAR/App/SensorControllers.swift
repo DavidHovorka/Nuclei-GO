@@ -1,6 +1,7 @@
 import ARKit
 import Combine
 import CoreLocation
+import HotspotSupport
 import RealityKit
 import UIKit
 
@@ -104,8 +105,12 @@ final class ARSessionController: NSObject, @preconcurrency ARSessionDelegate {
 }
 
 @MainActor
-final class LocationController: NSObject, @preconcurrency CLLocationManagerDelegate {
+final class LocationController: NSObject, ObservableObject, @preconcurrency CLLocationManagerDelegate {
     private let manager = CLLocationManager()
+    private var running = false
+    private var preparation = GPSPreparation()
+    private var preparationTask: Task<Void, Never>?
+    @Published private(set) var gpsPreparation = GPSPreparation.Snapshot(phase: .inactive)
     var onGPS: ((CLLocation, Double) -> Void)?
     var onHeading: ((CLHeading, Double) -> Void)?
     var onStatus: ((String) -> Void)?
@@ -120,34 +125,69 @@ final class LocationController: NSObject, @preconcurrency CLLocationManagerDeleg
     }
 
     func start() {
+        running = true
+        preparation.setAccess(.inactive)
+        preparationTask?.cancel()
+        preparationTask = Task { @MainActor [weak self] in
+            while !Task.isCancelled {
+                do { try await Task.sleep(for: .seconds(1)) } catch { return }
+                guard self != nil else { return }
+                self?.refreshPreparation()
+            }
+        }
         manager.requestWhenInUseAuthorization()
         locationManagerDidChangeAuthorization(manager)
     }
 
-    func stop() { manager.stopUpdatingLocation(); manager.stopUpdatingHeading() }
+    func stop() {
+        running = false
+        preparationTask?.cancel()
+        preparationTask = nil
+        preparation.setAccess(.inactive)
+        refreshPreparation()
+        manager.stopUpdatingLocation()
+        manager.stopUpdatingHeading()
+    }
+
+    private func refreshPreparation() {
+        let next = preparation.snapshot(at: ProcessInfo.processInfo.systemUptime)
+        if gpsPreparation != next { gpsPreparation = next }
+    }
 
     func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
+        guard running else { return }
         switch manager.authorizationStatus {
         case .authorizedAlways, .authorizedWhenInUse:
+            preparation.setAccess(manager.accuracyAuthorization == .fullAccuracy ? .precise : .reducedAccuracy)
             onStatus?(manager.accuracyAuthorization == .fullAccuracy ? "Precise location enabled" : "Enable Precise Location in Settings")
             manager.startUpdatingLocation()
             if CLLocationManager.headingAvailable() { manager.startUpdatingHeading() }
-        case .denied, .restricted: onStatus?("Location access denied. Enable it in Settings.")
-        case .notDetermined: onStatus?("Waiting for location permission")
-        @unknown default: onStatus?("Unknown location authorization")
+        case .denied, .restricted:
+            preparation.setAccess(.denied)
+            onStatus?("Location access denied. Enable it in Settings.")
+        case .notDetermined:
+            preparation.setAccess(.waitingForPermission)
+            onStatus?("Waiting for location permission")
+        @unknown default:
+            preparation.setAccess(.waitingForPermission)
+            onStatus?("Unknown location authorization")
         }
+        refreshPreparation()
     }
 
     private func timestamp(_ date: Date) -> Double { ProcessInfo.processInfo.systemUptime + date.timeIntervalSinceNow }
 
     func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
-        guard let location = locations.last, location.horizontalAccuracy > 0,
+        guard running, let location = locations.last, location.horizontalAccuracy > 0,
               abs(location.timestamp.timeIntervalSinceNow) < 3 else { return }
-        onGPS?(location, timestamp(location.timestamp))
+        let time = timestamp(location.timestamp)
+        preparation.receiveFix(accuracy: location.horizontalAccuracy, timestamp: time, now: ProcessInfo.processInfo.systemUptime)
+        refreshPreparation()
+        onGPS?(location, time)
     }
 
     func locationManager(_ manager: CLLocationManager, didUpdateHeading heading: CLHeading) {
-        guard heading.trueHeading >= 0, heading.headingAccuracy >= 0 else { return }
+        guard running, heading.trueHeading >= 0, heading.headingAccuracy >= 0 else { return }
         onHeading?(heading, timestamp(heading.timestamp))
     }
 
