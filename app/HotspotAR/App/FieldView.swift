@@ -78,6 +78,15 @@ struct FieldView: View {
         .alert("Akci nelze dokončit", isPresented: Binding(get: { model.error != nil }, set: { if !$0 { model.error = nil } })) {
             Button("OK", role: .cancel) { model.error = nil }
         } message: { Text(model.visibleError) }
+        .fullScreenCover(item: $model.frozenBearingFrame) { captured in
+            PreciseBearingView(frame: captured, name: model.name(captured.pointID),
+                               cancel: { model.frozenBearingFrame = nil },
+                               retake: { model.sightBearing(captured.pointID) },
+                               save: { measurement, zoom in
+                                   model.saveFrozenBearing(captured, measurement: measurement, zoom: zoom)
+                               })
+            .id(captured.id)
+        }
         .fullScreenCover(isPresented: $showingMap) { MapView(model: model, nearby: model.nearby) }
     }
 
@@ -173,19 +182,17 @@ struct FieldView: View {
                 pointCards(selection.visible, selection: selection, blocked: blocked)
                 if !model.targets.isEmpty {
                     DisclosureGroup(isExpanded: $showingTargets) {
-                        Text("Zamiř křížkem na skutečný cíl. Přesnější a vzdálenější body dávají lepší směr.").font(.caption)
+                        Text("Zastav snímek, zvětši ho a klepni na skutečný cíl. Přesnější a vzdálenější body dávají lepší směr.").font(.caption)
                         ForEach(model.targets, id: \.id) { point in
-                            if model.hasSighted(point.id) {
-                                HStack {
-                                    Label("Směr uložen: \(model.name(point.id))", systemImage: "scope").font(.caption)
+                            HStack {
+                                Button(model.hasSighted(point.id) ? "Zamiř znovu: \(model.name(point.id))" : "Zamiř: \(model.name(point.id))") { model.sightBearing(point.id) }
+                                    .buttonStyle(.bordered)
+                                    .disabled(blocked)
+                                if model.hasSighted(point.id) {
                                     Button("Vrátit směr") { model.undoBearing(point.id) }
                                         .buttonStyle(.bordered)
                                         .disabled(blocked)
                                 }
-                            } else {
-                                Button("Zamiř: \(model.name(point.id))") { model.sightBearing(point.id) }
-                                    .buttonStyle(.bordered)
-                                    .disabled(blocked)
                             }
                         }
                     } label: {
