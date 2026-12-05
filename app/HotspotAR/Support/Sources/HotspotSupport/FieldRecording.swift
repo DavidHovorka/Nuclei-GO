@@ -15,7 +15,7 @@ public enum FieldRecord: Codable, Sendable {
         case let .sensor(event):
             switch event {
             case let .arPose(time, _, _, _, _, _), let .gps(time, _, _, _),
-                 let .heading(time, _, _), let .controlTap(time, _, _, _, _): time
+                 let .heading(time, _, _), let .controlTap(time, _, _, _, _, _): time
             }
         case let .reset(time), let .yaw(time, _, _): time
         }
@@ -68,11 +68,12 @@ public enum FieldRecording {
                 case let .heading(_, heading, accuracy):
                     guard (0...360).contains(heading), accuracy >= 0 else { throw RecordingError.invalidTimeline }
                     values = [heading, accuracy]
-                case let .controlTap(_, identifier, east, height, south):
-                    guard site.controlPoints.contains(where: { $0.id == identifier && $0.kind == .ground }) else {
+                case let .controlTap(_, identifier, east, height, south, range):
+                    guard site.controlPoints.contains(where: { $0.id == identifier && $0.kind == .ground }),
+                          (range ?? 0) >= 0 else {
                         throw RecordingError.invalidContext
                     }
-                    values = [east, height, south]
+                    values = [east, height, south] + (range.map { [$0] } ?? [])
                 }
                 guard values.allSatisfy(\.isFinite) else { throw RecordingError.invalidTimeline }
             case let .yaw(_, theta, sigma):

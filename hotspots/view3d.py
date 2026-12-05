@@ -29,6 +29,7 @@ from rasterio.transform import from_bounds
 from rasterio.warp import reproject, transform_bounds
 from scipy.ndimage import maximum_filter
 
+from . import __version__
 from .colors import DOSE_BREAKS_USV_H, DOSE_SCALE
 from .config import Config
 from .dataset import SurveyGrid
@@ -542,6 +543,7 @@ def render_html(payload: dict, mode: str) -> str:
         "__IMPORT_MAP__": import_map,
         "__VIEWER_JS__": script,
         "__SCENE_DATA__": serialized,
+        "__APP_VERSION__": __version__,
     }
     pattern = re.compile("|".join(map(re.escape, values)))
     return pattern.sub(lambda match: values[match.group(0)], template)
@@ -622,6 +624,7 @@ def build_viewer(config: Config, grid: SurveyGrid, dose: np.ndarray, maps: list[
     }
     metadata = {
         "schema_version": SCHEMA_VERSION,
+        "app_version": __version__,
         "crs": config.input.crs,
         "bounds_projected": list(bounds),
         "terrain": dem_info | {"height_range_m": [float(heights.min()), float(heights.max())]},
