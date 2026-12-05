@@ -24,6 +24,9 @@ final class ARSessionController: NSObject, @preconcurrency ARSessionDelegate {
     private var minimumTimestamp = -Double.infinity
     private var interrupted = false
     private var running = false
+    private var lastTrackingDetail = ""
+    private var lastMapping = ""
+    private(set) var lastRaycastSource = "none"
 
     override init() {
         super.init()
@@ -48,6 +51,8 @@ final class ARSessionController: NSObject, @preconcurrency ARSessionDelegate {
         if reset {
             minimumTimestamp = ProcessInfo.processInfo.systemUptime
             lastTimestamp = -.infinity
+            lastTrackingDetail = ""
+            lastMapping = ""
             onReset?()
         }
         view.session.run(configuration, options: reset ? [.resetTracking, .removeExistingAnchors] : [])
@@ -72,6 +77,16 @@ final class ARSessionController: NSObject, @preconcurrency ARSessionDelegate {
         case .notAvailable: tracking = "unavailable"
         case .limited: tracking = "limited"
         }
+        let detail = String(describing: frame.camera.trackingState)
+        if detail != lastTrackingDetail {
+            lastTrackingDetail = detail
+            FieldDiagnostics.log.record("ar_tracking", ["state": tracking, "reason": detail])
+        }
+        let mapping = String(describing: frame.worldMappingStatus)
+        if mapping != lastMapping {
+            lastMapping = mapping
+            FieldDiagnostics.log.record("world_mapping", ["status": mapping])
+        }
         onPose?(PoseSample(timestamp: frame.timestamp, position: SIMD3(transform.columns.3.x, transform.columns.3.y, transform.columns.3.z), headingYaw: yaw, tracking: tracking))
     }
 
@@ -89,6 +104,7 @@ final class ARSessionController: NSObject, @preconcurrency ARSessionDelegate {
     }
 
     func groundHit(at point: CGPoint? = nil) -> SIMD3<Float>? {
+        lastRaycastSource = "none"
         let center = point ?? CGPoint(x: view.bounds.midX, y: view.bounds.midY)
         guard let frame = view.session.currentFrame else { return nil }
         let camera = frame.camera.transform.columns.3
@@ -102,6 +118,12 @@ final class ARSessionController: NSObject, @preconcurrency ARSessionDelegate {
                 let position = SIMD3(transform.x, transform.y, transform.z)
                 guard GroundSampling.acceptsHit(range: Double(simd_distance(position, origin)),
                                                 verticalOffset: Double(position.y - origin.y)) else { continue }
+                switch target {
+                case .existingPlaneGeometry: lastRaycastSource = "plane_existing"
+                case .existingPlaneInfinite: lastRaycastSource = "plane_infinite"
+                case .estimatedPlane: lastRaycastSource = "plane_estimated"
+                @unknown default: lastRaycastSource = "plane_unknown"
+                }
                 return position
             }
         }
@@ -161,7 +183,11 @@ final class LocationController: NSObject, ObservableObject, @preconcurrency CLLo
 
     private func refreshPreparation() {
         let next = preparation.snapshot(at: ProcessInfo.processInfo.systemUptime)
-        if gpsPreparation != next { gpsPreparation = next }
+        if gpsPreparation != next {
+            gpsPreparation = next
+            FieldDiagnostics.log.record("gps_preparation", ["phase": String(describing: next.phase),
+                "horizontal_accuracy_m": next.accuracy.map { String($0) } ?? "unknown"])
+        }
     }
 
     func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
@@ -203,5 +229,28 @@ final class LocationController: NSObject, ObservableObject, @preconcurrency CLLo
 
     func locationManager(_ manager: CLLocationManager, didFailWithError error: any Error) {
         onStatus?("Location updates failed. Check location access and try again.")
+    }
+}
+
+
+/// This channel never uses network APIs or public system logging. Sensitive values stay in app Documents.
+@MainActor
+enum FieldDiagnostics {
+    static let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
+    static let log = DiagnosticsLog(directory: documents?.appendingPathComponent("Diagnostics", isDirectory: true))
+
+    static func startRun(_ event: String) {
+        var fields = ["app_version": Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "unknown",
+                      "build": Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "unknown",
+                      "thermal_state": String(ProcessInfo.processInfo.thermalState.rawValue)]
+        // BUILD.txt is written by the deployment tooling. Bound reads and never echo it into UI or os.Logger.
+        if let url = documents?.appendingPathComponent("BUILD.txt"),
+           let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize, size <= 16384,
+           let text = try? String(contentsOf: url, encoding: .utf8) {
+            fields["build_info"] = String(text.prefix(2048))
+            let tokens = text.components(separatedBy: CharacterSet.alphanumerics.inverted)
+            fields["commit"] = tokens.first { (7...40).contains($0.count) && $0.allSatisfy { $0.isHexDigit } } ?? "unknown"
+        }
+        log.startRun(event: event, fields: fields)
     }
 }
