@@ -139,6 +139,33 @@ Kde nejsou katastrální ani geodetické body, lze bod vybrat přímo na ortofot
 - Maximální velikost záznamu je **32 MiB** (`32 * 1024 * 1024` bajtů). Opožděné dodání GPS/kompasu se ukládá s tolerancí zpoždění do **3,0 s** za posledním časovým razítkem bez přeuspořádávání a s volitelným `arPose.yaw` (`null` při velkém náklonu).
 - **Import → Sensor recording JSONL** přehraje záznam **offline** (zastaví živou kameru i polohu); návrat do živého režimu je tlačítkem **Live / restart**.
 
+### Přesnost kalibrace ze záznamu: `hotspot-replay`
+
+Nástroj pro Mac (bez iPadu a bez Xcode UI) přehraje záznam `sensors-*.jsonl` stejným kódem jako aplikace (`FieldAlignmentSession`, `GeoAlignFilter`, `RenderSmoother`) a spočítá, jak přesně seděla kalibrace. Z kořene repozitáře:
+
+```sh
+swift run --package-path app/HotspotAR/Support hotspot-replay sensors-XXXX.jsonl
+swift run --package-path app/HotspotAR/Support hotspot-replay sensors-XXXX.jsonl --check C --csv replay-out --json replay-out/report.json
+```
+
+- Bez přepínačů vypíše souhrn (počet záznamů, resety AR sezení, výsledné natočení θ, σ polohy a natočení, největší zpoždění vyhlazení) a **tabulku kontrolních bodů**.
+- `--check <id>` (lze opakovat) zaměření daného zemního bodu **nepředá filtru** a použije ho jako nezávislý kontrolní bod. Tak lze i dodatečně zjistit, jak přesně by vyšel třetí bod, který byl při kalibraci použit.
+- `--csv <složka>` zapíše `timeseries.csv` (čas, θ, poloha uživatele v mapě, σ, zobrazené vyhlazené zarovnání a jeho odstup od filtru) a `control-points.csv`. `--json <soubor>` zapíše celý report (`-` = standardní výstup). `--interval <s>` zředí řádky časové řady z AR poloh.
+- Souřadnice `east_m`, `north_m` jsou metry od počátku lokality (po případném přesunu `relocation`). Každý reset AR sezení začíná nový segment; AR souřadnice z různých segmentů se nesrovnávají.
+
+Sloupce tabulky kontrolních bodů (metry):
+
+| Sloupec | Význam |
+| --- | --- |
+| `error_before` | Chyba zarovnání v místě zaměření těsně **před** tímto zaměřením. U kontrolního bodu (`--check`) je to nezávislá chyba. |
+| `sigma_before` | Nejistota polohy (1σ), kterou filtr v tom místě tehdy udával. Srovnejte s `error_before`. |
+| `fit_residual` | Reziduum fitu hned po zaměření, stejné jako v aplikaci. **Není** to nezávislá přesnost. |
+| `marker_error` | Vzdálenost mezi zaměřeným místem a značkou bodu podle výsledného filtru na konci segmentu. |
+| `shown_error` | Totéž pro vyhlazený překryv na konci segmentu. |
+| `leave_one_out` | Chyba v bodě podle rigidního fitu ostatních bodů segmentu (aspoň dvou), tedy nezávislý odhad i bez `--check`. |
+
+Knihovna je v `Support/Sources/HotspotReplay` (dekódování, přehrání, výstupy), spustitelný cíl `Support/Sources/hotspot-replay` je jen tenké CLI. Záznam se čte tolerantně: neznámá pole se ignorují a neznámé druhy řádků se přeskočí a spočítají, takže nástroj zvládne i záznamy z novější verze aplikace. Testy (`Support/Tests/HotspotReplayTests`) generují syntetické záznamy se známou pravdou; **skutečné záznamy obsahují přesnou polohu a do repozitáře nepatří**.
+
 ## Ověřené příkazy a známá omezení
 
 Z kořene repozitáře na Macu s Xcode:
@@ -150,7 +177,7 @@ xcodebuild -project app/HotspotAR/HotspotAR.xcodeproj -scheme HotspotAR -configu
 xcodebuild -project app/HotspotAR/HotspotAR.xcodeproj -scheme HotspotAR -configuration Debug -destination 'generic/platform=iOS' -derivedDataPath .cache/HotspotAR-ios CODE_SIGNING_ALLOWED=NO build
 ```
 
-Workflow `.github/workflows/ipad-checks.yml` spouští oba Swift balíčky a nepodepsaná sestavení pro iOS Simulator i zařízení na macOS. Kontroluje také shodu verze sestavené aplikace s `MARKETING_VERSION`. Aktuální verze je 0.1.3 (2); podepisovací tým si každý vývojář nastavuje lokálně v Xcode. CI neověřuje vzhled ani přesnost na fyzickém zařízení.
+Workflow `.github/workflows/ipad-checks.yml` spouští oba Swift balíčky a nepodepsaná sestavení pro iOS Simulator i zařízení na macOS. Kontroluje také shodu verze sestavené aplikace s `MARKETING_VERSION`. Aktuální verze je 0.1.4 (2); podepisovací tým si každý vývojář nastavuje lokálně v Xcode. CI neověřuje vzhled ani přesnost na fyzickém zařízení.
 
 **Omezení aktuální verze:**
 - Aplikace používá lokální aproximaci roviny země z ARKit raycastu; **neobsahuje** 3D model terénu (DMR) ani stolní (tabletop) náhled; ortofoto je jen v 2D mapě (**Map**), ne v AR. Dávkový a nuklidový rastr už načítá jako PNG, ne jako výškový terén. Volitelné výřezy ortofota jsou součástí karet kontrolních bodů.
