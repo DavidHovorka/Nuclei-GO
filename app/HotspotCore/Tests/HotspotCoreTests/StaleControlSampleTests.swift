@@ -82,6 +82,29 @@ final class StaleControlSampleTests: XCTestCase {
         XCTAssertEqual(rebuilt.alignment.t.n, live.alignment.t.n, accuracy: 1e-9)
     }
 
+    private func resightedSamples(walked: Double) -> [CalibrationSample] {
+        [CalibrationSample(id: "A", ar: afterWalk.toAR(mapA), map: mapA, sigma: sigma),
+         CalibrationSample(id: "B", ar: beforeWalk.toAR(mapB), map: mapB, sigma: sigma, walkedSinceCapture: walked),
+         CalibrationSample(id: "C", ar: beforeWalk.toAR(mapC), map: mapC, sigma: sigma, walkedSinceCapture: walked)]
+    }
+
+    func testConsistencyCheckAcceptsFreshResightAgainstAgedSamples() {
+        // Without aging the 1.4 m drift looks like a bad tap and the fresh sample would be rejected.
+        XCTAssertEqual(CalibrationCheck.evaluate(resightedSamples(walked: 0)).decision, .inconsistent)
+        XCTAssertEqual(CalibrationCheck.evaluate(resightedSamples(walked: 50)).decision, .accepted)
+        // Long walks must not turn the layout into poor geometry: it is judged at capture sigmas.
+        let longWalk = CalibrationCheck.evaluate(resightedSamples(walked: 200))
+        XCTAssertEqual(longWalk.decision, .accepted)
+        XCTAssertLessThan(longWalk.geometryHeadingSigmaDeg, CalibrationCheck.maximumHeadingSigmaDeg)
+        XCTAssertLessThan(longWalk.fitHeadingSigmaDeg, CalibrationCheck.maximumHeadingSigmaDeg)
+    }
+
+    func testAgedSamplesStillRejectAGrossMistap() {
+        var samples = resightedSamples(walked: 50)
+        samples[0] = CalibrationSample(id: "A", ar: ARPlanar(x: 6, y: -6), map: mapA, sigma: sigma)
+        XCTAssertEqual(CalibrationCheck.evaluate(samples).decision, .inconsistent)
+    }
+
     func testFreshSamplesKeepTheirSigmaAndOldSamplesGrowWithDistance() {
         XCTAssertEqual(ControlSampleAging.sigma(0.2, walkedSinceCapture: 0), 0.2)
         XCTAssertEqual(ControlSampleAging.sigma(0.2, walkedSinceCapture: -5), 0.2)
