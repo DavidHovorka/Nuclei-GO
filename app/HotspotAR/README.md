@@ -253,7 +253,7 @@ Testovatelná logika je v `Support/Sources/HotspotSupport/RasterTextureBudget.sw
 
 V **Data a nastavení** je přepínač **LiDAR při zaměření**, ve výchozím stavu **vypnutý**. Volba se pamatuje mezi spuštěními. Na iPadu Pro s podporou `sceneDepth` dočasně zapne hloubku pouze při zaměření zemního bodu; při dokončení, chybě, zrušení, přerušení kamery, odchodu do pozadí i novém běhu ji vypne. Přepnutí konfigurace neresetuje tracking ani anchory. Směrová zaměření a průběžný odhad podlahy se nemění. Na nepodporovaném zařízení a v simulátoru se použijí původní roviny.
 
-Každý ze sedmi pokusů mapuje zaměřovač přes inverzní transformaci zobrazení aktuálního snímku do hloubkové mapy. Použije medián z okolí 5 × 5 pixelů, pouze s vysokou confidence (alespoň 18 z 25 pixelů). Odmítne hloubkový skok větší než 8 cm nebo 3 % mediánu, podle toho, co je větší, například na hraně sloupu. Bod musí být pod kamerou, do vzdálenosti 5 m a tracking musí být `normal`. Jinak pokus pokračuje původním raycastem na vodorovné roviny. Kontrola rozptylu sedmi vzorků a model nejistoty zůstávají stejné. LiDAR může zachytit i jiný povrch než zem, proto vždy miřte na skutečnou značku a výsledek ověřte nezávislým bodem.
+Každý ze sedmi pokusů mapuje zaměřovač přes inverzní transformaci zobrazení aktuálního snímku do hloubkové mapy. Použije medián z okolí 5 × 5 pixelů, pouze s vysokou confidence (alespoň 18 z 25 pixelů). Odmítne hloubkový skok větší než 8 cm nebo 3 % mediánu, podle toho, co je větší, například na hraně sloupu. Bod musí být pod kamerou, do vzdálenosti 5 m a tracking musí být `normal`. Jinak se vzorek vezme z raycastu na vodorovné roviny. Celý pokus ale používá jen jeden zdroj, viz [Robustní zaměření kamerou](#robustní-zaměření-kamerou). LiDAR může zachytit i jiný povrch než zem, proto vždy miřte na skutečnou značku a výsledek ověřte nezávislým bodem.
 
 **Experiment zatím nebyl otestován na fyzickém iPadu.** Aktivní LiDAR nepotřebuje světlo pro měření hloubky, ale ARKit stále potřebuje vizuální tracking. Baterka pomáhá kameře sledovat texturu země, nikoli samotnému LiDARu. V úplné tmě nemusí být tracking `normal` a zaměření pak není dostupné. Funkce neslibuje geodetickou přesnost.
 
@@ -306,7 +306,26 @@ Na fyzickém iPadu tyto opravy zatím nejsou ověřené:
 3. Importujte vrstvy, zaměřte dva body a spusťte záznam. Klepněte na **Nový běh**. Vrstvy, značky zaměřených bodů a kalibrace musí zmizet, záznam se ukončí. V Souborech ověřte zachování předchozího JSONL.
 4. Zopakujte **Nový běh** během probíhajícího zaměření a po přehrání JSONL. Staré vzorky se nesmějí po chvíli vrátit. Ukončete a znovu spusťte aplikaci: obnoví se jen referenční body, ne staré vrstvy nebo kalibrace.
 
-Zaměření používá vodorovné roviny ARKit: nejprve pozorovanou geometrii, potom prodloužení rozpoznané roviny a nakonec odhad roviny. Nepoužívá syrovou hloubku LiDAR ani rekonstrukční mesh. Limit 15 m nezaručuje detekci ani přesnost na této vzdálenosti. Pro spolehlivější měření země zůstaňte do 5 m. Pro vzdálenější známý bod použijte **Zamiř** podle pravidel výše.
+Zaměření používá vodorovné roviny ARKit: nejprve pozorovanou geometrii, potom prodloužení rozpoznané roviny a nakonec odhad roviny; se zapnutou volbou **LiDAR při zaměření** má přednost hloubka LiDAR. Nepoužívá rekonstrukční mesh. Limit 15 m nezaručuje detekci ani přesnost na této vzdálenosti. Pro spolehlivější měření země zůstaňte do 5 m. Pro vzdálenější známý bod použijte **Zamiř** podle pravidel výše.
+
+## Robustní zaměření kamerou
+
+Terénní test ve tmě ukázal dvě slabiny: zásahy prodloužené roviny (`plane_infinite`) pod malým úhlem kolísaly o metry a v jednom pokusu se střídaly zdroje `plane_existing` a `plane_infinite`, takže vzorky nesouhlasily. Zaměření proto od této verze:
+
+- **Používá v jednom pokusu jen jeden zdroj.** Každý ze sedmi vzorků zkusí všechny zdroje; pokus pak vezme nejlepší zdroj, který má aspoň pět vzorků, v pořadí: hloubka LiDAR (`depth`, jen se zapnutou volbou), pozorovaná geometrie roviny (`plane_existing`), prodloužená rovina (`plane_infinite`), odhad roviny (`plane_estimated`). Vzorky jiného zdroje se do mediánu nemíchají.
+- **Odmítá ploché a vzdálené zásahy prodloužené nebo odhadnuté roviny:** úhel mezi paprskem a zemí musí být aspoň 20° a vzdálenost nejvýš 6 m (`CaptureGeometry`). Když kvůli tomu pokus nemá dost vzorků, karta ukáže „Přibliž se a namiř víc dolů.“ Pozorovaná geometrie a LiDAR mají dál obecný limit 15 m.
+- **Skládá nejistotu měření** (`CaptureSigma`): katalogová σ bodu zůstává (nejméně 10 cm) a kombinuje se se složkou zaměření, kterou tvoří chyba zdroje (LiDAR 3 cm, pozorovaná rovina 5 cm, prodloužená rovina 5 cm + 3 % vzdálenosti, odhad roviny 10 cm + 3 % vzdálenosti), dosavadní přirážka za vzdálenost nad 8 m a pozorovaný rozptyl vzorků (RMS odchylek od mediánu). Sedm vzorků z jednoho stanoviště je silně korelovaných, proto se rozptyl **nedělí** √7. Složka zaměření se ukládá do záznamu (`captureSigma` u `controlTap`) a fit i přehrávání ji používají; starší záznamy bez ní mají původní σ.
+- **Zamiř:** když směr nejde použít, protože zarovnání ještě není inicializované a směry samy nestačí, karta ukáže „Nejdřív zaměř jeden bod kamerou.“ Každý `capture_attempt`, který skončí jako směrové zaměření, má vlastní `capture_result` se zdrojem `bearing`.
+
+Diagnostika `capture_result` nově obsahuje `source` (zvolený zdroj), `sources_seen`, `incidence_deg` (medián úhlu dopadu zvoleného zdroje), `capture_sigma_m`, `catalog_sigma_m` a `sigma_m` (nejistota použitá ve fitu). `capture_raycast` zapisuje zdroje každého vzorku a `grazing_rejected`.
+
+**Netestováno na fyzickém iPadu.** Postup ověření:
+
+1. Za šera nebo pod lampou zaměřte značku z 3 až 4 m s telefonem asi ve výšce pasu: pokus se má přijmout a `capture_result` má mít jediný `source`.
+2. Zaměřte stejnou značku z 8 až 10 m bez pozorované roviny pod ní: má se objevit „Přibliž se a namiř víc dolů.“, nikoli zásah s metrovou chybou.
+3. Zapněte **LiDAR při zaměření** a zaměřte znovu z 3 m: `source` má být `depth`.
+4. U bodu OSM (σ 3 m) zkontrolujte v logu, že `sigma_m` je o něco větší než `catalog_sigma_m`.
+5. Jako první akci po spuštění klepněte na **Zamiř**: buď se uloží směr pro inicializaci, nebo karta ukáže krátkou větu; v logu nesmí chybět `capture_result`.
 
 ## Stabilita kalibrace při testu NTK
 
