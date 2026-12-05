@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Hotspots · 3D tabletop</title>
+<style>
+* { box-sizing:border-box } body { margin:0;background:#0b1522;color:#ecf4ff;font:14px system-ui,sans-serif }
+canvas { display:block;touch-action:none } aside { position:absolute;top:20px;left:20px;width:300px;max-height:calc(100% - 40px);overflow:auto;background:#122239ed;border:1px solid #38506b;border-radius:16px;padding:20px }
+h1 { margin:0 0 6px;font-size:23px } h2 { font-size:14px;margin:18px 0 9px;color:#99b9d8 } p { line-height:1.5;margin:8px 0 }
+label { display:block;margin:8px 0 } input[type=range] { width:100% } button { background:#294969;color:white;border:1px solid #6287ad;border-radius:6px;padding:7px 12px;cursor:pointer }
+.muted { color:#aac0d7;font-size:12px } .warning { color:#ffd080 } .swatch { display:inline-block;width:12px;height:12px;margin-right:8px;border:1px solid #7d8b99;vertical-align:middle }
+#legend p { font-size:12px;margin:5px 0 } #error { position:absolute;bottom:20px;left:340px;right:20px;color:#ffd080;background:#122239;padding:12px;border-radius:8px }
+#error:empty { display:none } #compass { position:absolute;bottom:22px;right:24px;color:#bbd9ef;text-align:right }
+@media(max-width:600px) { aside { width:230px;left:10px;top:10px;padding:12px;max-height:55% } #error { left:10px } }
+</style>
+<aside>
+<h1>Hotspots <span class="muted">/ 3D tabletop</span></h1>
+<p class="muted">Drag to orbit · scroll to zoom · right-drag to pan</p>
+<p id="status"></p><p id="extent" class="muted"></p>
+<h2>Terrain & imagery</h2>
+<label><input id="ortho" type="checkbox" checked> Base texture</label>
+<label>Vertical exaggeration <output id="exvalue">1×</output><input id="exaggeration" type="range" min="0.1" max="10" value="1" step="0.1"></label>
+<label>Overlay opacity <output id="opvalue">55%</output><input id="opacity" type="range" min="0" max="1" value="0.55" step="0.05"></label>
+<h2>Survey layers</h2><div id="layers"></div>
+<label><input id="points" type="checkbox"> Measurement points</label>
+<label><input id="isolines" type="checkbox" checked> Dose isolines (µSv/h)</label>
+<div id="levels"></div><button id="reset">Reset camera</button>
+<h2>Legend</h2><div id="legend"></div>
+<p id="attribution" class="muted"></p>
+<p class="muted">Terrain height is not radiation intensity. A non-detection map is not evidence of a source. Not a safety instrument.</p>
+</aside>
+<div id="compass">N ↑ (at reset) · E →<br><span id="scale"></span></div><div id="error" role="alert"></div>
+<script id="scene-data" type="application/json">__SCENE_DATA__</script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.160.1/build/three.min.js" crossorigin="anonymous"></script>
+<script>
+"use strict";
+const data = JSON.parse(document.getElementById("scene-data").textContent);
+const element = id => document.getElementById(id);
+element("status").textContent = `Terrain: ${data.terrain.source}. Texture: ${data.texture.source}.`;
+if (data.terrain.flat || data.texture.fallback) element("status").className = "warning";
+element("extent").textContent = `${data.width.toFixed(0)} × ${data.depth.toFixed(0)} m · ${data.crs} · elevation ${data.terrain.height_range_m.map(value=>value.toFixed(1)).join("–")} m`;
+element("attribution").textContent = data.attribution;
+element("scale").textContent = "Scene coordinates in metres";
+const cssColor = rgba => `rgba(${rgba[0]},${rgba[1]},${rgba[2]},${rgba[3]/255})`;
+function main() {
+  if (!window.THREE) throw new Error("Three.js could not load. Connect to the pinned CDN, then reopen this file.");
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x0b1522);
+  const renderer = new THREE.WebGLRenderer({antialias:true, preserveDrawingBuffer:true});
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio,2));
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  document.body.prepend(renderer.domElement);
+  const camera = new THREE.PerspectiveCamera(42,1,0.01,100000);
+  const span = Math.max(data.width,data.depth);
+  camera.near = span/10000; camera.far = span*100;
+  const target = new THREE.Vector3();
+  let radius, theta, phi;
+  function reset() { radius=span*1.7;theta=0.28;phi=0.78;target.set(-span*0.12,0,0);updateCamera(); }
+  function updateCamera() {
+    camera.position.set(target.x+radius*Math.sin(phi)*Math.sin(theta),target.y+radius*Math.cos(phi),target.z+radius*Math.sin(phi)*Math.cos(theta));
+    camera.lookAt(target);
+  }
+  element("reset").onclick=reset;
+  reset();
+  scene.add(new THREE.HemisphereLight(0xffffff,0x59748b,2.4));
+  const sunlight=new THREE.DirectionalLight(0xffffff,2);sunlight.position.set(-span,span,span/2);scene.add(sunlight);
+  const rows=data.heights.length, cols=data.heights[0].length;
+  const vertices=[], uv=[], indices=[];
+  for(let row=0;row<rows;row++) for(let col=0;col<cols;col++) {
+    vertices.push((col/(cols-1)-0.5)*data.width,data.heights[row][col],(0.5-row/(rows-1))*data.depth);
+    uv.push(col/(cols-1),row/(rows-1));
+    if(row<rows-1 && col<cols-1) {
+      const current=row*cols+col;
+      indices.push(current,current+1,current+cols,current+1,current+cols+1,current+cols);
+    }
+  }
+  const geometry=new THREE.BufferGeometry();
+  geometry.setAttribute("position",new THREE.Float32BufferAttribute(vertices,3));
+  geometry.setAttribute("uv",new THREE.Float32BufferAttribute(uv,2));geometry.setIndex(indices);geometry.computeVertexNormals();
+  const loader=new THREE.TextureLoader();
+  function loadTexture(uri) { const image=loader.load(uri,undefined,undefined,()=>{element("error").textContent="An embedded texture could not be decoded.";});image.colorSpace=THREE.SRGBColorSpace;return image; }
+  const baseTexture=loadTexture(data.orthophoto);
+  const baseMaterial=new THREE.MeshStandardMaterial({map:baseTexture,roughness:1,side:THREE.DoubleSide});
+  const terrain=new THREE.Mesh(geometry,baseMaterial);scene.add(terrain);
+  const surfaceGroup=new THREE.Group();scene.add(surfaceGroup);surfaceGroup.add(terrain);
+  element("ortho").onchange=event=>{baseMaterial.map=event.target.checked?baseTexture:null;baseMaterial.needsUpdate=true;};
+  const overlays=[];
+  function updateLegend() {
+    element("legend").replaceChildren();
+    data.layers.forEach((layer,index)=>{
+      if(!overlays[index].visible) return;
+      const heading=document.createElement("p");heading.textContent=`${layer.name} · ${layer.unit}`;element("legend").append(heading);
+      for(const bin of layer.scale.bins) {
+        const paragraph=document.createElement("p"), swatch=document.createElement("span");swatch.className="swatch";swatch.style.background=cssColor(bin.rgba);
+        paragraph.append(swatch,document.createTextNode(bin.label));element("legend").append(paragraph);
+      }
+    });
+  }
+  data.layers.forEach((layer,index)=>{
+    const material=new THREE.MeshBasicMaterial({map:loadTexture(layer.image),transparent:true,opacity:0.55,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-1-index,side:THREE.DoubleSide});
+    const mesh=new THREE.Mesh(geometry,material);mesh.visible=false;mesh.renderOrder=index+1;surfaceGroup.add(mesh);overlays.push(mesh);
+    const label=document.createElement("label"),input=document.createElement("input");input.type="checkbox";
+    const description=layer.present===undefined?"":` · ${layer.present?"detected":"not detected"}`;
+    label.append(input,document.createTextNode(` ${layer.name} (${layer.unit})${description}`));element("layers").append(label);
+    input.onchange=()=>{mesh.visible=input.checked;updateLegend();};
+  });
+  const lines=new THREE.Group();surfaceGroup.add(lines);
+  const levelGroups=[];
+  data.contours.forEach(contour=>{
+    const group=new THREE.Group();lines.add(group);levelGroups.push(group);
+    for(const ring of contour.rings) {
+      const lineGeometry=new THREE.BufferGeometry();lineGeometry.setAttribute("position",new THREE.Float32BufferAttribute(ring.flat(),3));
+      const color=new THREE.Color(...contour.color.slice(0,3).map(value=>value/255));color.convertSRGBToLinear();
+      const line=new THREE.Line(lineGeometry,new THREE.LineBasicMaterial({color,depthTest:true}));line.renderOrder=20;group.add(line);
+    }
+    const label=document.createElement("label"),input=document.createElement("input"),swatch=document.createElement("span");
+    input.type="checkbox";input.checked=true;input.disabled=!contour.rings.length;
+    swatch.className="swatch";swatch.style.background=cssColor(contour.color);
+    label.append(input,swatch,document.createTextNode(`${contour.level} µSv/h${contour.rings.length?"":" — no contour"}`));element("levels").append(label);
+    input.onchange=()=>{group.visible=input.checked;};
+  });
+  element("isolines").onchange=event=>{lines.visible=event.target.checked;};
+  const pointGeometry=new THREE.BufferGeometry();pointGeometry.setAttribute("position",new THREE.Float32BufferAttribute(data.points.flat(),3));
+  const points=new THREE.Points(pointGeometry,new THREE.PointsMaterial({color:0xffffff,size:2,sizeAttenuation:false}));points.visible=false;surfaceGroup.add(points);
+  element("points").onchange=event=>{points.visible=event.target.checked;};
+  element("exaggeration").oninput=event=>{surfaceGroup.scale.y=Number(event.target.value);element("exvalue").textContent=`${event.target.value}×`;};
+  element("opacity").oninput=event=>{overlays.forEach(mesh=>{mesh.material.opacity=Number(event.target.value);});element("opvalue").textContent=`${Math.round(Number(event.target.value)*100)}%`;};
+  const table=new THREE.Mesh(new THREE.BoxGeometry(data.width*1.07,span*0.025,data.depth*1.07),new THREE.MeshStandardMaterial({color:0x253d53,roughness:0.85}));table.position.y=-span*0.016;scene.add(table);
+  let pointer=null;
+  renderer.domElement.addEventListener("pointerdown",event=>{pointer={id:event.pointerId,x:event.clientX,y:event.clientY,pan:event.button===2||event.shiftKey};renderer.domElement.setPointerCapture(event.pointerId);});
+  renderer.domElement.addEventListener("pointermove",event=>{
+    if(!pointer||event.pointerId!==pointer.id)return;
+    const deltaX=event.clientX-pointer.x,deltaY=event.clientY-pointer.y;pointer.x=event.clientX;pointer.y=event.clientY;
+    if(pointer.pan){target.x-=deltaX*radius/900*Math.cos(theta);target.z+=deltaX*radius/900*Math.sin(theta);target.y+=deltaY*radius/900;}
+    else {theta-=deltaX*0.006;phi=Math.max(0.08,Math.min(1.48,phi-deltaY*0.006));}updateCamera();
+  });
+  renderer.domElement.addEventListener("pointerup",()=>{pointer=null;});renderer.domElement.addEventListener("pointercancel",()=>{pointer=null;});
+  renderer.domElement.addEventListener("contextmenu",event=>event.preventDefault());
+  renderer.domElement.addEventListener("wheel",event=>{event.preventDefault();radius=Math.max(span*0.12,Math.min(span*8,radius*Math.exp(event.deltaY*0.001)));updateCamera();},{passive:false});
+  function resize(){renderer.setSize(window.innerWidth,window.innerHeight);camera.aspect=window.innerWidth/window.innerHeight;camera.updateProjectionMatrix();}
+  window.addEventListener("resize",resize);resize();updateLegend();
+  renderer.setAnimationLoop(()=>renderer.render(scene,camera));
+  window.hotspotsViewer={scene,camera,renderer,overlays,lines,surfaceGroup};
+}
+try { main(); } catch(error) { element("error").textContent=`3D viewer unavailable: ${error.message}`; }
+</script>
+</html>

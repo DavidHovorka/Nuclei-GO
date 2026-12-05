@@ -14,11 +14,22 @@ final class OverlayRenderer {
     private var layers: [DoseLayer] = []
     private var lastRadius = -1.0
     private let warningHeight: Float = 0.025
+    private let markerRoot = Entity()
+    private var markerVisuals: [String: [ModelEntity]] = [:]
+    private var markerPositions: [String: EN] = [:]
+    private var lastSampled: Set<String>?
     private let outlineHeight: Float = 0.05
     var visibleLayers: Set<Int> = []
 
+    struct Marker {
+        let id: String
+        let map: EN
+    }
+
     init(view: ARView) {
         anchor.addChild(root)
+        anchor.addChild(markerRoot)
+        markerRoot.isEnabled = false
         view.scene.addAnchor(anchor)
     }
 
@@ -37,7 +48,9 @@ final class OverlayRenderer {
         entities = []
         for (index, layer) in layers.enumerated() {
             let entity = Entity()
-            for polygon in layer.polygons {
+            if let raster = layer.raster, let texture = GroundTexture.entity(raster, pivot: pivot,
+                height: -0.02 + Float(index) / Float(max(1, layers.count)) * 0.01) { entity.addChild(texture) }
+            for polygon in layer.raster == nil ? layer.polygons : [] {
                 let vertices = OverlayGeometry.triangles(rings: polygon)
                 if !vertices.isEmpty {
                     var descriptor = MeshDescriptor(name: "isoline-\(index)")
@@ -116,6 +129,49 @@ final class OverlayRenderer {
             lastRadius = renderedRadius
         }
         warning.components.set(OpacityComponent(opacity: Float(opacity)))
+    }
+
+
+    /// Builds one pole and base per known ground point, in the site frame (origin at the site origin).
+    func loadMarkers(_ markers: [Marker]) {
+        markerRoot.children.removeAll()
+        markerVisuals = [:]
+        markerPositions = [:]
+        lastSampled = nil
+        for marker in markers {
+            let holder = Entity()
+            holder.position = SIMD3(Float(marker.map.e), 0, -Float(marker.map.n))
+            let pole = ModelEntity(mesh: .generateBox(size: SIMD3(0.04, 0.9, 0.04)), materials: [UnlitMaterial(color: .systemOrange)])
+            pole.position = SIMD3(0, 0.45, 0)
+            let base = ModelEntity(mesh: .generateBox(size: SIMD3(0.3, 0.01, 0.3)), materials: [UnlitMaterial(color: .systemOrange)])
+            base.position = SIMD3(0, 0.005, 0)
+            holder.addChild(pole)
+            holder.addChild(base)
+            let label = ModelEntity(mesh: .generateText(marker.id, extrusionDepth: 0.002, font: .boldSystemFont(ofSize: 0.12)),
+                                    materials: [UnlitMaterial(color: .white)])
+            label.position = SIMD3(0.06, 0.95, 0)
+            label.components.set(BillboardComponent())
+            holder.addChild(label)
+            markerRoot.addChild(holder)
+            markerVisuals[marker.id] = [pole, base]
+            markerPositions[marker.id] = marker.map
+        }
+    }
+
+    /// Shows the known ground points in AR: green when already sampled, orange for the expected location of the rest.
+    func updateMarkers(alignment: Alignment, groundHeight: Float?, sampled: Set<String>, enabled: Bool) {
+        guard enabled, let groundHeight, groundHeight.isFinite else { markerRoot.isEnabled = false; return }
+        let position = alignment.toAR(EN(e: 0, n: 0))
+        guard hypot(position.x, position.y) < 2000 else { markerRoot.isEnabled = false; return }
+        markerRoot.isEnabled = true
+        markerRoot.position = SIMD3(Float(position.x), groundHeight, -Float(position.y))
+        markerRoot.orientation = simd_quatf(angle: -Float(alignment.theta), axis: SIMD3(0, 1, 0))
+        guard lastSampled != sampled else { return }
+        for (id, visuals) in markerVisuals {
+            let color: UIColor = sampled.contains(id) ? .systemGreen : .systemOrange
+            for visual in visuals { visual.model?.materials = [UnlitMaterial(color: color)] }
+        }
+        lastSampled = sampled
     }
 
     func toggle(_ index: Int) {
