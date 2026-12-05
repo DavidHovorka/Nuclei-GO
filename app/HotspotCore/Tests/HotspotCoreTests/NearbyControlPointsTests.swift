@@ -143,9 +143,25 @@ final class NearbyControlPointsTests: XCTestCase {
         XCTAssertNil(cache.covering(here, now: Date()))
         XCTAssertEqual(cache.matches(near: here).map(\.id), ["ZhB-1-2"])
         for index in 0..<(NearbyCache.maximumEntries + 4) {
-            cache.store(.init(center: here, radius: 100, time: Date(timeIntervalSinceReferenceDate: Double(index)), candidates: [], complete: true))
+            let center = GeoPoint(latitude: here.latitude + Double(index) * 0.001, longitude: here.longitude)
+            cache.store(.init(center: center, radius: 100, time: Date(timeIntervalSinceReferenceDate: Double(index)), candidates: [], complete: true))
         }
         XCTAssertEqual(cache.entries.count, NearbyCache.maximumEntries)
+        XCTAssertEqual(cache.entries.first?.time, Date(timeIntervalSinceReferenceDate: 4))
+    }
+
+    func testCacheBoundsCandidatesAndReplacesRepeatedCenters() {
+        var cache = NearbyCache()
+        let here = GeoPoint(latitude: 50, longitude: 14.5)
+        let candidates = (0..<(NearbyCache.maximumCandidatesPerEntry + 100)).map { index in
+            NearbyCandidate(id: "point-\(index)", source: .cuzkZhB, title: "", note: "", position: here, sigma: 1, descriptionURL: nil)
+        }
+        cache.store(.init(center: here, radius: 100, time: .distantPast, candidates: candidates, complete: false))
+        XCTAssertEqual(cache.entries.first?.candidates.count, NearbyCache.maximumCandidatesPerEntry)
+        cache.store(.init(center: here, radius: 100, time: .distantFuture, candidates: [], complete: true))
+        XCTAssertEqual(cache.entries.count, 1)
+        XCTAssertEqual(cache.entries.first?.time, .distantFuture)
+        XCTAssertTrue(cache.entries.first?.candidates.isEmpty == true)
     }
 
     func testRegistryPointKeepsItsRealPositionOnARelocatedSite() throws {
