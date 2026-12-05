@@ -39,7 +39,8 @@ struct MapView: View {
 
     var body: some View {
         ZStack(alignment: .bottom) {
-            OrthophotoMapView(content: screen.content, sampled: Set(model.sampledPoints.keys), orthophoto: orthophoto,
+            OrthophotoMapView(content: screen.content, sampled: Set(model.sampledPoints.keys),
+                              recommendedID: model.pointSelection.recommendedID, orthophoto: orthophoto,
                               showIsolines: showIsolines, nearby: nearby.matches, nearbyCenter: nearby.enabled || !nearby.matches.isEmpty ? nearby.position : nil,
                               user: userPosition, focusPoint: focusPoint,
                               centerToken: centerToken, selectedID: $selectedID, followHeading: $followHeading,
