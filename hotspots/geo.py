@@ -122,18 +122,23 @@ def feature_collection(features: list[dict[str, Any]], **members: Any) -> dict[s
     return {"type": "FeatureCollection", **members, "features": features}
 
 
-def write_json(path: Path, document: dict[str, Any]) -> None:
-    """Write ``document`` atomically: readers see the old file or the complete new one, never a truncated one."""
-    # allow_nan=False: NaN and Infinity are not valid JSON and break standard readers.
-    text = json.dumps(document, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
+def write_atomic(path: Path, data: bytes) -> None:
+    """Write ``data`` atomically: readers see the old file or the complete new one, never a truncated one."""
     path.parent.mkdir(parents=True, exist_ok=True)
     # A plain open() (not tempfile) so the file gets the usual umask permissions; the temporary file lies in the
     # target directory so os.replace is a rename on the same file system.
     temp = path.with_name(f".{path.name}.{os.getpid()}.{secrets.token_hex(4)}.tmp")
     try:
-        with temp.open("x", encoding="utf-8") as handle:
-            handle.write(text + "\n")
+        with temp.open("xb") as handle:
+            handle.write(data)
         os.replace(temp, path)
     except BaseException:
         temp.unlink(missing_ok=True)
         raise
+
+
+def write_json(path: Path, document: dict[str, Any]) -> None:
+    """Write ``document`` as compact UTF-8 JSON with :func:`write_atomic`."""
+    # allow_nan=False: NaN and Infinity are not valid JSON and break standard readers.
+    text = json.dumps(document, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
+    write_atomic(path, (text + "\n").encode("utf-8"))

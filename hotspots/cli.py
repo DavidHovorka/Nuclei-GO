@@ -31,10 +31,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--debug", action="store_true", help="show full tracebacks (may include paths and values)")
     parser.add_argument("--version", action="version", version=f"hotspots {__version__}")
     args = parser.parse_args(argv)
-    steps = [s for s in STEPS if s in args.steps] if args.steps is not None else None
     try:
         config = load_config(args.config)
-        run(config, steps)
+        run(config, args.steps)  # run() orders and deduplicates the steps
     except KeyboardInterrupt:
         if args.debug:
             raise
