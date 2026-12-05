@@ -87,6 +87,19 @@ def test_terrain_changes_geometry_without_changing_radiation_values(viewer):
     assert page.locator('#terrain-controls [aria-pressed="true"]').count() == 1
 
 
+def test_terrain_changes_keep_disabled_peak_labels_hidden(viewer):
+    page, _, _ = viewer
+    assert page.locator(".lbl-peak").count() > 0
+    page.locator('#toggles [data-k="peaks"]').click()
+    for factor in (5, 0, 10, 1):
+        page.locator(f'#terrain-controls [data-scale="{factor}"]').click()
+        page.evaluate("() => new Promise(requestAnimationFrame)")
+        assert page.locator('#toggles [data-k="peaks"]').get_attribute("aria-pressed") == "false"
+        assert page.locator(".lbl-peak:visible").count() == 0
+    page.locator('#toggles [data-k="peaks"]').click()
+    page.wait_for_function("!!document.querySelector('.lbl-peak')?.offsetWidth")
+
+
 def test_explore_layers_and_story_restore_terrain(viewer):
     page, _, _ = viewer
     assert page.locator("#modes button").all_text_contents() == ["Explore", "Story"]
