@@ -81,6 +81,25 @@ public struct FieldAlignmentSession: Sendable {
     private var observationSigmas: [String: Double] = [:]
     /// Odometer reading (`walkedDistance`) when each observation was captured, for `ControlSampleAging`.
     private var observationWalked: [String: Double] = [:]
+    /// Samples whose AR frame crossed a tracking gap before the first accepted ground fit.
+    private var degradedObservationIDs: Set<String> = []
+    private var degradedDistanceFloors: [String: Double] = [:]
+    public var degradedSampleCount: Int { degradedObservationIDs.subtracting(excludedPointIDs).count }
+    public var maximumDegradedAgingDistance: Double { degradedDistanceFloors.values.max() ?? 0 }
+    public var initialDriftPointID: String? {
+        degradedObservationIDs.subtracting(excludedPointIDs).sorted().first
+    }
+    /// Nearest retained ground observation in this AR world. Independent check points are never retained.
+    public var nearestCapturedPointID: String? {
+        guard let pose else { return nil }
+        let candidates: [String] = observations.keys.filter { !excludedPointIDs.contains($0) }.sorted()
+        return candidates.min { first, second in
+            guard let a = observations[first], let b = observations[second] else { return first < second }
+            let da: Double = hypot(a.x - pose.planar.x, a.y - pose.planar.y)
+            let db: Double = hypot(b.x - pose.planar.x, b.y - pose.planar.y)
+            return da == db ? first < second : da < db
+        }
+    }
     /// Odometer readings of the samples in the fit the filter currently uses. A rejected or unapplied tap updates
     /// `observationWalked` but not this, so the diagnostics report the samples that actually shape the alignment.
     private var appliedWalked: [String: Double] = [:]
@@ -136,7 +155,9 @@ public struct FieldAlignmentSession: Sendable {
     private var bearingLog: [BearingObservation] = []
     /// Filter state just before the first bearing of `bearingLog`.
     private var preBearingFilter: GeoAlignFilter?
-    /// AR pose time of each logged bearing, so a withdrawal replays the others where and when they were taken.
+    /// Filter station when each bearing was applied, distinct from the frozen camera station after walking.
+    private var bearingReplayStations: [String: ARPlanar] = [:]
+    /// AR pose time when each bearing was applied.
     private var bearingTimes: [String: Double] = [:]
     /// Filter odometer (`predictedDistance`) at each logged bearing, so the rebuilt filter keeps the uncertainty of
     /// the path walked between bearings and since the last one, even after walking back to the same spot.
@@ -246,6 +267,8 @@ public struct FieldAlignmentSession: Sendable {
         observations[id] = nil
         observationSigmas[id] = nil
         observationWalked[id] = nil
+        degradedObservationIDs.remove(id)
+        degradedDistanceFloors[id] = nil
         if lastReplacement?.pointID == id { lastReplacement = nil }
         excludedPointIDs.remove(id)
         rejectedPointIDs.remove(id)
@@ -260,6 +283,7 @@ public struct FieldAlignmentSession: Sendable {
         pendingBearings = []
         bearingLog = []
         preBearingFilter = nil
+        bearingReplayStations = [:]
         bearingTimes = [:]
         bearingOdometers = [:]
     }
@@ -281,6 +305,7 @@ public struct FieldAlignmentSession: Sendable {
     private mutating func withdrawBearing(_ id: String, pose: FieldPose) {
         guard let base = preBearingFilter, bearingLog.contains(where: { $0.id == id }) else { return }
         let remaining: [BearingObservation] = bearingLog.filter { $0.id != id }
+        let replayStations = bearingReplayStations
         let times: [String: Double] = bearingTimes
         let odometers: [String: Double] = bearingOdometers
         let walkedNow: Double = filter.predictedDistance
@@ -290,6 +315,7 @@ public struct FieldAlignmentSession: Sendable {
         pendingBearings = []
         bearingLog = []
         preBearingFilter = nil
+        bearingReplayStations = [:]
         bearingTimes = [:]
         bearingOdometers = [:]
         bearingInitialization = nil
@@ -297,9 +323,10 @@ public struct FieldAlignmentSession: Sendable {
         for observation in remaining {
             let time: Double = times[observation.id] ?? pose.timestamp
             let walkedAt: Double = odometers[observation.id] ?? walkedBefore
-            filter.predict(userAR: observation.userAR, timestamp: time, pathLength: max(0, walkedAt - walkedBefore))
+            let replayStation = replayStations[observation.id] ?? observation.userAR
+            filter.predict(userAR: replayStation, timestamp: time, pathLength: max(0, walkedAt - walkedBefore))
             walkedBefore = max(walkedBefore, walkedAt)
-            if !addBearing(observation, at: observation.userAR, time: time) { dropped.insert(observation.id) }
+            if !addBearing(observation, at: replayStation, time: time) { dropped.insert(observation.id) }
         }
         filter.predict(userAR: pose.planar, timestamp: pose.timestamp, pathLength: max(0, walkedNow - walkedBefore))
         lastWithdrawalDroppedIDs = dropped
@@ -311,19 +338,22 @@ public struct FieldAlignmentSession: Sendable {
         if filter.isInitialized {
             let station: EN = filter.alignment.toMap(observation.userAR)
             let distance: Double = hypot(observation.target.e - station.e, observation.target.n - station.n)
-            guard let sigma = BearingSighting.angularSigma(pointSigma: observation.pointSigma, distance: distance),
-                  filter.updateBearing(target: observation.target, azimuthAR: observation.azimuthAR, sigma: sigma) else {
+            guard let sigma = BearingSighting.angularSigma(pointSigma: observation.pointSigma, distance: distance,
+                                                       aimSigma: observation.aimSigmaRad),
+                  filter.updateBearing(target: observation.target, azimuthAR: observation.azimuthAR, sigma: sigma, at: observation.userAR) else {
                 return false
             }
             sightedPointPrecisions[observation.id] = BearingSighting.precision(angularSigma: sigma)
             if bearingLog.isEmpty { preBearingFilter = before }
             bearingLog.append(observation)
+            bearingReplayStations[observation.id] = userAR
             bearingTimes[observation.id] = time
             bearingOdometers[observation.id] = before.predictedDistance
         } else {
             // Logged before the initialization attempt, which prunes bearings it does not use.
             if bearingLog.isEmpty { preBearingFilter = before }
             bearingLog.append(observation)
+            bearingReplayStations[observation.id] = userAR
             bearingTimes[observation.id] = time
             bearingOdometers[observation.id] = before.predictedDistance
             pendingBearings.append(observation)
@@ -350,8 +380,24 @@ public struct FieldAlignmentSession: Sendable {
 
     /// Measurement sigma of a retained observation, inflated by the distance walked since it was captured.
     private func agedSigma(_ point: ControlPoint) -> Double {
-        let base: Double = observationSigmas[point.id] ?? max(0.1, point.sigma)
-        return ControlSampleAging.sigma(base, walkedSinceCapture: walkedSinceCapture(point.id))
+        guard let tap = observations[point.id] else { return max(0.1, point.sigma) }
+        return calibrationSample(point, tap: tap).agedSigma
+    }
+
+    private func calibrationSample(_ point: ControlPoint, tap: ARPlanar) -> CalibrationSample {
+        let degraded: Bool = degradedObservationIDs.contains(point.id)
+        let walked: Double = walkedSinceCapture(point.id)
+        // The displayed walking odometer deliberately skips gaps. For uncertainty only, separation from an old
+        // mark is a lower bound on travel; subtract the normal capture standoff rather than counting it as drift.
+        let user: ARPlanar = pose?.planar ?? tap
+        let separation: Double = max(0, hypot(user.x - tap.x, user.y - tap.y) - GroundSampling.recommendedRange)
+        let floor: Double = max(separation, degradedDistanceFloors[point.id] ?? 0)
+        let agingDistance: Double = degraded ? max(walked, floor) : walked
+        let rate: Double = degraded ? ControlSampleAging.degradedDriftPerMetre : ControlSampleAging.driftPerMetre
+        let sigma: Double = observationSigmas[point.id] ?? max(0.1, point.sigma)
+        let map: EN = frame.local(site.relocation?.apply(point.utm) ?? point.utm)
+        return CalibrationSample(id: point.id, ar: tap, map: map, sigma: sigma,
+                                 walkedSinceCapture: agingDistance, vioDriftPerMetre: rate)
     }
 
     /// Older samples carry their walked distance, so drift since their capture is not mistaken for an inconsistent tap.
@@ -362,10 +408,7 @@ public struct FieldAlignmentSession: Sendable {
     private func retainedPairs(excluding excluded: Set<String>) -> [CalibrationSample] {
         site.controlPoints.compactMap { point -> CalibrationSample? in
             guard !point.isCheckPoint, !excluded.contains(point.id), let tap = observations[point.id] else { return nil }
-            let map: EN = frame.local(site.relocation?.apply(point.utm) ?? point.utm)
-            let sigma: Double = observationSigmas[point.id] ?? max(0.1, point.sigma)
-            return CalibrationSample(id: point.id, ar: tap, map: map, sigma: sigma,
-                                     walkedSinceCapture: walkedSinceCapture(point.id))
+            return calibrationSample(point, tap: tap)
         }
     }
 
@@ -375,7 +418,7 @@ public struct FieldAlignmentSession: Sendable {
         replacement.predict(userAR: pose.planar, timestamp: pose.timestamp)
         for pair in pairs {
             replacement.updateControlPoint(pointAR: pair.ar, userAR: pose.planar, map: pair.map, sigma: pair.sigma,
-                                           walkedSinceCapture: pair.walkedSinceCapture)
+                                           walkedSinceCapture: pair.walkedSinceCapture, vioDriftPerMetre: pair.vioDriftPerMetre)
         }
         return replacement
     }
@@ -394,6 +437,7 @@ public struct FieldAlignmentSession: Sendable {
     }
 
     public mutating func invalidatePose() {
+        markInitialTrackingGap()
         pose = nil
         driftGuidance.trackingUnavailable()
     }
@@ -421,6 +465,8 @@ public struct FieldAlignmentSession: Sendable {
             forgetBearings()
             lastReplacedBearingID = nil
             observations = [:]
+            degradedObservationIDs = []
+            degradedDistanceFloors = [:]
             observationSigmas = [:]
             observationWalked = [:]
             appliedWalked = [:]
@@ -436,11 +482,11 @@ public struct FieldAlignmentSession: Sendable {
             isAlignmentFrozen = false
             bearingInitialization = nil
             return .reset
-        case let .bearing(_, identifier, azimuth):
+        case let .bearing(_, identifier, azimuth, aimSigma, station):
             guard let pose, pose.tracking == "normal", abs(time - pose.timestamp) < 1,
-                  azimuth.isFinite, !calibrationRejected, observations[identifier] == nil,
-                  !sightedPointIDs.contains(identifier),
-                  !pendingBearings.contains(where: { $0.id == identifier }),
+                  azimuth.isFinite, (aimSigma ?? BearingSighting.aimSigmaRad).isFinite,
+                  (aimSigma ?? BearingSighting.aimSigmaRad) > 0,
+                  (station?.x ?? 0).isFinite, (station?.y ?? 0).isFinite, !calibrationRejected, observations[identifier] == nil,
                   let point = site.controlPoints.first(where: { $0.id == identifier && !$0.isCheckPoint }) else { return .ignored }
             let target = frame.local(site.relocation?.apply(point.utm) ?? point.utm)
             if !filter.isInitialized, let priorPosition = filter.positionEstimate, filter.sigmaPos.isFinite {
@@ -449,8 +495,15 @@ public struct FieldAlignmentSession: Sendable {
                 guard distance.isFinite, distance + 2 * filter.sigmaPos >= minimum else { return .ignored }
             }
             let observation = BearingObservation(id: identifier, target: target, azimuthAR: azimuth,
-                                                 pointSigma: point.sigma, userAR: pose.planar)
-            return addBearing(observation, at: pose.planar, time: pose.timestamp) ? .bearing : .ignored
+                                                 pointSigma: point.sigma, userAR: station ?? pose.planar,
+                                                 aimSigmaRad: aimSigma ?? BearingSighting.aimSigmaRad)
+            // Rebuild transactionally so a rejected replacement preserves the previous sighting.
+            // One observation per target avoids treating correlated repeats as independent evidence.
+            var candidate = self
+            if candidate.bearingPointIDs.contains(identifier) { candidate.withdrawBearing(identifier, pose: pose) }
+            guard candidate.addBearing(observation, at: pose.planar, time: pose.timestamp) else { return .ignored }
+            self = candidate
+            return .bearing
         case let .removeBearing(_, identifier):
             guard let pose, pose.tracking == "normal", abs(time - pose.timestamp) < 1,
                   bearingLog.contains(where: { $0.id == identifier }) else { return .ignored }
@@ -530,6 +583,8 @@ public struct FieldAlignmentSession: Sendable {
                 observations[identifier] = tap
                 observationSigmas[identifier] = sigma
                 observationWalked[identifier] = walkedDistance
+                degradedObservationIDs.remove(identifier)
+                degradedDistanceFloors[identifier] = nil
                 excludedPointIDs.remove(identifier)
                 let check = consistency(excluding: excludedPointIDs)
                 calibrationCheck = check
@@ -574,6 +629,7 @@ public struct FieldAlignmentSession: Sendable {
     /// a recovered or relocalized pose may have jumped rather than been walked to, so that step adds nothing.
     private mutating func recordWalk(to position: ARPlanar, at time: Double, trackingNormal: Bool) {
         guard trackingNormal else {
+            markInitialTrackingGap()
             lastWalkedPosition = nil
             lastWalkedTime = nil
             return
@@ -584,9 +640,22 @@ public struct FieldAlignmentSession: Sendable {
             let continuous: Bool = elapsed > 0 && elapsed <= Self.maximumWalkInterval
                 && step <= Self.maximumWalkSpeed * elapsed
             if step.isFinite, continuous { walkedDistance += step }
+            else { markInitialTrackingGap() }
         }
         lastWalkedPosition = position
         lastWalkedTime = time
+        for id in degradedObservationIDs {
+            guard let tap = observations[id] else { continue }
+            let separation: Double = max(0, hypot(position.x - tap.x, position.y - tap.y) - GroundSampling.recommendedRange)
+            degradedDistanceFloors[id] = max(degradedDistanceFloors[id] ?? 0, separation)
+        }
+    }
+
+    private mutating func markInitialTrackingGap() {
+        // Gamma repeatedly rejected the second point after walking 80 m before any fit existed. Keep the
+        // established post-calibration consistency policy; only that initial traversal needs a wider VIO model.
+        guard !filter.isControlPointCalibrated else { return }
+        degradedObservationIDs.formUnion(observations.keys)
     }
 
     private func replacementInfo(of identifier: String, by tap: ARPlanar) -> ControlPointReplacement? {
@@ -611,7 +680,8 @@ public struct FieldAlignmentSession: Sendable {
             for observation in pendingBearings where inlierSet.contains(observation.id) {
                 let station = solution.alignment.toMap(observation.userAR)
                 let distance = hypot(observation.target.e - station.e, observation.target.n - station.n)
-                let sigma = BearingSighting.angularSigma(pointSigma: observation.pointSigma, distance: distance)
+                let sigma = BearingSighting.angularSigma(pointSigma: observation.pointSigma, distance: distance,
+                                                       aimSigma: observation.aimSigmaRad)
                     ?? BearingSighting.aimSigmaRad
                 sightedPointPrecisions[observation.id] = BearingSighting.precision(angularSigma: sigma) ?? .coarse
             }
