@@ -37,6 +37,7 @@ import io
 import json
 import math
 import zipfile
+from collections.abc import Collection
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -69,6 +70,20 @@ DOCUMENTS = {
     "nuclides_verdicts": "nuclides.json",
     "nuclide_maps_figure": "maps/nuclide_maps.png",
     "kmz": "results.kmz",
+}
+# Pipeline step that writes each document; the manifest lists only documents written in the current run, so a
+# reused output directory never links reports of an earlier dataset or configuration.
+DOCUMENT_STEPS = {
+    "overview": "overview",
+    "isolines_figure": "isolines",
+    "isolines_summary": "isolines",
+    "summary_spectrum": "spectra",
+    "hot_vs_cold_spectra": "spectra",
+    "nuclide_fits": "spectra",
+    "nuclides_report": "spectra",
+    "nuclides_verdicts": "spectra",
+    "nuclide_maps_figure": "maps",
+    "kmz": "export",
 }
 KML_FILL_ALPHA = 0x60
 KMZ_DATE = (1980, 1, 1, 0, 0, 0)  # fixed, so the archive is byte-identical for the same results
@@ -228,7 +243,9 @@ def build_manifest(
     layers: list[RasterLayer | PolygonLayer],
     verdicts: dict[str, NuclideVerdict],
     output_dir: Path,
+    steps_run: Collection[str],
 ) -> dict[str, Any]:
+    """Manifest for the AR viewer; ``steps_run`` are the pipeline steps that wrote their outputs in this run."""
     crs = config.input.crs
     west, east, south, north = grid_extent(grid)
     quad = quad_lonlat(grid, crs)
@@ -285,7 +302,8 @@ def build_manifest(
         "documents": {
             key: path
             for key, path in DOCUMENTS.items()
-            if (output_dir / path).is_file()
+            if DOCUMENT_STEPS[key] in steps_run
+            and (output_dir / path).is_file()
             and (key != "kmz" or config.outputs.kmz)
             and (key not in ("nuclide_fits", "nuclide_maps_figure") or bool(config.nuclides))
         },

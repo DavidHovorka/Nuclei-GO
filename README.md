@@ -97,6 +97,8 @@ Krok `maps` vytváří pro každého kandidáta surový GeoTIFF (`maps/<nuclide>
 
 Krok `export` zapíše surový rastr dávky (`dose_uSv_h.tif` a `dose_uSv_h.png`), balíček `results.kmz` (s platnými relativními odkazy na vložené PNG překryvy a polygony pro Google Earth) a deterministický `results/manifest.json` (schéma verze 1, bez časových razítek). Manifest obsahuje explicitní RGBA intervaly barevných škál (iOS nemá barevné mapy z Matplotlibu), rohy rastrů ve WGS 84 (`quad_lonlat` v pořadí JZ–JV–SV–SZ), verdikty, všechny vrstvy a případný tuhý přesun `relocation` pro demonstraci mimo původní lokalitu. Samotné vědecké výstupy zůstávají v původních souřadnicích.
 
+Pokud kroky `isolines`, `spectra` nebo `maps` nebyly vybrány, krok `export` je spustí sám, aby manifest, verdikty a `nuclides.json` vždy pocházely ze stejného běhu. Sekce `documents` v manifestu uvádí jen soubory zapsané v aktuálním běhu, takže starší výstupy jiného datasetu ve stejné složce se do ní nedostanou. Krok `overview` se automaticky nespouští (může stahovat podkladovou mapu), proto `rough.png` je v manifestu jen tehdy, když běžel i on.
+
 ### Diagnostika datasetu
 
 ```bash
