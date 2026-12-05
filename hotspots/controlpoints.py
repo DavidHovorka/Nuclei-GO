@@ -430,6 +430,10 @@ def parse_vfk_points(
     return candidates, counts
 
 
+def _today() -> dt.date:
+    return dt.date.today()
+
+
 def _vfk_months(today: dt.date, count: int = 4) -> list[str]:
     """VFK states are published per month (``YYYYMM01``); the newest may not be out yet."""
     months = []
@@ -474,7 +478,7 @@ def query_cadastre(
     candidates: list[Candidate] = []
     for code in areas:
         payload = None
-        for month in _vfk_months(today or dt.date.today()):
+        for month in _vfk_months(today or _today()):
             try:
                 payload = fetch(f"{options.vfk_url.rstrip('/')}/{month}/{code}.zip", None, options.timeout_s * 4)
                 break
