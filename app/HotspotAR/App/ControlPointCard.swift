@@ -16,6 +16,7 @@ struct ControlPointCard: View {
     let origin: ControlPointOrigin
     let bearing: Bool
     let sighted: Bool
+    let coarseBearing: Bool
     let sampling: Bool
     let sampleDisabled: Bool
     let excludeDisabled: Bool
@@ -69,7 +70,8 @@ struct ControlPointCard: View {
                     .foregroundStyle(residual.excluded ? Color.secondary : residual.suspicious ? Color.orange : Color.green)
             }
             if sighted {
-                Label("Směr uložen", systemImage: "scope").font(.caption).foregroundStyle(.green)
+                Label(coarseBearing ? "Uložen hrubý směr" : "Směr uložen", systemImage: "scope")
+                    .font(.caption).foregroundStyle(coarseBearing ? Color.orange : Color.green)
             }
             HStack {
                 Button(sampling ? "Měřím…" : bearing ? "Zamiř" : "Zaměřit") { sample() }

@@ -12,6 +12,45 @@ private func normalPose(_ time: Double, east: Double = 0) -> FieldRecord {
     .sensor(.arPose(t: time, x: east, y: 1.5, z: 0, yaw: 0, tracking: "normal"))
 }
 
+@Test func driftDistanceBelongsToOneWorldAndDoesNotBridgeTrackingLoss() {
+    var session = FieldAlignmentSession(site: testSite)
+    let oldWorld = session.worldID
+    session.apply(normalPose(1))
+    session.apply(normalPose(2, east: 3))
+    session.invalidatePose()
+    session.apply(normalPose(3, east: 100))
+    #expect(session.driftGuidance.cumulativeDistance == 3)
+    #expect(session.driftGuidance.recoveredTracking)
+    session.apply(.reset(t: 4))
+    #expect(session.apply(normalPose(5, east: 999), worldID: oldWorld) == .ignored)
+    session.apply(normalPose(5, east: 200))
+    #expect(session.driftGuidance.cumulativeDistance == 0)
+    #expect(!session.driftGuidance.recoveredTracking)
+    session.apply(normalPose(6, east: 203))
+    let capture = session.apply(.sensor(.controlTap(t: 6, pointId: "ground", x: 200, y: 0, z: 0)))
+    #expect(session.captureResult(for: capture).outcome == "accepted")
+    #expect(session.driftGuidance.distanceSinceControl == 0)
+    #expect(session.driftGuidance.cumulativeDistance == 3)
+    session.startNewRun(at: 7)
+    session.apply(normalPose(7, east: 500))
+    #expect(session.driftGuidance.cumulativeDistance == 0)
+    #expect(session.driftGuidance.distanceSinceControl == 0)
+    #expect(!session.driftGuidance.recoveredTracking)
+}
+
+@Test func normalTrackingDiscontinuitiesDoNotInflateDriftDistance() {
+    var session = FieldAlignmentSession(site: testSite)
+    session.apply(normalPose(1))
+    session.apply(normalPose(1.5, east: 1))
+    session.apply(normalPose(1.6, east: 100))
+    #expect(session.driftGuidance.cumulativeDistance == 1)
+    #expect(session.driftGuidance.recoveredTracking)
+    session.apply(normalPose(1.7, east: 100.25))
+    #expect(session.driftGuidance.cumulativeDistance == 1.25)
+    session.apply(normalPose(4, east: 102))
+    #expect(session.driftGuidance.cumulativeDistance == 1.25)
+}
+
 @Test func preResetMeasurementsCannotInitializeNewSession() {
     var session = FieldAlignmentSession(site: testSite)
     session.apply(.reset(t: 10))
@@ -228,7 +267,10 @@ private func normalPose(_ time: Double, east: Double = 0) -> FieldRecord {
     #expect(accepted.reason.isEmpty)
     #expect(session.calibrationCheck?.decision == .accepted)
     let before = session.filter.alignment
+    session.apply(normalPose(2.5, east: 1))
+    #expect(session.driftGuidance.distanceSinceControl == 1)
     let rejectedOutcome = tap(3, "c", 16, 12)
+    #expect(session.driftGuidance.distanceSinceControl == 2)
     let rejected = session.captureResult(for: rejectedOutcome)
     #expect(rejected.outcome == "rejected")
     #expect(rejected.reason == "calibration_inconsistent")
@@ -245,6 +287,8 @@ private func normalPose(_ time: Double, east: Double = 0) -> FieldRecord {
     #expect(session.rejectedPointIDs.isEmpty)
     #expect(session.filter.isInitialized)
     let correctedOutcome = tap(4, "c", 10, 20)
+    #expect(session.driftGuidance.distanceSinceControl == 0)
+    #expect(session.driftGuidance.cumulativeDistance == 2)
     let corrected = session.captureResult(for: correctedOutcome)
     #expect(corrected.outcome == "accepted")
     #expect(session.calibrationCheck?.decision == .accepted)

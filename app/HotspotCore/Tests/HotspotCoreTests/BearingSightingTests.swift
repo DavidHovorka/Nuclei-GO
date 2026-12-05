@@ -3,6 +3,20 @@ import XCTest
 @testable import HotspotCore
 
 final class BearingSightingTests: XCTestCase {
+    func testPrecisionUsesCombinedSigmaWithInclusiveTwoDegreeBoundary() throws {
+        let threshold = 2.0 * Double.pi / 180
+        XCTAssertEqual(BearingSighting.precision(angularSigma: threshold), .precise)
+        XCTAssertEqual(BearingSighting.precision(angularSigma: threshold + 1e-9), .coarse)
+        for invalid in [0, -1, Double.nan, Double.infinity] {
+            XCTAssertNil(BearingSighting.precision(angularSigma: invalid))
+        }
+        // Point-only sigma is below 2 degrees, but combined with aiming it is coarse.
+        let combined = try XCTUnwrap(BearingSighting.angularSigma(pointSigma: tan(1.9 * .pi / 180) * 30, distance: 30))
+        XCTAssertEqual(BearingSighting.precision(angularSigma: combined), .coarse)
+        let survey = try XCTUnwrap(BearingSighting.angularSigma(pointSigma: 0.144, distance: 20))
+        XCTAssertEqual(BearingSighting.precision(angularSigma: survey), .precise)
+    }
+
     func testMinimumRangeFollowsPointAccuracyAndRejectsInvalidGeometry() throws {
         XCTAssertEqual(BearingSighting.minimumDistance(pointSigma: 3), 11.196, accuracy: 0.001)
         XCTAssertNil(BearingSighting.angularSigma(pointSigma: 3, distance: 5))
