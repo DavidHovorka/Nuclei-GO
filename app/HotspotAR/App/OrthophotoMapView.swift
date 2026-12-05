@@ -61,6 +61,13 @@ struct OrthophotoMapView: UIViewRepresentable {
         coordinator.sync(map: map, selectedID: selectedID, followHeading: followHeading)
     }
 
+    static func dismantleUIView(_ map: MKMapView, coordinator: Coordinator) {
+        map.showsUserLocation = false
+        map.removeOverlays(map.overlays)
+        map.removeAnnotations(map.annotations)
+        map.delegate = nil
+    }
+
     @MainActor
     final class Coordinator: NSObject, @preconcurrency MKMapViewDelegate {
         private static let reuseIdentifier = "controlPoint"
