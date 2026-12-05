@@ -200,11 +200,28 @@ def jpeg_uri(rgb: np.ndarray, quality: int = JPEG_QUALITY) -> str:
     return "data:image/jpeg;base64," + base64.b64encode(buffer.getvalue()).decode("ascii")
 
 
-def canopy(config: Config, bounds: tuple, dem_heights: np.ndarray, dem_info: dict, log: Callable) -> dict | None:
-    """Fetch a Digital Surface Model (trees + structures) and return above-ground heights as a compact uint8 grid."""
+def _decode_rgb_uri(uri: str) -> np.ndarray | None:
+    if not uri or "," not in uri:
+        return None
+    try:
+        return np.asarray(Image.open(io.BytesIO(base64.b64decode(uri.split(",", 1)[1]))).convert("RGB"))
+    except Exception:
+        return None
+
+
+def detect_trees(
+    config: Config,
+    bounds: tuple,
+    dem_heights: np.ndarray,
+    dem_info: dict,
+    ortho_uri: str | None,
+    ortho_info: dict,
+    log: Callable,
+) -> list[list]:
+    """Detect individual trees (x, z, height_m, radius_m, [r, g, b]) from a Digital Surface Model above bare earth."""
     url = config.view3d.dsm_url
     if not url or dem_info.get("flat"):
-        return None
+        return []
     size = min(200, max(config.view3d.resolution, 160))
     west, south, east, north = bounds
     step_e, step_n = (east - west) / (size - 1), (north - south) / (size - 1)
@@ -231,29 +248,60 @@ def canopy(config: Config, bounds: tuple, dem_heights: np.ndarray, dem_info: dic
             with memory.open() as dataset:
                 dsm = _terrain_grid(dataset, sample_bounds, config, size=size)
     except Exception as exc:
-        log(f"warning: view3d: DSM unavailable ({type(exc).__name__}); skipping 3D canopy")
-        return None
+        log(f"warning: view3d: DSM unavailable ({type(exc).__name__}); skipping 3D trees")
+        return []
     dem_resized = (
         dem_heights
         if dem_heights.shape == (size, size)
         else zoom(dem_heights, (size / dem_heights.shape[0], size / dem_heights.shape[1]), order=1)
     )
-    rel = np.clip(dsm - dem_resized, 0.0, 50.0)
-    # Suppress low ground roughness while blending tree crowns smoothly into bare earth.
-    rel = rel * np.clip((rel - 0.8) / 1.2, 0.0, 1.0)
-    rel = gaussian_filter(rel, sigma=0.7)
-    rel = np.where(rel < 0.25, 0.0, rel)
-    max_m = float(rel.max())
-    if max_m < 1.0:
-        return None
-    quantized = np.clip(np.rint(rel / max_m * 255.0), 0, 255).astype(np.uint8)
-    return {
-        "shape": [size, size],
-        "row_order": HEIGHTS_ROW_ORDER,
-        "max_m": round(max_m, 3),
-        "encoding": "u8-b64",
-        "data": base64.b64encode(quantized.tobytes()).decode("ascii"),
-    }
+    rel = np.clip(dsm - dem_resized, 0.0, 45.0)
+    smooth_h = gaussian_filter(rel, sigma=0.75)
+    width_m, depth_m = east - west, north - south
+    step_m = 0.5 * (step_e + step_n)
+    ortho_rgb = None if ortho_info.get("fallback") else _decode_rgb_uri(ortho_uri or "")
+    rem = smooth_h.copy()
+    trees: list[list] = []
+    max_trees = 240
+    while len(trees) < max_trees:
+        idx = int(np.argmax(rem))
+        row, col = divmod(idx, size)
+        h_s = float(rem[row, col])
+        if h_s < 3.2:
+            break
+        # Keep tree crowns inside the diorama edges.
+        if row <= 2 or row >= size - 3 or col <= 2 or col >= size - 3:
+            rem[row, col] = 0.0
+            continue
+        height_m = float(max(rel[row, col], h_s))
+        w_rad = max(2, int(round(6.5 / step_m)))
+        sub = rel[max(0, row - w_rad) : min(size, row + w_rad + 1), max(0, col - w_rad) : min(size, col + w_rad + 1)]
+        area_m2 = float(np.sum(sub >= max(2.2, height_m * 0.45))) * (step_m * step_m)
+        radius_m = float(np.clip(np.sqrt(area_m2 / np.pi) * 0.7, 1.9, min(5.2, height_m * 0.44)))
+        mask_px = max(2, int(round((radius_m * 1.08) / step_m)))
+        r0, r1 = max(0, row - mask_px), min(size, row + mask_px + 1)
+        c0, c1 = max(0, col - mask_px), min(size, col + mask_px + 1)
+        yy, xx = np.ogrid[r0:r1, c0:c1]
+        rem[r0:r1, c0:c1][(yy - row) ** 2 + (xx - col) ** 2 <= mask_px**2] = 0.0
+        rgb = [92, 114, 78]
+        if ortho_rgb is not None:
+            oh, ow = ortho_rgb.shape[:2]
+            orow = int(np.clip(round((1.0 - row / (size - 1)) * (oh - 1)), 0, oh - 1))
+            ocol = int(np.clip(round((col / (size - 1)) * (ow - 1)), 0, ow - 1))
+            patch = ortho_rgb[max(0, orow - 5) : min(oh, orow + 6), max(0, ocol - 5) : min(ow, ocol + 6)].astype(float)
+            mean_rgb = patch.mean(axis=(0, 1))
+            # Reject non-green built structures (walls, roofs, monuments) using excess greenness.
+            exg = 2.0 * mean_rgb[1] - mean_rgb[0] - mean_rgb[2]
+            if exg < -6.0 or mean_rgb[1] < mean_rgb[2] + 1.0:
+                continue
+            # Keep natural orthophoto hue while bounding brightness so sunlit/shaded crowns read realistically.
+            lum = 0.299 * mean_rgb[0] + 0.587 * mean_rgb[1] + 0.114 * mean_rgb[2]
+            scale = float(np.clip(98.0 / max(lum, 1.0), 0.72, 1.38))
+            rgb = [int(np.clip(round(v * scale), 42, 165)) for v in mean_rgb]
+        x = (col / (size - 1) - 0.5) * width_m
+        z = (0.5 - row / (size - 1)) * depth_m
+        trees.append([round(x, 2), round(z, 2), round(height_m, 2), round(radius_m, 2), rgb])
+    return trees
 
 
 def texture(config: Config, bounds: tuple, fallback: str, log: Callable) -> tuple[str, dict]:
@@ -661,7 +709,6 @@ def build_viewer(config: Config, grid: SurveyGrid, dose: np.ndarray, maps: list[
     margin = config.view3d.margin_m
     bounds = (west - margin, south - margin, east + margin, north + margin)
     heights, dem_info = terrain(config, bounds, log)
-    canopy_data = canopy(config, bounds, heights, dem_info, log)
     size = config.view3d.texture_size
     survey_transform = from_bounds(west, south, east, north, grid.easting.size, grid.northing.size)
 
@@ -683,6 +730,7 @@ def build_viewer(config: Config, grid: SurveyGrid, dose: np.ndarray, maps: list[
 
     dose_image = overlay(dose, DOSE_SCALE)
     ortho, ortho_info = texture(config, bounds, dose_image, log)
+    tree_list = detect_trees(config, bounds, heights, dem_info, ortho, ortho_info, log)
     results = compute_isolines(
         grid.easting,
         grid.northing,
@@ -761,7 +809,7 @@ def build_viewer(config: Config, grid: SurveyGrid, dose: np.ndarray, maps: list[
         "width": bounds[2] - bounds[0],
         "depth": bounds[3] - bounds[1],
         "heights": (heights - heights.min()).round(5).tolist(),
-        "canopy": canopy_data,
+        "trees": tree_list,
         "orthophoto": ortho,
         "layers": layers,
         "contours": contours,
