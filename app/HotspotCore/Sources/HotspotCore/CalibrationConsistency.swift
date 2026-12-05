@@ -27,13 +27,15 @@ public struct CalibrationCheck: Equatable, Sendable {
         case accepted
         /// The samples disagree with each other beyond their sigmas and the metre floor.
         case inconsistent
-        /// The points are too close together to fix the rotation.
+        /// The layout or the fit has no usable rotation information.
         case poorGeometry
     }
 
     public let decision: Decision
     /// The sample whose removal leaves a consistent set, when exactly one such sample exists.
     public let suspectID: String?
+    /// An ambiguous pair to remeasure when three samples cannot identify one bad tap.
+    public let suspectPairIDs: [String]
     public let residuals: [String: Double]
     /// Error of each sample predicted from a fit of the others (only with three or more samples).
     public let leaveOneOut: [String: Double]
@@ -42,7 +44,7 @@ public struct CalibrationCheck: Equatable, Sendable {
     /// Heading sigma from geometry and sample sigmas only, before any residual inflation.
     public let geometryHeadingSigmaDeg: Double
     /// Heading sigma of the fit, inflated by the residuals. When some samples are aged by walking, this is the
-    /// capture-time layout inflated by the residuals, so stale samples alone never reject a fresh tap.
+    /// capture-time layout inflated by the residuals. Bounded to 180 degrees and never used as a rejection gate.
     public let fitHeadingSigmaDeg: Double
     /// Longest distance between two sampled map points.
     public let baselineM: Double
@@ -50,17 +52,20 @@ public struct CalibrationCheck: Equatable, Sendable {
     public let maximumPointSigmaM: Double
     /// True when three or more points lie almost on one line, so a bad point may not be identifiable.
     public let nearCollinear: Bool
+    /// Advisory only: the geometry exceeds the former 5 degree acceptance limit.
+    public let geometryWeak: Bool
 
     public var isUsable: Bool { decision == .accepted || decision == .insufficient }
 
     /// Shortest baseline that can fix the rotation.
     public static let minimumBaselineM = 4.0
-    /// Largest acceptable heading sigma, from geometry or from the residual-inflated fit. An accepted set locks
-    /// the alignment against GPS and the compass, so it must fix the rotation well. 5 degrees is a compromise
-    /// (issue #72): 10 degrees let a nearly collinear set with 8 degrees through (about 7 m at 50 m), while
-    /// 2 degrees would rule out starting with mapped street lamps (sigma 3 m) at all. Two points with sigma 3 m
-    /// need a baseline of about 50 m; the geometry quality indicator reports the resulting accuracy.
-    public static let maximumHeadingSigmaDeg = 5.0
+    /// Geometry-only sanity limit. Consistent sets up to 20 degrees are applied and locked, even with weak
+    /// geometry (issue #99). The former 5 degree gate is advisory through `geometryWeak`; fit sigma cannot reject.
+    /// Collinear map points still constrain a planar rotation when their AR taps retain rotation information.
+    public static let maximumHeadingSigmaDeg = 20.0
+    public static let weakHeadingSigmaDeg = 5.0
+    /// Beyond half a turn, a local linear heading sigma no longer conveys useful precision.
+    public static let maximumFitHeadingSigmaDeg = 180.0
     /// Residual floor: real taps carry aim and tracking errors that the nominal sigmas understate.
     public static let minimumInconsistencyM = 1.0
     /// Minor to major axis ratio of the point spread below which three or more points count as nearly collinear.
@@ -71,10 +76,11 @@ public struct CalibrationCheck: Equatable, Sendable {
         guard samples.count >= 2,
               let fit = try? RigidFit.solve(pairs: samples.map { ($0.ar, $0.map, $0.agedSigma) }) else {
             return CalibrationCheck(decision: samples.count >= 2 ? .poorGeometry : .insufficient, suspectID: nil,
+                                    suspectPairIDs: [],
                                     residuals: [:], leaveOneOut: [:], chiSquare: 0, chiSquareLimit: 0,
                                     geometryHeadingSigmaDeg: .infinity, fitHeadingSigmaDeg: .infinity,
                                     baselineM: baseline(samples), maximumPointSigmaM: maximumPointSigma,
-                                    nearCollinear: false)
+                                    nearCollinear: collinear(samples), geometryWeak: true)
         }
         var residuals: [String: Double] = [:]
         for (sample, residual) in zip(samples, fit.residuals) { residuals[sample.id] = residual }
@@ -95,23 +101,28 @@ public struct CalibrationCheck: Equatable, Sendable {
         let geometrySigma = geometryHeadingSigma(samples) * 180 / .pi
         let isAged = samples.contains { $0.agedSigma > $0.sigma }
         let fitSigmaRad: Double = isAged ? layoutHeadingSigma(samples, chiSquare: chi) : fit.sigmaThetaRad
-        let fitSigma = fitSigmaRad * 180 / .pi
+        // Nearly coincident AR taps can make the linearized sigma thousands of degrees. Preserve a bounded
+        // diagnostic while the chi-square and metre floor, rather than this numerical artefact, decide consistency.
+        let rawFitSigma: Double = fitSigmaRad * 180 / .pi
+        let fitSigma: Double = rawFitSigma.isFinite ? min(maximumFitHeadingSigmaDeg, rawFitSigma) : maximumFitHeadingSigmaDeg
         let span = baseline(samples)
         let worst = max(fit.residuals.max() ?? 0, leaveOneOut.values.max() ?? 0)
         let inconsistent = chi > limit && worst > minimumInconsistencyM
         let decision: Decision
         if span < minimumBaselineM || !(geometrySigma <= maximumHeadingSigmaDeg) {
             decision = .poorGeometry
-        } else if inconsistent || !(fitSigma <= maximumHeadingSigmaDeg) {
+        } else if inconsistent {
             decision = .inconsistent
         } else {
             decision = .accepted
         }
-        return CalibrationCheck(decision: decision, suspectID: decision == .inconsistent ? suspect(samples) : nil,
+        let suspectID: String? = decision == .inconsistent ? suspect(samples) : nil
+        let pairIDs: [String] = decision == .inconsistent && suspectID == nil ? suspectPair(samples) : []
+        return CalibrationCheck(decision: decision, suspectID: suspectID, suspectPairIDs: pairIDs,
                                 residuals: residuals, leaveOneOut: leaveOneOut, chiSquare: chi, chiSquareLimit: limit,
                                 geometryHeadingSigmaDeg: geometrySigma, fitHeadingSigmaDeg: fitSigma,
                                 baselineM: span, maximumPointSigmaM: maximumPointSigma,
-                                nearCollinear: collinear(samples))
+                                nearCollinear: collinear(samples), geometryWeak: geometrySigma > weakHeadingSigmaDeg)
     }
 
     /// The unique sample whose removal leaves at least two samples that pass the residual test.
@@ -126,6 +137,33 @@ public struct CalibrationCheck: Equatable, Sendable {
             return consistent
         }
         return candidates.count == 1 ? samples[candidates[0]].id : nil
+    }
+
+    /// With no unique leave-one-out culprit, name the most contradictory pair, without blaming either tap alone.
+    /// Pair distance disagreement works even when coincident AR taps make the partial rigid fit unsolvable.
+    private static func suspectPair(_ samples: [CalibrationSample]) -> [String] {
+        guard samples.count == 3 else { return [] }
+        var pairs: [(ids: [String], chi: Double)] = []
+        for first in samples.indices {
+            for second in samples.indices where second > first {
+                let a = samples[first], b = samples[second]
+                let mapDistance: Double = hypot(a.map.e - b.map.e, a.map.n - b.map.n)
+                let arDistance: Double = hypot(a.ar.x - b.ar.x, a.ar.y - b.ar.y)
+                let mismatch: Double = abs(mapDistance - arDistance)
+                let variance: Double = a.agedSigma * a.agedSigma + b.agedSigma * b.agedSigma
+                let chi: Double = mismatch * mismatch / variance
+                // The largest residual of a weighted two-point fit.
+                let largestVariance: Double = max(a.agedSigma * a.agedSigma, b.agedSigma * b.agedSigma)
+                let worst: Double = mismatch * largestVariance / variance
+                if chi.isFinite, chi > chiSquareLimit(degrees: 1), worst > minimumInconsistencyM {
+                    pairs.append((ids: [a.id, b.id].sorted(), chi: chi))
+                }
+            }
+        }
+        pairs.sort { $0.chi > $1.chi }
+        guard let strongest = pairs.first else { return [] }
+        if pairs.count > 1, strongest.chi - pairs[1].chi <= 1e-9 * max(1, strongest.chi) { return [] }
+        return strongest.ids
     }
 
     private static func chiSquare(_ samples: [CalibrationSample], residuals: [Double]) -> Double {
