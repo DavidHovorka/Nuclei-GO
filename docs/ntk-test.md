@@ -11,7 +11,7 @@ Návod a podklady k [issue #17](https://github.com/HackFJFI-2026/strazci-mesicni
 - **Zamiř směr**: křížek na vzdálenou značku, klepnout. Uloží jen směr k bodu, hodí se pro body, ke kterým nedojdete. Karta: **Směr uložen**.
 - Text „Bod je daleko. Přibliž se, nebo zamiř směr.“ je jen doporučení, obě tlačítka fungují dál. Neúspěšné **Zaměřit** nic neuloží, zkuste znovu blíž.
 - Oprava: **Vrátit směr** stáhne jeden směr bez resetu kalibrace. **Zaměřit** na bodu se směrem směr nahradí polohou. Šipka zpět vrátí zaměření polohy, **Reset** smaže vše.
-- **Kontrolní bod** (zde 1054) se nezaměřuje. Postavte se na jeho značku a porovnejte ji s AR; jen tak zůstane nezávislou kontrolou.
+- **Kontrolní bod** (zde `CHECK-PPBP-729272-1054`) do kalibrace nikdy nevstoupí. Po kalibraci dvěma body namiřte na jeho značku a klepněte na **Ověřit**. Aplikace uloží odchylku, například **Kontrolní bod: 0,42 m**, a zarovnání nezmění. Postup je v částech 6 a 9.
 
 Podrobnosti jsou v [README aplikace](../app/HotspotAR/README.md#jak-aplikace-funguje).
 
