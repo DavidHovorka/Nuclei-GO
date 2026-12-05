@@ -188,8 +188,10 @@ public enum NuclideLayers {
         public let layerIndices: [Int]
         /// The analysis did not find the nuclide (`present: false`) or no contour reached a level.
         public let found: Bool
-        /// True when the import has anything to draw for the nuclide (a contour polygon).
+        /// True when the import has a contour polygon for the nuclide.
         public let hasContours: Bool
+        /// True when the toggle has something to show: a contour, or a raster of a nuclide not declared absent.
+        public let canToggle: Bool
     }
 
     public struct Label: Equatable, Sendable {
@@ -239,13 +241,22 @@ public enum NuclideLayers {
         return RasterRecolor(nuclide: name, bins: ColorScaleBin.decode(layer.properties["color_scale"]))
     }
 
-    /// One entry per nuclide and import (`import_group`), in collection order.
+    /// Legend key: the import batch (the part of `import_group` before the first "/") and the nuclide. Recordings
+    /// made before nuclide groups existed stored "<batch>/<layer id>" per manifest layer, so the raster and the
+    /// contours of one nuclide still meet in one entry.
+    public static func groupKey(_ layer: DoseLayer, index: Int) -> String? {
+        guard let name = nuclide(layer) else { return nil }
+        guard let group = layer.properties["import_group"], !group.isEmpty else { return "layer-\(index)|\(name)" }
+        let batch: String = group.split(separator: "/", maxSplits: 1, omittingEmptySubsequences: false).first.map(String.init) ?? group
+        return "\(batch)|\(name)"
+    }
+
+    /// One entry per nuclide and import, in collection order.
     public static func legend(_ layers: [DoseLayer]) -> [LegendEntry] {
         var order: [String] = []
         var groups: [String: [Int]] = [:]
         for index in layers.indices {
-            guard nuclide(layers[index]) != nil else { continue }
-            let key: String = layers[index].properties["import_group"] ?? "nuclide-\(index)"
+            guard let key = groupKey(layers[index], index: index) else { continue }
             if groups[key] == nil { order.append(key) }
             groups[key, default: []].append(index)
         }
@@ -266,10 +277,15 @@ public enum NuclideLayers {
             ladder = bins.filter { $0.rgba.a > 0 }.compactMap(\.low)
         }
         let declaredAbsent: Bool = members.contains { $0.properties["present"] == "false" }
+        let hasRaster: Bool = members.contains { $0.raster != nil }
+        // Without contour layers a raster alone shows the nuclide; with (empty) contour layers no level was reached.
+        let rasterOnly: Bool = hasRaster && contours.isEmpty
+        let found: Bool = !declaredAbsent && (hasContours || rasterOnly)
+        let canToggle: Bool = hasContours || (hasRaster && !declaredAbsent)
         let shades: [LayerColor] = ladder.indices.map { NuclidePalette.shade(name, index: $0, count: ladder.count) }
         let unit: String = members.first?.properties["unit"] ?? "counts/s"
         return LegendEntry(nuclide: name, color: NuclidePalette.base(name), shades: shades, levels: ladder, unit: unit,
-                           layerIndices: indices, found: hasContours && !declaredAbsent, hasContours: hasContours)
+                           layerIndices: indices, found: found, hasContours: hasContours, canToggle: canToggle)
     }
 
     /// Compact level range for the legend, for example "2–2000 counts/s" or "≥ 5 counts/s"; empty without levels.
@@ -291,17 +307,36 @@ public enum NuclideLayers {
                 (contourLevel(layers[left]) ?? -.infinity) < (contourLevel(layers[right]) ?? -.infinity)
             }
             guard let top = ranked.last else { continue }
-            let rings: [[EN]] = layers[top].polygons.compactMap(\.first).filter { $0.count >= 3 }
-            let areas: [Double] = rings.map { abs(signedArea($0)) }
+            let polygons: [[[EN]]] = layers[top].polygons.filter { ($0.first?.count ?? 0) >= 3 }
+            let areas: [Double] = polygons.map { abs(signedArea($0[0])) }
             guard let largest = areas.indices.max(by: { areas[$0] < areas[$1] }) else { continue }
-            result.append(Label(nuclide: entry.nuclide, layerIndex: top, position: anchor(rings[largest]),
+            result.append(Label(nuclide: entry.nuclide, layerIndex: top, position: anchor(polygon: polygons[largest]),
                                 level: contourLevel(layers[top])))
         }
         return result
     }
 
-    /// Area centroid of a ring when it lies inside the ring, otherwise the vertex closest to it.
-    public static func anchor(_ ring: [EN]) -> EN {
+    /// Area centroid of the outer ring when it lies inside the polygon (not in a hole), otherwise the outer-ring
+    /// vertex closest to it, which lies on the contour itself.
+    public static func anchor(polygon: [[EN]]) -> EN {
+        guard let outer = polygon.first else { return EN(e: 0, n: 0) }
+        let centroid: EN = centroid(outer)
+        if inside(centroid, ring: outer), !polygon.dropFirst().contains(where: { inside(centroid, ring: $0) }) {
+            return centroid
+        }
+        return closestVertex(outer, to: centroid)
+    }
+
+    /// Anchor of a single ring without holes.
+    public static func anchor(_ ring: [EN]) -> EN { anchor(polygon: [ring]) }
+
+    private static func closestVertex(_ ring: [EN], to point: EN) -> EN {
+        let distances: [Double] = ring.map { hypot($0.e - point.e, $0.n - point.n) }
+        guard let closest = distances.indices.min(by: { distances[$0] < distances[$1] }) else { return point }
+        return ring[closest]
+    }
+
+    private static func centroid(_ ring: [EN]) -> EN {
         let area: Double = signedArea(ring)
         var east = 0.0
         var north = 0.0
@@ -312,13 +347,9 @@ public enum NuclideLayers {
         }
         let fallbackEast: Double = ring.map(\.e).reduce(0, +) / Double(max(1, ring.count))
         let fallbackNorth: Double = ring.map(\.n).reduce(0, +) / Double(max(1, ring.count))
-        let centroid: EN = abs(area) > 1e-9
+        return abs(area) > 1e-9
             ? EN(e: east / (6 * area), n: north / (6 * area))
             : EN(e: fallbackEast, n: fallbackNorth)
-        if inside(centroid, ring: ring) { return centroid }
-        let distances: [Double] = ring.map { hypot($0.e - centroid.e, $0.n - centroid.n) }
-        guard let closest = distances.indices.min(by: { distances[$0] < distances[$1] }) else { return centroid }
-        return ring[closest]
     }
 
     private static func signedArea(_ ring: [EN]) -> Double {

@@ -52,7 +52,7 @@ private struct NuclideLegendRow: View {
     let entry: NuclideLayers.LegendEntry
 
     var body: some View {
-        if entry.hasContours {
+        if entry.canToggle {
             Toggle(isOn: Binding(get: { entry.layerIndices.contains { model.layerVisible($0) } },
                                  set: { model.setNuclideVisible(entry, $0) })) { details }
         } else {
