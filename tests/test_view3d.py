@@ -270,6 +270,8 @@ def test_scene_contract_v2_keys_and_survey(config):
     outer = data["bounds_projected"]
     assert outer[0] == pytest.approx(west - 5) and outer[3] == pytest.approx(north + 5)
     assert survey["local_rect"] == pytest.approx([-9.0, -7.0, 9.0, 7.0])
+    lon, lat = survey["centre_lonlat"]
+    assert -180 <= lon <= 180 and -90 <= lat <= 90
     assert [g["id"] for g in data["grids"]] == ["dose", "nuclide-0"]
     assert [g["kind"] for g in data["grids"]] == ["dose", "nuclide"]
     assert data["grids"][0]["scale"] == DOSE_SCALE.to_json()
@@ -422,12 +424,18 @@ def test_viewer_hud_omits_verbose_explanatory_panels():
     html = (folder / "view3d.html").read_text()
     script = (folder / "view3d.js").read_text()
     assert 'id="notes"' not in html
+    assert 'id="hint"' not in html
+    assert 'id="kicker"' not in html
+    assert "Gamma survey on a 3D tabletop" not in html
     assert 'data-scale="5"' not in html
     assert 'data-scale="10"' not in html
     assert "Height of the glass surface" not in script
     assert "Radiation height uses its own scale." not in script
     assert "Measured maxima; nuclides =" not in script
     assert "stepped colour scale of the pipeline" not in script
+    assert "Drag to orbit" not in script
+    assert "· noise only" not in script
+    assert "Below detection limit" in script
     assert "Click a hotspot to focus" in script
 
 

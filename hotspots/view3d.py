@@ -33,7 +33,7 @@ from . import __version__
 from .colors import DOSE_BREAKS_USV_H, DOSE_SCALE
 from .config import Config
 from .dataset import SurveyGrid
-from .geo import write_json
+from .geo import to_lonlat_transformer, write_json
 from .isolines import compute_isolines
 from .maps import NuclideMap
 from .overview import grid_extent
@@ -611,10 +611,17 @@ def build_viewer(config: Config, grid: SurveyGrid, dose: np.ndarray, maps: list[
     rows, cols = grid.shape
     step_e, step_n = _grid_step(grid)
     centre_e, centre_n = (bounds[0] + bounds[2]) / 2, (bounds[1] + bounds[3]) / 2
+    survey_lon, survey_lat = to_lonlat_transformer(config.input.crs).transform((west + east) / 2, (south + north) / 2)
+    centre_lonlat = (
+        [round(float(survey_lon), 6), round(float(survey_lat), 6)]
+        if np.isfinite(survey_lon) and np.isfinite(survey_lat)
+        else None
+    )
     detector = grid.height_m[np.isfinite(grid.height_m)]
     survey = {
         "bounds_projected": [west, south, east, north],
         "local_rect": [west - centre_e, centre_n - north, east - centre_e, centre_n - south],
+        "centre_lonlat": centre_lonlat,
         "shape": [rows, cols],
         "step_m": [step_e, step_n],
         "measured_nodes": int(grid.valid.sum()),

@@ -627,12 +627,12 @@ async function main() {
   const verdictChip = q => !q.isNuclide ? `<span class="chip meas">MEASURED</span>` : q.present ? `<span class="chip yes">DETECTED</span>` : `<span class="chip no">NOT DETECTED</span>`;
   function renderList() {
     const box = $("quantities"); box.replaceChildren();
-    $("qhead").textContent = "Show one map";
+    $("qhead").textContent = "Map layers";
     const items = quantities;
     for (const q of items) {
       const b = document.createElement("button"); b.className = "q" + (q.present ? "" : " nd");
       const sw = accentOf(q);
-      const sub = q.isNuclide ? (q.present ? `max ${fmt(q.max)} ${q.unit} · score ${fmt(q.verdict?.score)}` : `score ${fmt(q.verdict?.score)} · noise only`) : `max ${fmt(q.max)} ${q.unit}`;
+      const sub = q.isNuclide && !q.present ? "Below detection limit" : `Peak ${fmt(q.max)} ${q.unit}`;
       b.innerHTML = `<span class="dot" style="background:${q.present ? cssRGB(sw) : "transparent"};${q.present ? "" : "border:1px dashed #6b7280"}"></span>
         <span class="nm">${esc(q.name)}<span class="sub">${esc(sub)}</span></span>${verdictChip(q)}`;
       b.onclick = () => { userActed(); select(q); };
@@ -655,7 +655,14 @@ async function main() {
   const step = survey.step_m || [doseQ.dx, doseQ.dy];
   const measured = survey.measured_nodes ?? doseQ.raw.filter(Number.isFinite).length;
   const relief = scene.terrain?.height_range_m;
-  $("meta").textContent = `${fmt(sW, 4)} × ${fmt(sD, 4)} m survey · ${measured.toLocaleString("en-US")} points · ${fmt(step[0])} m grid · ${scene.crs || ""}`;
+  const coordsEl = $("coords");
+  const centre = survey.centre_lonlat;
+  if (Array.isArray(centre) && centre.length === 2 && centre.every(Number.isFinite)) {
+    const [lon, lat] = centre;
+    coordsEl.textContent = `${Math.abs(lat).toFixed(5)}° ${lat >= 0 ? "N" : "S"}, ${Math.abs(lon).toFixed(5)}° ${lon >= 0 ? "E" : "W"}`;
+    coordsEl.classList.remove("hidden");
+  }
+  $("meta").textContent = `${fmt(sW, 4)} × ${fmt(sD, 4)} m · ${measured.toLocaleString("en-US")} points · ${fmt(step[0])} m grid`;
   $("statv").textContent = fmt(doseQ.max);
   $("statl").innerHTML = `${esc(doseQ.unit)}<br>highest measured ${esc(doseQ.name.toLowerCase())}`;
   function setTerrainScale(value) {
@@ -714,7 +721,6 @@ async function main() {
     const terrainMsg = scene.terrain?.flat ? "No elevation model available. Regenerate with a DEM to enable terrain." : "";
     $("terrain-note").textContent = terrainMsg;
     $("terrain-note").classList.toggle("hidden", !terrainMsg);
-    $("hint").textContent = "Drag to orbit · scroll to zoom · right-drag to pan · keys 1–9 switch layer · T turntable · R reset";
     $("h1").textContent = "Radiation landscape";
     terrainMat.map = ui.ortho ? orthoTex : null; terrainMat.color.set(ui.ortho && orthoTex ? 0xffffff : 0x6c7564); terrainMat.needsUpdate = true;
     const enc = q.show3d
