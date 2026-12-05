@@ -115,12 +115,12 @@ Bez proměnné prostředí se pouze tento volitelný integrační test přeskoč
 
 ### Vrstvy radionuklidů
 
-Z `manifest.json` se nuklidové vrstvy (`nuclide`, jednotka `counts/s`) importují spolu s dávkou. Rastr i obrysy jednoho nuklidu mají v sekci **Vrstvy** společný přepínač pod nadpisem **Radionuklidy**. Po importu je dávka zapnutá a nuklidy vypnuté.
+Z `manifest.json` se nuklidové vrstvy (`nuclide`, jednotka `counts/s`) importují spolu s dávkou. Obrysy jednoho nuklidu mají v sekci **Vrstvy** společný přepínač pod nadpisem **Radionuklidy**, rastr má samostatný volitelný přepínač. Po importu jsou dávkové izolinie zapnuté, rastry a nuklidové obrysy vypnuté; stěny nalezených nuklidů zůstávají zapnuté.
 
 - **Barvy:** každý nuklid má vlastní odstín z palety Okabe-Ito, bezpečné pro běžné poruchy barvocitu. Cs-137 je modrý, Co-60 růžovofialový, Co-57 modrozelený, Ir-192 světle modrý a ostatní nuklidy šedé. Žádný z nich není žlutý, oranžový ani červený, takže se neplete s dávkovými izoliniemi. Úrovně obrysu jsou odstíny téže barvy, od světlého (nejnižší úroveň) po plnou barvu (nejvyšší).
 - **Rastry:** PNG z pipeline je obarvené podle `overlay.color_scale` v manifestu. Aplikace podle těchto binů přebarví každý pixel na odstín nuklidu (průhledné biny zůstanou průhledné, ostatní dostanou odstíny vzestupně jako úrovně obrysu), takže rastr a obrysy mají stejné barvy. Bez `color_scale` se PNG zobrazí v původních barvách.
 - **Legenda:** řádek nuklidu ukazuje barvu, pruh odstínů úrovní a rozsah úrovní v counts/s (například „200–500 counts/s“).
-- **Nenalezeno:** nuklid s `present: false` nebo s prázdnými obrysy je v seznamu označený „nenalezeno“, ne jako chyba. Přepínač má, když má co kreslit: obrys, nebo rastr nuklidu, který analýza neoznačila jako nepřítomný. Rastr a obrysy jednoho nuklidu se spojí i ve starších záznamech, které měly skupinu po vrstvách manifestu.
+- **Nenalezeno:** nuklid s `present: false` nebo s prázdnými obrysy je v seznamu označený „nenalezeno“, ne jako chyba. Přepínač má, když má co kreslit: obrys, nebo rastr nuklidu, který analýza neoznačila jako nepřítomný. Rastr a obrysy jednoho nuklidu se zobrazí pod stejnou legendou i ve starších záznamech, které měly skupinu po vrstvách manifestu.
 - **Popisek v AR:** nad největším polygonem nejvyšší úrovně každého nuklidu (v jeho těžišti, nebo na jeho obrysu, když těžiště leží mimo polygon či v díře) je ve výšce 1,2 m krátký popisek s názvem nuklidu v jeho barvě. Zapíná a vypíná se s nuklidem.
 - **Diagnostika:** po importu se pro každý nuklid zapíše `nuclide_layer` (nalezen, počet polygonů obrysu, úrovní, rastrů a přebarvených rastrů, viditelnost) a souhrn `nuclide_layers` (počet nuklidů a popisků), bez souřadnic. Přepnutí zapisuje `nuclide_layer_visibility`.
 
@@ -154,7 +154,7 @@ Tlačítko **Reset** v sekci **Body** vymaže všechny zaměřené i vyřazené 
 
 ### Výběr kalibračních bodů
 
-`CalibrationSelection.visible` nabízí všechny zemní body v jediném otevřeném seznamu, včetně vzdálených, zaměřených a vyřazených bodů. Použitelná poloha pouze řadí body a doporučí nejbližší nezaměřený bod hvězdou na kartě a v mapě; ostatní body zůstávají dostupné. Bez použitelné GPS zůstává celý seznam otevřený, bez doporučení. Vzdálenosti po kalibraci využívají přesnější polohu filtru, je-li dostupná. Každá karta má **Zaměřit** (zemní vzorek raycastem) i **Zamiř směr**. U vzdálenějšího bodu, pokud to dovolí jeho přesnost, karta směr jen doporučí krátkým textem. Vzdálenost pro toto doporučení se bere jen z použitelné polohy (čerstvý fix s přesností do 30 m nebo poloha filtru po kalibraci) a zmenšuje se o hlášenou nejistotu polohy (`PointCaptureMode.recommended` v `HotspotCore`). Bez GPS, se zastaralým nebo slabým fixem karta nic nedoporučuje a neukazuje vzdálenost ani pokyn k chůzi. Limit 15 m omezuje pouze raycast, nikoli viditelnost bodů ani směrové zaměření. Seznam se aktualizuje nejvýše jednou za sekundu a karty se vytvářejí postupně při posouvání.
+`CalibrationSelection.visible` nabízí všechny zemní body v jediném otevřeném seznamu, včetně vzdálených, zaměřených a vyřazených bodů. Seznam řadí nejdřív body ČÚZK, potom ostatní body a nakonec OSM; uvnitř skupiny mají přednost blízké nezaměřené body. Při použitelné poloze doporučí nezaměřený bod ČÚZK hvězdou na kartě a v mapě, i když je dál než blízká lampa. OSM má popisek **OSM: hrubý bod** a nedostane doporučení, dokud jsou v lokalitě body ČÚZK, ani když jsou už zaměřené či vyřazené. Všechny body zůstávají dostupné ručně. Bez bodů ČÚZK může být doporučen i bod OSM. Bez použitelné GPS zůstává celý seznam otevřený, bez doporučení. Vzdálenosti po kalibraci využívají přesnější polohu filtru, je-li dostupná. Každá karta má **Zaměřit** (zemní vzorek raycastem) i **Zamiř směr**. U vzdálenějšího bodu, pokud to dovolí jeho přesnost, karta směr jen doporučí krátkým textem. Vzdálenost pro toto doporučení se bere jen z použitelné polohy (čerstvý fix s přesností do 30 m nebo poloha filtru po kalibraci) a zmenšuje se o hlášenou nejistotu polohy (`PointCaptureMode.recommended` v `HotspotCore`). Bez GPS, se zastaralým nebo slabým fixem karta nic nedoporučuje a neukazuje vzdálenost ani pokyn k chůzi. Limit 15 m omezuje pouze raycast, nikoli viditelnost bodů ani směrové zaměření. Seznam se aktualizuje nejvýše jednou za sekundu a karty se vytvářejí postupně při posouvání.
 
 σ polohy, σ natočení a rezerva zůstávají ve `FieldTelemetry` a v rendereru, ale nesleduje je žádná textová telemetrie v UI. Výpočet rezervy z obálky hranic (`BoundaryEnvelope`) se nemění. Podrobnosti se zapisují nejvýše jednou za sekundu do `Diagnostics`.
 
@@ -365,7 +365,7 @@ xcodebuild -project app/HotspotAR/HotspotAR.xcodeproj -scheme HotspotAR -configu
 xcodebuild -project app/HotspotAR/HotspotAR.xcodeproj -scheme HotspotAR -configuration Debug -destination 'generic/platform=iOS' -derivedDataPath .cache/HotspotAR-ios CODE_SIGNING_ALLOWED=NO build
 ```
 
-Workflow `.github/workflows/ipad-checks.yml` spouští oba Swift balíčky a nepodepsaná sestavení pro iOS Simulator i zařízení na macOS. Kontroluje také shodu verze sestavené aplikace s `MARKETING_VERSION`. Aktuální verze je 0.1.29 (2); podepisovací tým si každý vývojář nastavuje lokálně v Xcode. CI neověřuje vzhled ani přesnost na fyzickém zařízení.
+Workflow `.github/workflows/ipad-checks.yml` spouští oba Swift balíčky a nepodepsaná sestavení pro iOS Simulator i zařízení na macOS. Kontroluje také shodu verze sestavené aplikace s `MARKETING_VERSION`. Aktuální verze je 0.1.30 (2); podepisovací tým si každý vývojář nastavuje lokálně v Xcode. CI neověřuje vzhled ani přesnost na fyzickém zařízení.
 
 **Omezení aktuální verze:**
 - Aplikace používá lokální aproximaci roviny země z ARKit raycastu; **neobsahuje** 3D model terénu (DMR) ani stolní (tabletop) náhled; ortofoto je jen v 2D mapě (**Map**), ne v AR. Dávkový a nuklidový rastr už načítá jako PNG, ne jako výškový terén. Volitelné výřezy ortofota jsou součástí karet kontrolních bodů.
@@ -555,3 +555,17 @@ Ověření na iPadu: zaměřte první bod, pomalu přejděte k druhému a zamě�
 Nejistota klepnutí odpovídá třem bodům displeje přepočteným podle zvětšení na pixely snímku a následně na úhel, nejméně 0,1°. Přičítá se také nejistota souřadnice cíle. Zvětšení nevytvoří detail v rozmazaném snímku. Opakování stejného cíle se neprůměruje a nesnižuje nejistotu počtem pokusů. Starší záznamy se živým křížkem nadále používají 1°. Diagnostika obsahuje režim zamíření, zvětšení, pixelovou a úhlovou nejistotu a informaci o nahrazení, nikoli souřadnici klepnutí. Zastavený snímek zůstává pouze v paměti po dobu výběru, samostatně se neukládá.
 
 Geometrii a nahrazování ověřují automatické testy. Ostrost v šeru, orientaci obrazu, gesta a opravu driftu je nutné ověřit na fyzickém iPadu; simulátor nemá kameru ani pohybové senzory.
+
+### Čistší AR po kole delta (#125)
+
+V AR se izolinie a nuklidové obrysy kreslí pouze čarami. Výplně polygonů a plošné pásy nejistoty se nekreslí. Celoplošný rastr dávky i obrysy ploch bez číselné úrovně jsou po importu vypnuté. Rastr lze ručně zapnout v sekci **Vrstvy**; zapnutí obrysů nuklidu jeho rastr nezapne. Značky, stěny a jejich výstrahy zůstávají. Čáry a stěny používají stejnou kalibrovanou výšku země jako dosud, nezavádějí další odhad výšky. Mapa dál ukazuje obrys lokality a izolinie nezávisle na přepínačích AR; PNG rastr zatím mapa samostatně nevykresluje.
+
+Diagnostika `ar_layer_visibility` zaznamenává indexy viditelných vrstev a jejich druh (`contour`, `raster`, `area`), počty a vypnuté výplně i pásy. `ar_overlay_visibility` rozlišuje zapnutý obsah od skrytí kvůli sledování, zemi nebo nejistotě. Nová pole neobsahují názvy souborů, souřadnice ani identifikátory bodů. `point_selection` přidává pravidlo řazení a informaci o přítomnosti bodů ČÚZK.
+
+Postup ověření na iPadu (na fyzickém zařízení zatím neověřeno):
+
+1. Importujte výsledky s dávkovým rastrem, izoliniemi a nalezeným nuklidem. Zkalibrujte dvěma body ČÚZK. V AR mají být čáry, značky a nuklidové stěny, bez barevné plovoucí plochy.
+2. V sekci **Vrstvy** zapněte rastr, ověřte zobrazení a znovu ho vypněte. Zapněte obrysy nuklidu: mají se objevit čáry a popisek, rastr má zůstat vypnutý. Stěny přepínejte samostatně.
+3. Přidejte další výsledky a ověřte, že nové rastry začínají vypnuté a dosavadní ruční volby zůstaly zachované. Na mapě zkontrolujte obrys a izolinie.
+4. U blízké lampy OSM a vzdálenějšího bodu ČÚZK ověřte pořadí, hvězdu u ČÚZK a popisek **hrubý bod** u lampy. Po zaměření všech bodů ČÚZK nesmí hvězdu získat OSM. Bez použitelné GPS nesmí být doporučen žádný bod.
+5. Při chůzi a změně raycastu ověřte, že čáry a stěny drží kalibrovanou výšku. V místní diagnostice zkontrolujte viditelnost vrstev a důvod případného skrytí celého obsahu.
