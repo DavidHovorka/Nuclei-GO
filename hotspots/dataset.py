@@ -27,6 +27,8 @@ from typing import IO
 import numpy as np
 import pandas as pd
 import tifffile
+from pyproj import CRS
+from pyproj.exceptions import CRSError
 
 from .config import InputConfig
 from .geo import scale_error, to_lonlat_transformer
@@ -428,4 +430,15 @@ def load_dose_raster(cfg: InputConfig, grid: SurveyGrid) -> DoseRaster:
     if cfg.geotiff is None:
         raise DatasetError("no GeoTIFF configured (input.geotiff)")
     with open_member(cfg, cfg.geotiff) as handle:
-        return read_dose_raster(handle, grid)
+        raster = read_dose_raster(handle, grid)
+    if raster.epsg is not None and not _same_crs(raster.epsg, cfg.crs):
+        raise DatasetError("GeoTIFF coordinate system does not match 'input.crs'")
+    return raster
+
+
+def _same_crs(epsg: int, configured: str) -> bool:
+    """Whether the GeoTIFF's EPSG code names the configured CRS (an unknown code never matches)."""
+    try:
+        return CRS.from_epsg(epsg).equals(CRS.from_user_input(configured), ignore_axis_order=True)
+    except CRSError:
+        return False

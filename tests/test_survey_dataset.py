@@ -4,6 +4,7 @@ import numpy as np
 import pandas as pd
 import pytest
 import tifffile
+from pyproj import CRS
 from survey_helpers import ORIGIN, survey_frame, write_geotiff
 
 from hotspots.config import parse_config
@@ -94,6 +95,26 @@ def test_misplaced_geotiff_is_rejected(tmp_path):
     cfg = _config(tmp_path).input
     with pytest.raises(DatasetError, match="line up"):
         load_dose_raster(cfg, load_survey(cfg))
+
+
+@pytest.mark.parametrize("epsg", [3044, 32000])  # another UTM zone, an unassigned code
+def test_geotiff_in_another_crs_is_rejected(tmp_path, epsg):
+    frame, dose = survey_frame(ncols=5, nrows=4, step=1.0)
+    frame.to_csv(tmp_path / "data.csv", index=False)
+    write_geotiff(tmp_path / "dose.tif", dose[::-1], ORIGIN, 1.0, epsg=epsg)
+    cfg = _config(tmp_path).input
+    with pytest.raises(DatasetError, match="coordinate system") as info:
+        load_dose_raster(cfg, load_survey(cfg))
+    assert str(epsg) not in str(info.value)
+
+
+def test_geotiff_epsg_matching_a_crs_definition_is_accepted(tmp_path):
+    frame, dose = survey_frame(ncols=5, nrows=4, step=1.0)
+    frame.to_csv(tmp_path / "data.csv", index=False)
+    write_geotiff(tmp_path / "dose.tif", dose[::-1], ORIGIN, 1.0, epsg=3045)
+    cfg = _config(tmp_path, crs=CRS.from_epsg(3045).to_wkt()).input
+    raster = load_dose_raster(cfg, load_survey(cfg))
+    np.testing.assert_allclose(raster.values_usv_h, dose * 1e6, rtol=1e-6)
 
 
 @pytest.mark.parametrize("step, origin", [(0.1, (458128.0005, 5549483.0005)), (0.5, (458128.12345, 5549483.98765))])
