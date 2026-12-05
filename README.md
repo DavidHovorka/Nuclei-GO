@@ -22,6 +22,7 @@ Repozitář obsahuje zadání, poskytnuté datasety, projektovou dokumentaci, ge
 - [Shrnutí úloh](TASKS.md): česká shrnutí s jasně označenými vysvětlujícími doplňky.
 - [Rešerše orientace iPadu v terénu](docs/research/README.md): **hotová**. Jak přesně umístit mapu v AR bez vstupu do nebezpečné plochy, viz [Orientace iPadu v terénu](#orientace-ipadu-v-terénu).
 - [Fúze GPS, ARKitu a kompasu](docs/research/fuze-polohy-gps-arkit.md): vztah výzkumného modelu ke skutečné aplikaci, reprodukovatelné syntetické experimenty a postup ověření v terénu.
+- [Terénní test před NTK](docs/ntk-test.md): porovnání dvou ploch před Národní technickou knihovnou podle bodů ČÚZK a OSM (vybrána strana k parku u vchodu NTK 1) a opakovatelný **syntetický** balíček pro iPad se skutečnými body ČÚZK. Radiace v něm je vymyšlená, ne naměřená u NTK.
 - [Kontrolní body pro kalibraci AR](#kontrolní-body-pro-kalibraci-ar-úroveň-5): krok `controlpoints` najde veřejné body ČÚZK a vzdálené cíle z OSM kolem plochy a zapíše `results/site.json` pro aplikaci.
 - [Nativní iPad AR prohlížeč (`app/HotspotAR`)](app/HotspotAR/README.md) a [výpočetní jádro (`app/HotspotCore`)](app/HotspotCore/README.md): implementované. Postup importu, kalibrace a ověření je v dokumentaci aplikace; instalace sama nepotvrzuje přesnost AR.
 - [Nástroj `hotspot-replay`](app/HotspotAR/README.md#přesnost-kalibrace-ze-záznamu-hotspot-replay): ze senzorového záznamu z iPadu spočítá na Macu přesnost kalibrace (časová řada θ, polohy a σ, chyby kontrolních bodů). Spuštění: `swift run --package-path app/HotspotAR/Support hotspot-replay <soubor>`.
@@ -49,6 +50,14 @@ Data z poskytnutého datasetu leží na Letné. Pro test jinde aplikace celou lo
 2. Na volné ploše vyznačte stejný trojúhelník páskou: AB = BC = CA = strana. C leží **vlevo** od směru A → B. Pro plný 100 × 100 m dataset je potřeba velká volná plocha; menší plocha stačí na test části mapy kolem bodů.
 3. V aplikaci: **Import → Site / calibration JSON** (soubor z kroku 1), počkejte na GPS a kompas, postavte se na A, zamiřte kamerou podél pásky na B a stiskněte **Place site here**. `SitePackage.placed(anchor:toward:at:bearingDeg:)` nastaví `relocation` tak, aby A leželo na aktuální poloze GPS a směr A → B odpovídal směru kamery podle filtru. Pak **Import → Analysis results folder / manifest**; vrstvy převezmou stejný přesun. Při stisku po importu vrstev se přesunou i ony.
 4. Zaměřte A a B tlačítky **Sample**. Tím se mapa přichytí k pásce a chyba GPS a kompasu z kroku 3 přestane hrát roli. Oranžová značka C ukáže nezávislou kontrolu přesnosti.
+
+### Syntetický test před NTK
+
+Pro terénní test v Praze-Dejvicích je připravený balíček se **syntetickými** (vymyšlenými) radiačními daty v měřítku 1:1 na předprostoru u vchodu NTK 1. Kontrolní body jsou skutečné body ČÚZK na skutečných souřadnicích. Radiace není naměřená u NTK, na místě žádné zdroje nejsou.
+
+1. `.venv/bin/python -m scripts.compare_ntk_sites` porovná stranu k parku (NTK 1) a stranu k univerzitám (NTK 4) ve stejném okruhu 120 m. Dotaz z 5. 12. 2026 dal 3 body PPBP u parku, z toho 2 do 50 m na protilehlých stranách. U univerzit to byly 4 body PPBP, ale žádný do 50 m. Vybrána byla strana k parku. Výsledky, chyby služeb a kritéria jsou v [docs/ntk-test.md](docs/ntk-test.md). Existenci značek je třeba potvrdit v terénu.
+2. `.venv/bin/python -m scripts.make_ntk_package --out synthetic/output/ntk-forecourt` offline vygeneruje scénář `synthetic/scenarios/ntk_forecourt.json` a spustí analýzu. Pak sestaví složku `ipad/NTK-SYNTHETIC-DATA` (+ ZIP) s manifestem, vrstvami a `site.json`. Ten obsahuje kalibrační body `PPBP-729272-1055` a `PPBP-729272-539` a oddělený nezávislý kontrolní bod `CHECK-PPBP-729272-1054` (souřadnice zmražené v `synthetic/ntk_control_points.json`). Vše je označené jako syntetické.
+3. Na iPadu: nejdřív **Clear all layers** (jinak aplikace ponechá dříve zapamatovanou lokalitu a `site.json` balíčku ignoruje), pak **Import → Analysis results folder / manifest** a celá složka. Musí se ukázat oranžový pruh SYNTHETIC DEMO. Kontrolní bod `CHECK-…` se nezaměřuje. Celý postup včetně restartu a návratu k jinému datasetu je v [docs/ntk-test.md](docs/ntk-test.md#6-načtení-do-ipadu). Na fyzickém iPadu zatím neověřeno.
 
 ### Mapa s ortofotem a body z leteckého snímku
 
@@ -360,6 +369,8 @@ Ověření postupu 5. 12. 2026: na macOS s Pythonem 3.14.5 byla vytvořena čist
 | `docs/workflow.md` | Úplný společný postup od vstupních dat přes analýzu po import a kalibraci v AR |
 | `scripts/ipad_install.sh` | Sestaví zadaný commit (výchozí `origin/main`) v čisté kopii a nainstaluje ho do připojeného iPadu; podpis z ignorovaného `.ipad-install.env` |
 | `scripts/make_field_test_site.py` | `site.json` s páskovým trojúhelníkem A, B, C pro test mimo skutečnou lokalitu |
+| `scripts/compare_ntk_sites.py` | Porovnání dvou kandidátních ploch před NTK podle bodů ČÚZK, katastru a OSM (stejný filtr OSM jako iPad), zápis do `synthetic/output/` |
+| `scripts/make_ntk_package.py`, `synthetic/scenarios/ntk_forecourt.json`, `synthetic/ntk_control_points.json` | Opakovatelný syntetický balíček pro iPad před NTK: scénář 1:1, zmražené skutečné body ČÚZK, analýza a označení „synthetic“ ([návod](docs/ntk-test.md)) |
 | `CONTRIBUTING.md`, `.github/pull_request_template.md` | Návod pro přispěvatele a šablona PR s kontrolním seznamem testu na iPadu |
 | `scripts/open_questions_report.py` | Samostatný diagnostický HTML report poskytnutého datasetu |
 | `.github/workflows/` | CI kontroly Pythonu, shody instrukcí a iPad projektu |
@@ -577,6 +588,7 @@ Po dohodě na kontraktu souborů může práce běžet nezávisle: analýza, viz
 - **Přesnost AR nemůže být lepší než georeferencování samotné mapy záření.** Pokud byly souřadnice dat změřené GPS bez RTK, nese mapa sama chybu řádově metrů a žádná kalibrace iPadu ji neopraví.
 - Kompas iPadu (10–20°) a GPS (3–5 m) samy na přesné umístění nestačí. Přesnost ~0,5 m závisí na kalibraci z okraje a na dostupnosti kontrolních bodů a výhledu na vzdálený cíl.
 - Body nalezené přímo na iPadu v okolí 50 m mají kvůli Helmertově transformaci na serveru ČÚZK σ ≈ 1 m (OSM 3 m) a okruh se měří od GPS s chybou několika metrů; v mnoha místech se žádný bod nenajde.
+- Syntetický balíček před NTK ([docs/ntk-test.md](docs/ntk-test.md)) má radiaci vymyšlenou. Značky ČÚZK 1055, 539 a 1054 vybrané z databáze zatím nikdo na místě nedohledal. Import, soulad mapy a AR a obnovení po restartu nebyly ověřeny na fyzickém iPadu.
 - Kontrolní body z kroku `controlpoints` jsou jen kandidáti z databází; zda jsou v terénu dohledatelné a nepoškozené, zatím nikdo na místě neověřil. Na Letné leží všechny tři zemní body jižně od plochy (viz [kontrolní body](#kontrolní-body-pro-kalibraci-ar-úroveň-5)).
 - Drift ARKitu venku na našem iPadu zatím nikdo nezměřil (literatura 0,5–2 % ušlé vzdálenosti). Do rezervy ho proto započítáváme a po delší chůzi je nutná rekontrola.
 - AR je navigační pomůcka, ne bezpečnostní systém. Hlavní ochranou při vstupu do plochy zůstává dozimetr.
