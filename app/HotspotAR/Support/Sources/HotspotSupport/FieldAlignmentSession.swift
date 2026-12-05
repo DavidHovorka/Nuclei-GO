@@ -125,7 +125,7 @@ public struct FieldAlignmentSession: Sendable {
         guard observations[id] != nil, !excludedPointIDs.contains(id),
               let pose, pose.tracking == "normal" else { throw CoreError.invalidValue }
         let excluded = excludedPointIDs.union([id])
-        let pairs = retainedSamples(excluding: excluded)
+        let pairs = retainedPairs(excluding: excluded)
         let agedPairs: [(ar: ARPlanar, map: EN, sigma: Double)] = pairs.map { sample in
             (ar: sample.ar, map: sample.map, sigma: sample.agedSigma)
         }
@@ -148,7 +148,7 @@ public struct FieldAlignmentSession: Sendable {
         guard observations[id] != nil, let pose, pose.tracking == "normal" else { throw CoreError.invalidValue }
         var remaining = excludedPointIDs
         remaining.insert(id)
-        let pairs = retainedSamples(excluding: remaining)
+        let pairs = retainedPairs(excluding: remaining)
         let check = consistency(excluding: remaining)
         filter = rebuiltFilter(pairs: check.isUsable ? pairs : [], pose: pose)
         sightedPointIDs = []
@@ -174,10 +174,10 @@ public struct FieldAlignmentSession: Sendable {
 
     /// Older samples carry their walked distance, so drift since their capture is not mistaken for an inconsistent tap.
     private func consistency(excluding excluded: Set<String>) -> CalibrationCheck {
-        CalibrationCheck.evaluate(retainedSamples(excluding: excluded))
+        CalibrationCheck.evaluate(retainedPairs(excluding: excluded))
     }
 
-    private func retainedSamples(excluding excluded: Set<String>) -> [CalibrationSample] {
+    private func retainedPairs(excluding excluded: Set<String>) -> [CalibrationSample] {
         site.controlPoints.compactMap { point -> CalibrationSample? in
             guard !excluded.contains(point.id), let tap = observations[point.id] else { return nil }
             let map: EN = frame.local(site.relocation?.apply(point.utm) ?? point.utm)
@@ -270,10 +270,8 @@ public struct FieldAlignmentSession: Sendable {
                 lastPoseTimestamp = time
                 let current = FieldPose(timestamp: time, position: SIMD3(east, height, south), headingYaw: yaw, tracking: state)
                 pose = current
-                if state == "normal" {
-                    filter.predict(userAR: current.planar, timestamp: time)
-                    recordWalk(to: current.planar)
-                }
+                if state == "normal" { filter.predict(userAR: current.planar, timestamp: time) }
+                if state == "normal" { recordWalk(to: current.planar) }
                 return .pose
             case let .gps(time, latitude, longitude, accuracy):
                 guard time > lastGPSTimestamp, (-90...90).contains(latitude), (-180...180).contains(longitude),
@@ -313,7 +311,7 @@ public struct FieldAlignmentSession: Sendable {
                     if let suspect = check.suspectID { rejectedPointIDs.insert(suspect) }
                 } else if wasRejected {
                     // Earlier rejected taps never reached the filter, so rebuild from every retained tap.
-                    filter = rebuiltFilter(pairs: retainedSamples(excluding: excludedPointIDs), pose: pose)
+                    filter = rebuiltFilter(pairs: retainedPairs(excluding: excludedPointIDs), pose: pose)
                     sightedPointIDs = []
                 } else {
                     filter.updateControlPoint(pointAR: tap, userAR: pose.planar, map: map, sigma: sigma)
