@@ -44,6 +44,16 @@ public struct ReplayRecording: Sendable {
         for (index, rawLine) in data.split(separator: 10, omittingEmptySubsequences: false).enumerated() {
             let line = Data(rawLine)
             if line.allSatisfy({ $0 == 13 || $0 == 32 || $0 == 9 }) { continue }
+            // The context is decoded on its own so that only the fields replay needs are required: newer app
+            // versions add keys to it (for example manifest `layers`), and the overlay GeoJSON is not used here.
+            if let contextLine = try? decoder.decode(ContextLine.self, from: line) {
+                guard context == nil, records.isEmpty else { throw ReplayInputError.missingContext }
+                guard let validated = try? SitePackage.load(JSONEncoder().encode(contextLine.context.site)) else {
+                    throw ReplayInputError.invalidSite
+                }
+                context = (contextLine.context.version, validated)
+                continue
+            }
             guard let record = try? decoder.decode(FieldRecord.self, from: line) else {
                 guard (try? JSONSerialization.jsonObject(with: line)) is [String: Any] else {
                     throw ReplayInputError.malformedLine(index + 1)
@@ -51,18 +61,21 @@ public struct ReplayRecording: Sendable {
                 skipped += 1
                 continue
             }
-            if case let .context(version, site, _) = record {
-                guard context == nil, records.isEmpty else { throw ReplayInputError.missingContext }
-                guard let validated = try? SitePackage.load(JSONEncoder().encode(site)) else {
-                    throw ReplayInputError.invalidSite
-                }
-                context = (version, validated)
-                continue
-            }
+            if case .context = record { throw ReplayInputError.missingContext }
             guard context != nil else { throw ReplayInputError.missingContext }
             records.append(record)
         }
         guard let context else { throw ReplayInputError.missingContext }
         return ReplayRecording(contextVersion: context.version, site: context.site, records: records, skippedLines: skipped)
     }
+}
+
+/// The part of the first recording line that replay needs; unknown keys are ignored.
+private struct ContextLine: Decodable {
+    struct Context: Decodable {
+        let version: Int
+        let site: SitePackage
+    }
+
+    let context: Context
 }
