@@ -31,6 +31,7 @@ from hotspots.view3d import (
     grid_stride,
     pool_grid,
     terrain,
+    texture,
     viewer_text,
 )
 
@@ -89,21 +90,38 @@ def test_stale_viewer_is_not_in_export_manifest(config):
     assert "view3d" not in manifest["documents"]
 
 
-def test_failed_network_is_nonfatal_and_logs_no_private_values(config, monkeypatch):
+@pytest.mark.parametrize("failed_sources", [("DEM",), ("orthophoto",), ("DEM", "orthophoto")])
+def test_failed_network_is_nonfatal_and_logs_no_private_values(config, monkeypatch, failed_sources):
     options = replace(config.view3d, dem_url="https://example.test/dem", orthophoto_url="https://example.test/wms")
     config = replace(config, view3d=options)
 
-    def unavailable(*args, **kwargs):
-        raise OSError("private-person-name secret-path")
+    def unavailable(url, params, timeout):
+        source = "DEM" if "exportImage" in url else "orthophoto"
+        if source in failed_sources:
+            raise OSError("private-person-name secret-path")
+        if source == "DEM":
+            bounds = tuple(map(float, params["bbox"].split(",")))
+            return dem_bytes(bounds, "EPSG:3857", options.resolution)
+        buffer = io.BytesIO()
+        Image.new("RGB", (options.texture_size, options.texture_size), (40, 100, 25)).save(buffer, format="PNG")
+        return buffer.getvalue()
 
     monkeypatch.setattr("hotspots.view3d.download", unavailable)
     messages = []
     grid = load_survey(config.input)
     result = build_viewer(config, grid, grid.dose_usv_h, [], messages.append)
-    assert result["terrain"]["flat"] and result["texture"]["fallback"]
-    assert sum("warning" in message for message in messages) == 2
-    assert "private-person-name" not in " ".join(messages)
-    assert "secret-path" not in (config.output_dir / "view3d/index.html").read_text()
+    assert result["terrain"]["flat"] is ("DEM" in failed_sources)
+    assert result["texture"]["fallback"] is ("orthophoto" in failed_sources)
+    warnings = [message for message in messages if message.startswith("WARNING:")]
+    assert len(warnings) == len(failed_sources)
+    assert all(any(f"view3d: {source} unavailable" in message for message in warnings) for source in failed_sources)
+    html = html_of(config)
+    note = re.search(r'<p id="terrain-note"[^>]*>(.*?)</p>', html).group(1)
+    assert (viewer_text()["ui"]["no_dem"] in note) is ("DEM" in failed_sources)
+    assert (viewer_text()["ui"]["no_orthophoto"] in note) is ("orthophoto" in failed_sources)
+    assert 'id="terrain-note" class="hidden"' not in html
+    for private_value in ("private-person-name", "secret-path", "example.test"):
+        assert private_value not in " ".join(messages) + html
 
 
 def dem_bytes(bounds, crs, size):
@@ -120,6 +138,45 @@ def dem_bytes(bounds, crs, size):
         ) as dataset:
             dataset.write(values, 1)
         return memory.read()
+
+
+@pytest.mark.parametrize(
+    "transparent_pixels,alpha,color,mode,expected_fallback",
+    [
+        (1024, 0, (40, 100, 25), "RGBA", True),
+        (205, 0, (40, 100, 25), "RGBA", True),
+        (205, 128, (40, 100, 25), "RGBA", True),
+        (204, 0, (40, 100, 25), "RGBA", False),
+        (0, 255, (40, 100, 25), "RGBA", False),
+        (0, 255, (40, 100, 25), "RGB", False),
+        (0, 255, (0, 0, 0), "RGB", True),
+        (0, 255, (255, 255, 255), "RGB", True),
+        (1024, 0, (40, 100, 25), "P", True),
+    ],
+)
+def test_wms_coverage_before_discarding_alpha(
+    config, monkeypatch, transparent_pixels, alpha, color, mode, expected_fallback
+):
+    config = replace(config, view3d=replace(config.view3d, orthophoto_url="https://example.test/wms"))
+    pixels = np.full((32, 32, 4), (*color, 255), dtype=np.uint8)
+    pixels.reshape(-1, 4)[:transparent_pixels, 3] = alpha
+    image = Image.fromarray(pixels)
+    if mode == "RGB":
+        image = image.convert(mode)
+    elif mode == "P":
+        image = image.convert("RGB").convert(mode)
+        image.info["transparency"] = image.getpixel((0, 0))
+    buffer = io.BytesIO()
+    image.save(buffer, format="PNG")
+    monkeypatch.setattr("hotspots.view3d.download", lambda *args: buffer.getvalue())
+    messages = []
+    uri, metadata = texture(config, (458100, 5549450, 458200, 5549550), "dose-fallback", messages.append)
+    assert metadata["fallback"] is expected_fallback
+    if expected_fallback:
+        assert uri == "dose-fallback"
+        assert len(messages) == 1 and "WARNING: view3d: orthophoto" in messages[0]
+    else:
+        assert uri.startswith("data:image/jpeg;base64,") and not messages
 
 
 def test_mocked_dem_and_wms_are_downloaded_and_reprojected(config, monkeypatch):
@@ -145,6 +202,7 @@ def test_mocked_dem_and_wms_are_downloaded_and_reprojected(config, monkeypatch):
     data = scene_data(config)
     assert len(requests) == 2
     assert not result["terrain"]["flat"] and not result["texture"]["fallback"]
+    assert re.search(r'<p id="terrain-note"[^>]*>(.*?)</p>', html_of(config)).group(1) == ""
     assert np.mean(data["heights"][0]) > np.mean(data["heights"][-1])
     assert all(request[2] == options.timeout_s for request in requests)
     for contour in data["contours"]:

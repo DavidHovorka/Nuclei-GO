@@ -137,7 +137,6 @@ __LIBRARY_NOTICE__
   .sg:disabled { opacity: 0.4; cursor: default; }
   #terrain-note { position: fixed; left: 50%; bottom: 72px; transform: translateX(-50%); z-index: 5; margin: 0; padding: 5px 10px; border-radius: 6px;
     background: var(--panel); color: var(--muted); font-size: 11px; text-align: center; }
-  body.story #terrain-note { display: none; }
   #credit { position: fixed; right: 10px; bottom: 4px; z-index: 4; color: var(--faint); font-size: 10px; pointer-events: none; white-space: nowrap; }
   #credit:empty { display: none; }
   #terrain-note:empty { display: none; }
@@ -295,7 +294,7 @@ __LIBRARY_NOTICE__
   </div>
   <div id="toggles" class="card" role="group" aria-label="__TEXT_toggles_label__"></div>
 </section>
-<p id="terrain-note" class="hidden" aria-live="polite"></p>
+<p id="terrain-note" aria-live="polite">__FALLBACK_NOTE__</p>
 <div id="credit"></div>
 <aside class="card" id="legend"></aside>
 <div id="story">

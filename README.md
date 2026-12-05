@@ -64,6 +64,8 @@ Závislosti jsou připnuté. Volitelné notebookové a prohlížečové testy ma
 
 ## 3D stolní prohlížeč (úroveň 4)
 
+Pro libovolný dataset ve formátu zadání nastavte `input.archive` v konfiguraci a spusťte `python -m hotspots --config <config>`. Skutečný terén a ortofoto vyžadují při generování internetové připojení ke službám ČÚZK a lokalitu v pokrytí České republiky. Bez dostupného DEM vznikne rovina s viditelným upozorněním; nedostupné ortofoto nahradí barvy dávky s vlastním upozorněním.
+
 ```bash
 python -m hotspots --config config.yaml --steps view3d export
 ```
