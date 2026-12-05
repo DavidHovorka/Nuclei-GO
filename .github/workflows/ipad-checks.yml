@@ -1,0 +1,48 @@
+name: iPad checks
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  ipad:
+    name: Swift tests and iOS builds
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      # The repository does not allow external actions.
+      - name: Download source
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          mkdir src
+          gh api "repos/$GITHUB_REPOSITORY/tarball/$SOURCE_SHA" > source.tar.gz
+          tar -xzf source.tar.gz -C src --strip-components=1
+      - name: Test Swift packages
+        working-directory: src
+        run: |
+          swift --version
+          swift test --package-path app/HotspotCore
+          swift test --package-path app/HotspotAR/Support
+      - name: Build iOS Simulator app
+        working-directory: src
+        run: >-
+          xcodebuild -project app/HotspotAR/HotspotAR.xcodeproj -scheme HotspotAR
+          -configuration Debug -destination 'generic/platform=iOS Simulator'
+          -derivedDataPath .cache/ios-simulator CODE_SIGNING_ALLOWED=NO build
+      - name: Check built app version
+        working-directory: src
+        shell: bash
+        run: |
+          expected_version=$(sed -n 's/.*MARKETING_VERSION = \([^;]*\);/\1/p' app/HotspotAR/HotspotAR.xcodeproj/project.pbxproj | sort -u)
+          built_version=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' .cache/ios-simulator/Build/Products/Debug-iphonesimulator/HotspotAR.app/Info.plist)
+          test "$built_version" = "$expected_version"
+      - name: Build iOS device app
+        working-directory: src
+        run: >-
+          xcodebuild -project app/HotspotAR/HotspotAR.xcodeproj -scheme HotspotAR
+          -configuration Debug -destination 'generic/platform=iOS'
+          -derivedDataPath .cache/ios-device CODE_SIGNING_ALLOWED=NO build
