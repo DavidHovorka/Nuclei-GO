@@ -9,40 +9,22 @@ public enum OverlayGeometry {
     }
 
     public static func boundaryBand(rings: [[EN]], radius: Double) -> [EN] {
-        guard radius.isFinite, radius > 0 else { return [] }
-        var vertices: [EN] = []
-        for ring in rings {
-            for (start, end) in zip(ring, ring.dropFirst()) {
-                let length = hypot(end.e - start.e, end.n - start.n)
-                guard length.isFinite, length > 0 else { continue }
-                let east = -(end.n - start.n) / length * radius
-                let north = (end.e - start.e) / length * radius
-                let first = EN(e: start.e + east, n: start.n + north)
-                let second = EN(e: start.e - east, n: start.n - north)
-                let third = EN(e: end.e + east, n: end.n + north)
-                let fourth = EN(e: end.e - east, n: end.n - north)
-                vertices += [first, second, third, second, fourth, third]
-            }
-            for point in ring {
-                let first = EN(e: point.e - radius, n: point.n - radius)
-                let second = EN(e: point.e + radius, n: point.n - radius)
-                let third = EN(e: point.e - radius, n: point.n + radius)
-                let fourth = EN(e: point.e + radius, n: point.n + radius)
-                vertices += [first, second, third, second, fourth, third]
-            }
-        }
-        return vertices
+        WarningBand(rings: rings).vertices(radius: radius)
     }
 
     public static func uncertaintyRadius(boundaries: [EN], userAR: ARPlanar, target: Alignment,
                                          shown: Alignment, sigmaPosition: Double, sigmaTheta: Double) -> Double {
         let userMap = target.toMap(userAR)
-        let distance = boundaries.map { hypot($0.e - userMap.e, $0.n - userMap.n) }.max() ?? 0
-        let lag = boundaries.map { point in
+        var distance = 0.0
+        var lag = 0.0
+        for point in boundaries {
+            distance = max(distance, hypot(point.e - userMap.e, point.n - userMap.n))
             let expected = target.toAR(point)
             let rendered = shown.toAR(point)
-            return hypot(expected.x - rendered.x, expected.y - rendered.y)
-        }.max() ?? 0
+            let offset = hypot(expected.x - rendered.x, expected.y - rendered.y)
+            guard offset.isFinite else { return .infinity }
+            lag = max(lag, offset)
+        }
         guard lag.isFinite else { return .infinity }
         return SafetyMargin.radius(distance: distance, sigmaPos: sigmaPosition, sigmaTheta: sigmaTheta) + lag
     }
@@ -51,12 +33,15 @@ public enum OverlayGeometry {
         guard filter.isInitialized, k.isFinite, k >= 0 else { return .infinity }
         if boundaries.isEmpty { return k * filter.sigmaPos }
         let target = filter.alignment
-        let margin = boundaries.map { point in
+        var margin = 0.0
+        for point in boundaries {
             let expected = target.toAR(point)
             let rendered = shown.toAR(point)
             let lag = hypot(expected.x - rendered.x, expected.y - rendered.y)
-            return k * filter.positionSigma(atMap: point) + lag
-        }.max() ?? 0
+            let radius = k * filter.positionSigma(atMap: point) + lag
+            guard radius.isFinite else { return .infinity }
+            margin = max(margin, radius)
+        }
         return margin.isFinite ? margin : .infinity
     }
 
@@ -97,5 +82,49 @@ public enum OverlayGeometry {
             }
         }
         return vertices
+    }
+}
+
+/// Radius-independent warning band geometry. Each vertex is stored as a boundary point plus a unit offset, so a new
+/// warning radius only rescales the offsets: the triangle layout, vertex count and mesh resource stay the same.
+public struct WarningBand: Equatable, Sendable {
+    public let bases: [EN]
+    public let offsets: [EN]
+
+    public init(rings: [[EN]]) {
+        var bases: [EN] = []
+        var offsets: [EN] = []
+        func add(_ points: [(EN, EN)]) {
+            for (base, offset) in points {
+                bases.append(base)
+                offsets.append(offset)
+            }
+        }
+        for ring in rings {
+            for (start, end) in zip(ring, ring.dropFirst()) {
+                let length = hypot(end.e - start.e, end.n - start.n)
+                guard length.isFinite, length > 0 else { continue }
+                let normal = EN(e: -(end.n - start.n) / length, n: (end.e - start.e) / length)
+                let opposite = EN(e: -normal.e, n: -normal.n)
+                add([(start, normal), (start, opposite), (end, normal), (start, opposite), (end, opposite), (end, normal)])
+            }
+            for point in ring {
+                let first = EN(e: -1, n: -1)
+                let second = EN(e: 1, n: -1)
+                let third = EN(e: -1, n: 1)
+                let fourth = EN(e: 1, n: 1)
+                add([(point, first), (point, second), (point, third), (point, second), (point, fourth), (point, third)])
+            }
+        }
+        self.bases = bases
+        self.offsets = offsets
+    }
+
+    public var count: Int { bases.count }
+
+    /// Triangle vertices (three per triangle) for `radius`; empty for a non-finite or non-positive radius.
+    public func vertices(radius: Double) -> [EN] {
+        guard radius.isFinite, radius > 0 else { return [] }
+        return zip(bases, offsets).map { base, offset in EN(e: base.e + offset.e * radius, n: base.n + offset.n * radius) }
     }
 }
