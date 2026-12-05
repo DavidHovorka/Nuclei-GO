@@ -136,8 +136,20 @@ def test_pull_copies_only_diagnostics_build_and_sensor_data(tmp_path, fake_devic
         "Documents/sensors-abc-123.jsonl",
     }
     for command in copies:
+        assert command[:6] == ["xcrun", "devicectl", "--timeout", "120", "device", "copy"]
+        assert command[6] == "from"
+        assert command[command.index("--device") + 1] == "synthetic-private-device-id"
         assert command[command.index("--domain-type") + 1] == "appDataContainer"
         assert command[command.index("--domain-identifier") + 1] == "synthetic.bundle"
+        assert command[command.index("--destination") + 1] == str(tmp_path / command[command.index("--source") + 1])
+    listing = next(c for c in fake_device if "files" in c)
+    assert listing[:7] == ["xcrun", "devicectl", "--timeout", "20", "device", "info", "files"]
+    assert listing[listing.index("--subdirectory") + 1] == "Documents"
+    assert listing[listing.index("--domain-type") + 1] == "appDataContainer"
+    assert listing[listing.index("--domain-identifier") + 1] == "synthetic.bundle"
+    selection = next(c for c in fake_device if "devices" in c)
+    assert selection[:6] == ["xcrun", "devicectl", "--timeout", "20", "list", "devices"]
+    assert selection[selection.index("--json-output") + 1] == str(tmp_path / "devices.json")
     assert (tmp_path / "device-info.json").exists()
     assert (tmp_path / "container-files.json").exists()
 
@@ -172,6 +184,38 @@ def test_failed_copy_keeps_partial_data_out_of_success_counts(tmp_path, fake_dev
     assert summary["diagnostic_runs"] == 0
     assert summary["sensor_recordings"] == 1
     assert (tmp_path / "incomplete" / "Diagnostics" / "run-1.jsonl").exists()
+
+
+@pytest.mark.parametrize("failure", ["exit", "timeout", "invalid-json"])
+def test_copy_failure_continues_other_transfers_and_retains_private_details(
+    tmp_path, fake_device, monkeypatch, capsys, failure
+):
+    original = diagnostics.subprocess.run
+
+    def fail_copy(command, **kwargs):
+        result = original(command, **kwargs)
+        if "--source" in command and command[command.index("--source") + 1] == "Documents/Diagnostics":
+            if failure == "timeout":
+                raise subprocess.TimeoutExpired(command, kwargs["timeout"])
+            if failure == "invalid-json":
+                Path(command[-1]).write_text("invalid", encoding="utf-8")
+            else:
+                return subprocess.CompletedProcess(command, 1)
+        return result
+
+    monkeypatch.setattr(diagnostics.subprocess, "run", fail_copy)
+    assert diagnostics.pull(tmp_path, None, "synthetic.bundle") == 1
+    summary = json.loads((tmp_path / "summary.json").read_text())
+    assert summary["failed_transfers"] == 1
+    assert summary["diagnostic_runs"] == 0
+    assert summary["sensor_recordings"] == 1
+    assert summary["commit"] == "abcdef123"
+    assert len([c for c in fake_device if "copy" in c]) == 3
+    assert (tmp_path / "incomplete" / "Diagnostics" / "run-1.jsonl").read_bytes() == b"{}\n"
+    assert not (tmp_path / "Documents" / "Diagnostics").exists()
+    assert "synthetic-private-device-id" in (tmp_path / "copy-0001.log").read_text()
+    captured = capsys.readouterr()
+    assert "synthetic-private-device-id" not in captured.out + captured.err
 
 
 @pytest.mark.parametrize("failure", ["exit", "timeout", "invalid-json"])
