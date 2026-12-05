@@ -10,6 +10,8 @@ public enum FieldRecord: Codable, Sendable {
     case reset(t: Double, clearCalibration: Bool? = nil)
     case bearing(t: Double, pointId: String, azimuthAR: Double)
     case yaw(t: Double, theta: Double, sigma: Double)
+    /// The user withdrew the stored bearing of a point ("Vrátit směr"); missing in older recordings.
+    case removeBearing(t: Double, pointId: String)
 
     public var timestamp: Double? {
         switch self {
@@ -19,7 +21,7 @@ public enum FieldRecord: Codable, Sendable {
             case let .arPose(time, _, _, _, _, _), let .gps(time, _, _, _),
                  let .heading(time, _, _), let .controlTap(time, _, _, _, _, _): time
             }
-        case let .reset(time, _), let .yaw(time, _, _), let .bearing(time, _, _): time
+        case let .reset(time, _), let .yaw(time, _, _), let .bearing(time, _, _), let .removeBearing(time, _): time
         }
     }
 }
@@ -84,6 +86,8 @@ public enum FieldRecording {
                 guard azimuth.isFinite, site.controlPoints.contains(where: { $0.id == identifier }) else {
                     throw RecordingError.invalidTimeline
                 }
+            case let .removeBearing(_, identifier):
+                guard site.controlPoints.contains(where: { $0.id == identifier }) else { throw RecordingError.invalidTimeline }
             case .reset: break
             case .context: throw RecordingError.invalidContext
             }
