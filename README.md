@@ -15,7 +15,7 @@ Repozitář obsahuje:
   </a>
 </p>
 
-<sub>Kliknutím na náhled přehrajete video v prohlížeči. Záložní odkaz: [GitHub Release (34 s)](https://github.com/DavidHovorka/strazci-mesicniho-svitu/releases/tag/hotspot-ar-video-pr137).</sub>
+<sub><a href="https://davidhovorka.github.io/strazci-mesicniho-svitu/video/">Přehrát video v prohlížeči (34 s)</a> · Záložní odkaz: <a href="https://github.com/DavidHovorka/strazci-mesicniho-svitu/releases/tag/hotspot-ar-video-pr137">GitHub Release</a>.</sub>
 
 ## Co předkládáme porotě
 
