@@ -89,8 +89,18 @@ public struct GeoAlignFilter: Sendable {
         return sqrt(max(0, (eastVar + northVar + hypot(eastVar - northVar, 2 * crossCov)) / 2))
     }
 
+    /// AR distance this filter has predicted over (its odometer), so a rebuilt filter can replay the same path length.
+    public var predictedDistance: Double { walkedDistance }
+
     public mutating func predict(userAR: ARPlanar, timestamp: TimeInterval) {
-        guard [userAR.x, userAR.y, timestamp].allSatisfy(\.isFinite) else { return }
+        predict(userAR: userAR, timestamp: timestamp, pathLength: nil)
+    }
+
+    /// `pathLength`, when longer than the straight displacement, is the AR path walked since the last prediction.
+    /// A prediction that stands in for many pose steps (rebuilding after a withdrawn bearing) then adds the same
+    /// distance-driven uncertainty and odometer as the walk itself, even when the user came back to the same spot.
+    public mutating func predict(userAR: ARPlanar, timestamp: TimeInterval, pathLength: Double?) {
+        guard [userAR.x, userAR.y, timestamp].allSatisfy(\.isFinite), (pathLength ?? 0).isFinite else { return }
         guard let lastTimestamp else {
             self.userAR = userAR; self.lastTimestamp = timestamp
             return
@@ -98,7 +108,7 @@ public struct GeoAlignFilter: Sendable {
         guard timestamp > lastTimestamp else { return }
         let elapsed = timestamp - lastTimestamp
         let displacement = EN(e: userAR.x - self.userAR.x, n: userAR.y - self.userAR.y)
-        let distance = hypot(displacement.e, displacement.n)
+        let distance = max(hypot(displacement.e, displacement.n), pathLength ?? 0)
         let delta = hasYaw ? rotated(displacement, state[0]) : EN(e: 0, n: 0)
         guard elapsed.isFinite, distance.isFinite, delta.e.isFinite, delta.n.isFinite else { return }
         let decay = exp(-elapsed / config.tauB)
@@ -218,6 +228,9 @@ public struct GeoAlignFilter: Sendable {
     /// (`ControlSampleAging`), so re-sighting nearby points after VIO drift corrects the alignment locally.
     /// `walkedSinceCapture` is the tracked distance walked since this sample was captured, for rebuilding a filter
     /// from retained samples; live taps leave it at zero.
+    /// Only a rigid fit of at least two distinct points sets `isControlPointCalibrated`. A single sample is applied
+    /// as a one-point correction that leaves GPS and the compass active, so `FieldAlignmentSession` passes ground
+    /// samples only as an accepted `CalibrationCheck` set of two or more (issue #72).
     public mutating func updateControlPoint(pointAR: ARPlanar, userAR: ARPlanar, map: EN, sigma: Double,
                                             walkedSinceCapture: Double = 0) {
         guard [pointAR.x, pointAR.y, userAR.x, userAR.y, map.e, map.n, sigma, walkedSinceCapture].allSatisfy(\.isFinite),

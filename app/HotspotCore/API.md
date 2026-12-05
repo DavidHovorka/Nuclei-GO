@@ -64,6 +64,8 @@ public struct GeoAlignFilter: Sendable {
     public static let maximumUnobservedSpeed = 2.0
     public init(config: FilterConfig = .default)
     public mutating func predict(userAR: ARPlanar, timestamp: TimeInterval)
+    public mutating func predict(userAR: ARPlanar, timestamp: TimeInterval, pathLength: Double?)
+    public var predictedDistance: Double { get }
     @discardableResult
     public mutating func updateGPS(_ p: EN, horizontalAccuracy: Double, timestamp: TimeInterval) -> Bool
     @discardableResult
@@ -86,7 +88,14 @@ public enum SafetyMargin {
     public static func radius(distance d: Double, sigmaPos: Double, sigmaTheta: Double, k: Double = 2) -> Double
 }
 public struct RenderSmoother: Sendable {
+    public struct Response: Equatable, Sendable {
+        public static let calibrated: Response
+        public static let approximate: Response
+        public init(timeConstant: Double, maximumAngularSpeedDegrees: Double, maximumSpeed: Double)
+    }
     public init(timeConstant: Double = 1.5)
+    public init(response: Response, snapDistance: Double = 500)
+    public mutating func setResponse(_ response: Response)
     public mutating func step(target: Alignment, userAR: ARPlanar, dt: Double) -> (shown: Alignment, needsCrossfade: Bool)
 }
 public enum YawSighting {

@@ -104,9 +104,11 @@ private func errorAtUser(_ alignment: Alignment) -> Double {
     #expect(session.oldestSampleWalkedMetres == 0)
 
     // Undo of a replaced point forgets its replacement info too.
+    // A single remaining sample cannot be refitted, so the last fit stays frozen (issue #72).
     try session.removeControlPoint("B")
     #expect(session.lastReplacement == nil)
-    #expect(!session.filter.isControlPointCalibrated)
+    #expect(session.filter.isControlPointCalibrated)
+    #expect(session.isAlignmentFrozen)
 
     session.apply(.reset(t: 101))
     #expect(session.walkedDistance == 0)
@@ -128,4 +130,48 @@ private func errorAtUser(_ alignment: Alignment) -> Double {
     session.apply(driftTap(100, "B", drifted.toAR(driftMap["B"] ?? EN(e: 0, n: 0))))
     #expect(!session.calibrationRejected)
     #expect(errorAtUser(session.filter.alignment) < 0.1)
+}
+
+/// Issue #87: the sample age in the diagnostics follows the samples the filter uses, not a rejected new tap.
+@Test func rejectedResightingKeepsTheAgeOfTheStillUsedSample() throws {
+    var session = sampledAndWalked()
+    session.apply(walkPose(100, east: 0))
+    session.apply(driftTap(100, "A", drifted.toAR(driftMap["A"] ?? EN(e: 0, n: 0))))
+    session.apply(driftTap(100, "B", drifted.toAR(driftMap["B"] ?? EN(e: 0, n: 0))))
+    // C is now the only sample from before the walk, and the fit still uses it.
+    #expect(abs((session.oldestSampleWalkedMetres ?? 0) - 50) < 1e-9)
+    let alignment = session.filter.alignment
+
+    // A gross mistap replaces the stored sample of C but is rejected, so the filter keeps the old C.
+    session.apply(driftTap(100, "C", ARPlanar(x: 6, y: -6)))
+    #expect(session.calibrationRejected)
+    #expect(session.filter.alignment.theta == alignment.theta)
+    #expect(abs((session.oldestSampleWalkedMetres ?? 0) - 50) < 1e-9)
+
+    // A correct re-sighting of C is accepted and only then the fit is free of samples from before the walk.
+    session.apply(driftTap(100, "C", drifted.toAR(driftMap["C"] ?? EN(e: 0, n: 0))))
+    #expect(session.calibrationRejected == false)
+    #expect(session.oldestSampleWalkedMetres == 0)
+}
+
+@Test func sampleAgeIsUnavailableWithoutAControlFit() {
+    var session = FieldAlignmentSession(site: driftSite())
+    session.apply(walkPose(1, east: 0))
+    session.apply(driftTap(1, "A", ARPlanar(x: 0, y: 0)))
+    // One retained tap is not applied (issue #72), so no sample shapes the alignment yet.
+    #expect(session.oldestSampleWalkedMetres == nil)
+    session.apply(driftTap(1, "B", ARPlanar(x: 8, y: 0)))
+    #expect(session.oldestSampleWalkedMetres == 0)
+}
+
+@Test func walkedDistanceIgnoresGapsAndJumps() {
+    var session = FieldAlignmentSession(site: driftSite())
+    session.apply(walkPose(1, east: 0))
+    session.apply(walkPose(2, east: 1))
+    // A pause in pose callbacks followed by a relocalized position adds nothing.
+    session.apply(walkPose(10, east: 40))
+    // A jump faster than walking speed within one interval adds nothing either.
+    session.apply(walkPose(10.5, east: 80))
+    session.apply(walkPose(11.5, east: 81))
+    #expect(abs(session.walkedDistance - 2) < 1e-9)
 }
