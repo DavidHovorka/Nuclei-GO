@@ -65,6 +65,7 @@ public struct CalibrationCheck: Equatable, Sendable {
     public static let collinearRatio = 0.1
 
     public static func evaluate(_ samples: [CalibrationSample]) -> CalibrationCheck {
+        let samples: [CalibrationSample] = samples.filter { !ControlPoint.isCheckPointID($0.id) }
         guard samples.count >= 2,
               let fit = try? RigidFit.solve(pairs: samples.map { ($0.ar, $0.map, $0.agedSigma) }) else {
             return CalibrationCheck(decision: samples.count >= 2 ? .poorGeometry : .insufficient, suspectID: nil,

@@ -390,3 +390,16 @@ Ověření na fyzickém iPadu (zatím neprovedeno):
 Po kalibraci se v existujícím řádku nápovědy objeví „Zaměř znovu blízký bod.“, když modelovaná polohová nejistota u iPadu dosáhne 0,5 m, od posledního přijatého zaměření zemního bodu ujdete 30 m nebo se obnoví omezené či ztracené sledování. Výzva nic neblokuje a přijaté zaměření vynuluje vzdálenost od kontroly i příznak obnovení sledování. Vzdálenost se počítá z vodorovných AR posunů v rámci jednoho světa, bez přemosťování výpadků. Mezera mezi polohami delší než 1 s nebo posun rychlejší než 5 m/s se nezapočítá ani při stavu `normal` a vyvolá připomínku kontroly. Jde o modelový odhad, skutečnou přesnost ověřte nezávislým bodem.
 
 Směrová zaměření s kombinovanou úhlovou směrodatnou odchylkou nad 2° jsou v kartě označena „Uložen hrubý směr“. Váhy filtru zůstávají stejné. Místní diagnostika ukládá třídu směru, samostatné důvody odmítnutí, u zachycení počet vzorků a největší 3D odchylku od souřadnicového mediánu. Událost `control_checkpoint` zaznamená před přepočtem chybu vůči známému bodu, pokud už existuje kalibrace, a pozorovanou celkovou vzdálenost i vzdálenost od poslední kontroly. Tyto nové metriky neobsahují souřadnice. Výpadky sledování znamenají nepozorovanou vzdálenost, která se do součtu nezapočítá.
+
+
+## Nezávislé ověření kontrolního bodu
+
+Body s id začínajícím `CHECK-` mají na kartě tlačítko **Ověřit**. Nikdy nevstupují do kalibračního fitu, kontroly konzistence ani směrového zaměření, včetně přehrávání starších záznamů. Nejprve zaměřte alespoň dva dobře rozložené kalibrační body. Bez přijaté a uzamčené kalibrace karta ukáže **Nejdřív zkalibruj dvěma body.**
+
+Namiřte křížek na skutečnou značku kontrolního bodu a klepněte na **Ověřit**. Použije se běžný stabilní zemní záchyt s aktuálním nastavením LiDARu. Výsledek například **Kontrolní bod: 0,42 m** je vodorovná odchylka od katalogové polohy pod aktuálním zarovnáním. Karta přidá délku chůze od posledního přijatého kalibračního vzorku a dostupnou základnu. Ověření zarovnání neopravuje a nevynuluje délku chůze. Po neúspěšném záchytu dojděte blíž a opakujte ověření.
+
+Pro porotu uložte první ověření po kalibraci a druhé po chůzi a návratu ke stejné značce, bez mezilehlé kalibrace. Uveďte obě chyby a délky chůze, ne pouze reziduum kalibračního fitu. Karta ukazuje poslední tři výsledky bodu, běh uchovává nejvýše dvacet. Reset AR, nový běh nebo změna lokality historii vymaže.
+
+Každé přijaté ověření zapíše `check_point_verification` do lokálního `Documents/Diagnostics` JSONL: id, chybu, délku chůze, zdroj a σ záchytu, počet kalibračních bodů, verzi aplikace a dostupnou geometrii, bez surových souřadnic. Zapnutý **Záznam senzorů** ukládá zemní zachycení pro opakovatelný výpočet; tento samostatný soubor obsahuje citlivé polohy. `hotspot-replay` automaticky rozpozná `CHECK-` a zahrne jeho chyby do stávajícího souhrnu **Independent error RMS**, společně s případnými leave-one-out hodnotami. Konkrétní řádky role `check` odliší měření před chůzí a po ní.
+
+Podrobný postup pro NTK je v [návodu k terénnímu testu](../../docs/ntk-test.md#9-nezávislá-chyba-pro-porotu). Měření na fyzickém iPadu je nutné; tato změna zatím na zařízení ověřena nebyla.
