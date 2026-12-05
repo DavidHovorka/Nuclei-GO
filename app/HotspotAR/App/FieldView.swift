@@ -50,9 +50,10 @@ struct FieldView: View {
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { model.activate() } else { model.deactivate() }
         }
-        .fileImporter(isPresented: $importing, allowedContentTypes: [.json, .data, .plainText]) { result in
+        .fileImporter(isPresented: $importing, allowedContentTypes: importKind == .results ? [.folder, .json] : [.json, .data, .plainText], allowsMultipleSelection: importKind == .layer) { result in
             switch result {
-            case let .success(url): model.importFile(url, kind: importKind)
+            case let .success(urls):
+                for url in urls { model.importFile(url, kind: importKind) }
             case .failure: model.error = "Cannot open the selected file. Check file access and try again."
             }
         }
@@ -83,6 +84,7 @@ struct FieldView: View {
             Menu("Import") {
                 Button("Site / calibration JSON") { open(.site) }
                 Button("GeoJSON layer") { open(.layer) }
+                Button("Analysis results folder / manifest") { open(.results) }
                 Button("Sensor recording JSONL") { open(.replay) }
             }.disabled(model.recording || model.busy)
             Spacer()
@@ -94,18 +96,36 @@ struct FieldView: View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Calibration").font(.headline)
             if let site = model.site, !site.controlPoints.isEmpty {
-                Picker("Known point", selection: $model.selectedPoint) {
-                    ForEach(site.controlPoints, id: \.id) { point in
-                        Text("\(point.id) · \(point.kind == .ground ? "ground" : "distant")").tag(point.id)
+                // One button per point: a menu Picker closes on every 10 Hz model update, so points could not be switched.
+                let blocked = model.busy || model.replayLoaded || model.tracking != "normal"
+                ForEach(model.groundPoints, id: \.id) { point in
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack {
+                            if let residual = model.sampledPoints[point.id] {
+                                Label(String(format: "%@ recorded (residual %.1f cm)", point.id, residual * 100), systemImage: "checkmark.circle.fill")
+                                    .foregroundStyle(.green)
+                            } else {
+                                Label("\(point.id) not recorded", systemImage: "circle").foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            Button(model.busy && model.selectedPoint == point.id ? "Sampling…" : "Sample \(point.id)") {
+                                model.selectedPoint = point.id
+                                model.calibrateGround()
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .disabled(blocked)
+                        }
+                        if let note = point.note { Text(note).font(.caption2).foregroundStyle(.secondary) }
                     }
                 }
-                if let note = site.controlPoints.first(where: { $0.id == model.selectedPoint })?.note { Text(note).font(.caption) }
-                HStack {
-                    Button(model.busy ? "Sampling…" : "Sample ground point") { model.calibrateGround() }
-                        .disabled(model.busy || model.replayLoaded || model.tracking != "normal" || !model.groundPoints.contains(where: { $0.id == model.selectedPoint }))
-                    Button("Sight distant target") { model.sightTarget() }
-                        .disabled(model.busy || model.replayLoaded || model.tracking != "normal" || !model.targets.contains(where: { $0.id == model.selectedPoint }))
-                }.buttonStyle(.bordered)
+                ForEach(model.targets, id: \.id) { point in
+                    Button("Sight distant target \(point.id)") {
+                        model.selectedPoint = point.id
+                        model.sightTarget()
+                    }
+                    .buttonStyle(.bordered)
+                    .disabled(blocked)
+                }
             }
             Text("Keep the crosshair on a known ground point. Use two well-separated points, then verify on a third. Distant targets must be over 30 m away.")
                 .font(.caption).foregroundStyle(.secondary)
@@ -115,14 +135,7 @@ struct FieldView: View {
     private var layers: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Layers").font(.headline)
-            ForEach(Array(model.layers.enumerated()), id: \.offset) { index, layer in
-                Toggle(isOn: Binding(get: { model.layerVisible(index) }, set: { _ in model.toggleLayer(index) })) {
-                    HStack {
-                        Circle().fill(Color(uiColor: OverlayRenderer.color(layer.levelMicroSvPerHour))).frame(width: 12, height: 12)
-                        Text(layer.levelMicroSvPerHour.map { "\(metric($0)) µSv/h" } ?? layer.id)
-                    }
-                }
-            }
+            LayerListView(model: model)
             Slider(value: $model.opacity, in: 0.1...1) { Text("Layer opacity") }
             Text("Cyan bands show estimated alignment uncertainty, not a verified exclusion zone.").font(.caption)
         }
