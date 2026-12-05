@@ -110,6 +110,9 @@ def test_terrain_changes_geometry_without_changing_radiation_values(viewer):
     open_peaks = page.locator("#quantities .layer.open .pk")
     assert open_peaks.count() > 0
     assert page.locator("#quantities .layer.open .pk .t").count() == open_peaks.count()
+    # Map layers block sits in the top-right corner on desktop.
+    layers_box = page.locator("#layers").bounding_box()
+    assert layers_box and layers_box["x"] > 900 and layers_box["y"] <= 30
     # Clicking the active layer toggles its nested hotspots open and closed.
     dose_btn = page.locator('#quantities [data-id="dose"]')
     assert dose_btn.get_attribute("aria-expanded") == "true"

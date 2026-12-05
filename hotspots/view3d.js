@@ -50,6 +50,12 @@ function decodeF32(b64) {
   return out;
 }
 
+function decodeU8(b64) {
+  const bin = atob(b64), out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
 function gaussian(src, nr, nc, sigma) {
   if (!(sigma > 0.25)) return Float32Array.from(src);
   const r = Math.ceil(sigma * 3), k = [];
@@ -249,6 +255,38 @@ async function main() {
   const overlayMat = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.6, depthWrite: false, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
   const overlay = new THREE.Mesh(terrainGeo, overlayMat);
   overlay.renderOrder = 2; diorama.add(overlay);
+  // 3D tree canopy & surface structures raised above bare earth (from DSM - DEM)
+  let canopyMesh = null, canopyMat = null;
+  if (scene.canopy?.data && Array.isArray(scene.canopy.shape) && scene.canopy.max_m > 0) {
+    const [CR, CC] = scene.canopy.shape;
+    const rawC = decodeU8(scene.canopy.data), maxC = scene.canopy.max_m;
+    const cAt = (r, c) => (rawC[r * CC + c] / 255) * maxC;
+    const cPos = [], cUv = [], cIdx = [];
+    for (let r = 0; r < CR; r++) for (let c = 0; c < CC; c++) {
+      const x = (c / (CC - 1) - 0.5) * W, z = (0.5 - r / (CR - 1)) * D;
+      const ch = cAt(r, c);
+      cPos.push(x, terrainY(x, z) + (ch > 0.05 ? ch : -0.06), z);
+      cUv.push(c / (CC - 1), r / (CR - 1));
+    }
+    for (let r = 0; r < CR - 1; r++) for (let c = 0; c < CC - 1; c++) {
+      const k = r * CC + c;
+      const h00 = cAt(r, c), h10 = cAt(r, c + 1), h01 = cAt(r + 1, c), h11 = cAt(r + 1, c + 1);
+      if (h00 > 0.35 || h10 > 0.35 || h01 > 0.35) cIdx.push(k, k + 1, k + CC);
+      if (h10 > 0.35 || h11 > 0.35 || h01 > 0.35) cIdx.push(k + 1, k + CC + 1, k + CC);
+    }
+    if (cIdx.length) {
+      const cGeo = new THREE.BufferGeometry();
+      cGeo.setAttribute("position", new THREE.Float32BufferAttribute(cPos, 3));
+      cGeo.setAttribute("uv", new THREE.Float32BufferAttribute(cUv, 2));
+      cGeo.setIndex(cIdx); cGeo.computeVertexNormals();
+      attachToTerrain(cGeo);
+      canopyMat = new THREE.MeshStandardMaterial({ map: orthoTex, color: orthoTex ? 0xf3f6f2 : 0x52614f, roughness: 0.96, metalness: 0, envMapIntensity: 0.25 });
+      canopyMesh = new THREE.Mesh(cGeo, canopyMat);
+      canopyMesh.name = "canopy";
+      canopyMesh.castShadow = !LITE; canopyMesh.receiveShadow = true;
+      diorama.add(canopyMesh);
+    }
+  }
   await Promise.all(quantities.map(async q => { q.tex = q.layer.image ? await loadTex(q.layer.image) : null; }));
   // Dose bins below the lowest isoline are context, not findings: they stay on the ground map, but faint.
   const isoFloor = Math.min(...(scene.contours || []).filter(c => (c.grid || "dose") === "dose").map(c => c.level));
@@ -516,7 +554,7 @@ async function main() {
   const overlaps = (a, b) => a[0] < b[2] && a[2] > b[0] && a[1] < b[3] && a[3] > b[1];
   function panelRects() {
     const out = [];
-    for (const el of document.querySelectorAll("#ui .card, #legend, #togglebar, #modes, #caption, #rail, #storyside, #badge")) {
+    for (const el of document.querySelectorAll("#ui .card, #layers, #legend, #togglebar, #modes, #caption, #rail, #storyside, #badge")) {
       if (!el.offsetParent && getComputedStyle(el).position !== "fixed") continue;
       const r = el.getBoundingClientRect(); if (r.width && r.height && getComputedStyle(el).display !== "none") out.push([r.left - 6, r.top - 6, r.right + 6, r.bottom + 6]);
     }
@@ -588,7 +626,7 @@ async function main() {
   }
 
   // ---------------------------------------------------------------- UI
-  const ui = { mode: null, q: doseQ, ortho: true, glass: false, iso: true, drape: true, peaks: true, points: false, spin: false };
+  const ui = { mode: null, q: doseQ, ortho: true, trees: !!canopyMesh, glass: false, iso: true, drape: true, peaks: true, points: false, spin: false };
   let userHold = false, idleTimer = 0;
   function userActed() {
     userHold = true; controls.autoRotate = false; clearTimeout(idleTimer);
@@ -647,7 +685,7 @@ async function main() {
       if (hasPeaks) b.setAttribute("aria-expanded", String(open));
     }
   }
-  const toggleDefs = [["glass", "Radiation height"], ["iso", "Isolines"], ["drape", "Ground map"], ["peaks", "Peaks"], ["points", "Points"], ["ortho", "Orthophoto"], ["spin", "Turntable"]];
+  const toggleDefs = [["glass", "Radiation height"], ["iso", "Isolines"], ["drape", "Ground map"], ["peaks", "Peaks"], ["points", "Points"], ...(canopyMesh ? [["trees", "Trees"]] : []), ["ortho", "Orthophoto"], ["spin", "Turntable"]];
   for (const [k, label] of toggleDefs) {
     const b = document.createElement("button"); b.className = "tg"; b.textContent = label; b.dataset.k = k;
     b.onclick = () => { ui[k] = !ui[k]; if (k === "spin") userHold = false; renderPanels(); };
@@ -740,6 +778,8 @@ async function main() {
     $("terrain-note").textContent = terrainMsg;
     $("terrain-note").classList.toggle("hidden", !terrainMsg);
     terrainMat.map = ui.ortho ? orthoTex : null; terrainMat.color.set(ui.ortho && orthoTex ? 0xffffff : 0x6c7564); terrainMat.needsUpdate = true;
+    if (canopyMat) { canopyMat.map = ui.ortho ? orthoTex : null; canopyMat.color.set(ui.ortho && orthoTex ? 0xf3f6f2 : 0x52614f); canopyMat.needsUpdate = true; }
+    if (canopyMesh) canopyMesh.visible = !!ui.trees;
     const enc = q.show3d
       ? ""
       : `No 3D surface: ${q.present ? "values stay below the lowest map level." : "the nuclide was not detected."}`;
@@ -771,8 +811,7 @@ async function main() {
     const w = window.innerWidth, h = window.innerHeight;
     renderer.setSize(w, h); labelRenderer.setSize(w, h);
     camera.aspect = w / h;
-    const shift = w > 900 && ui.mode !== "story" ? Math.min(60, w * 0.04) : 0;
-    camera.setViewOffset(w, h, -shift, viewShiftY * h, w, h);
+    camera.setViewOffset(w, h, 0, viewShiftY * h, w, h);
     camera.updateProjectionMatrix();
   }
   window.addEventListener("resize", resize);
@@ -907,6 +946,7 @@ async function main() {
     }
     if (peakGroup.visible !== !!v.peaks) setVis(peakGroup, !!v.peaks);
     setVis(ndGroup, !!v.nd);
+    if (canopyMesh) canopyMesh.visible = ui.mode === "story" ? true : !!ui.trees;
     points.visible = v.pointsAlpha > 0.003;
     pointMat.uniforms.uAlpha.value = v.pointsAlpha;
     pointMat.uniforms.uSweep.value = v.sweep == null ? 1e9 : lerp(sx0 - span * 0.05, sx1 + span * 0.08, v.sweep);
