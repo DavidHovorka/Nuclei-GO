@@ -9,6 +9,12 @@ public struct FieldPose: Sendable {
     public var planar: ARPlanar { ARPlanar(arX: position.x, arZ: position.z) }
 }
 
+public struct ControlPointResidual: Equatable, Sendable {
+    public let metres: Double
+    public let excluded: Bool
+    public let suspicious: Bool
+}
+
 public struct FieldAlignmentSession: Sendable {
     public enum Outcome: Equatable, Sendable {
         case ignored, pose, gps, heading, reset, yaw
@@ -19,6 +25,22 @@ public struct FieldAlignmentSession: Sendable {
     public private(set) var filter: GeoAlignFilter
     public private(set) var pose: FieldPose?
     public private(set) var compassAccuracyDegrees: Double?
+    private var observations: [String: ARPlanar] = [:]
+    public private(set) var excludedPointIDs: Set<String> = []
+    public var sampledPointCount: Int { observations.count - excludedPointIDs.count }
+    public var controlPointResiduals: [String: ControlPointResidual] {
+        var results: [String: ControlPointResidual] = [:]
+        for point in site.controlPoints {
+            guard let tap = observations[point.id] else { continue }
+            let fitted = filter.alignment.toMap(tap)
+            let map = frame.local(site.relocation?.apply(point.utm) ?? point.utm)
+            let residual = hypot(fitted.e - map.e, fitted.n - map.n)
+            let excluded = excludedPointIDs.contains(point.id)
+            results[point.id] = ControlPointResidual(metres: residual, excluded: excluded,
+                suspicious: !excluded && sampledPointCount >= 3 && residual > 3 * point.sigma)
+        }
+        return results
+    }
     private let site: SitePackage
     private var minimumTimestamp = 0.0
     private var lastPoseTimestamp = -Double.infinity
@@ -31,6 +53,28 @@ public struct FieldAlignmentSession: Sendable {
         let geographic = Projection.latLon(frame.origin)
         filter = GeoAlignFilter(config: FilterConfig(gridConvergenceDeg:
             Projection.gridConvergenceDeg(lat: geographic.lat, lon: geographic.lon)))
+    }
+
+    /// Rebuilds calibration from retained observations only. Two nondegenerate points must remain.
+    /// Failure leaves both the filter and the exclusion set unchanged.
+    public mutating func excludeControlPoint(_ id: String) throws {
+        guard observations[id] != nil, !excludedPointIDs.contains(id),
+              let pose, pose.tracking == "normal" else { throw CoreError.invalidValue }
+        let excluded = excludedPointIDs.union([id])
+        let pairs = site.controlPoints.compactMap { point -> (ar: ARPlanar, map: EN, sigma: Double)? in
+            guard !excluded.contains(point.id), let tap = observations[point.id] else { return nil }
+            return (tap, frame.local(site.relocation?.apply(point.utm) ?? point.utm), max(0.1, point.sigma))
+        }
+        _ = try RigidFit.solve(pairs: pairs)
+        // A fresh filter prevents any influence from the excluded observation through EKF state or covariance.
+        var replacement = FieldAlignmentSession(site: site).filter
+        replacement.predict(userAR: pose.planar, timestamp: pose.timestamp)
+        for pair in pairs {
+            replacement.updateControlPoint(pointAR: pair.ar, userAR: pose.planar, map: pair.map, sigma: pair.sigma)
+        }
+        guard replacement.isInitialized else { throw CoreError.degenerateGeometry }
+        filter = replacement
+        excludedPointIDs = excluded
     }
 
     public mutating func invalidatePose() { pose = nil }
@@ -49,6 +93,8 @@ public struct FieldAlignmentSession: Sendable {
             filter.onSessionReset(userAR: ARPlanar(x: 0, y: 0), timestamp: time)
             pose = nil
             compassAccuracyDegrees = nil
+            observations = [:]
+            excludedPointIDs = []
             return .reset
         case let .yaw(_, theta, sigma):
             guard let pose, pose.tracking == "normal", abs(time - pose.timestamp) < 1,
@@ -89,6 +135,8 @@ public struct FieldAlignmentSession: Sendable {
                 let map = frame.local(site.relocation?.apply(point.utm) ?? point.utm)
                 let tap = ARPlanar(arX: east, arZ: south)
                 filter.updateControlPoint(pointAR: tap, userAR: pose.planar, map: map, sigma: max(0.1, point.sigma))
+                observations[identifier] = tap
+                excludedPointIDs.remove(identifier)
                 let fitted = filter.alignment.toMap(tap)
                 return .controlPoint(id: identifier, residual: hypot(fitted.e - map.e, fitted.n - map.n))
             }
