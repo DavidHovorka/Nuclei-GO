@@ -275,7 +275,7 @@ xcodebuild -project app/HotspotAR/HotspotAR.xcodeproj -scheme HotspotAR -configu
 xcodebuild -project app/HotspotAR/HotspotAR.xcodeproj -scheme HotspotAR -configuration Debug -destination 'generic/platform=iOS' -derivedDataPath .cache/HotspotAR-ios CODE_SIGNING_ALLOWED=NO build
 ```
 
-Workflow `.github/workflows/ipad-checks.yml` spouští oba Swift balíčky a nepodepsaná sestavení pro iOS Simulator i zařízení na macOS. Kontroluje také shodu verze sestavené aplikace s `MARKETING_VERSION`. Aktuální verze je 0.1.19 (2); podepisovací tým si každý vývojář nastavuje lokálně v Xcode. CI neověřuje vzhled ani přesnost na fyzickém zařízení.
+Workflow `.github/workflows/ipad-checks.yml` spouští oba Swift balíčky a nepodepsaná sestavení pro iOS Simulator i zařízení na macOS. Kontroluje také shodu verze sestavené aplikace s `MARKETING_VERSION`. Aktuální verze je 0.1.22 (2); podepisovací tým si každý vývojář nastavuje lokálně v Xcode. CI neověřuje vzhled ani přesnost na fyzickém zařízení.
 
 **Omezení aktuální verze:**
 - Aplikace používá lokální aproximaci roviny země z ARKit raycastu; **neobsahuje** 3D model terénu (DMR) ani stolní (tabletop) náhled; ortofoto je jen v 2D mapě (**Map**), ne v AR. Dávkový a nuklidový rastr už načítá jako PNG, ne jako výškový terén. Volitelné výřezy ortofota jsou součástí karet kontrolních bodů.
@@ -296,6 +296,19 @@ Od verze 0.1.9 běží diagnostika automaticky, nezávisle na tlačítku **Zázn
 Každý řádek je objekt JSON s klíči `timestamp` (ISO 8601 UTC s milisekundami), `run_id` (UUID běhu), `event` (druh události) a `fields` (slovník textových hodnot, čísla v jednotkách uvedených v názvu klíče). Události zahrnují `app_launch` / `ar_reset` s verzí a obsahem `Documents/BUILD.txt`, je-li dostupný, `status`, `quality`, `user_error`, `capture_attempt`, `capture_raycast`, `capture_result`, `calibration_residual`, `calibration_result`, `alignment`, `overlay`, `gnss`, `heading`, `ar_tracking`, `world_mapping`, `gps_preparation`, `point_details`, `point_metadata`, `point_distance`, `map_center`, `thermal_state` a `memory_warning`. Zdroje zaměření jsou `depth`, `plane_existing`, `plane_infinite` a `plane_estimated`; rekonstrukce sítě se nepoužívá. Experimentální LiDAR přidává `capture_depth_sample` pro jednotlivé pokusy a `capture_depth_result` pro celé zaměření, spojené přes `capture_id`. Obsahují zdroj (`depth` či `plane`, při nulovém počtu pokusů `none`), podíl platných pixelů, průměrnou úroveň confidence (0 až 2), axiální hloubku `depth_distance_m` a důvod přechodu na roviny. Souhrn uvádí průměry přes pokusy a dostupné hloubky; nezapisují se do něj souřadnice ani obsah hloubkových map. Zarovnání a rezerva se ukládají nejvýše jednou za sekundu, změny stavu při změně.
 
 **Soukromí:** diagnostika může obsahovat přesnou polohu, názvy a poznámky bodů. Aplikace ji nikam neodesílá a nevypisuje ji do veřejných systémových logů. Na iPadu ji najdete v **Soubory → Na mém iPadu → HotspotAR → Diagnostics**. Na spárovaném Macu ji lze vyzvednout z kontejneru aplikace přes Xcode (**Devices and Simulators → iPad → HotspotAR → Download Container**) nebo nástrojem `xcrun devicectl device copy from` ze složky `Documents/Diagnostics/`. Vedle ní stáhněte `Documents/BUILD.txt` a potřebné `sensors-*.jsonl`. Sdílejte je pouze vědomě s týmem, který test vyhodnocuje; do Gitu nepatří.
+
+### Měření paměti v diagnostice (`memory_footprint`)
+
+Pro vyhodnocení spotřeby paměti v terénu (issue #19) zapisuje aplikace do `Documents/Diagnostics` událost `memory_footprint` při aktivaci běhu, po resetu AR, přibližně každých **30 s** během aktivního používání (včetně otevřené mapy a přehrávání) a okamžitě při každém systémovém `memory_warning`. Při přechodu aplikace na pozadí se časovač zastaví. Událost neobsahuje polohu ani osobní údaje. Pole události:
+
+- `trigger`: `periodic` (pravidelný 30s vzorek nebo počáteční stav běhu) nebo `memory_warning` (reakce na varování systému).
+- `phys_footprint_bytes` a `phys_footprint_mib`: fyzická paměťová stopa procesu z `task_vm_info.phys_footprint` (odpovídá účtování iOS Jetsam a ukazateli v Xcode; `unavailable`, pokud dotaz selže).
+- `resident_bytes`: rezidentní velikost procesu z `task_vm_info.resident_size` (nebo `unavailable`).
+- `thermal_state`: aktuální `ProcessInfo.ThermalState.rawValue` (0 = nominal, 1 = fair, 2 = serious, 3 = critical) pro odlišení teplotního omezení od růstu paměti.
+- `layers`, `rasters`, `raster_png_bytes`: počet načtených vrstev, rastrů a celková velikost držených komprimovaných PNG dat v bajtech.
+- `rk_entities`, `rk_textures`, `rk_warning_meshes`, `rk_markers`: levně počítané počty entit v RealityKit scéně, připojených textur rastrů, aktivních meshí výstražného pásu a 3D značek kontrolních bodů.
+
+Jeden řádek `memory_footprint` zabere zhruba 390 bajtů, tedy přibližně **47 KiB za hodinu** (120 vzorků/h, asi 2,2 % z limitu 2 MiB na běh). Při zavření 2D mapy (`OrthophotoMapView.dismantleUIView`) se uvolní překryvy, anotace i sledování polohy v `MKMapView`.
 
 ### Terénní ověření oprav běhu 0.1.8
 
