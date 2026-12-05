@@ -1,0 +1,245 @@
+import HotspotCore
+import MapKit
+import SwiftUI
+import UIKit
+
+/// MKMapView with the ČÚZK orthophoto, the survey outline, isolines and control points.
+struct OrthophotoMapView: UIViewRepresentable {
+    /// Ortofoto ČR in Web Mercator (EPSG:3857), the tile cache behind the WMTS service ORTOFOTO_WM. CC BY 4.0, © ČÚZK.
+    static let tileTemplate = "https://ags.cuzk.gov.cz/arcgis1/rest/services/ORTOFOTO_WM/MapServer/tile/{z}/{y}/{x}"
+
+    let content: SurveyMapContent
+    let sampled: Set<String>
+    let orthophoto: Bool
+    let showIsolines: Bool
+    @Binding var selectedID: String?
+    @Binding var followHeading: Bool
+    let onLongPress: @MainActor (GeoPoint) -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    func makeUIView(context: Context) -> MKMapView {
+        let map = MKMapView()
+        map.delegate = context.coordinator
+        map.showsUserLocation = true
+        map.showsCompass = true
+        map.showsScale = true
+        map.pointOfInterestFilter = .excludingAll
+        // Orthophoto tiles end at zoom 20; closer zoom would show empty tiles.
+        map.cameraZoomRange = MKMapView.CameraZoomRange(minCenterCoordinateDistance: 40)
+        let press = UILongPressGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.longPress(_:)))
+        press.minimumPressDuration = 0.6
+        map.addGestureRecognizer(press)
+        return map
+    }
+
+    func updateUIView(_ map: MKMapView, context: Context) {
+        let coordinator = context.coordinator
+        let selection = $selectedID
+        let follow = $followHeading
+        coordinator.onSelect = { identifier in if selection.wrappedValue != identifier { selection.wrappedValue = identifier } }
+        coordinator.onFollowChange = { value in if follow.wrappedValue != value { follow.wrappedValue = value } }
+        coordinator.onLongPress = onLongPress
+        coordinator.update(map: map, content: content, sampled: sampled, orthophoto: orthophoto, showIsolines: showIsolines)
+        coordinator.sync(map: map, selectedID: selectedID, followHeading: followHeading)
+    }
+
+    @MainActor
+    final class Coordinator: NSObject, @preconcurrency MKMapViewDelegate {
+        private static let reuseIdentifier = "controlPoint"
+        private static let outlineTitle = "outline"
+        private static let isolineTitle = "isoline"
+
+        var onSelect: @MainActor (String?) -> Void = { _ in }
+        var onFollowChange: @MainActor (Bool) -> Void = { _ in }
+        var onLongPress: @MainActor (GeoPoint) -> Void = { _ in }
+        private var content = SurveyMapContent()
+        private var sampled: Set<String> = []
+        private var showIsolines = false
+        private var drawnShapes = false
+        private var tiles: MKTileOverlay?
+        private var hasFramed = false
+        private var annotations: [String: MKPointAnnotation] = [:]
+        private var points: [String: MapPoint] = [:]
+        /// Number of map selection changes not yet delivered to SwiftUI; until then the binding is stale.
+        private var pendingSelections = 0
+        /// Set while annotations are replaced, so the resulting deselection does not clear the SwiftUI selection.
+        private var rebuilding = false
+
+        func update(map: MKMapView, content: SurveyMapContent, sampled: Set<String>, orthophoto: Bool, showIsolines: Bool) {
+            if orthophoto, tiles == nil {
+                let overlay = MKTileOverlay(urlTemplate: OrthophotoMapView.tileTemplate)
+                overlay.canReplaceMapContent = true
+                overlay.maximumZ = 20
+                map.insertOverlay(overlay, at: 0, level: .aboveLabels)
+                tiles = overlay
+            } else if !orthophoto, let overlay = tiles {
+                map.removeOverlay(overlay)
+                tiles = nil
+            }
+            let contentChanged = content != self.content
+            if contentChanged || showIsolines != self.showIsolines || !drawnShapes {
+                self.content = content
+                self.showIsolines = showIsolines
+                drawnShapes = true
+                map.removeOverlays(map.overlays.filter { !($0 is MKTileOverlay) })
+                if content.outline.count >= 3 {
+                    let outline = Self.polygon(content.outline)
+                    outline.title = Self.outlineTitle
+                    map.addOverlay(outline, level: .aboveLabels)
+                }
+                if showIsolines {
+                    for isoline in content.isolines {
+                        guard let outer = isoline.rings.first else { continue }
+                        let holes = isoline.rings.dropFirst().map { Self.polygon($0) }
+                        let polygon = Self.polygon(outer, holes: holes)
+                        polygon.title = Self.isolineTitle
+                        polygon.subtitle = isoline.level.map { String($0) }
+                        map.addOverlay(polygon, level: .aboveLabels)
+                    }
+                }
+            }
+            if contentChanged {
+                rebuilding = true
+                defer { rebuilding = false }
+                map.removeAnnotations(Array(annotations.values))
+                annotations = [:]
+                points = Dictionary(content.points.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+                for point in content.points where annotations[point.id] == nil {
+                    let annotation = MKPointAnnotation()
+                    annotation.coordinate = CLLocationCoordinate2D(latitude: point.position.latitude, longitude: point.position.longitude)
+                    annotation.title = point.id
+                    annotations[point.id] = annotation
+                }
+                map.addAnnotations(Array(annotations.values))
+                if !hasFramed { frame(map) }
+            }
+            if sampled != self.sampled {
+                self.sampled = sampled
+                for (identifier, annotation) in annotations {
+                    if let view = map.view(for: annotation) as? MKMarkerAnnotationView { style(view, identifier: identifier) }
+                }
+            }
+        }
+
+        func sync(map: MKMapView, selectedID: String?, followHeading: Bool) {
+            guard pendingSelections == 0 else { return }
+            let current = map.selectedAnnotations.compactMap { ($0 as? MKPointAnnotation)?.title ?? nil }.first
+            if let selectedID, selectedID != current, let annotation = annotations[selectedID] {
+                map.selectAnnotation(annotation, animated: true)
+            } else if selectedID == nil, current != nil {
+                for annotation in map.selectedAnnotations { map.deselectAnnotation(annotation, animated: true) }
+            }
+            if followHeading, map.userTrackingMode != .followWithHeading {
+                map.setUserTrackingMode(.followWithHeading, animated: true)
+            } else if !followHeading, map.userTrackingMode == .followWithHeading {
+                map.setUserTrackingMode(.none, animated: true)
+            }
+        }
+
+        private static func polygon(_ ring: [GeoPoint], holes: [MKPolygon] = []) -> MKPolygon {
+            let coordinates = ring.map { CLLocationCoordinate2D(latitude: $0.latitude, longitude: $0.longitude) }
+            return MKPolygon(coordinates: coordinates, count: coordinates.count, interiorPolygons: holes)
+        }
+
+        /// Shows the whole site once, the first time it has content.
+        private func frame(_ map: MKMapView) {
+            let positions = content.points.map(\.position) + content.outline
+            guard let first = positions.first else { return }
+            var rect = MKMapRect.null
+            for position in positions {
+                let point = MKMapPoint(CLLocationCoordinate2D(latitude: position.latitude, longitude: position.longitude))
+                rect = rect.union(MKMapRect(x: point.x, y: point.y, width: 0, height: 0))
+            }
+            let margin = MKMapPointsPerMeterAtLatitude(first.latitude) * 40
+            rect = rect.insetBy(dx: -margin, dy: -margin)
+            hasFramed = true
+            map.setVisibleMapRect(rect, edgePadding: UIEdgeInsets(top: 90, left: 40, bottom: 220, right: 40), animated: false)
+        }
+
+        private func style(_ view: MKMarkerAnnotationView, identifier: String) {
+            guard let point = points[identifier] else { return }
+            let quality = MapNavigation.PointQuality(sigma: point.sigma)
+            switch quality {
+            case .precise: view.markerTintColor = .systemGreen
+            case .usable: view.markerTintColor = .systemYellow
+            case .coarse: view.markerTintColor = .systemGray
+            }
+            if sampled.contains(identifier) {
+                view.glyphImage = UIImage(systemName: "checkmark")
+                // A green check stays visible on yellow and gray markers; on a green marker it is drawn white.
+                view.glyphTintColor = quality == .precise ? .white : .systemGreen
+            } else {
+                view.glyphImage = UIImage(systemName: point.isTarget ? "scope" : "mappin")
+                view.glyphTintColor = .white
+            }
+            view.titleVisibility = .visible
+            view.displayPriority = .required
+            view.canShowCallout = false
+        }
+
+        private static func isolineColor(_ level: Double?) -> UIColor {
+            guard let level else { return .systemPurple }
+            if level >= 100 { return .systemRed }
+            if level >= 10 { return .systemOrange }
+            return .systemYellow
+        }
+
+        @objc func longPress(_ recognizer: UILongPressGestureRecognizer) {
+            guard recognizer.state == .began, let map = recognizer.view as? MKMapView else { return }
+            let coordinate = map.convert(recognizer.location(in: map), toCoordinateFrom: map)
+            onLongPress(GeoPoint(latitude: coordinate.latitude, longitude: coordinate.longitude))
+        }
+
+        func mapView(_ mapView: MKMapView, rendererFor overlay: any MKOverlay) -> MKOverlayRenderer {
+            if let tiles = overlay as? MKTileOverlay { return MKTileOverlayRenderer(tileOverlay: tiles) }
+            guard let polygon = overlay as? MKPolygon else { return MKOverlayRenderer(overlay: overlay) }
+            let renderer = MKPolygonRenderer(polygon: polygon)
+            if polygon.title == Self.outlineTitle {
+                renderer.strokeColor = .systemCyan
+                renderer.lineWidth = 3
+                renderer.lineDashPattern = [8, 6]
+            } else {
+                let color = Self.isolineColor(polygon.subtitle.flatMap { Double($0) })
+                renderer.strokeColor = color
+                renderer.fillColor = color.withAlphaComponent(0.15)
+                renderer.lineWidth = 2
+            }
+            return renderer
+        }
+
+        func mapView(_ mapView: MKMapView, viewFor annotation: any MKAnnotation) -> MKAnnotationView? {
+            guard let point = annotation as? MKPointAnnotation, let identifier = point.title else { return nil }
+            let view = (mapView.dequeueReusableAnnotationView(withIdentifier: Self.reuseIdentifier) as? MKMarkerAnnotationView)
+                ?? MKMarkerAnnotationView(annotation: annotation, reuseIdentifier: Self.reuseIdentifier)
+            view.annotation = annotation
+            style(view, identifier: identifier)
+            return view
+        }
+
+        // Selection and tracking changes can arrive while SwiftUI updates the view, so they are delivered afterwards.
+        func mapView(_ mapView: MKMapView, didSelect annotation: any MKAnnotation) {
+            let identifier = (annotation as? MKPointAnnotation)?.title ?? nil
+            report(identifier)
+        }
+
+        func mapView(_ mapView: MKMapView, didDeselect annotation: any MKAnnotation) {
+            guard !rebuilding, mapView.selectedAnnotations.isEmpty else { return }
+            report(nil)
+        }
+
+        private func report(_ identifier: String?) {
+            pendingSelections += 1
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                self.pendingSelections -= 1
+                self.onSelect(identifier)
+            }
+        }
+
+        func mapView(_ mapView: MKMapView, didChange mode: MKUserTrackingMode, animated: Bool) {
+            let following = mode == .followWithHeading
+            Task { @MainActor [weak self] in self?.onFollowChange(following) }
+        }
+    }
+}
