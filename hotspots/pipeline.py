@@ -83,14 +83,14 @@ class Context:
         """The GeoTIFF on the grid. With ``dose.source: csv`` it is only used for a comparison, so a GeoTIFF that
         cannot be read or does not line up with the grid gives a warning and ``None`` instead of an error."""
         if not self._raster_loaded:
-            self._raster_loaded = True
             if self.config.input.geotiff is not None:
                 try:
                     self._raster = load_dose_raster(self.config.input, self.grid)
                 except DatasetError as exc:
                     if self.config.dose.source == "geotiff":
-                        raise
+                        raise  # not cached: the next access fails the same way instead of returning None
                     self.log(f"warning: GeoTIFF not used, comparison with the CSV skipped: {exc}")
+            self._raster_loaded = True
         return self._raster
 
     @property
@@ -120,6 +120,16 @@ class Context:
         return self._verdicts
 
 
+def _finite_max(values: np.ndarray) -> float | None:
+    """Maximum of the finite values, ``None`` when there are none (NaN is not valid JSON)."""
+    finite = values[np.isfinite(values)]
+    return float(finite.max()) if finite.size else None
+
+
+def _round(value: float | None, digits: int = 3) -> float | None:
+    return None if value is None else round(value, digits)
+
+
 def dose_comparison(grid: SurveyGrid, raster: DoseRaster) -> dict[str, float]:
     """How well the GeoTIFF and the CSV agree; a low correlation hints at a misread orientation."""
     valid = np.isfinite(raster.values_usv_h) & np.isfinite(grid.dose_usv_h)
@@ -135,7 +145,7 @@ def dose_comparison(grid: SurveyGrid, raster: DoseRaster) -> dict[str, float]:
         "missing_pixels": raster.missing_pixels,
         "correlation": correlation,
         "relative_difference_sd": relative_sd,
-        "max_csv_uSv_h": round(float(np.nanmax(grid.dose_usv_h)), 3),
+        "max_csv_uSv_h": _round(_finite_max(grid.dose_usv_h)),
         "max_geotiff_uSv_h": round(float(tif.max()), 3) if tif.size else None,
     }
 
@@ -152,11 +162,11 @@ def step_isolines(ctx: Context) -> None:
     write_json(out, isolines_geojson(results, cfg.input.crs, props))
     plot_isolines(cfg.output_dir / "isolines_total.png", grid, dose, results, cfg.input.crs, cfg.dose.smoothing_sigma_m)
 
-    top = float(np.nanmax(dose))
+    top = _finite_max(dose)
     summary: dict[str, Any] = {
         "tool_version": __version__,
         **props,
-        "max_uSv_h": round(top, 3),
+        "max_uSv_h": _round(top),
         "missing_grid_nodes": grid.missing_nodes,
         "levels": [
             {
@@ -177,7 +187,8 @@ def step_isolines(ctx: Context) -> None:
     for r in results:
         state = f"{len(r.polygons)} polygon(s), {r.area_m2:.0f} m2" if r.reached else "not reached"
         ctx.log(f"isolines: {r.level_usv_h:g} uSv/h: {state}")
-    ctx.log(f"isolines: written {out.name} and isolines_total.png (source {cfg.dose.source}, max {top:.3g} uSv/h)")
+    top_text = "n/a" if top is None else f"{top:.3g} uSv/h"
+    ctx.log(f"isolines: written {out.name} and isolines_total.png (source {cfg.dose.source}, max {top_text})")
     ctx.done.add("isolines")
 
 
@@ -289,8 +300,11 @@ STEPS: dict[str, Callable[[Context], None]] = {
 
 
 def run(config: Config, steps: list[str] | None = None, log: Callable[[str], None] = print) -> Context:
+    """Run ``steps`` (default: all) in the :data:`STEPS` order, each once."""
+    if steps and any(name not in STEPS for name in steps):
+        raise ValueError(f"unknown pipeline step; choose from: {', '.join(STEPS)}")
     ctx = Context(config=config, log=log)
-    for name in steps or list(STEPS):
+    for name in [s for s in STEPS if s in steps] if steps else list(STEPS):
         STEPS[name](ctx)
         ctx.done.add(name)
     return ctx
