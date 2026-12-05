@@ -101,7 +101,8 @@ class View3DConfig:
     orthophoto_url: str | None = None
     geocode_url: str | None = None
     orthophoto_layer: str = "0"
-    attribution: str = "Terrain/imagery: configured providers; survey: CC BY-SA 4.0"
+    # Shown in the Czech viewer as is, so the default is Czech too.
+    attribution: str = "Terén a ortofoto: podle nastavených poskytovatelů; data měření: CC BY-SA 4.0"
     margin_m: float = 80.0
     resolution: int = 128
     texture_size: int = 768
