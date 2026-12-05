@@ -2,7 +2,7 @@ import Foundation
 
 public enum ReplayOutput {
     public static let timeSeriesHeader = "t,segment,event,tracking,initialized,theta_deg,east_m,north_m,sigma_pos_m,"
-        + "sigma_theta_deg,shown_theta_deg,shown_east_m,shown_north_m,smoother_lag_m"
+        + "sigma_theta_deg,shown_theta_deg,shown_east_m,shown_north_m,smoother_lag_m,snap,snap_distance_m"
     public static let controlPointHeader = "point_id,segment,t,role,error_before_m,sigma_before_m,fit_residual_m,"
         + "marker_error_m,shown_error_m,leave_one_out_m"
 
@@ -11,7 +11,8 @@ public enum ReplayOutput {
             [number(row.t, 3), String(row.segment), row.event, row.tracking ?? "", row.initialized ? "1" : "0",
              number(row.thetaDeg, 4), number(row.east, 3), number(row.north, 3), number(row.sigmaPos, 3),
              number(row.sigmaThetaDeg, 4), number(row.shownThetaDeg, 4), number(row.shownEast, 3),
-             number(row.shownNorth, 3), number(row.smootherLag, 3)].joined(separator: ",")
+             number(row.shownNorth, 3), number(row.smootherLag, 3), row.snap ?? "",
+             number(row.snapDistance, 3)].joined(separator: ",")
         }
         return ([timeSeriesHeader] + rows).joined(separator: "\n") + "\n"
     }
@@ -45,6 +46,9 @@ public enum ReplayOutput {
                     + "sigma theta \(number(summary.sigmaThetaDeg, 2)) deg"
                 : "filter not initialized"),
             "Largest smoother lag: \(summary.maxSmootherLag.map { number($0, 2) + " m" } ?? "-")",
+            "Overlay snaps: " + (summary.smootherSnaps.isEmpty ? "none"
+                : summary.smootherSnaps.sorted { $0.key < $1.key }.map { "\($0.key) \($0.value)" }.joined(separator: ", "))
+                + (summary.maxSnapDistance.map { ", largest jump \(number($0, 2)) m (snapped, not lag)" } ?? ""),
             "Independent error RMS: "
                 + (summary.independentRMS.map { "\(number($0, 3)) m over \(summary.independentCount) value(s)" }
                     ?? "- (needs a check point or at least three calibration points in one AR session)"),

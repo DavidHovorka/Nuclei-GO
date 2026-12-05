@@ -91,6 +91,10 @@ struct FieldView: View {
                 Label("Syntetická ukázka", systemImage: "exclamationmark.triangle.fill")
                     .foregroundStyle(.orange).font(.subheadline.weight(.semibold))
             }
+            if model.siteFarFromGPS {
+                Text("Načtená lokalita je daleko od vaší polohy.")
+                    .foregroundStyle(.orange).font(.subheadline.weight(.semibold))
+            }
             if let guidance = model.scanGuidance {
                 Text(guidance).font(.subheadline.weight(.semibold))
                     .lineLimit(1).minimumScaleFactor(0.75)
