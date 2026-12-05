@@ -102,6 +102,7 @@ final class FieldModel: ObservableObject {
         }
     }
     @Published private(set) var pointResiduals: [String: ControlPointResidual] = [:]
+    @Published private(set) var checkPointVerifications: [CheckPointVerification] = []
     @Published private(set) var sampledPoints: [String: Double] = [:]
     @Published private(set) var bearingInitialization: BearingInitializationResult?
     @Published private(set) var pendingBearingPointIDs: Set<String> = []
@@ -418,6 +419,7 @@ final class FieldModel: ObservableObject {
         telemetry.update(uncertainty: .infinity, sigmaPosition: .infinity, sigmaDegrees: .infinity)
         compassIssue = nil
         sampledPoints = [:]
+        checkPointVerifications = []
         pointResiduals = [:]
         bearingInitialization = nil
         pendingBearingPointIDs = []
@@ -507,7 +509,7 @@ final class FieldModel: ObservableObject {
     }
 
     @discardableResult
-    private func accept(_ event: SensorEvent, record: Bool = true, worldID: UUID? = nil) -> FieldAlignmentSession.Outcome {
+    private func accept(_ event: SensorEvent, record: Bool = true, worldID: UUID? = nil, captureSource: String = "recording") -> FieldAlignmentSession.Outcome {
         guard worldID == nil || worldID == alignmentSession.worldID else { return .ignored }
         if record { append(.sensor(event)) }
         let previous = filter.alignment
@@ -517,9 +519,9 @@ final class FieldModel: ObservableObject {
         let hadHeading = filter.hasHeadingEstimate
         let previousRMS: Double?
         if case .arPose = event { previousRMS = nil } else { previousRMS = calibrationRMS }
-        if case let .controlTap(_, identifier, x, _, z, _) = event {
+        if case let .controlTap(_, identifier, x, _, z, _) = event, !ControlPoint.isCheckPointID(identifier) {
             var checkpointError: Double?
-            if wasCalibrated, let site, let point = site.controlPoints.first(where: { $0.id == identifier }) {
+            if wasCalibrated, let site, let point = site.controlPoints.first(where: { $0.id == identifier && !$0.isCheckPoint }) {
                 let measured = previous.toMap(ARPlanar(arX: x, arZ: z))
                 let known = frame.local(site.relocation?.apply(point.utm) ?? point.utm)
                 checkpointError = hypot(measured.e - known.e, measured.n - known.n)
@@ -551,6 +553,12 @@ final class FieldModel: ObservableObject {
                 : nil
         }
         if compassIssue != issue { compassIssue = issue }
+        if case let .checkPoint(verification) = result {
+            checkPointVerifications = alignmentSession.checkPointVerifications
+            let version: String = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "unknown"
+            let fields: [String: String] = verification.diagnosticFields(source: captureSource, appVersion: version)
+            FieldDiagnostics.log.record("check_point_verification", fields)
+        }
         if case let .controlPoint(identifier, residual) = result {
             updatePointResiduals()
             // The first fit replaces a coarse GPS estimate immediately. Later deliberate refits settle quickly
@@ -562,7 +570,7 @@ final class FieldModel: ObservableObject {
                     groundTime = time
                 }
             }
-            let remaining = groundPoints.map(\.id).filter { sampledPoints[$0] == nil }
+            let remaining = groundPoints.filter { !$0.isCheckPoint }.map(\.id).filter { sampledPoints[$0] == nil }
             status = calibrationRejectionGuidance ?? (String(format: "%@ recorded (fit residual %.1f cm, not independent accuracy). ", name(identifier), residual * 100)
                 + (sampledPoints.count < 2
                     ? "Sample a second point to fix the rotation."
@@ -839,6 +847,7 @@ final class FieldModel: ObservableObject {
         smoother = RenderSmoother(timeConstant: 0.35, maximumAngularSpeedDegrees: 30)
         compassIssue = nil
         sampledPoints = [:]
+        checkPointVerifications = []
         pointResiduals = [:]
         bearingInitialization = nil
         pendingBearingPointIDs = []
@@ -860,6 +869,7 @@ final class FieldModel: ObservableObject {
 
     /// A missing, stale or weak GPS fix never turns "Zaměřit" into a bearing sight (issue #80, `PointCaptureMode`).
     func captureMode(for point: ControlPoint) -> PointCaptureMode {
+        if point.isCheckPoint { return .ground }
         let selection = pointSelection
         let failed: Bool = failedGroundPointIDs.contains(point.id)
         return PointCaptureMode.decide(distance: distance(to: point.id), quality: selection.quality,
@@ -870,6 +880,8 @@ final class FieldModel: ObservableObject {
     func displayDistance(_ entry: CalibrationSelection.Entry) -> Double? {
         pointSelection.quality == .usable ? entry.distance : nil
     }
+
+    var canVerifyCheckPoint: Bool { alignmentSession.canVerifyCheckPoint }
 
     /// Why a capture cannot start now, or nil. GPS is never a reason: two ground samples calibrate without it.
     private var captureBlockedReason: String? {
@@ -899,7 +911,9 @@ final class FieldModel: ObservableObject {
     func calibrateGround() {
         let identifier = selectedPoint
         let selected: ControlPoint? = groundPoints.first { $0.id == identifier }
-        let blockedReason: String? = captureBlockedReason ?? (selected == nil ? "point_not_selected" : nil)
+        let verificationBlocked: Bool = selected?.isCheckPoint == true && !canVerifyCheckPoint
+        let pointBlockedReason: String? = verificationBlocked ? "verification_requires_calibration" : nil
+        let blockedReason: String? = captureBlockedReason ?? pointBlockedReason ?? (selected == nil ? "point_not_selected" : nil)
         var attempt: [String: String] = gpsAttemptFields
         attempt["point_id"] = identifier
         attempt["point_name"] = name(identifier)
@@ -966,7 +980,9 @@ final class FieldModel: ObservableObject {
                 outcome = "miss"
                 reason = "insufficient_ground_hits"
                 self.failedGroundPointIDs.insert(identifier)
-                self.error = "Ground unavailable. Aim at the physical point and tap Zamiř for a bearing."
+                self.error = selected?.isCheckPoint == true
+                    ? "Ground unavailable. Walk closer to the check point and aim at the physical mark."
+                    : "Ground unavailable. Aim at the physical point and tap Zamiř for a bearing."
                 return
             }
             let middle = samples.count / 2
@@ -985,7 +1001,8 @@ final class FieldModel: ObservableObject {
             captureRange = range
             captureSigma = self.groundPoints.first { $0.id == identifier }.map { GroundSampling.sigma(pointSigma: $0.sigma, range: range) }
             let result = self.accept(.controlTap(t: ProcessInfo.processInfo.systemUptime, pointId: identifier,
-                                    x: Double(hit.x), y: Double(hit.y), z: Double(hit.z), range: range), worldID: worldID)
+                                    x: Double(hit.x), y: Double(hit.y), z: Double(hit.z), range: range), worldID: worldID,
+                                    captureSource: sources.sorted().joined(separator: ","))
             let capture = self.alignmentSession.captureResult(for: result)
             outcome = capture.outcome
             reason = capture.reason
@@ -1021,6 +1038,7 @@ final class FieldModel: ObservableObject {
             return
         }
         guard let site, let pose, let point = site.controlPoints.first(where: { $0.id == identifier }) else { return }
+        guard !point.isCheckPoint else { reason = "independent_check_point"; return }
         let time = ProcessInfo.processInfo.systemUptime
         guard abs(time - pose.timestamp) < 1 else {
             reason = "stale_pose"

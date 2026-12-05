@@ -224,7 +224,8 @@ public enum BearingInitializer {
                 inlierIDs: [], outlierIDs: [], usedPrior: usablePrior != nil, solution: nil)
         }
 
-        let valid = sanitizedObservations(observations)
+        let calibrationObservations = observations.filter { !ControlPoint.isCheckPointID($0.id) }
+        let valid = sanitizedObservations(calibrationObservations)
         guard valid.count >= minimumRequired else {
             let span: Double? = valid.count >= 2 ? angularSpanDegrees(valid.map(\.azimuthAR)) : nil
             return BearingInitializationResult(

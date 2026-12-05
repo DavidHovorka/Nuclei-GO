@@ -45,7 +45,7 @@ public struct ControlPointResult: Codable, Equatable, Sendable {
     public enum Role: String, Codable, Sendable {
         /// The tap was applied to the filter, as in the app.
         case calibration
-        /// The tap was withheld from the filter (`ReplayOptions.checkPointIDs`).
+        /// The tap was withheld from the filter (`CHECK-` prefix or `ReplayOptions.checkPointIDs`).
         case check
     }
 
@@ -136,7 +136,9 @@ private struct Replayer {
 
     init(site: SitePackage, options: ReplayOptions) {
         self.site = site
-        self.options = options
+        var resolved = options
+        resolved.checkPointIDs.formUnion(site.controlPoints.filter(\.isCheckPoint).map(\.id))
+        self.options = resolved
         session = FieldAlignmentSession(site: site)
     }
 
@@ -221,11 +223,12 @@ private struct Replayer {
         case .bearing: sample(time: time, event: "bearing")
         case .yaw: sample(time: time, event: "yaw")
         case .controlPoint: sample(time: time, event: "controlPoint")
+        case .checkPoint: sample(time: time, event: "checkPoint")
         }
     }
 
     mutating func applyCheck(id: String, tap: ARPlanar, time: Double) {
-        guard let point = groundPoint(id), let pose = session.pose, pose.tracking == "normal",
+        guard session.canVerifyCheckPoint, let point = groundPoint(id), let pose = session.pose, pose.tracking == "normal",
               abs(time - pose.timestamp) < 1, tap.x.isFinite, tap.y.isFinite else {
             ignored += 1
             return

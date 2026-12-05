@@ -100,6 +100,9 @@ public struct ControlPoint: Codable, Sendable {
     public let sigma: Double
     public let kind: Kind
     public let note: String?
+    /// Reserved catalogue points measure independent accuracy and must never constrain alignment.
+    public var isCheckPoint: Bool { Self.isCheckPointID(id) }
+    public static func isCheckPointID(_ id: String) -> Bool { id.hasPrefix("CHECK-") }
     public enum Kind: String, Codable, Sendable { case ground, distantTarget }
     public init(id: String, utm: UTM33, sigma: Double, kind: Kind, note: String? = nil) {
         self.id = id; self.utm = utm; self.sigma = sigma; self.kind = kind; self.note = note
