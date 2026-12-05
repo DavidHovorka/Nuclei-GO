@@ -74,7 +74,13 @@ private let productionCollectionCounts: [String: Int] = [
     "alignment_samples": 4096,
     "pending_bearings": 4096,
     "diagnostics_pending": 65_536,
-    "recording_bytes": 999_999_999
+    "recording_bytes": 999_999_999,
+    "media_events_pending": 16,
+    "media_events_dropped": 999_999,
+    "media_snapshots_pending": 1,
+    "media_snapshots_dropped": 999_999,
+    "media_clip_buffering": 1,
+    "media_clip_exporting": 1
 ]
 
 @Test func hourlyMemoryFootprintLogVolumeStaysWellWithinCap() throws {
@@ -108,9 +114,9 @@ private let productionCollectionCounts: [String: Int] = [
     let lines = text.split(separator: "\n")
     #expect(lines.count == 121)
     #expect(!text.contains("\"log_limit\""))
-    // 1 hour of memory_footprint samples with every collection count (about 0.9 kB per line, so about 105 KiB)
-    // must stay under 128 KiB, i.e. at most 6.25% of the 2 MiB run cap per hour of fieldwork.
-    #expect(data.count < 128 * 1024)
+    // 1 hour of samples including media backpressure stays under 160 KiB (7.82% of a 2 MiB segment).
+    #expect(data.count < 160 * 1024)
+    #expect(fields.count <= 64)
     let sampleLine = try #require(lines.last)
     let row = try #require(JSONSerialization.jsonObject(with: Data(sampleLine.utf8)) as? [String: Any])
     #expect(row["event"] as? String == "memory_footprint")

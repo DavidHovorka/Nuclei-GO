@@ -10,7 +10,8 @@ struct LayerListView: View {
         var order: [String] = []
         var entries: [String: [Int]] = [:]
         for index in layers.indices where NuclideLayers.nuclide(layers[index]) == nil {
-            let key = layers[index].properties["import_group"] ?? "bundled-\(index)"
+            let group = layers[index].properties["import_group"] ?? "bundled-\(index)"
+            let key = group + "/" + ARLayerVisibility.kind(layers[index]).rawValue
             if entries[key] == nil { order.append(key) }
             entries[key, default: []].append(index)
         }
@@ -30,10 +31,13 @@ struct LayerListView: View {
                     }.joined(separator: ", ")
                     Text("\(levels) \(layer.properties["unit"] ?? "µSv/h")")
                         .font(.caption)
-                    if layer.raster != nil { Text("Ground raster").font(.caption) }
+                    if layer.raster != nil { Text("Rastr v AR, výchozí vypnuto").font(.caption).foregroundStyle(.secondary) }
+                    if ARLayerVisibility.kind(layer) == .area {
+                        Text("Obrys plochy, výchozí vypnuto").font(.caption).foregroundStyle(.secondary)
+                    }
                 }
             }
-            if let plan = model.wallPlan(forLayer: indices[0]) { WallControls(model: model, plan: plan) }
+            if layer.raster == nil, let plan = model.wallPlan(forLayer: indices[0]) { WallControls(model: model, plan: plan) }
         }
         let legend: [NuclideLayers.LegendEntry] = NuclideLayers.legend(model.layers)
         if !legend.isEmpty {
@@ -47,17 +51,28 @@ struct LayerListView: View {
     }
 }
 
-/// One nuclide: its colour, the shades of its levels and one toggle for its raster and contours.
+/// One nuclide: contour visibility and a separate optional raster toggle.
 private struct NuclideLegendRow: View {
     @ObservedObject var model: FieldModel
     let entry: NuclideLayers.LegendEntry
 
     var body: some View {
-        if entry.canToggle {
-            Toggle(isOn: Binding(get: { entry.layerIndices.contains { model.layerVisible($0) } },
+        let contours: [Int] = entry.layerIndices.filter { model.layers[$0].raster == nil }
+        let rasters: [Int] = entry.layerIndices.filter { model.layers[$0].raster != nil }
+        if entry.hasContours {
+            Toggle(isOn: Binding(get: { contours.contains { model.layerVisible($0) } },
                                  set: { model.setNuclideVisible(entry, $0) })) { details }
         } else {
             details
+        }
+        if entry.canToggle, !rasters.isEmpty {
+            Toggle("Rastr v AR, výchozí vypnuto", isOn: Binding(
+                get: { rasters.contains { model.layerVisible($0) } },
+                set: { enabled in
+                    for index in rasters where model.layerVisible(index) != enabled { model.toggleLayer(index) }
+                }))
+                .font(.subheadline)
+                .padding(.leading, 18)
         }
         if let first = entry.layerIndices.first, let plan = model.wallPlan(forLayer: first) {
             WallControls(model: model, plan: plan)

@@ -40,7 +40,7 @@ public struct GeoAlignFilter: Sendable {
     private var unheadedDisplacement = EN(e: 0, n: 0)
     private var unheadedVariance = 0.0
     /// Control samples with the odometer reading (`walkedDistance`) at which each was captured.
-    private var controlPairs: [(ar: ARPlanar, map: EN, sigma: Double, walkedAt: Double)] = []
+    private var controlPairs: [(ar: ARPlanar, map: EN, sigma: Double, walkedAt: Double, driftRate: Double)] = []
     /// AR distance walked while tracking, used to age control samples (`ControlSampleAging`).
     private var walkedDistance = 0.0
     /// A successful, nondegenerate ground-point fit owns the live alignment until reset or explicit recalibration.
@@ -232,20 +232,22 @@ public struct GeoAlignFilter: Sendable {
     /// as a one-point correction that leaves GPS and the compass active, so `FieldAlignmentSession` passes ground
     /// samples only as an accepted `CalibrationCheck` set of two or more (issue #72).
     public mutating func updateControlPoint(pointAR: ARPlanar, userAR: ARPlanar, map: EN, sigma: Double,
-                                            walkedSinceCapture: Double = 0) {
+                                            walkedSinceCapture: Double = 0,
+                                            vioDriftPerMetre: Double = ControlSampleAging.driftPerMetre) {
         guard [pointAR.x, pointAR.y, userAR.x, userAR.y, map.e, map.n, sigma, walkedSinceCapture].allSatisfy(\.isFinite),
               sigma > 0, (sigma * sigma).isFinite else { return }
         let walkedAt = walkedDistance - max(0, walkedSinceCapture)
         let existingIndex = controlPairs.firstIndex { hypot($0.map.e - map.e, $0.map.n - map.n) < 1e-6 }
         var candidatePairs = controlPairs
         if let existingIndex {
-            candidatePairs[existingIndex] = (pointAR, map, sigma, walkedAt)
+            candidatePairs[existingIndex] = (pointAR, map, sigma, walkedAt, vioDriftPerMetre)
         } else {
-            candidatePairs.append((pointAR, map, sigma, walkedAt))
+            candidatePairs.append((pointAR, map, sigma, walkedAt, vioDriftPerMetre))
         }
         let odometer = walkedDistance
         let agedPairs: [(ar: ARPlanar, map: EN, sigma: Double)] = candidatePairs.map { pair in
-            let aged: Double = ControlSampleAging.sigma(pair.sigma, walkedSinceCapture: odometer - pair.walkedAt)
+            let aged: Double = ControlSampleAging.sigma(pair.sigma, walkedSinceCapture: odometer - pair.walkedAt,
+                                                       driftPerMetre: pair.driftRate)
             return (ar: pair.ar, map: pair.map, sigma: aged)
         }
         if let fit = try? RigidFit.solve(pairs: agedPairs) {
@@ -290,7 +292,8 @@ public struct GeoAlignFilter: Sendable {
         self.userAR = userAR
         state[1] = oldPosition.e; state[2] = oldPosition.n
         let offset = rotated(EN(e: pointAR.x - userAR.x, n: pointAR.y - userAR.y), state[0])
-        let agedSigma = ControlSampleAging.sigma(sigma, walkedSinceCapture: walkedSinceCapture)
+        let agedSigma = ControlSampleAging.sigma(sigma, walkedSinceCapture: walkedSinceCapture,
+                                               driftPerMetre: vioDriftPerMetre)
         let accepted = correct(innovation: [map.e - state[1] - offset.e, map.n - state[2] - offset.n],
                                rows: [[-offset.n, 1, 0, 0, 0, 0], [offset.e, 0, 1, 0, 0, 0]],
                                variance: max(0.000001, agedSigma * agedSigma), gate: .infinity)
