@@ -147,12 +147,12 @@ final class FieldModel: ObservableObject {
         if error.contains("Import") || error.contains("import") || error.contains("file") {
             return "Zkontroluj přístup a formát dat, pak je načti znovu."
         }
+        if error.contains("Aim the camera") { return "Namiř podél země na druhý bod." }
         if error.contains("Camera") || error.contains("camera") || error.contains("World tracking") {
             return "Povol kameru a restartuj živý režim."
         }
         if error.contains("GPS") || error.contains("heading") { return "Počkej na polohu a směr. Pak zkus znovu." }
         if error.contains("target over 30") { return "Zvol cíl vzdálený přes 30 m." }
-        if error.contains("Aim the camera") { return "Namiř podél země na druhý bod." }
         if error.contains("exclude") { return "Ponech alespoň dva různé zaměřené body." }
         if error.contains("recording") || error.contains("record") { return "Zastav záznam a zkus znovu." }
         if error.contains("tracking") || error.contains("sample") { return "Namiř na zem a zkus znovu." }
@@ -163,12 +163,14 @@ final class FieldModel: ObservableObject {
         FieldDiagnostics.startRun("app_launch")
         FieldDiagnostics.log.record("status", ["text": status])
         NotificationCenter.default.publisher(for: ProcessInfo.thermalStateDidChangeNotification)
+            .receive(on: DispatchQueue.main)
             .sink { _ in
                 MainActor.assumeIsolated {
                     FieldDiagnostics.log.record("thermal_state", ["state": String(ProcessInfo.processInfo.thermalState.rawValue)])
                 }
             }.store(in: &lifecycleObservers)
         NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)
+            .receive(on: DispatchQueue.main)
             .sink { _ in
                 MainActor.assumeIsolated { FieldDiagnostics.log.record("memory_warning") }
             }.store(in: &lifecycleObservers)
@@ -559,7 +561,9 @@ final class FieldModel: ObservableObject {
     private func logAlignment(_ event: String) {
         FieldDiagnostics.log.record(event, ["sigma_position_m": String(filter.sigmaPos),
             "sigma_heading_deg": String(filter.sigmaTheta * 180 / .pi),
-            "initialized": String(filter.isInitialized)])
+            "initialized": String(filter.isInitialized), "theta_rad": String(filter.alignment.theta),
+            "translation_e_m": String(filter.alignment.t.e), "translation_n_m": String(filter.alignment.t.n),
+            "world_id": alignmentSession.worldID.uuidString])
     }
 
     private func hideOverlay() {
@@ -643,7 +647,7 @@ final class FieldModel: ObservableObject {
                 FieldDiagnostics.log.record("capture_result", ["point_id": identifier, "point_name": self.name(identifier),
                     "outcome": outcome, "reason": reason, "source": sources.sorted().joined(separator: ","),
                     "distance_m": captureRange.map { String($0) } ?? "unknown",
-                    "sigma_m": captureSigma.map { String($0) } ?? "unknown"])
+                    "sigma_m": captureSigma.map { String($0) } ?? "unknown", "world_id": worldID.uuidString])
             }
             var samples: [SIMD3<Float>] = []
             var ranges: [Float] = []
