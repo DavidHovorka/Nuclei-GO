@@ -200,7 +200,7 @@ struct MapView: View {
 /// Location and heading for the map card, independent of the AR alignment session.
 @MainActor
 final class MapScreenModel: NSObject, ObservableObject, @preconcurrency CLLocationManagerDelegate {
-    @Published private(set) var content = MapContent()
+    @Published private(set) var content = SurveyMapContent()
     @Published private(set) var location: CLLocation?
     @Published private(set) var heading: Double?
     @Published private(set) var status = "Waiting for location permission"
@@ -232,7 +232,7 @@ final class MapScreenModel: NSObject, ObservableObject, @preconcurrency CLLocati
         generation += 1
         let current = generation
         Task { [weak self] in
-            let built = await Task.detached(priority: .userInitiated) { MapContent(site: site, layers: layers) }.value
+            let built = await Task.detached(priority: .userInitiated) { SurveyMapContent(site: site, layers: layers) }.value
             guard let self, self.generation == current else { return }
             self.content = built
         }
