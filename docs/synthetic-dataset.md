@@ -209,6 +209,8 @@ Jádra Co-57 a Ir-192 sestavuje modul [`synthgen/templates.py`](../synthgen/temp
 - **Kontinuum:** comptonovské kontinuum, pík zpětného rozptylu a rozptýlené záření z jádra Cs-137 (fotopík nahrazený přímkou). Energetická osa se po částech lineárně přemapuje tak, aby comptonovská hrana a fotopík Cs-137 padly na hranu a fotopík dané linie, a hustota se násobí sklonem přemapování. Plochu kontinua určuje poměr pík / celkem změřený v jádru Cs-137, přepočtený podle energetické závislosti vnitřního poměru pík / celkem krystalu 2" × 2".
 - **Dávka:** jádro dávky Co-60 násobené poměrem dávkových konstant (Ir-192 0,37, Co-57 0,07).
 
+![Analytická jádra Co-57 a Ir-192 vedle naučeného jádra Cs-137: spektrum nad zdrojem a radiální průběh](img/analysis-templates.png)
+
 Tabulky účinnosti, poměru pík / celkem a útlumu ve vzduchu jsou přibližné literární hodnoty. Analytická jádra proto věrně odpovídají polohám, šířkám a poměrům píků, ale tvar kontinua je jen přibližný. Pro ověření postupu analýzy (okna, odečet kontinua, fit píků, detekční meze) to stačí; skutečný tvar odezvy je vhodné porovnat v InterSpecu.
 
 ## Licence a ukládání
