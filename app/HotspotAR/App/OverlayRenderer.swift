@@ -209,7 +209,7 @@ final class OverlayRenderer {
         var green: CGFloat = 0
         var blue: CGFloat = 0
         var alpha: CGFloat = 0
-        color.getRed(&red, green: &green, blue: &blue, alpha: &alpha)
+        _ = color.getRed(&red, green: &green, blue: &blue, alpha: &alpha)
         func channel(_ value: CGFloat) -> UInt8 { UInt8(max(0, min(255, (value * 255).rounded()))) }
         return LayerColor(r: channel(red), g: channel(green), b: channel(blue), a: 255)
     }
