@@ -175,6 +175,9 @@ final class FieldModel: ObservableObject {
         if let suspect = alignmentSession.calibrationCheck?.suspectID {
             return "Body nesedí. Vrať bod \(name(suspect)) nebo resetuj."
         }
+        if let pair = alignmentSession.calibrationCheck?.suspectPairIDs, pair.count == 2 {
+            return "Body \(name(pair[0])) a \(name(pair[1])) nesedí, zaměř je znovu."
+        }
         return "Vrať poslední bod nebo resetuj."
     }
 
