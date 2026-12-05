@@ -197,14 +197,20 @@ struct FieldView: View {
         return LazyVStack(alignment: .leading, spacing: 8) {
             ForEach(entries, id: \.id) { entry in
                 if let point = points[entry.id] {
+                    let history: [CheckPointVerification] = model.checkPointVerifications.filter { $0.pointID == point.id }
+                    let recent: [CheckPointVerification] = Array(history.suffix(3))
+                    let verificationBlocked: Bool = point.isCheckPoint && !model.canVerifyCheckPoint
                     ControlPointCard(name: model.name(point.id), detail: model.controlPointDetails[point.id],
-                        residual: model.pointResiduals[point.id], distance: model.displayDistance(entry),
+                        residual: model.pointResiduals[point.id],
+                        checkPoint: point.isCheckPoint, verificationAllowed: model.canVerifyCheckPoint,
+                        verifications: recent,
+                        distance: model.displayDistance(entry),
                         recommended: selection.recommendedID == point.id, selected: model.selectedPoint == point.id,
                         origin: model.pointOrigin(point),
                         bearing: model.usesBearing(point), sighted: model.hasSighted(point.id),
                         coarseBearing: model.hasCoarseBearing(point.id),
                         sampling: model.busy && model.selectedPoint == point.id,
-                        sampleDisabled: blocked,
+                        sampleDisabled: blocked || verificationBlocked,
                         excludeDisabled: blocked || model.recording || model.pointResiduals.values.filter { !$0.excluded }.count < 3,
                         undoDisabled: blocked || model.recording,
                         sample: {
