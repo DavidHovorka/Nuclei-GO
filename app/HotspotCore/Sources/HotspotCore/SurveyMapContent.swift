@@ -22,6 +22,13 @@ public struct MapPoint: Equatable, Identifiable, Sendable {
     public let name: String
 }
 
+/// A shown-only marker (e.g. TEST); never selectable as a control point.
+public struct MapMarker: Equatable, Identifiable, Sendable {
+    public let id: String
+    public let name: String
+    public let position: GeoPoint
+}
+
 public struct MapIsoline: Equatable, Sendable {
     public let rings: [[GeoPoint]]
     public let level: Double?
@@ -30,6 +37,7 @@ public struct MapIsoline: Equatable, Sendable {
 /// Everything the map draws, in WGS84 after any site relocation. Every vertex uses the EPSG:3045 inverse projection.
 public struct SurveyMapContent: Equatable, Sendable {
     public private(set) var points: [MapPoint] = []
+    public private(set) var markers: [MapMarker] = []
     public private(set) var outline: [GeoPoint] = []
     public private(set) var isolines: [MapIsoline] = []
 
@@ -49,6 +57,10 @@ public struct SurveyMapContent: Equatable, Sendable {
                             note: point.note, picked: point.note == SitePackage.pickedPointNote
                                 || point.note?.hasPrefix(SitePackage.registryNotePrefix) == true,
                             name: names.name(point.id))
+        }
+        markers = site.shownMarkers.compactMap { marker in
+            guard let position = geographic(site.shownPosition(of: marker)) else { return nil }
+            return MapMarker(id: marker.id, name: marker.name, position: position)
         }
         // Layers in FieldModel are already placed in the frame of the relocated origin.
         let frame = SiteFrame(origin: site.relocation?.apply(site.origin) ?? site.origin)

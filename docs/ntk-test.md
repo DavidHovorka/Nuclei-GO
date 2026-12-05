@@ -98,9 +98,11 @@ Skript [`scripts/make_ntk_package.py`](../scripts/make_ntk_package.py) běží o
 .venv/bin/python -m scripts.make_ntk_package --out synthetic/output/ntk-forecourt
 ```
 
+Střed mřížky je ve výchozím stavu **testovací bod týmu** E 456 379,61; N 5 550 317,57 (EPSG:3045). Jiný střed zadá parametr `--center E,N`, například `--center 456379.61,5550317.57`. Střed smí ležet nejvýš 100 m od středu scénáře, protože scénář je nakreslený pro dlažbu před NTK.
+
 Výstup musí být neexistující nebo prázdný podadresář ignorovaného `synthetic/output/`. Generovaná data se necommitují. Postup:
 
-1. **Scénář** [`synthetic/scenarios/ntk_forecourt.json`](../synthetic/scenarios/ntk_forecourt.json) vygeneruje `synthgen` v měřítku 1:1 na skutečném místě. Mřížka 36 × 36 m má krok 1 m (37 × 37 bodů), EPSG:3045 a jihozápadní roh v bodě E 456 366,335, N 5 550 301,806. Její střed je přesně střed plochy u parku. Bez přesunu i bez změny měřítka, takže rastry i izolinie sedí na místo. Obsahuje 4 syntetické zdroje, které leží na dlažbě:
+1. **Scénář** [`synthetic/scenarios/ntk_forecourt.json`](../synthetic/scenarios/ntk_forecourt.json) vygeneruje `synthgen` v měřítku 1:1 na skutečném místě. Mřížka 36 × 36 m má krok 1 m (37 × 37 bodů) a EPSG:3045. Ve scénáři má jihozápadní roh v bodě E 456 366,335, N 5 550 301,806, takže její střed je střed plochy u parku. Skript celou scénu jen posune (bez otočení a bez změny měřítka) tak, aby střed mřížky ležel přesně na `--center`. Pro výchozí testovací bod je to posun o 4,73 m na západ a 2,24 m na jih (celkem 5,2 m), jihozápadní roh je pak v bodě E 456 361,61, N 5 550 299,57. Zdroje se posunou s mřížkou a jejich poloha v mřížce zůstane stejná. Rastry i izolinie sedí na místo. Scéna obsahuje 4 syntetické zdroje, které leží na dlažbě:
 
    | Nuklid | Síla | Poloha v mřížce (x, y) |
    | --- | ---: | --- |
@@ -115,6 +117,7 @@ Výstup musí být neexistující nebo prázdný podadresář ignorovaného `syn
    - kontrolní body ze zmraženého souboru [`synthetic/ntk_control_points.json`](../synthetic/ntk_control_points.json) **na jejich skutečných souřadnicích**, nikdy přesunuté s mřížkou:
      - **kalibrační body** `PPBP-729272-1055` a `PPBP-729272-539`,
      - **nezávislý kontrolní bod** `CHECK-PPBP-729272-1054` s historickou poznámkou „do not sample“. Předpona `CHECK-` nyní v aplikaci vynucuje nezávislost: tlačítko **Ověřit** pouze změří chybu, bod se nikdy nepoužije ke kalibraci ani pro směr.
+   - **značku `TEST`** ve zvláštním seznamu `markers` přesně ve středu mřížky (testovací bod). Není to kontrolní bod: aplikace ji jen ukazuje. V AR je to 3 m vysoký purpurový sloupek s velkým nápisem **TEST**, na mapě purpurový špendlík s vlaječkou. Nejde vybrat, nenabízí se k zaměření, nevstupuje do kalibrace ani do směrového zaměření. Kontrolní body se s mřížkou nikdy neposouvají.
    
    Vedle něj zapíše **`control_points.geojson`** se stejnými body, poznámkou, odkazem na místopis (`description_url`) a výřezem ortofota z commitnuté složky [`synthetic/ntk_crops/control_points/`](../synthetic/ntk_crops/control_points/), aby karty bodů v aplikaci ukázaly, kde značku hledat. Manifest na ně odkazuje klíčem `control_points` (`images`). Výřezy se do balíčku jen kopírují, stavba zůstává offline; obnoví je `python -m scripts.refresh_control_point_crops --ntk` (potřebuje síť).
 
@@ -130,7 +133,7 @@ Výstup musí být neexistující nebo prázdný podadresář ignorovaného `syn
    - `manifest.json` má `synthetic` a `synthetic_notice`,
    - názvy všech vrstev začínají `SYNTHETIC - `,
    - ve složce je `README-SYNTHETIC-DATA.txt`.
-5. Známá pravda leží v `synthetic_truth/` (`truth.json` a scénář). `package-build.json` obsahuje otisky SHA-256 všech souborů, scénáře, bodů a modelu.
+5. Známá pravda leží v `synthetic_truth/`. Soubor `truth.json` už obsahuje posunuté polohy zdrojů. Scénář je tam ve stavu, v jakém je v repozitáři, tedy bez posunu. `package-build.json` obsahuje otisky SHA-256 všech souborů, scénáře, bodů a modelu. Dále v něm je skutečný střed mřížky `grid_centre` a posun scénáře `scenario_shift_m` (`dE`, `dN` v metrech). Střed je uvedený také v `README-SYNTHETIC-DATA.txt`.
 
 Výstup:
 
@@ -156,7 +159,8 @@ HOTSPOT_SYNTHETIC_RESULTS="$PWD/synthetic/output/ntk-forecourt/ipad/NTK-SYNTHETI
 4. Zkontrolujte:
    - **oranžový pruh „SYNTHETIC DEMO — not measured data“**,
    - názvy vrstev začínající `SYNTHETIC - `,
-   - v **Calibration** tři body: **Survey mark A** (`PPBP-729272-1055`), **Survey mark B** (`PPBP-729272-539`) a **Check point 1** (`CHECK-PPBP-729272-1054`). Kódy jsou v řádku **Details** na kartě.
+   - v **Calibration** tři body: **Survey mark A** (`PPBP-729272-1055`), **Survey mark B** (`PPBP-729272-539`) a **Check point 1** (`CHECK-PPBP-729272-1054`). Kódy jsou v řádku **Details** na kartě. Značka **TEST** v seznamu není a být nemá,
+   - na mapě purpurový špendlík **TEST** uprostřed obrysu dat. Po kalibraci stojí v AR na stejném místě purpurový sloupek **TEST**. Pokud sloupek stojí jinde než značka na zemi, je kalibrace posunutá.
 
    Pokud něco chybí, import zopakujte. Bez pruhu data nepoužívejte.
 5. Na místě:

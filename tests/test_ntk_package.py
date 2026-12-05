@@ -265,12 +265,19 @@ def test_package_is_built_offline_flagged_and_keeps_real_points(toy_model, small
 
     frozen = json.loads(package.CONTROL_POINTS.read_text(encoding="utf-8"))
     site = json.loads((folder / "site.json").read_text(encoding="utf-8"))
-    scene = load_scene(small_ntk_scenario)
-    east, north = package.grid_centre(scene)
+    # By default the grid is centred exactly on the team's NTK test point; the ČÚZK points do not move.
+    scene = package.centred_scene(load_scene(small_ntk_scenario), package.NTK_TEST_POINT)
+    east, north = package.NTK_TEST_POINT
+    assert package.grid_centre(scene) == (pytest.approx(east, abs=1e-6), pytest.approx(north, abs=1e-6))
     assert site["synthetic"] is True and site["relocation"] is None and site["schemaVersion"] == 1
     assert site["origin"] == {"easting": pytest.approx(east), "northing": pytest.approx(north)}
     expected = [*frozen["calibration"], frozen["independent_check"]]
     assert [(p["id"], p["utm"]) for p in site["controlPoints"]] == [(p["id"], p["utm"]) for p in expected]
+    # The TEST marker is separate from the control points, so it never reaches calibration or the capture list.
+    assert [(m["id"], m["name"], m["utm"]) for m in site["markers"]] == [
+        ("TEST", "TEST", {"easting": pytest.approx(east), "northing": pytest.approx(north)})
+    ]
+    assert all(p["id"] != "TEST" for p in site["controlPoints"])
 
     manifest = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
     assert manifest["synthetic"] is True and "NOT MEASURED" in manifest["synthetic_notice"]
@@ -296,14 +303,22 @@ def test_package_is_built_offline_flagged_and_keeps_real_points(toy_model, small
         assert all(feature["properties"]["synthetic"] is True for feature in document["features"])
 
     truth = json.loads((folder / "synthetic_truth" / "truth.json").read_text(encoding="utf-8"))
-    assert truth
-    assert "NOT A MEASUREMENT" in (folder / "README-SYNTHETIC-DATA.txt").read_text(encoding="utf-8")
+    assert truth["grid"]["x0"] == pytest.approx(east - 6) and truth["grid"]["y0"] == pytest.approx(north - 6)
+    assert [(s["x_m"], s["y_m"]) for s in truth["sources"]] == [(4, 7), (9, 3)]
+    notice = (folder / "README-SYNTHETIC-DATA.txt").read_text(encoding="utf-8")
+    assert "NOT A MEASUREMENT" in notice and f"E {east:.2f}, N {north:.2f}" in notice
     with zipfile.ZipFile(folder.parent / f"{package.PACKAGE_NAME}.zip") as archive:
         names = archive.namelist()
     assert f"{package.PACKAGE_NAME}/manifest.json" in names and f"{package.PACKAGE_NAME}/site.json" in names
     build = json.loads((out / "package-build.json").read_text(encoding="utf-8"))
     assert build["scale"] == 1 and build["relocation"] is None and build["synthetic"] is True
     assert build["independent_check_id"] == "CHECK-PPBP-729272-1054"
+    assert build["grid_centre"] == {"easting": pytest.approx(east), "northing": pytest.approx(north)}
+    original_east, original_north = package.grid_centre(load_scene(small_ntk_scenario))
+    assert build["scenario_shift_m"] == {
+        "dE": pytest.approx(east - original_east, abs=1e-3),
+        "dN": pytest.approx(north - original_north, abs=1e-3),
+    }
 
     with pytest.raises(ValueError, match="absent or an empty"):
         package.build_package(out, scenario=small_ntk_scenario, model=toy_model, log=lambda _: None)
@@ -314,3 +329,60 @@ def test_cli_refuses_output_outside_the_ignored_folder(tmp_path):
         package.main(["--out", str(tmp_path / "elsewhere")])
     with pytest.raises(SystemExit):
         package.main(["--out", str(package.OUTPUT_ROOT)])
+
+
+def test_default_centre_is_the_team_test_point_near_the_committed_grid():
+    scene = load_scene(package.SCENARIO)
+    moved = package.centred_scene(scene, package.NTK_TEST_POINT)
+    assert package.NTK_TEST_POINT == (456379.61, 5550317.57)
+    assert math.dist(package.grid_centre(scene), package.NTK_TEST_POINT) == pytest.approx(5.2, abs=0.1)
+    assert package.grid_centre(moved) == (pytest.approx(456379.61, abs=1e-6), pytest.approx(5550317.57, abs=1e-6))
+    # A pure translation: same grid size and step, every source keeps its place relative to the grid.
+    assert (moved.grid.nx, moved.grid.ny, moved.grid.step_m) == (scene.grid.nx, scene.grid.ny, scene.grid.step_m)
+    relative = [(s.nuclide, s.e - scene.grid.x0, s.n - scene.grid.y0, s.strength) for s in scene.sources]
+    moved_relative = [(s.nuclide, s.e - moved.grid.x0, s.n - moved.grid.y0, s.strength) for s in moved.sources]
+    assert moved_relative == [(n, pytest.approx(x), pytest.approx(y), w) for n, x, y, w in relative]
+    # The real control points stay usable around the moved grid.
+    calibration, check, _ = package.load_control_points(package.CONTROL_POINTS, package.grid_centre(moved))
+    assert calibration and check
+    marker = package.test_marker(moved)
+    assert marker["id"] == marker["name"] == "TEST"
+    assert marker["utm"] == {"easting": 456379.61, "northing": 5550317.57}
+
+
+def test_centre_is_validated():
+    scene = load_scene(package.SCENARIO)
+    east, north = package.grid_centre(scene)
+    with pytest.raises(ValueError, match="farther than"):
+        package.centred_scene(scene, (east + package.MAX_CENTRE_SHIFT_M + 1, north))
+    with pytest.raises(ValueError, match="finite"):
+        package.centred_scene(scene, (math.nan, north))
+    assert package.parse_centre("456379.61,5550317.57") == (456379.61, 5550317.57)
+    for text in ("456379.61", "1,2,3", "a,b", "nan,1", "inf,1"):
+        with pytest.raises(package.argparse.ArgumentTypeError):
+            package.parse_centre(text)
+
+
+def test_cli_passes_the_centre_and_rejects_a_bad_one(tmp_path, monkeypatch):
+    calls = []
+    monkeypatch.setattr(package, "build_package", lambda output, **kwargs: calls.append((output, kwargs)))
+    out = package.OUTPUT_ROOT / "ntk-cli-test"
+    package.main(["--out", str(out)])
+    package.main(["--out", str(out), "--center", "456380,5550320"])
+    assert [kwargs["centre"] for _, kwargs in calls] == [package.NTK_TEST_POINT, (456380.0, 5550320.0)]
+    with pytest.raises(SystemExit):
+        package.main(["--out", str(out), "--center", "456380"])
+
+
+def test_moved_package_omits_stale_grid_relative_directions():
+    centre = (package.NTK_TEST_POINT[0] + 50, package.NTK_TEST_POINT[1])
+    calibration, check, _ = package.load_control_points(package.CONTROL_POINTS, centre)
+    original = json.loads(package.CONTROL_POINTS.read_text(encoding="utf-8"))
+    for actual, frozen in zip(
+        [*calibration, check], [*original["calibration"], original["independent_check"]], strict=True
+    ):
+        assert "of the grid centre" not in actual["note"]
+        assert "of the synthetic grid" not in actual["note"]
+        assert actual["utm"] == frozen["utm"]
+        assert package.description_url(actual["note"]) == package.description_url(frozen["note"])
+    assert "INDEPENDENT CHECK, do not sample" in check["note"]
