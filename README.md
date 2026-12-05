@@ -84,9 +84,7 @@ Vygenerované `results/view3d/index.html` otevřete přímo v prohlížeči. Obs
 4. Najděte fyzické značky podle místopisu ČÚZK. Na alespoň dvou vzdálených bodech namiřte křížek na značku a použijte **Zaměřit**. LiDAR pomáhá zachytit její blízký povrch. GPS a kompas dávají hrubý výchozí odhad, zemní kalibrace určí posun a natočení.
 5. Třetí bod s předponou `CHECK-` použijte jen přes **Ověřit**. Nezapočítá se do fitu. Kontrolu opakujte po chůzi. Při driftu znovu zaměřte kalibrační body, při omezeném sledování se řiďte výzvami aplikace a nehodnoťte překryv jako přesný.
 
-![Nuklidové stěny v AR před NTK za tmy](docs/img/field/ar-nuclide-walls.jpg)
-
-*Terénní ukázka se syntetickými daty: průsvitné stěny Co-57, Cs-137, Ir-192 a Co-60 nad rovinou dávky; vpředu značka „Lamp post 2“. [Další snímky a postup](docs/ntk-test.md#snímky-z-terénního-testu).*
+Terénní ukázky se syntetickými daty a postup najdete v [popisu terénního testu](docs/ntk-test.md#snímky-z-terénního-testu).
 
 Po novém běhu či restartu vrstvy znovu importujte a kalibrujte. [Podrobný návod aplikace](app/HotspotAR/README.md) popisuje import, mapu, stěny, práci s driftem a lokální záznamy. [Instalace](docs/instalace.md) zahrnuje také build frontu a stažení diagnostiky.
 
