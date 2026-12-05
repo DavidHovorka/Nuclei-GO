@@ -277,7 +277,7 @@ Do plochy nesmíme vstoupit, dokud aplikace neukáže bezpečná místa. Kalibra
 5. **Kontrola na nezávislém bodě**, který nebyl ve výpočtu: chyba ≤ 0,3 m, jinak se nevstupuje.
 6. **Bezpečnostní rezerva:** nebezpečná místa se zvětší o r = k · √(σ₀² + (d · σθ)² + (c · s)²), k = 2.
 7. **Vstup** jen tam, kde je rezerva malá (< ~1 m). Po ~50 m chůze rekontrola na věž. Dozimetr zůstává hlavní ochranou.
-8. **V aplikaci:** všechna geo čísla v `Double`, do RealityKitu jen malé lokální offsety jako `Float`. Kompas po kalibraci vypnutý (`.gravity`).
+8. **V aplikaci:** všechna geo čísla v `Double`, do RealityKitu jen malé lokální offsety jako `Float`. ARKit běží s `.gravity` a kompas zůstává vstupem filtru i po kalibraci (viz výše).
 
 **Odkud vzít body** (podrobně v [rešerši, kapitola 9](docs/research/README.md#9-odkud-vzít-body)):
 
