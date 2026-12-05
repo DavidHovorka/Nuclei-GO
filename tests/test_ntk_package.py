@@ -372,3 +372,17 @@ def test_cli_passes_the_centre_and_rejects_a_bad_one(tmp_path, monkeypatch):
     assert [kwargs["centre"] for _, kwargs in calls] == [package.NTK_TEST_POINT, (456380.0, 5550320.0)]
     with pytest.raises(SystemExit):
         package.main(["--out", str(out), "--center", "456380"])
+
+
+def test_moved_package_omits_stale_grid_relative_directions():
+    centre = (package.NTK_TEST_POINT[0] + 50, package.NTK_TEST_POINT[1])
+    calibration, check, _ = package.load_control_points(package.CONTROL_POINTS, centre)
+    original = json.loads(package.CONTROL_POINTS.read_text(encoding="utf-8"))
+    for actual, frozen in zip(
+        [*calibration, check], [*original["calibration"], original["independent_check"]], strict=True
+    ):
+        assert "of the grid centre" not in actual["note"]
+        assert "of the synthetic grid" not in actual["note"]
+        assert actual["utm"] == frozen["utm"]
+        assert package.description_url(actual["note"]) == package.description_url(frozen["note"])
+    assert "INDEPENDENT CHECK, do not sample" in check["note"]
