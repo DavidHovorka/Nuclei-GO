@@ -46,6 +46,7 @@ def test_levels_are_sorted_and_deduplicated(tmp_path):
         ({"input": {"csv": "a.csv"}, "output_dir": 123}, r"^'output_dir' must be a non-empty string$"),
         ({"input": {"csv": "a.csv"}, "dose": {"source": "grid"}}, "dose.source"),
         ({"input": {"csv": "a.csv"}, "dose": {"source": "geotiff"}}, "input.geotiff"),
+        ({"input": {"csv": "a.csv"}, "dose": {"source": "mean"}}, "input.geotiff"),
         ({"input": {"csv": "a.csv"}, "dose": {"smoothing_sigma_m": -1}}, "non-negative"),
         ({"input": {"csv": "a.csv"}, "isolines": {"levels_uSv_h": []}}, "non-empty list"),
         ({"input": {"csv": "a.csv"}, "isolines": {"levels_uSv_h": [0]}}, "positive"),

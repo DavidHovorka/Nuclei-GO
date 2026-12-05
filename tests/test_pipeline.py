@@ -416,3 +416,38 @@ def test_dose_comparison_maxima_cover_each_whole_source(tmp_path):
     assert comparison["compared_pixels"] == grid.valid.size - 1
     assert comparison["max_geotiff_uSv_h"] == 1000.0
     assert comparison["max_csv_uSv_h"] == round(float(np.nanmax(csv)), 3)
+
+
+def test_mean_dose_source_averages_csv_and_geotiff(tmp_path):
+    from survey_helpers import ORIGIN, survey_frame, write_geotiff
+
+    from hotspots.pipeline import Context
+
+    frame, dose = survey_frame(ncols=5, nrows=4, step=1.0)
+    frame.to_csv(tmp_path / "data.csv", index=False)
+    north_up = dose[::-1] * 1.2  # dose is in Sv/h with row 0 south; the GeoTIFF is north-up
+    north_up[0, 0] = 9999.0  # no-data pixel: the north-west node keeps the CSV value
+    write_geotiff(tmp_path / "dose.tif", north_up, ORIGIN, 1.0, nodata=9999)
+    (tmp_path / "config.yaml").write_text("input: {csv: data.csv, geotiff: dose.tif}\ndose: {source: mean}\n")
+    ctx = Context(load_config(tmp_path / "config.yaml"), log=lambda _: None)
+    assert ctx.dose_source == "mean"
+    expected = dose * 1e6 * 1.1
+    expected[-1, 0] = dose[-1, 0] * 1e6
+    np.testing.assert_allclose(ctx.dose, expected, rtol=1e-6)
+
+    assert main(["--config", str(tmp_path / "config.yaml"), "--steps", "isolines"]) == 0
+    summary = json.loads((tmp_path / "results" / "isolines_total_summary.json").read_text())
+    assert summary["source"] == "mean"
+
+
+def test_mean_dose_source_falls_back_to_csv_without_usable_geotiff(tmp_path, capsys):
+    from survey_helpers import ORIGIN, survey_frame, write_geotiff
+
+    frame, dose = survey_frame(ncols=5, nrows=4, step=1.0)
+    frame.to_csv(tmp_path / "data.csv", index=False)
+    write_geotiff(tmp_path / "dose.tif", dose[::-1], (ORIGIN[0] + 10, ORIGIN[1]), 1.0)
+    (tmp_path / "config.yaml").write_text("input: {csv: data.csv, geotiff: dose.tif}\ndose: {source: mean}\n")
+    assert main(["--config", str(tmp_path / "config.yaml"), "--steps", "isolines"]) == 0
+    assert "dose source mean uses the CSV only" in capsys.readouterr().out
+    summary = json.loads((tmp_path / "results" / "isolines_total_summary.json").read_text())
+    assert summary["source"] == "csv"
