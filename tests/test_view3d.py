@@ -14,6 +14,7 @@ from rasterio.io import MemoryFile
 from rasterio.transform import from_bounds
 from survey_helpers import survey_frame
 
+from hotspots import __version__
 from hotspots.colors import DOSE_SCALE
 from hotspots.config import ConfigError, parse_config
 from hotspots.dataset import load_survey
@@ -240,6 +241,7 @@ def test_new_viewer_options_are_parsed(tmp_path):
     assert (parsed.view3d.max_grid_nodes, parsed.view3d.max_peaks) == (4096, 0)
     defaults = parse_config({"input": {"csv": "data.csv"}}, tmp_path).view3d
     assert (defaults.library, defaults.texture_format) == ("inline", "jpeg")
+    assert defaults.margin_m == 80
 
 
 def html_of(config):
@@ -254,6 +256,8 @@ def test_scene_contract_v2_keys_and_survey(config):
     run(config, ["view3d"], log=lambda _: None)
     data = scene_data(config)
     assert data["schema_version"] == 2
+    assert data["app_version"] == __version__
+    assert f'<meta name="application-version" content="{__version__}">' in html_of(config)
     for key in ("heights", "orthophoto", "layers", "contours", "points", "grids", "peaks", "thresholds", "survey"):
         assert key in data
     assert data["heights_row_order"] == "south-to-north"
