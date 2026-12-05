@@ -1,25 +1,28 @@
-# Strážci měsíčního svitu
+# HotspotAR
 
-**Od gama spekter k mapě hotspotů a jejich zobrazení v terénu na iPadu.** Open-source řešení úlohy 4 „Ukažte mi hotspoty!“ pro HackFJFI 2026 tvoří konfigurovatelná Python pipeline, stolní 3D prohlížeč a nativní aplikace HotspotAR pro iPad Pro Cellular s LiDARem (iPadOS 18+).
+**Od gama spekter k mapě hotspotů a jejich zobrazení v terénu na iPadu — pro přehlednou a bezpečnější orientaci v radiačně zatíženém prostředí.**
 
-Poskytnutá radiační data jsou **simulovaná**. Také balíček pro demonstraci před NTK obsahuje vymyšlenou radiaci. AR je pomůcka k prohlížení dat, rozhodování o bezpečném vstupu vyžaduje skutečné měření a dozimetr.
+Open-source řešení úlohy 4 (*„Ukažte mi hotspoty!“*) pro **HackFJFI 2026**.
+
+Repozitář obsahuje:
+* **Analytickou pipeline v Pythonu** — konfigurovatelné zpracování dat z měření - výpočet izolinií a identifikace radionuklidů.
+* **Stolní 3D prohlížeč** — samostatná webová vizualizace dávkového pole a terénu (DMR5G + ortofoto ČÚZK).
+* **Nativní aplikaci HotspotAR** — rozšířená realita pro iPad Pro Cellular s LiDARem (iPadOS 18+) určená k prostorové vizualizaci hotspotů přímo v terénu.
 
 ## Co předkládáme porotě
 
-Úrovně a bodování vycházejí ze [zadání](assignments/4/ASSIGNMENT.md), stručné shrnutí je v [TASKS.md](TASKS.md). Analýza má 40 bodů, AR 30 a otevřenost, dokumentace a opakovatelnost dalších 30.
-
 | Úroveň | Řešení a ověřitelný výstup |
 | --- | --- |
-| 0: hrubý přehled (5 b.) | Georeferencovaný dávkový rastr nad mapou: [rough.png](results/rough.png). |
-| 1: izolinie (10 b.) | [GeoJSON](results/isolines_total.geojson), [obrázek](results/isolines_total.png) a [číselný souhrn](results/isolines_total_summary.json). Úrovně 1 a 10 µSv/h jsou dosažené, 100 µSv/h není. |
-| 2: radionuklidy (10 b.) | [Sumární spektrum](results/summary_spectrum.png), automatické verdikty a zdůvodnění v [nuclides.md](results/nuclides.md). |
-| 3: rozložení nuklidů (15 b.) | [Mapy čistých četností](results/maps/nuclide_maps.png), GeoTIFF, GeoJSON a PNG pro každého kandidáta v [results/maps/](results/maps/). |
-| 4: stolní 3D (5 b.) | Vlastní prohlížeč s terénem DMR5G, ortofotem ČÚZK a přepínáním dávky a nuklidů. [Postup vytvoření a ovládání](docs/prohlizec-3d.md). Požadované video `results/tabletop.mp4` zatím v repozitáři chybí. |
-| 5: AR v terénu (25 b.) | HotspotAR načítá nové výsledky bez sestavení, kalibruje polohu na známých bodech a zobrazuje rastry, izolinie a nuklidové stěny. Nezávislá kontrola před NTK dosáhla chyby **0,40 m**, podmínky a omezení níže. Video z procházky zatím není v repozitáři odkazováno. |
+| 0: hrubý přehled | Georeferencovaný dávkový rastr nad mapou: [rough.png](results/rough.png). |
+| 1: izolinie | [GeoJSON](results/isolines_total.geojson), [obrázek](results/isolines_total.png) a [číselný souhrn](results/isolines_total_summary.json). Úrovně 1 a 10 µSv/h jsou dosažené, 100 µSv/h není. |
+| 2: radionuklidy | [Sumární spektrum](results/summary_spectrum.png), automatické verdikty a zdůvodnění v [nuclides.md](results/nuclides.md). |
+| 3: rozložení nuklidů | [Mapy čistých četností](results/maps/nuclide_maps.png), GeoTIFF, GeoJSON a PNG pro každého kandidáta v [results/maps/](results/maps/). |
+| 4: stolní 3D | Vlastní prohlížeč s terénem DMR5G, ortofotem ČÚZK a přepínáním dávky a nuklidů. [Postup vytvoření a ovládání](docs/prohlizec-3d.md). Požadované video `results/tabletop.mp4` zatím v repozitáři chybí. |
+| 5: AR v terénu | HotspotAR načítá nové výsledky bez sestavení, kalibruje polohu na známých bodech a zobrazuje rastry, izolinie a nuklidové stěny. Nezávislá kontrola před NTK dosáhla chyby **0,40 m**, podmínky a omezení níže. Video z procházky zatím není v repozitáři odkazováno. |
 
 ![Aktuální hotspoty: dávkový příkon s izoliniemi a čisté četnosti detekovaných Cs-137 a Co-60](docs/img/hotspots.png)
 
-*Přehled ze současné konfigurace: dávka je nevyhlazený průměr CSV a GeoTIFFu, nuklidové mapy používají stripping a spektrální potvrzení. Co-57 ani Ir-192 nejsou detekovány. Obrázek neobsahuje mapový podklad; reprodukce bez sítě: `python scripts/readme_hotspots.py`. [Samostatná dávková mapa s izoliniemi](results/isolines_total.png).*
+*Přehled ze současné konfigurace. Co-57 ani Ir-192 nejsou detekovány. Reprodukce bez sítě: `python scripts/readme_hotspots.py`. [Samostatná dávková mapa s izoliniemi](results/isolines_total.png).*
 
 ## Výsledky a metoda analýzy
 
