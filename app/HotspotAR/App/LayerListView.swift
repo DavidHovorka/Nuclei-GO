@@ -4,11 +4,12 @@ import SwiftUI
 struct LayerListView: View {
     @ObservedObject var model: FieldModel
 
-    private var groups: [[Int]] {
+    /// Layer indices grouped as the toggles show them: one toggle per imported file or results layer group.
+    static func groups(_ layers: [DoseLayer]) -> [[Int]] {
         var order: [String] = []
         var entries: [String: [Int]] = [:]
-        for index in model.layers.indices {
-            let key = model.layers[index].properties["import_group"] ?? "bundled-\(index)"
+        for index in layers.indices {
+            let key = layers[index].properties["import_group"] ?? "bundled-\(index)"
             if entries[key] == nil { order.append(key) }
             entries[key, default: []].append(index)
         }
@@ -16,7 +17,7 @@ struct LayerListView: View {
     }
 
     var body: some View {
-        ForEach(groups, id: \.self) { indices in
+        ForEach(Self.groups(model.layers), id: \.self) { indices in
             let layer = model.layers[indices[0]]
             Toggle(isOn: Binding(get: { indices.contains { model.layerVisible($0) } }, set: { enabled in
                 for index in indices where model.layerVisible(index) != enabled { model.toggleLayer(index) }
