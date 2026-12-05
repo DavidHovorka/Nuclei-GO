@@ -25,6 +25,10 @@ Okna odečítají přímkové kontinuum mezi postranními pásmy. Zakřivené Co
 
 Konstanta (stálý posun okna) v mapě zůstává a odstraní ji pozadí mapy. Koeficienty jsou v `results/nuclides.json` (`details.stripping`). V poskytnutých datech klesne posun okna Ir-192 10 až 25 m od hotspotů Cs-137 z −0,99 na −0,11 cps a okna Co-57 z −0,53 na −0,08 cps.
 
+![Mapy oken Ir-192 a Co-57 v poskytnutých datech před strippingem a po něm](img/analysis-stripping.png)
+
+Vlevo jsou mapy oken bez strippingu (široký záporný posun v celém poli Cs-137), vpravo po strippingu. Zbylé malé dipóly ve středu hotspotů Cs-137 jsou místa, kde se tvar spektra mění s geometrií disku; do obrysů se nedostanou díky spektrálnímu potvrzení ostrůvků. Obrázky vykresluje `python scripts/analysis_figures.py`.
+
 ## Spektrální potvrzení ostrůvků map (`maps.confirm_islands`)
 
 Mapa okna nerozliší fotopík od zakřiveného kontinua. Každý ostrůvek obrysu proto musí v nejvýš pěti lokálních maximech (a jejich sousedních bodech) projít stejným spektrálním testem jako verdikt (`spectra.detection_z`). Ostrůvek, který neprojde, je přeslech jiného zdroje a do obrysů se nedostane. Bez potvrzení měly nepřítomné radionuklidy v zátěžových scénářích až 10 falešných polygonů, s potvrzením žádný.
@@ -40,6 +44,10 @@ Krok `spectra` navíc hledá fotopíky, které nevysvětlí žádný silný zdro
 5. Blízké nálezy se sloučí; výsledek obsahuje energii, polohu, plochu, délku a šířku (protáhlý útvar je „lineární“) a nejbližší známou linii. Píky na liniích kandidátů, které jsou přítomny, se nehlásí.
 
 V poskytnutých datech pipeline hlásí kompaktní pík **272 keV** (E 458150, N 5549521, 12 σ) a lineární útvar **384 keV** (kolem E 458150, N 5549558, 7 σ). V syntetických datech, která žádné takové útvary neobsahují, nehlásí nic (tabulka níže).
+
+![Nevysvětlené místní píky v poskytnutých datech: mapy zbytkového přebytku v pásmu a rozdílová spektra](img/analysis-unexplained-peaks.png)
+
+Nahoře je významnost zbytkového přebytku v energetickém pásmu nálezu (kříž je jeho nejsilnější bod; prstence kolem hotspotů Cs-137 leží v jejich vyloučeném okolí), dole spektrum okolí minus jeho předpověď z mezikruží s fotopíkem na energii nálezu.
 
 ## Ověření na datech a syntetických scénářích
 
