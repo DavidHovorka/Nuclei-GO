@@ -23,6 +23,7 @@ import Testing
     #expect(event["event"] as? String == "calibration_check")
     let fields = try #require(event["fields"] as? [String: String])
     #expect(fields["decision"] == "inconsistent")
+    #expect(fields["decision_reason"] == "rejected_inconsistent")
     #expect(fields["suspect_id"] == ids[2])
     #expect(fields["near_collinear"] == "false")
     for key in ["residuals", "leave_one_out"] {
@@ -46,4 +47,30 @@ import Testing
     #expect(fields["residuals"] == "{}")
     #expect(fields["leave_one_out"] == "{}")
     #expect(fields["suspect_id"] == "")
+}
+
+@Test func calibrationDiagnosticsDistinguishWeakAcceptanceFromDegenerateRejection() {
+    for (baseline, reason) in [(14.7, "accepted_weak_geometry"), (10.0, "rejected_degenerate")] {
+        let samples = [
+            CalibrationSample(id: "A", ar: ARPlanar(x: 0, y: 0), map: EN(e: 0, n: 0), sigma: 3),
+            CalibrationSample(id: "B", ar: ARPlanar(x: baseline, y: 0), map: EN(e: baseline, n: 0), sigma: 3)
+        ]
+        let fields = CalibrationCheck.evaluate(samples).diagnosticFields
+        #expect(fields["decision_reason"] == reason)
+        #expect(fields["geometry_weak"] == "true")
+    }
+}
+
+@Test func calibrationDiagnosticsReportAmbiguousPair() throws {
+    let samples = [
+        CalibrationSample(id: "A", ar: ARPlanar(x: 0, y: 0), map: EN(e: 0, n: 0), sigma: 3),
+        CalibrationSample(id: "B", ar: ARPlanar(x: -0.29, y: 0), map: EN(e: 14.72, n: 0), sigma: 3),
+        CalibrationSample(id: "C", ar: ARPlanar(x: 0.13, y: 0), map: EN(e: 29.69, n: 0), sigma: 3)
+    ]
+    let fields = CalibrationCheck.evaluate(samples).diagnosticFields
+    #expect(fields["decision_reason"] == "rejected_inconsistent")
+    #expect(fields["suspect_id"] == "A or C")
+    let pairText = try #require(fields["suspect_pair_ids"])
+    let pair = try JSONDecoder().decode([String].self, from: Data(pairText.utf8))
+    #expect(pair == ["A", "C"])
 }
