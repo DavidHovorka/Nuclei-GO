@@ -230,3 +230,42 @@ final class GroundHitValidationTests: XCTestCase {
         }
     }
 }
+
+final class SiteGPSProximityTests: XCTestCase {
+    private let origin = UTM33(easting: 500000, northing: 5500000)
+
+    func testThresholdAndRoundedDistance() {
+        let site = SitePackage(origin: origin)
+        for distance in [0.0, 1999, 2000] {
+            let fix = UTM33(easting: origin.easting + distance, northing: origin.northing)
+            XCTAssertNil(SiteGPSProximity.farDistance(site: site, fix: fix, accuracy: 10, age: 0))
+        }
+        let fix = UTM33(easting: origin.easting + 2249, northing: origin.northing)
+        XCTAssertEqual(SiteGPSProximity.farDistance(site: site, fix: fix, accuracy: 50, age: 3), 2200)
+        let justFar = UTM33(easting: origin.easting + 2001, northing: origin.northing)
+        XCTAssertNotNil(SiteGPSProximity.farDistance(site: site, fix: justFar, accuracy: 10, age: 0))
+    }
+
+    func testMissingInaccurateStaleAndFutureFixesDoNotWarn() {
+        let site = SitePackage(origin: origin)
+        let fix = UTM33(easting: origin.easting + 30000, northing: origin.northing)
+        let invalidAccuracies: [Double?] = [nil, -1, 0, 50.1, .infinity, .nan]
+        for accuracy in invalidAccuracies {
+            XCTAssertNil(SiteGPSProximity.farDistance(site: site, fix: fix, accuracy: accuracy, age: 0))
+        }
+        let invalidAges: [Double?] = [nil, -0.1, 3.1, .infinity, .nan]
+        for age in invalidAges {
+            XCTAssertNil(SiteGPSProximity.farDistance(site: site, fix: fix, accuracy: 10, age: age))
+        }
+        XCTAssertNil(SiteGPSProximity.farDistance(site: site, fix: nil, accuracy: 10, age: 0))
+        XCTAssertNil(SiteGPSProximity.farDistance(site: site, fix: UTM33(easting: .nan, northing: 0), accuracy: 10, age: 0))
+    }
+
+    func testDistanceUsesBothAxesAndRelocatedOrigin() {
+        let fix = UTM33(easting: origin.easting + 3000, northing: origin.northing + 4000)
+        XCTAssertEqual(SiteGPSProximity.farDistance(site: SitePackage(origin: origin), fix: fix, accuracy: 10, age: 0), 5000)
+        let placed = SitePackage(origin: origin, relocation: .init(dE: 3000, dN: 4000, rotationDeg: 0, pivot: origin))
+        XCTAssertNil(SiteGPSProximity.farDistance(site: placed, fix: fix, accuracy: 10, age: 0))
+        XCTAssertEqual(SiteGPSProximity.farDistance(site: placed, fix: origin, accuracy: 10, age: 0), 5000)
+    }
+}
