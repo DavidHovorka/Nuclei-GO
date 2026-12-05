@@ -138,7 +138,9 @@ struct MapView: View {
     }
 
     private func guidance(to point: MapPoint) -> String {
-        guard let location = screen.location else { return "Waiting for your location" }
+        guard let location = screen.location, Date().timeIntervalSince(location.timestamp) < 15 else {
+            return "Waiting for your location"
+        }
         let from = location.coordinate
         let distance = MapNavigation.distance(fromLat: from.latitude, fromLon: from.longitude,
                                               toLat: point.position.latitude, toLon: point.position.longitude)
@@ -253,23 +255,31 @@ final class MapScreenModel: NSObject, ObservableObject, @preconcurrency CLLocati
             status = manager.accuracyAuthorization == .fullAccuracy ? "Location on" : "Enable Precise Location in Settings"
             manager.startUpdatingLocation()
             if CLLocationManager.headingAvailable() { manager.startUpdatingHeading() }
-        case .denied, .restricted: status = "Location access denied. Points are shown without distances."
+        case .denied, .restricted:
+            location = nil
+            heading = nil
+            manager.stopUpdatingLocation()
+            manager.stopUpdatingHeading()
+            status = "Location access denied. Points are shown without distances."
         case .notDetermined: status = "Waiting for location permission"
         @unknown default: status = "Unknown location authorization"
         }
     }
 
     func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
-        guard let latest = locations.last, latest.horizontalAccuracy > 0 else { return }
+        guard let latest = locations.last, latest.horizontalAccuracy > 0,
+              (0..<15).contains(Date().timeIntervalSince(latest.timestamp)) else { return }
         location = latest
     }
 
     func locationManager(_ manager: CLLocationManager, didUpdateHeading newHeading: CLHeading) {
         updateHeadingOrientation()
-        heading = newHeading.trueHeading >= 0 ? newHeading.trueHeading : nil
+        heading = newHeading.headingAccuracy >= 0 && newHeading.trueHeading >= 0 ? newHeading.trueHeading : nil
     }
 
     func locationManager(_ manager: CLLocationManager, didFailWithError error: any Error) {
+        location = nil
+        heading = nil
         status = "Location unavailable. Points are shown without distances."
     }
 }

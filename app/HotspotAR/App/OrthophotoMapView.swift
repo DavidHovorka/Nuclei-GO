@@ -90,7 +90,9 @@ struct OrthophotoMapView: UIViewRepresentable {
                 }
                 if showIsolines {
                     for isoline in content.isolines {
-                        let polygon = Self.polygon(isoline.ring)
+                        guard let outer = isoline.rings.first else { continue }
+                        let holes = isoline.rings.dropFirst().map { Self.polygon($0) }
+                        let polygon = Self.polygon(outer, holes: holes)
                         polygon.title = Self.isolineTitle
                         polygon.subtitle = isoline.level.map { String($0) }
                         map.addOverlay(polygon, level: .aboveLabels)
@@ -135,9 +137,9 @@ struct OrthophotoMapView: UIViewRepresentable {
             }
         }
 
-        private static func polygon(_ ring: [GeoPoint]) -> MKPolygon {
+        private static func polygon(_ ring: [GeoPoint], holes: [MKPolygon] = []) -> MKPolygon {
             let coordinates = ring.map { CLLocationCoordinate2D(latitude: $0.latitude, longitude: $0.longitude) }
-            return MKPolygon(coordinates: coordinates, count: coordinates.count)
+            return MKPolygon(coordinates: coordinates, count: coordinates.count, interiorPolygons: holes)
         }
 
         /// Shows the whole site once, the first time it has content.
