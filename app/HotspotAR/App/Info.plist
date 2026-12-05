@@ -11,6 +11,16 @@
 <key>CFBundleVersion</key><string>$(CURRENT_PROJECT_VERSION)</string>
 <key>LSRequiresIPhoneOS</key><true/>
 <key>NSCameraUsageDescription</key><string>Display radiation layers over the camera and calibrate known points.</string>
+<key>NSLocalNetworkUsageDescription</key><string>Field link sends test status and camera pictures to your own Mac when you turn it on.</string>
+<key>NSAppTransportSecurity</key><dict>
+  <key>NSAllowsLocalNetworking</key><true/>
+  <key>NSExceptionDomains</key><dict>
+    <key>ts.net</key><dict>
+      <key>NSIncludesSubdomains</key><true/>
+      <key>NSExceptionAllowsInsecureHTTPLoads</key><true/>
+    </dict>
+  </dict>
+</dict>
 <key>NSLocationWhenInUseUsageDescription</key><string>Align imported radiation maps using GPS and true heading, and find public control points near you. When nearby lookup is on, a position rounded to about 20 m is sent to ČÚZK and OpenStreetMap Overpass.</string>
 <key>UILaunchScreen</key><dict/>
 <key>UISupportedInterfaceOrientations~ipad</key><array><string>UIInterfaceOrientationPortrait</string><string>UIInterfaceOrientationPortraitUpsideDown</string><string>UIInterfaceOrientationLandscapeLeft</string><string>UIInterfaceOrientationLandscapeRight</string></array>

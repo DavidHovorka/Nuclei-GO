@@ -65,6 +65,7 @@ struct FieldView: View {
             }.padding()
         }
         .task { if scenePhase == .active { model.activate() } }
+        .task { FieldLink.shared.attach(model) }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { model.activate() } else { model.deactivate() }
         }
@@ -192,6 +193,7 @@ struct FieldView: View {
                 .buttonStyle(.bordered)
                 .disabled(model.replayLoaded || model.busy || model.recording || model.tracking != "normal")
             }
+            FieldLinkView()
         } label: {
             sectionLabel("Data and setup", summary: "Import, restart live mode, place site")
         }
