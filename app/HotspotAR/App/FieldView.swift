@@ -196,6 +196,7 @@ struct FieldView: View {
                         recommended: selection.recommendedID == point.id, selected: model.selectedPoint == point.id,
                         origin: model.pointOrigin(point),
                         bearing: model.usesBearing(point), sighted: model.hasSighted(point.id),
+                        coarseBearing: model.hasCoarseBearing(point.id),
                         sampling: model.busy && model.selectedPoint == point.id,
                         sampleDisabled: blocked,
                         excludeDisabled: blocked || model.recording || model.pointResiduals.values.filter { !$0.excluded }.count < 3,
