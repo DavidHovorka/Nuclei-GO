@@ -103,7 +103,7 @@ struct FieldView: View {
                 Button("Sensor recording JSONL") { open(.replay) }
             }.disabled(model.recording || model.busy)
             Spacer()
-            Button("Live / restart") { model.resetLive() }.disabled(model.recording || model.busy)
+            Button("New run") { model.resetLive() }
         }.buttonStyle(.bordered)
     }
 
