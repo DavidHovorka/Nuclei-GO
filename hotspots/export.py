@@ -98,6 +98,29 @@ DOCUMENT_STEPS = {
     "site": "controlpoints",
 }
 KML_FILL_ALPHA = 0x60
+
+
+def control_point_links(output_dir: Path) -> dict[str, Any]:
+    """Top-level ``site`` and ``control_points`` manifest keys that the iPad app reads (``app/HotspotAR/README.md``).
+
+    The app rejects the whole import when a linked file is missing, so only files present in ``output_dir`` are
+    linked, including the orthophoto crops named by the ``image`` property of ``control_points.geojson``.
+    """
+    links: dict[str, Any] = {}
+    if (output_dir / "site.json").is_file():
+        links["site"] = "site.json"
+    path = output_dir / "control_points.geojson"
+    if path.is_file():
+        images: dict[str, str] = {}
+        for feature in read_geojson(path).get("features", []):
+            properties = feature.get("properties") or {}
+            ident, image = properties.get("id"), properties.get("image")
+            if isinstance(ident, str) and isinstance(image, str) and (output_dir / image).is_file():
+                images[ident] = image
+        links["control_points"] = {"geojson": path.name, "images": images}
+    return links
+
+
 KMZ_DATE = (1980, 1, 1, 0, 0, 0)  # fixed, so the archive is byte-identical for the same results
 
 
@@ -278,7 +301,7 @@ def build_manifest(
             "rotation_frame": "local_enu_true_north",
             "rotation_pivot": "anchor_target",
         }
-    return {
+    manifest = {
         "schema": SCHEMA,
         "schema_version": SCHEMA_VERSION,
         "tool_version": __version__,
@@ -320,6 +343,9 @@ def build_manifest(
             and (key not in ("nuclide_fits", "nuclide_maps_figure") or bool(config.nuclides))
         },
     }
+    if "controlpoints" in steps_run:
+        manifest.update(control_point_links(output_dir))
+    return manifest
 
 
 # ---------------------------------------------------------------------------------------------------- KMZ

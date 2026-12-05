@@ -14,6 +14,7 @@ from survey_helpers import ORIGIN, survey_frame
 
 from hotspots import controlpoints as cp
 from hotspots.config import ConfigError, ControlPointsConfig, load_config
+from hotspots.export import control_point_links
 from hotspots.pipeline import run
 
 STEP = 2.0
@@ -398,6 +399,12 @@ def test_step_writes_candidates_site_crops_and_manifest_link(survey, monkeypatch
     manifest = json.loads((out / "manifest.json").read_text())
     assert manifest["documents"]["site"] == "site.json"
     assert manifest["documents"]["control_points"] == "control_points.geojson"
+    # The keys the iPad app reads (app/HotspotAR/README.md); crops are linked only where they exist.
+    assert manifest["site"] == "site.json"
+    assert manifest["control_points"] == {
+        "geojson": "control_points.geojson",
+        "images": {ident: f"control_points/{ident}.png" for ident in ("KN-730122-451-1", "PPBP-1-1")},
+    }
     assert any("20261101" in url for url in requests)
     assert any("Overpass server unavailable" in m for m in messages)
     assert not any("http" in m for m in messages)  # no URLs (with coordinates) in the log
@@ -413,6 +420,87 @@ def test_step_run_alone_links_into_an_existing_manifest(survey, monkeypatch):
     documents = json.loads((survey.output_dir / "manifest.json").read_text())["documents"]
     assert documents["site"] == "site.json" and documents["isolines_figure"] == "isolines_total.png"
     assert "controlpoints: linked in manifest.json" in messages
+    manifest = json.loads((survey.output_dir / "manifest.json").read_text())
+    assert manifest["site"] == "site.json" and manifest["control_points"]["geojson"] == "control_points.geojson"
+    assert set(manifest["control_points"]["images"]) == {"KN-730122-451-1", "PPBP-1-1"}
+
+
+def test_missing_crops_are_not_linked(survey, monkeypatch):
+    monkeypatch.setattr(cp, "fetch", fake_services([], overpass_fails=0))
+    monkeypatch.setattr(cp, "sjtsk_transform", lambda network, log: EXACT)
+    run(survey, ["controlpoints"], log=lambda _: None)
+    out = survey.output_dir
+    (out / "control_points" / "PPBP-1-1.png").unlink()  # e.g. a copy without the git-ignored crops
+    # The app rejects the whole import when a linked file is missing.
+    assert control_point_links(out) == {
+        "site": "site.json",
+        "control_points": {
+            "geojson": "control_points.geojson",
+            "images": {"KN-730122-451-1": "control_points/KN-730122-451-1.png"},
+        },
+    }
+    run(survey, ["export"], log=lambda _: None)  # without the step in this run nothing is linked
+    assert "control_points" not in json.loads((out / "manifest.json").read_text())
+
+
+def test_relocation_skips_the_step_and_removes_earlier_control_points(survey, monkeypatch, tmp_path):
+    monkeypatch.setattr(cp, "fetch", fake_services([], overpass_fails=0))
+    monkeypatch.setattr(cp, "sjtsk_transform", lambda network, log: EXACT)
+    run(survey, ["controlpoints", "export"], log=lambda _: None)
+    out = survey.output_dir
+    assert (out / "site.json").is_file()
+    (tmp_path / "config.yaml").write_text(
+        CONFIG + "relocation:\n  anchor_source: {easting: 458130, northing: 5549490}\n"
+        "  anchor_target: {lat: 50.1, lon: 14.4}\n  rotation_deg: 30\n"
+    )
+    relocated = load_config(tmp_path / "config.yaml")
+
+    def forbidden(*args, **kwargs):
+        pytest.fail("network request with a relocation")
+
+    monkeypatch.setattr(cp, "fetch", forbidden)
+    messages = []
+    run(relocated, ["controlpoints"], log=messages.append)
+    # A site.json with relocation: null next to the manifest would cancel the relocation in the app.
+    assert not (out / "site.json").exists() and not (out / "control_points.geojson").exists()
+    assert not list((out / "control_points").glob("*.png"))
+    manifest = json.loads((out / "manifest.json").read_text())
+    assert "site" not in manifest and "control_points" not in manifest
+    assert "site" not in manifest["documents"] and "control_points" not in manifest["documents"]
+    assert any("skipped with a relocation" in m for m in messages)
+    run(relocated, ["controlpoints", "export"], log=lambda _: None)
+    assert "site" not in json.loads((out / "manifest.json").read_text())
+
+
+def test_offline_run_keeps_control_points_of_the_same_grid_only(survey, monkeypatch, tmp_path):
+    monkeypatch.setattr(cp, "fetch", fake_services([], overpass_fails=0))
+    monkeypatch.setattr(cp, "sjtsk_transform", lambda network, log: EXACT)
+    run(survey, ["controlpoints", "export"], log=lambda _: None)
+    out = survey.output_dir
+    (tmp_path / "config.yaml").write_text(CONFIG.replace("network: true", "network: false"))
+    offline = load_config(tmp_path / "config.yaml")
+    run(offline, ["controlpoints", "export"], log=lambda _: None)
+    assert (out / "site.json").is_file() and (out / "control_points.geojson").is_file()
+
+    site = json.loads((out / "site.json").read_text())
+    site["origin"]["easting"] += 500.0  # control points of another dataset in a reused output directory
+    (out / "site.json").write_text(json.dumps(site))
+    messages = []
+    run(offline, ["controlpoints", "export"], log=messages.append)
+    assert not (out / "site.json").exists() and not (out / "control_points.geojson").exists()
+    assert any("removed site.json" in m for m in messages)
+
+
+def test_hand_made_site_json_is_never_removed(survey, monkeypatch, tmp_path):
+    (tmp_path / "config.yaml").write_text(
+        CONFIG + "relocation:\n  anchor_source: {easting: 458130, northing: 5549490}\n"
+        "  anchor_target: {lat: 50.1, lon: 14.4}\n  rotation_deg: 30\n"
+    )
+    relocated = load_config(tmp_path / "config.yaml")
+    relocated.output_dir.mkdir(parents=True, exist_ok=True)
+    (relocated.output_dir / "site.json").write_text('{"schemaVersion": 1}')
+    run(relocated, ["controlpoints"], log=lambda _: None)
+    assert (relocated.output_dir / "site.json").read_text() == '{"schemaVersion": 1}'
 
 
 def test_unavailable_services_still_write_valid_outputs(survey, monkeypatch):
