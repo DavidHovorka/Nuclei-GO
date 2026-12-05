@@ -75,6 +75,17 @@ public struct CalibrationCheck: Equatable, Sendable {
     public static let maximumFitHeadingSigmaDeg = 180.0
     /// Residual floor: real taps carry aim and tracking errors that the nominal sigmas understate.
     public static let minimumInconsistencyM = 1.0
+    /// Smallest residual that may reject precise points: below the 1 m floor, three times the worst point sigma.
+    public static let minimumPreciseInconsistencyM = 0.2
+
+    /// Residual needed to call a set inconsistent. OSM-grade points keep the 1 m floor; precise points on short
+    /// baselines (tape-measured or survey marks) are judged against their own sigma, so two taps made almost at
+    /// the same spot cannot pass for points metres apart.
+    static func inconsistencyThreshold(_ samples: [CalibrationSample]) -> Double {
+        let worstSigma: Double = samples.map(\.sigma).max() ?? minimumInconsistencyM
+        let scaled: Double = max(3 * worstSigma, minimumPreciseInconsistencyM)
+        return min(minimumInconsistencyM, scaled)
+    }
     /// Minor to major axis ratio of the point spread below which three or more points count as nearly collinear.
     public static let collinearRatio = 0.1
 
@@ -115,7 +126,7 @@ public struct CalibrationCheck: Equatable, Sendable {
         let fitSigma: Double = rawFitSigma.isFinite ? min(maximumFitHeadingSigmaDeg, rawFitSigma) : maximumFitHeadingSigmaDeg
         let span = baseline(samples)
         let worst = max(fit.residuals.max() ?? 0, leaveOneOut.values.max() ?? 0)
-        let inconsistent = chi > limit && worst > minimumInconsistencyM
+        let inconsistent = chi > limit && worst > inconsistencyThreshold(samples)
         let decision: Decision
         let shortBaselineIsWeak = span < minimumBaselineM && !(geometrySigma <= weakHeadingSigmaDeg)
         if shortBaselineIsWeak || !(geometrySigma <= maximumHeadingSigmaDeg) {
@@ -142,7 +153,7 @@ public struct CalibrationCheck: Equatable, Sendable {
             others.remove(at: index)
             guard let fit = try? RigidFit.solve(pairs: others.map { ($0.ar, $0.map, $0.agedSigma) }) else { return false }
             let consistent = chiSquare(others, residuals: fit.residuals) <= chiSquareLimit(degrees: 2 * others.count - 3)
-                || (fit.residuals.max() ?? 0) <= minimumInconsistencyM
+                || (fit.residuals.max() ?? 0) <= inconsistencyThreshold(samples)
             return consistent
         }
         return candidates.count == 1 ? samples[candidates[0]].id : nil
@@ -164,7 +175,7 @@ public struct CalibrationCheck: Equatable, Sendable {
                 // The largest residual of a weighted two-point fit.
                 let largestVariance: Double = max(a.agedSigma * a.agedSigma, b.agedSigma * b.agedSigma)
                 let worst: Double = mismatch * largestVariance / variance
-                if chi.isFinite, chi > chiSquareLimit(degrees: 1), worst > minimumInconsistencyM {
+                if chi.isFinite, chi > chiSquareLimit(degrees: 1), worst > inconsistencyThreshold(samples) {
                     pairs.append((ids: [a.id, b.id].sorted(), chi: chi))
                 }
             }

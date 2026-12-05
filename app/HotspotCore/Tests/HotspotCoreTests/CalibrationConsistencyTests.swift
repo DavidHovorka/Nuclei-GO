@@ -188,12 +188,22 @@ private let triangle = ["a": EN(e: 0, n: 0), "b": EN(e: 25, n: 0), "c": EN(e: 10
 
 @Test func fitSigmaAloneCannotRejectSubMetreResiduals() {
     let pair = [
-        CalibrationSample(id: "A", ar: ARPlanar(x: 0, y: 0), map: EN(e: 0, n: 0), sigma: 0.01),
-        CalibrationSample(id: "B", ar: ARPlanar(x: 2.2, y: 0), map: EN(e: 4, n: 0), sigma: 0.01)
+        CalibrationSample(id: "A", ar: ARPlanar(x: 0, y: 0), map: EN(e: 0, n: 0), sigma: 0.4),
+        CalibrationSample(id: "B", ar: ARPlanar(x: 2.2, y: 0), map: EN(e: 4, n: 0), sigma: 0.4)
     ]
     let check = CalibrationCheck.evaluate(pair)
     #expect(check.chiSquare > check.chiSquareLimit)
-    #expect(check.fitHeadingSigmaDeg > CalibrationCheck.maximumHeadingSigmaDeg)
     #expect(check.decision == .accepted)
     #expect(check.residuals.values.allSatisfy { $0 < CalibrationCheck.minimumInconsistencyM })
+}
+
+/// Two precise taps made almost at the same spot cannot stand in for marks 2 m apart (Greptile on #121).
+@Test func preciseOverlappingCapturesAreRejected() {
+    let pair = [
+        CalibrationSample(id: "A", ar: ARPlanar(x: 0, y: 0), map: EN(e: 0, n: 0), sigma: 0.1),
+        CalibrationSample(id: "B", ar: ARPlanar(x: 0, y: 0.1), map: EN(e: 2, n: 0), sigma: 0.1)
+    ]
+    let check = CalibrationCheck.evaluate(pair)
+    #expect(check.decision != .accepted)
+    #expect(!check.isUsable)
 }
