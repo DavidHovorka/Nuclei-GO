@@ -417,6 +417,17 @@ def test_template_and_viewer_script_are_data_driven():
         assert hook in script
 
 
+def test_viewer_hud_omits_verbose_explanatory_panels():
+    folder = Path(__file__).parents[1] / "hotspots"
+    html = (folder / "view3d.html").read_text()
+    script = (folder / "view3d.js").read_text()
+    assert 'id="notes"' not in html
+    assert "Height of the glass surface" not in script
+    assert "Radiation height uses its own scale." not in script
+    assert "Measured maxima; nuclides =" not in script
+    assert "Click a hotspot to focus" in script
+
+
 def test_inline_library_is_offline_and_cdn_mode_is_pinned(config, monkeypatch):
     def forbidden(*args, **kwargs):
         pytest.fail("offline viewer attempted a network request")

@@ -658,8 +658,6 @@ async function main() {
   $("meta").textContent = `${fmt(sW, 4)} × ${fmt(sD, 4)} m survey · ${measured.toLocaleString("en-US")} points · ${fmt(step[0])} m grid · ${scene.crs || ""}`;
   $("statv").textContent = fmt(doseQ.max);
   $("statl").innerHTML = `${esc(doseQ.unit)}<br>highest measured ${esc(doseQ.name.toLowerCase())}`;
-  const terrainNote = () => scene.terrain?.flat ? `<span class="warn">Terrain: no DEM available, shown flat</span>`
-    : `<b>Terrain</b> ${terrainScale === 0 ? "flat view" : terrainScale === 1 ? "true scale 1×" : `relief exaggerated ${terrainScale}×`}${relief ? `, elevation ${fmt(relief[0], 4)}–${fmt(relief[1], 4)} m a.s.l.` : ""}`;
   function setTerrainScale(value) {
     const next = Number(value);
     if (![0, 1, 5, 10].includes(next)) return;
@@ -684,7 +682,6 @@ async function main() {
     b.disabled = !!scene.terrain?.flat && b.dataset.scale !== "0";
     b.onclick = () => { userActed(); setTerrainScale(b.dataset.scale); };
   }
-  const textureNote = scene.texture?.fallback ? ` <span class="warn">No orthophoto: the ground shows the dose colours.</span>` : "";
 
   function legendHTML(q, extraNote) {
     const v = q.verdict;
@@ -700,7 +697,8 @@ async function main() {
       return `<div class="bin${reached && !hidden ? "" : " off"}"><i style="background:${hidden ? "repeating-linear-gradient(45deg,#3a3f48 0 3px,transparent 3px 6px)" : cssRGBA(b.rgba, 1)}"></i><span>${binLabel(b)}${hidden ? " · not drawn" : ""}</span></div>`;
     }).join("");
     const unitLine = q.isNuclide ? `${esc(q.unit)} above the map baseline (${fmt(v?.baseline_cps)} ${esc(q.unit)} subtracted), smoothed σ = ${fmt(q.smoothingM)} m` : `${esc(q.unit)} · stepped colour scale of the pipeline`;
-    return `<h3>${esc(q.isNuclide ? `${q.name}: net count rate` : q.name)}</h3><div class="u">${unitLine}</div>${verdict}<div class="bins${q.bins.length > 7 ? " two" : ""}">${bins}</div><div class="enc">${extraNote}</div>`;
+    const note = extraNote ? `<div class="enc">${extraNote}</div>` : "";
+    return `<h3>${esc(q.isNuclide ? `${q.name}: net count rate` : q.name)}</h3><div class="u">${unitLine}</div>${verdict}<div class="bins${q.bins.length > 7 ? " two" : ""}">${bins}</div>${note}`;
   }
 
   function renderPanels() {
@@ -713,15 +711,15 @@ async function main() {
       const on = Number(b.dataset.scale) === terrainScale;
       b.classList.toggle("on", on); b.setAttribute("aria-pressed", String(on));
     }
-    $("terrain-note").textContent = scene.terrain?.flat ? "No elevation model available. Regenerate with a DEM to enable terrain."
-      : terrainScale > 1 ? `Terrain height exaggerated ${terrainScale}×. Radiation height uses its own scale.`
-      : terrainScale === 0 ? "Flat map. Select terrain to show ground elevation." : "Actual ground elevation. Use relief to make small slopes visible.";
+    const terrainMsg = scene.terrain?.flat ? "No elevation model available. Regenerate with a DEM to enable terrain." : "";
+    $("terrain-note").textContent = terrainMsg;
+    $("terrain-note").classList.toggle("hidden", !terrainMsg);
     $("hint").textContent = "Drag to orbit · scroll to zoom · right-drag to pan · keys 1–9 switch layer · T turntable · R reset";
     $("h1").textContent = "Radiation landscape";
     terrainMat.map = ui.ortho ? orthoTex : null; terrainMat.color.set(ui.ortho && orthoTex ? 0xffffff : 0x6c7564); terrainMat.needsUpdate = true;
     const enc = q.show3d
-        ? `<b>Height of the glass surface</b> = ${q.isNuclide ? "net count rate" : "dose rate"} on a <b>log scale</b>: ×10 = +${fmt(q.K, 2)} m (true horizontal scale). Colours = the bins above. Values below ${fmt(q.v0)} ${esc(q.unit)} are not raised.`
-        : `No 3D surface: ${q.present ? "values stay below the lowest map level." : "the nuclide was not detected."}`;
+      ? ""
+      : `No 3D surface: ${q.present ? "values stay below the lowest map level." : "the nuclide was not detected."}`;
     $("legend").innerHTML = legendHTML(q, enc);
     // right column
     const pc = $("peaks");
@@ -730,16 +728,9 @@ async function main() {
       pc.innerHTML = `<h2>Hotspots: ${esc(q.isNuclide ? q.name : q.name.toLowerCase())}</h2>` + q.peaks.map((p, n) => {
         const sub = !q.isNuclide && p.nuclides?.length ? p.nuclides.map(x => `${esc(x.name)} ${fmt(x.excess_cps, 2)} counts/s`).join(" · ") : `E ${p.easting.toFixed(0)} · N ${p.northing.toFixed(0)}`;
         return `<button class="pk" data-n="${n}"><span class="ix" style="background:${cssRGB(binOf(q, p.value).rgba)}">${p.rank ?? n + 1}</span><span><span class="v">${fmt(p.value)} ${esc(q.unit)}</span><br><span class="s">${sub}</span></span></button>`;
-      }).join("") + `<div class="pk-note">${q.isNuclide ? "Peaks of the smoothed net count rate." : "Measured maxima; nuclides = detected nuclides significant at the peak."} Click to fly there.</div>`;
+      }).join("") + `<div class="pk-note">Click a hotspot to focus</div>`;
       for (const b of pc.querySelectorAll(".pk")) b.onclick = () => { userActed(); flyToPeak(q.peaks[+b.dataset.n], q); };
     } else pc.style.display = "none";
-    $("notes").innerHTML = [
-      `<b>Glass height</b> = selected value, log scale (axis at the SW corner), not terrain. ${terrainNote()}.${textureNote}`,
-      `Map context: ${fmt(survey.margin_m)} m beyond each survey edge. Dashed line = measured area; surroundings have no survey values.`,
-      `Dose surface smoothed σ = ${fmt(doseQ.sigmaM || doseQ.smoothingM)} m for display; labels give measured maxima. Block sides are decorative. Dashed line = survey area.`,
-      `Survey results, not a safety instrument.`,
-      `<span class="attr">${esc(scene.attribution || "")}</span>`,
-    ].map(x => `<p>${x}</p>`).join("");
   }
 
   // ---------------------------------------------------------------- camera
