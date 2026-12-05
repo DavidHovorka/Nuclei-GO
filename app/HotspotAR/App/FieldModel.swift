@@ -152,6 +152,7 @@ final class FieldModel: ObservableObject {
         if groundPoints.isEmpty { return "Přidej body na mapě" }
         if busy { return "Drž iPad klidně" }
         if let calibrationRejectionGuidance { return calibrationRejectionGuidance }
+        if alignmentSession.isAlignmentFrozen { return "Zarovnání je zmrazené, překalibruj body." }
         if let bearingInitializationGuidance { return bearingInitializationGuidance }
         if !filter.isControlPointCalibrated { return "AR body jsou orientační. Zaměř dvě skutečné značky." }
         if needsDriftCapture { return "Zaměř znovu blízký bod." }
@@ -500,6 +501,8 @@ final class FieldModel: ObservableObject {
         let previous = filter.alignment
         let wasInitialized = filter.isInitialized
         let wasCalibrated = filter.isControlPointCalibrated
+        let hadPosition = filter.hasPositionEstimate
+        let hadHeading = filter.hasHeadingEstimate
         let previousRMS: Double?
         if case .arPose = event { previousRMS = nil } else { previousRMS = calibrationRMS }
         if case let .controlTap(_, identifier, x, _, z, _) = event {
@@ -553,11 +556,8 @@ final class FieldModel: ObservableObject {
                     ? "Sample a second point to fix the rotation."
                     : "Orange markers show where the remaining points should lie\(remaining.isEmpty ? "." : ": " + remaining.map(name).joined(separator: ", ") + ".")"))
         }
-        switch result {
-        case .gps: logAlignmentChange(from: previous, previousRMS: previousRMS, trigger: "gps")
-        case .heading: logAlignmentChange(from: previous, previousRMS: previousRMS, trigger: "heading")
-        case .controlPoint: logAlignmentChange(from: previous, previousRMS: previousRMS, trigger: "control_point")
-        default: break
+        if let trigger = AlignmentChangeTrigger.name(for: result, hadPosition: hadPosition, hadHeading: hadHeading) {
+            logAlignmentChange(from: previous, previousRMS: previousRMS, trigger: trigger)
         }
         return result
     }
@@ -580,7 +580,9 @@ final class FieldModel: ObservableObject {
             "delta_heading_deg": String(deltaHeadingDeg),
             "old_residual_rms_m": previousRMS.map { String($0) } ?? "unavailable",
             "new_residual_rms_m": calibrationRMS.map { String($0) } ?? "unavailable",
-            "control_point_locked": String(filter.isControlPointCalibrated)]
+            "control_point_locked": String(filter.isControlPointCalibrated),
+            "initialized": String(filter.isInitialized),
+            "alignment_frozen": String(alignmentSession.isAlignmentFrozen)]
         // A re-sighted point replaces its earlier sample; older samples count less the farther the user walked.
         let replacement: ControlPointReplacement? = trigger == "control_point" ? alignmentSession.lastReplacement : nil
         fields["replaced_sample"] = String(replacement != nil)
@@ -676,7 +678,9 @@ final class FieldModel: ObservableObject {
             try alignmentSession.excludeControlPoint(identifier)
             updatePointResiduals()
             logAlignmentChange(from: previous, previousRMS: previousRMS, trigger: "exclude_point")
-            status = calibrationRejectionGuidance ?? "\(name(identifier)) excluded. Alignment refitted using the remaining sampled points."
+            status = calibrationRejectionGuidance ?? (alignmentSession.isAlignmentFrozen
+                ? "\(name(identifier)) excluded. Too few consistent points remain: the last alignment is kept frozen. Sample points again."
+                : "\(name(identifier)) excluded. Alignment refitted using the remaining sampled points.")
             if let pose { refresh(time: pose.timestamp) }
         } catch { self.error = "Cannot exclude this point. Keep at least two distinct sampled points and normal tracking." }
     }
@@ -700,8 +704,13 @@ final class FieldModel: ObservableObject {
             updatePointResiduals()
             logAlignmentChange(from: previous, previousRMS: previousRMS, trigger: "remove_point")
             if !filter.isControlPointCalibrated { groundTime = -.infinity }
-            status = calibrationRejectionGuidance ?? ("\(name(identifier)) sample removed. "
-                + (sampledPoints.count < 2 ? "Sample two points to fix the rotation." : "Alignment refitted from the remaining points."))
+            let next: String
+            if alignmentSession.isAlignmentFrozen {
+                next = "Too few consistent points remain: the last alignment is kept frozen. Sample points again."
+            } else {
+                next = sampledPoints.count < 2 ? "Sample two points to fix the rotation." : "Alignment refitted from the remaining points."
+            }
+            status = calibrationRejectionGuidance ?? ("\(name(identifier)) sample removed. " + next)
             if let pose { refresh(time: pose.timestamp) }
         } catch { self.error = "Cannot undo this sample now. Wait for normal tracking and try again." }
     }
@@ -712,6 +721,7 @@ final class FieldModel: ObservableObject {
         let user = ARPlanar(arX: Double(pose.position.x), arZ: Double(pose.position.z))
         // Before initialization the filter alignment is a placeholder; easing from it would crawl across the
         // whole site origin offset after the first GPS fix, so the overlay snaps once the filter is ready.
+        smoother.setResponse(alignmentSession.renderResponse)
         let shown = smoother.stepIfInitialized(target: filter.alignment, userAR: user, dt: time - lastPoseTime,
                                               isInitialized: filter.isInitialized)
             ?? (shown: filter.alignment, needsCrossfade: false)
@@ -801,7 +811,11 @@ final class FieldModel: ObservableObject {
         FieldDiagnostics.startRun("ar_reset")
         lastDiagnosticsTime = -.infinity
         let record = FieldRecord.reset(t: time, clearCalibration: clearCalibration)
+        let previous = filter.alignment
+        let previousRMS = calibrationRMS
         guard alignmentSession.apply(record) == .reset else { return }
+        logAlignmentChange(from: previous, previousRMS: previousRMS,
+                           trigger: clearCalibration == true ? "calibration_reset" : "ar_reset")
         if clearCalibration == true { lastFix = nil }
         calibrationTask?.cancel()
         busy = false
