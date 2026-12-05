@@ -12,9 +12,11 @@ from __future__ import annotations
 
 import io
 import logging
+import lzma
 import re
 import warnings
 import zipfile
+import zlib
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
@@ -43,6 +45,7 @@ TAG_GDAL_NODATA = 42113
 KEY_RASTER_TYPE = 1025
 KEY_PROJECTED_CRS = 3072
 RASTER_PIXEL_IS_POINT = 2
+EPSG_USER_DEFINED = 32767  # GeoKey value for "user-defined"; 0 means undefined
 
 
 class DatasetError(ValueError):
@@ -112,6 +115,18 @@ class DoseRaster:
     samples_at_pixel_centres: bool  # False: the corner origin is the first sample
 
 
+# Errors a corrupt, truncated, encrypted or unsupported ZIP member can raise while it is decompressed.
+_ZIP_ERRORS = (zipfile.BadZipFile, zlib.error, lzma.LZMAError, EOFError, RuntimeError, NotImplementedError)
+
+
+def _norm_member(path: str) -> str:
+    """Archive member name without a leading ``/`` or ``./`` prefixes (``.data.csv`` stays as it is)."""
+    path = path.lstrip("/")
+    while path.startswith("./"):
+        path = path[2:].lstrip("/")
+    return path
+
+
 @contextmanager
 def open_member(cfg: InputConfig, name: str) -> Iterator[IO[bytes]]:
     """Open an input file either from the configured ZIP archive or from disk."""
@@ -121,8 +136,8 @@ def open_member(cfg: InputConfig, name: str) -> Iterator[IO[bytes]]:
         try:
             with zipfile.ZipFile(cfg.archive) as archive:
                 infos = [info for info in archive.infolist() if not info.is_dir()]
-                target = name.lstrip("./")
-                exact = [info.filename for info in infos if info.filename.lstrip("./") == target]
+                target = _norm_member(name)
+                exact = [info.filename for info in infos if _norm_member(info.filename) == target]
                 if exact:
                     member = exact[0]
                 else:
@@ -132,7 +147,7 @@ def open_member(cfg: InputConfig, name: str) -> Iterator[IO[bytes]]:
                     member = by_base[0]
                 with archive.open(member) as handle:
                     data = handle.read()
-        except zipfile.BadZipFile as exc:
+        except _ZIP_ERRORS as exc:
             raise DatasetError("input archive is not a valid ZIP file (input.archive)") from exc
         yield io.BytesIO(data)
     else:
@@ -191,7 +206,12 @@ def grid_from_frame(frame: pd.DataFrame) -> SurveyGrid:
     data = frame[columns]
     if data.empty:
         raise DatasetError("CSV contains no data rows")
-    if not all(pd.api.types.is_numeric_dtype(data[c]) for c in columns):
+    if not all(
+        pd.api.types.is_numeric_dtype(data[c])
+        and not pd.api.types.is_bool_dtype(data[c])
+        and not pd.api.types.is_complex_dtype(data[c])
+        for c in columns
+    ):
         raise DatasetError("CSV contains non-numeric values")
     if not np.isfinite(data.to_numpy(dtype=float)).all():
         raise DatasetError("CSV contains missing or non-finite values")
@@ -212,14 +232,19 @@ def grid_from_frame(frame: pd.DataFrame) -> SurveyGrid:
     if np.issubdtype(counts_flat.dtype, np.floating):
         if np.any(counts_flat != np.round(counts_flat)):
             raise DatasetError("CSV spectrum counts must be whole numbers")
-        if counts_flat.size and counts_flat.max() >= 2**62:
-            raise DatasetError("CSV spectrum counts are too large")
+    # int() of the maximum: a uint64 column would otherwise wrap to negative numbers in the int64 conversion.
+    if counts_flat.size and int(counts_flat.max()) >= 2**62:
+        raise DatasetError("CSV spectrum counts are too large")
     valid = np.zeros(shape, dtype=bool)
     valid[rows, cols] = True
     counts = np.zeros((*shape, counts_flat.shape[1]), dtype=np.int64)
     counts[rows, cols] = counts_flat.astype(np.int64)
+    with np.errstate(over="ignore"):
+        dose_usv_h = data["H10"].to_numpy(dtype=float) * SV_TO_USV
+    if not np.isfinite(dose_usv_h).all():
+        raise DatasetError("CSV dose rates are too large")
     dose = np.full(shape, np.nan)
-    dose[rows, cols] = data["H10"].to_numpy(dtype=float) * SV_TO_USV
+    dose[rows, cols] = dose_usv_h
     height = np.full(shape, np.nan)
     height[rows, cols] = data["Z"].to_numpy(dtype=float)
     return SurveyGrid(easting, northing, height, dose, counts, valid)
@@ -270,17 +295,25 @@ def _missing_pixels(raw: np.ndarray, nodata_tag: object) -> np.ndarray:
     missing = ~np.isfinite(raw) if np.issubdtype(raw.dtype, np.floating) else np.zeros(raw.shape, dtype=bool)
     if nodata_tag is None:
         return missing
+    text = str(nodata_tag).strip("\x00 ")
     try:
-        nodata = float(str(nodata_tag).strip("\x00 "))
+        nodata = float(text)  # a value too large for a float becomes inf and matches no finite pixel
     except ValueError as exc:
         raise DatasetError("GeoTIFF no-data tag is not a number") from exc
     if np.issubdtype(raw.dtype, np.floating):
         if np.isnan(nodata):
             return missing
         return missing | (raw == raw.dtype.type(nodata))
+    try:
+        # Integers are compared exactly: float() rounds INT64_MAX or UINT64_MAX past the end of the data type.
+        exact = int(text)
+    except ValueError:
+        if not nodata.is_integer():
+            return missing
+        exact = int(nodata)
     info = np.iinfo(raw.dtype)
-    if nodata.is_integer() and info.min <= nodata <= info.max:
-        missing |= raw == raw.dtype.type(int(nodata))
+    if info.min <= exact <= info.max:
+        missing |= raw == raw.dtype.type(exact)
     return missing
 
 
@@ -297,13 +330,17 @@ def read_dose_raster(handle: IO[bytes], grid: SurveyGrid) -> DoseRaster:
             raw = page.asarray()
             if raw.ndim != 2:
                 raise DatasetError("GeoTIFF must have a single band")
+            if raw.dtype == bool or not (np.issubdtype(raw.dtype, np.floating) or np.issubdtype(raw.dtype, np.integer)):
+                raise DatasetError("GeoTIFF must contain real numbers")
             tags = page.tags
             missing = _missing_pixels(raw, tags[TAG_GDAL_NODATA].value if TAG_GDAL_NODATA in tags else None)
-            values = raw.astype(float)
+            with np.errstate(over="ignore"):
+                values = raw.astype(float) * SV_TO_USV
+            missing |= ~np.isfinite(values)  # values too large for a float in uSv/h
             values[missing] = np.nan
             if TAG_TRANSFORMATION in tags:
                 m = list(tags[TAG_TRANSFORMATION].value)
-                if abs(m[1]) > 1e-9 or abs(m[4]) > 1e-9:
+                if not (abs(m[1]) <= 1e-9 and abs(m[4]) <= 1e-9):  # also rejects NaN terms
                     raise DatasetError("rotated GeoTIFFs are not supported")
                 scale_x, origin_x, scale_y, origin_y = m[0], m[3], m[5], m[7]
             elif TAG_PIXEL_SCALE in tags and TAG_TIEPOINT in tags:
@@ -316,11 +353,22 @@ def read_dose_raster(handle: IO[bytes], grid: SurveyGrid) -> DoseRaster:
             geokeys = _geokeys(page)
     except DatasetError:
         raise
-    except (tifffile.TiffFileError, ValueError, IndexError, KeyError, TypeError) as exc:
+    except (
+        tifffile.TiffFileError,
+        ValueError,
+        IndexError,
+        KeyError,
+        TypeError,
+        zlib.error,
+        EOFError,
+        RuntimeError,
+        NotImplementedError,
+    ) as exc:
         # tifffile messages can quote raw tag values, so only a generic message is raised.
         raise DatasetError("GeoTIFF could not be read") from exc
 
     pixel_is_point = geokeys.get(KEY_RASTER_TYPE) == RASTER_PIXEL_IS_POINT
+    epsg = geokeys.get(KEY_PROJECTED_CRS)
     col_pos = origin_x + scale_x * np.arange(values.shape[1])
     row_pos = origin_y + scale_y * np.arange(values.shape[0])
 
@@ -340,13 +388,13 @@ def read_dose_raster(handle: IO[bytes], grid: SurveyGrid) -> DoseRaster:
             raise DatasetError("GeoTIFF pixels do not line up with the CSV grid")
         col_pos, row_pos, shifted = centre_cols, centre_rows, True
 
-    aligned = values[np.argsort(row_pos)][:, np.argsort(col_pos)] * SV_TO_USV
+    aligned = values[np.argsort(row_pos)][:, np.argsort(col_pos)]
     return DoseRaster(
         values_usv_h=aligned,
         missing_pixels=int(missing.sum()),
         easting=np.sort(col_pos),
         northing=np.sort(row_pos),
-        epsg=geokeys.get(KEY_PROJECTED_CRS),
+        epsg=epsg if epsg not in (0, EPSG_USER_DEFINED) else None,
         pixel_is_point=pixel_is_point,
         samples_at_pixel_centres=shifted,
     )

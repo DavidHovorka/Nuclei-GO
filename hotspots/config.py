@@ -26,15 +26,15 @@ from pathlib import Path
 from typing import Any
 
 import yaml
-from pyproj import CRS
+from pyproj import CRS, Transformer
 from pyproj.exceptions import CRSError
 
 DOSE_SOURCES = ("csv", "geotiff")
 # Element symbol, mass number, optional metastable flag: "Cs-137", "Tc-99m". Names are used in output file
 # names (maps/<name>_cps.tif), so nothing else is allowed.
-NUCLIDE_NAME = re.compile(r"^[A-Z][a-z]?-\d{1,3}m?$")
+NUCLIDE_NAME = re.compile(r"\A[A-Z][a-z]?-[0-9]{1,3}m?\Z")
 # Dotted contextily/xyzservices provider name such as "Esri.WorldImagery" or "OpenStreetMap.Mapnik".
-PROVIDER_NAME = re.compile(r"^[A-Za-z0-9_]+(\.[A-Za-z0-9_]+)*$")
+PROVIDER_NAME = re.compile(r"\A[A-Za-z0-9_]+(\.[A-Za-z0-9_]+)*\Z")
 
 
 class ConfigError(ValueError):
@@ -218,9 +218,15 @@ def _section(raw: dict[str, Any], key: str, allowed: set[str], required: bool = 
 
 
 def _number(key: str, value: Any) -> float:
-    if isinstance(value, bool) or not isinstance(value, int | float) or not math.isfinite(value):
+    if isinstance(value, bool) or not isinstance(value, int | float):
         raise ConfigError(f"'{key}' must be a finite number")
-    return float(value)
+    try:
+        number = float(value)
+    except OverflowError:  # an integer literal too large for a float
+        raise ConfigError(f"'{key}' must be a finite number") from None
+    if not math.isfinite(number):
+        raise ConfigError(f"'{key}' must be a finite number")
+    return number
 
 
 def _positive(section: str, key: str, value: Any, allow_zero: bool = False) -> float:
@@ -350,7 +356,7 @@ def _nuclides(value: Any) -> tuple[NuclideConfig, ...]:
     return tuple(nuclides)
 
 
-def _relocation(value: Any) -> RelocationConfig | None:
+def _relocation(value: Any, crs: str) -> RelocationConfig | None:
     if value is None:
         return None
     raw = _mapping(value, "relocation", {"anchor_source", "anchor_target", "rotation_deg"})
@@ -367,11 +373,16 @@ def _relocation(value: Any) -> RelocationConfig | None:
         raise ConfigError("'relocation.anchor_target.lat' must be between -90 and 90")
     if not -180 <= lon <= 180:
         raise ConfigError("'relocation.anchor_target.lon' must be between -180 and 180")
+    source = EastNorth(
+        _number("relocation.anchor_source.easting", src["easting"]),
+        _number("relocation.anchor_source.northing", src["northing"]),
+    )
+    # The anchor is exported in WGS 84 too; a point the projection cannot map (inf) would only fail at export.
+    transformer = Transformer.from_crs(CRS.from_user_input(crs), "EPSG:4326", always_xy=True)
+    if not all(math.isfinite(v) for v in transformer.transform(source.easting, source.northing)):
+        raise ConfigError("'relocation.anchor_source' is outside the valid domain of 'input.crs'")
     return RelocationConfig(
-        anchor_source=EastNorth(
-            _number("relocation.anchor_source.easting", src["easting"]),
-            _number("relocation.anchor_source.northing", src["northing"]),
-        ),
+        anchor_source=source,
         anchor_target=LatLon(lat, lon),
         rotation_deg=_number("relocation.rotation_deg", raw.get("rotation_deg", 0.0)),
     )
@@ -492,7 +503,7 @@ def parse_config(raw: Any, base_dir: Path) -> Config:
         spectra=spectra,
         nuclides=_nuclides(raw.get("nuclides")),
         maps=maps,
-        relocation=_relocation(raw.get("relocation")),
+        relocation=_relocation(raw.get("relocation"), input_cfg.crs),
         outputs=outputs,
     )
 
@@ -503,6 +514,6 @@ def load_config(path: Path) -> Config:
     with path.open(encoding="utf-8") as handle:
         try:
             raw = yaml.safe_load(handle)
-        except yaml.YAMLError as exc:
+        except (yaml.YAMLError, UnicodeDecodeError) as exc:
             raise ConfigError("configuration file is not valid YAML") from exc
     return parse_config(raw, path.resolve().parent)
