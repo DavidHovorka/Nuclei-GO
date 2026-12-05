@@ -75,7 +75,7 @@ private func expectSameFilter(_ left: FieldAlignmentSession, _ right: FieldAlign
     var session = initializedSession()
     let before = initializedSession()
     #expect(session.apply(.bearing(t: 1, pointId: "mark", azimuthAR: .pi / 2)) == .bearing)
-    #expect(session.apply(.bearing(t: 1, pointId: "mark", azimuthAR: .pi / 2)) == .ignored)
+    #expect(session.apply(.bearing(t: 1, pointId: "mark", azimuthAR: .pi / 2)) == .bearing)
     #expect(session.apply(.removeBearing(t: 1, pointId: "mark")) == .bearingRemoved(id: "mark"))
     #expect(session.bearingPointIDs.isEmpty)
     expectSameFilter(session, before)
@@ -201,4 +201,80 @@ private func expectSameFilter(_ left: FieldAlignmentSession, _ right: FieldAlign
     #expect(session.filter.sigmaPos > 2 * fitted)
     #expect(abs(session.filter.sigmaPos - reference.filter.sigmaPos) < 0.05 * reference.filter.sigmaPos)
     #expect(abs(session.filter.predictedDistance - reference.filter.predictedDistance) < 1e-9)
+}
+
+@Test func reaimingReplacesRatherThanAccumulatesCorrelatedEvidenceAndKeepsUndo() {
+    var session = initializedSession()
+    let sigma = 0.1 * Double.pi / 180
+    #expect(session.apply(.bearing(t: 1, pointId: "mark", azimuthAR: .pi / 2, aimSigmaRad: sigma)) == .bearing)
+    let reference = session
+    for _ in 0..<20 {
+        #expect(session.apply(.bearing(t: 1, pointId: "mark", azimuthAR: .pi / 2, aimSigmaRad: sigma)) == .bearing)
+    }
+    expectSameFilter(session, reference)
+    #expect(session.bearingPointIDs == ["mark"])
+    #expect(session.apply(.removeBearing(t: 1, pointId: "mark")) == .bearingRemoved(id: "mark"))
+    expectSameFilter(session, initializedSession())
+}
+
+@Test func rejectedReplacementPreservesPreviousBearingAndFilter() {
+    var session = initializedSession()
+    #expect(session.apply(.bearing(t: 1, pointId: "mark", azimuthAR: .pi / 2)) == .bearing)
+    let before = session
+    #expect(session.apply(.bearing(t: 1, pointId: "mark", azimuthAR: -.pi / 2)) == .ignored)
+    expectSameFilter(session, before)
+    #expect(session.bearingPointIDs == before.bearingPointIDs)
+}
+
+@Test func bufferedRepeatReplacesTheTargetAndRetainsItsPixelSigma() {
+    var session = FieldAlignmentSession(site: withdrawalSite())
+    session.apply(.sensor(.arPose(t: 1, x: 0, y: 1.5, z: 0, yaw: 0, tracking: "normal")))
+    #expect(session.apply(.bearing(t: 1, pointId: "mark", azimuthAR: .pi / 2)) == .bearing)
+    #expect(session.apply(.bearing(t: 1, pointId: "mark", azimuthAR: .pi / 2 + 0.01, aimSigmaRad: 0.002)) == .bearing)
+    #expect(session.pendingBearingPointIDs == ["mark"])
+    #expect(session.bearingInitialization?.observationCount == 1)
+}
+
+@Test func frozenBearingUsesCapturedStationAfterWalkingAndSurvivesRecordingAndUndoReplay() throws {
+    let site = withdrawalSite()
+    let station = ARPlanar(x: 0, y: 0)
+    let sight = FieldRecord.bearing(t: 2, pointId: "lamp", azimuthAR: 0,
+                                    aimSigmaRad: 0.002, userAR: station)
+    let records: [FieldRecord] = [
+        .context(version: 1, site: site, geoJSON: Data("{\"type\":\"FeatureCollection\",\"features\":[]}".utf8)),
+        .sensor(.arPose(t: 1, x: 0, y: 1.5, z: 0, yaw: 0, tracking: "normal")),
+        .sensor(.gps(t: 1, lat: 49, lon: 15, hAcc: 4)),
+        .sensor(.heading(t: 1, trueDeg: 360, accDeg: 10)),
+        .sensor(.arPose(t: 2, x: 0, y: 1.5, z: -5, yaw: 0, tracking: "normal")),
+        sight,
+        .bearing(t: 2, pointId: "mark", azimuthAR: .pi / 2),
+        .removeBearing(t: 2, pointId: "mark")
+    ]
+    let data = try records.reduce(into: Data()) { $0.append(try FieldRecording.line($1)) }
+    let decoded = try FieldRecording.decode(data)
+    var session = FieldAlignmentSession(site: site)
+    var replay = FieldAlignmentSession(site: site)
+    for (original, restored) in zip(records.dropFirst(), decoded.dropFirst()) {
+        #expect(session.apply(original) == replay.apply(restored))
+        expectSameFilter(session, replay)
+    }
+    var reference = initializedSession()
+    reference.apply(records[4])
+    #expect(reference.apply(sight) == .bearing)
+    expectSameFilter(session, reference)
+    // A ray captured due east must stay east even though the current position is 5 m north.
+    #expect(abs(session.filter.alignment.theta) < 1e-8)
+}
+
+@Test func frozenSigmaCountsMoreThanTheLegacyOneDegreeCrosshairAndInvalidSigmaIsRejected() {
+    var precise = initializedSession()
+    var legacy = initializedSession()
+    #expect(precise.apply(.bearing(t: 1, pointId: "mark", azimuthAR: .pi / 2, aimSigmaRad: 0.002)) == .bearing)
+    #expect(legacy.apply(.bearing(t: 1, pointId: "mark", azimuthAR: .pi / 2)) == .bearing)
+    #expect(precise.filter.sigmaTheta < legacy.filter.sigmaTheta)
+    let before = precise
+    for invalid in [0, -1, Double.nan, Double.infinity] {
+        #expect(precise.apply(.bearing(t: 1, pointId: "mark", azimuthAR: .pi / 2, aimSigmaRad: invalid)) == .ignored)
+        expectSameFilter(precise, before)
+    }
 }

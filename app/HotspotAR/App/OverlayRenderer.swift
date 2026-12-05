@@ -9,10 +9,6 @@ final class OverlayRenderer {
     private let root = Entity()
     private var pivot = EN(e: 0, n: 0)
     private var entities: [Entity] = []
-    private var warning = Entity()
-    private var warningEntities: [ModelEntity] = []
-    /// Radius-independent band per layer; a radius change rewrites vertex positions in the existing mesh resource.
-    private var warningBands: [WarningBand] = []
     /// One unit box shared by every isoline outline segment (scaled per segment) instead of one mesh per segment.
     private let segmentMesh = MeshResource.generateBox(size: 1)
     /// Shared meshes reused by every ground-point marker pole and base.
@@ -21,13 +17,7 @@ final class OverlayRenderer {
     /// Shown-only site markers (TEST) stand three times as tall as a control point, so they read from afar.
     private let siteMarkerPoleMesh = MeshResource.generateBox(size: SIMD3<Float>(0.08, 3, 0.08))
     private let siteMarkerBaseMesh = MeshResource.generateBox(size: SIMD3<Float>(0.6, 0.01, 0.6))
-    private let warningMaterial: UnlitMaterial = {
-        var material = UnlitMaterial(color: UIColor.systemCyan.withAlphaComponent(0.12))
-        material.faceCulling = .none
-        return material
-    }()
     private var layers: [DoseLayer] = []
-    private var lastRadius = -1.0
     private var lastOpacity: Double?
     private var lastVisibleLayers: Set<Int>?
     private var textureTask: Task<Void, Never>?
@@ -35,7 +25,6 @@ final class OverlayRenderer {
     private var loadedTextures: Set<Int> = []
     private var attachedTextures: Set<Int> = []
     private var suspended = false
-    private let warningHeight: Float = 0.025
     private let markerRoot = Entity()
     private var markerVisuals: [String: [ModelEntity]] = [:]
     private var markerPositions: [String: EN] = [:]
@@ -44,7 +33,10 @@ final class OverlayRenderer {
     private var lastCalibrated: Bool?
     private var lastMarkerVisibility = ""
     private let outlineHeight: Float = 0.05
-    var visibleLayers: Set<Int> = []
+    var visibleLayers: Set<Int> = [] {
+        didSet { if visibleLayers != oldValue { logLayerVisibility() } }
+    }
+    private var lastOverlayVisibility = ""
     /// Boundary walls (issue #102): one entity per wall plan under `wallRoot`, keyed by `WallPlan.key`.
     private var wallRoot = Entity()
     private var wallEntities: [String: Entity] = [:]
@@ -100,14 +92,6 @@ final class OverlayRenderer {
         return uiColor(shade, alpha: 1)
     }
 
-    /// Fill colour of a layer: nuclide fills are lighter than dose fills, so overlapping contours stay readable.
-    static func fillColor(_ layer: DoseLayer) -> UIColor {
-        guard let shade = NuclideLayers.contourColor(layer) else {
-            return color(layer.levelMicroSvPerHour).withAlphaComponent(0.3)
-        }
-        return uiColor(shade, alpha: 0.22)
-    }
-
     func load(_ layers: [DoseLayer]) {
         // Re-applying the same collection keeps the existing entities, textures and layer visibility.
         guard self.layers != layers else { return }
@@ -115,31 +99,15 @@ final class OverlayRenderer {
         self.layers = layers
         loadedTextures.removeAll()
         attachedTextures.removeAll()
-        visibleLayers = NuclideLayers.defaultVisible(layers)
+        visibleLayers = ARLayerVisibility.defaultVisible(layers)
         pivot = layers.first?.polygons.first?.first?.first ?? EN(e: 0, n: 0)
         // Dropping every reference releases the old meshes, materials and textures together with their entities.
         root.children.removeAll()
         entities.removeAll()
-        warning.children.removeAll()
-        warningEntities.removeAll()
-        warningBands.removeAll()
-        for (index, layer) in layers.enumerated() {
+        for layer in layers {
             let entity = Entity()
             let outlineMaterial = UnlitMaterial(color: Self.outlineColor(layer))
             for polygon in layer.raster == nil ? layer.polygons : [] {
-                let vertices = OverlayGeometry.triangles(rings: polygon)
-                if !vertices.isEmpty {
-                    var descriptor = MeshDescriptor(name: "isoline-\(index)")
-                    let height = Float(index) / Float(max(1, layers.count)) * 0.015
-                    descriptor.positions = MeshBuffers.Positions(vertices.map { SIMD3(Float($0.e - pivot.e), height, -Float($0.n - pivot.n)) })
-                    descriptor.normals = MeshBuffers.Normals(Array(repeating: SIMD3<Float>(0, 1, 0), count: vertices.count))
-                    descriptor.primitives = .triangles(vertices.indices.map { UInt32($0) })
-                    if let mesh = try? MeshResource.generate(from: [descriptor]) {
-                        var material = UnlitMaterial(color: Self.fillColor(layer))
-                        material.faceCulling = .none
-                        entity.addChild(ModelEntity(mesh: mesh, materials: [material]))
-                    }
-                }
                 for ring in polygon {
                     for (start, end) in zip(ring, ring.dropFirst()) {
                         if let segment = segment(start, end, width: 0.08, material: outlineMaterial) { entity.addChild(segment) }
@@ -151,19 +119,11 @@ final class OverlayRenderer {
         }
         addNuclideLabels(layers)
         loadWalls(layers)
-        warning = Entity()
-        warningBands = layers.map { WarningBand(rings: $0.polygons.flatMap { $0 }) }
-        warningEntities = warningBands.map { _ in
-            let entity = ModelEntity()
-            warning.addChild(entity)
-            return entity
-        }
-        root.addChild(warning)
-        lastRadius = -1
         lastOpacity = nil
         lastVisibleLayers = nil
         lastVisibleWalls = nil
         root.isEnabled = false
+        logLayerVisibility()
         startTextures()
     }
 
@@ -352,16 +312,20 @@ final class OverlayRenderer {
     }
 
     func update(alignment: Alignment, groundHeight: Float?, radius: Double, opacity: Double, enabled: Bool) {
-        guard enabled, let groundHeight, groundHeight.isFinite, radius <= 20,
-              let renderedRadius = OverlayGeometry.warningRadius(radius) else { root.isEnabled = false; return }
+        guard enabled, let groundHeight, groundHeight.isFinite, radius.isFinite, radius >= 0, radius <= 20 else {
+            setOverlayVisible(false, reason: "tracking_ground_or_uncertainty")
+            return
+        }
         let position = alignment.toAR(pivot)
-        guard hypot(position.x, position.y) < 2000 else { root.isEnabled = false; return }
-        root.isEnabled = true
+        guard hypot(position.x, position.y) < 2000 else {
+            setOverlayVisible(false, reason: "alignment_out_of_bounds")
+            return
+        }
+        setOverlayVisible(true, reason: "aligned_ground")
         root.position = SIMD3(Float(position.x), groundHeight + 0.025, -Float(position.y))
         root.orientation = simd_quatf(angle: -Float(alignment.theta), axis: SIMD3(0, 1, 0))
         if lastVisibleLayers != visibleLayers {
             for (index, entity) in entities.enumerated() { entity.isEnabled = visibleLayers.contains(index) }
-            for (index, entity) in warningEntities.enumerated() { entity.isEnabled = visibleLayers.contains(index) }
             lastVisibleLayers = visibleLayers
         }
         if lastVisibleWalls != visibleWalls {
@@ -371,46 +335,26 @@ final class OverlayRenderer {
         if lastOpacity != opacity {
             for entity in entities { entity.components.set(OpacityComponent(opacity: Float(opacity))) }
             wallRoot.components.set(OpacityComponent(opacity: Float(opacity)))
-            warning.components.set(OpacityComponent(opacity: Float(opacity)))
             lastOpacity = opacity
-        }
-        if lastRadius != renderedRadius {
-            for (index, band) in warningBands.enumerated() {
-                guard updateWarning(warningEntities[index], band: band, index: index, radius: renderedRadius) else {
-                    root.isEnabled = false
-                    return
-                }
-            }
-            lastRadius = renderedRadius
         }
     }
 
-    /// Writes the band for `radius` into the layer's warning mesh. The first call creates the mesh resource, later
-    /// calls replace its contents in place, so changing the radius does not allocate new resources per layer.
-    private func updateWarning(_ entity: ModelEntity, band: WarningBand, index: Int, radius: Double) -> Bool {
-        let vertices = band.vertices(radius: radius)
-        guard !vertices.isEmpty else {
-            entity.model = nil
-            return true
-        }
-        let height = warningHeight + Float(index) / Float(max(1, layers.count)) * 0.01
-        var part = MeshResource.Part(id: "band", materialIndex: 0)
-        part.positions = MeshBuffers.Positions(vertices.map { SIMD3(Float($0.e - pivot.e), height, -Float($0.n - pivot.n)) })
-        part.normals = MeshBuffers.Normals(Array(repeating: SIMD3<Float>(0, 1, 0), count: vertices.count))
-        part.triangleIndices = MeshBuffers.TriangleIndices(vertices.indices.map { UInt32($0) })
-        var contents = MeshResource.Contents()
-        contents.models = MeshModelCollection([MeshResource.Model(id: "warning", parts: [part])])
-        contents.instances = MeshInstanceCollection([MeshResource.Instance(id: "warning", model: "warning")])
-        do {
-            if let mesh = entity.model?.mesh {
-                try mesh.replace(with: contents)
-            } else {
-                entity.model = ModelComponent(mesh: try MeshResource.generate(from: contents), materials: [warningMaterial])
-            }
-        } catch {
-            return false
-        }
-        return true
+    /// Logs only layer indices and rendering kinds, never imported labels or coordinates.
+    private func logLayerVisibility() {
+        let indices: [Int] = layers.indices.filter { visibleLayers.contains($0) }
+        let kinds: [String] = indices.map { ARLayerVisibility.kind(layers[$0]).rawValue }
+        FieldDiagnostics.log.record("ar_layer_visibility", [
+            "visible_indices": indices.map { String($0) }.joined(separator: ","),
+            "visible_kinds": kinds.joined(separator: ","), "visible_count": String(indices.count),
+            "total_count": String(layers.count), "polygon_fills": "false", "ground_bands": "false"])
+    }
+
+    private func setOverlayVisible(_ visible: Bool, reason: String) {
+        root.isEnabled = visible
+        let state = "\(visible):\(reason)"
+        guard state != lastOverlayVisibility else { return }
+        lastOverlayVisibility = state
+        FieldDiagnostics.log.record("ar_overlay_visibility", ["visible": String(visible), "reason": reason])
     }
 
     /// Builds one pole and base per known ground point, in the site frame (origin at the site origin).
@@ -510,14 +454,13 @@ final class OverlayRenderer {
         let wallChildren: Int = wallEntities.values.reduce(0) { total, wall in
             total + 1 + wall.children.reduce(0) { $0 + 1 + $1.children.count }
         }
-        // anchor + root + layer holders + layer children + warning root + warning entities + marker root + markers
+        // anchor + root + layer holders + layer children + marker root + markers
         // + wall root + walls.
-        let totalEntities = 5 + entities.count + layerChildren + warningEntities.count + markerChildren + wallChildren
-        let warningMeshes = warningEntities.reduce(0) { $0 + ($1.model?.mesh == nil ? 0 : 1) }
+        let totalEntities = 4 + entities.count + layerChildren + markerChildren + wallChildren
         return DiagnosticsCounts(
             entities: totalEntities,
             textures: attachedTextures.count,
-            warningMeshes: warningMeshes,
+            warningMeshes: 0,
             markers: markerVisuals.count
         )
     }

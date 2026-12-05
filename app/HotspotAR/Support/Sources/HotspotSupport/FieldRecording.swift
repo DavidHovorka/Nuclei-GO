@@ -8,7 +8,7 @@ public enum FieldRecord: Codable, Sendable {
     case sensor(SensorEvent)
     /// Explicit calibration resets also discard the fitted position. Missing in older recordings and interruptions.
     case reset(t: Double, clearCalibration: Bool? = nil)
-    case bearing(t: Double, pointId: String, azimuthAR: Double)
+    case bearing(t: Double, pointId: String, azimuthAR: Double, aimSigmaRad: Double? = nil, userAR: ARPlanar? = nil)
     case yaw(t: Double, theta: Double, sigma: Double)
     /// The user withdrew the stored bearing of a point ("Vrátit směr"); missing in older recordings.
     case removeBearing(t: Double, pointId: String)
@@ -21,7 +21,7 @@ public enum FieldRecord: Codable, Sendable {
             case let .arPose(time, _, _, _, _, _), let .gps(time, _, _, _),
                  let .heading(time, _, _), let .controlTap(time, _, _, _, _, _, _): time
             }
-        case let .reset(time, _), let .yaw(time, _, _), let .bearing(time, _, _), let .removeBearing(time, _): time
+        case let .reset(time, _), let .yaw(time, _, _), let .bearing(time, _, _, _, _), let .removeBearing(time, _): time
         }
     }
 }
@@ -83,8 +83,10 @@ public enum FieldRecording {
                 guard values.allSatisfy(\.isFinite) else { throw RecordingError.invalidTimeline }
             case let .yaw(_, theta, sigma):
                 guard theta.isFinite, sigma.isFinite, sigma > 0 else { throw RecordingError.invalidTimeline }
-            case let .bearing(_, identifier, azimuth):
-                guard azimuth.isFinite, site.controlPoints.contains(where: { $0.id == identifier }) else {
+            case let .bearing(_, identifier, azimuth, aimSigma, station):
+                guard azimuth.isFinite, (aimSigma ?? BearingSighting.aimSigmaRad).isFinite,
+                      (aimSigma ?? BearingSighting.aimSigmaRad) > 0,
+                      (station?.x ?? 0).isFinite, (station?.y ?? 0).isFinite, site.controlPoints.contains(where: { $0.id == identifier }) else {
                     throw RecordingError.invalidTimeline
                 }
             case let .removeBearing(_, identifier):
