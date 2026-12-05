@@ -1,4 +1,5 @@
 import HotspotCore
+import HotspotSupport
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -30,6 +31,11 @@ struct FieldView: View {
                         .buttonStyle(.bordered)
                 }
                 .padding().background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16))
+                if !model.replayLoaded {
+                    GPSPreparationBanner(controller: model.location)
+                        .frame(maxWidth: 480)
+                        .frame(maxWidth: .infinity, alignment: .trailing)
+                }
                 Spacer()
                 if showingControls {
                     ScrollView {
@@ -159,6 +165,83 @@ struct FieldView: View {
 
     private func open(_ kind: ImportKind) { importKind = kind; importing = true }
     private func metric(_ value: Double) -> String { value.isFinite ? String(format: "%.2f", value) : "—" }
+}
+
+/// Observes only location preparation, keeping the one-second countdown outside the scrollable controls.
+private struct GPSPreparationBanner: View {
+    @ObservedObject var controller: LocationController
+    @Environment(\.openURL) private var openURL
+
+    private var snapshot: GPSPreparation.Snapshot { controller.gpsPreparation }
+
+    var body: some View {
+        if snapshot.phase != .inactive {
+            VStack(alignment: .leading, spacing: 8) {
+                Label(title, systemImage: symbol).font(.headline).monospacedDigit()
+                if case let .warmingUp(remaining) = snapshot.phase {
+                    ProgressView(value: GPSPreparation.duration - Double(remaining), total: GPSPreparation.duration)
+                        .tint(.orange)
+                        .accessibilityLabel("GPS warm-up progress")
+                        .accessibilityValue("\(remaining) seconds remaining")
+                }
+                Text(instruction).font(.subheadline)
+                if let accuracy = snapshot.accuracy {
+                    Text(String(format: "GPS reported uncertainty: about %.0f m", accuracy))
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                if snapshot.phase == .denied || snapshot.phase == .reducedAccuracy {
+                    Button("Open Settings") {
+                        if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
+                    }.buttonStyle(.bordered)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding()
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
+            .accessibilityElement(children: .contain)
+        }
+    }
+
+    private var title: String {
+        switch snapshot.phase {
+        case .inactive: return ""
+        case .waitingForPermission: return "Prepare GPS: allow location access"
+        case .denied: return "Prepare GPS: location access is off"
+        case .reducedAccuracy: return "Prepare GPS: enable Precise Location"
+        case .waitingForFix: return "GPS warm-up: waiting for a signal"
+        case let .warmingUp(remaining): return "GPS warm-up: \(remaining) s remaining"
+        case .settled: return "GPS warm-up complete"
+        case .poorAccuracy: return "GPS warm-up complete; signal is still weak"
+        }
+    }
+
+    private var instruction: String {
+        switch snapshot.phase {
+        case .inactive: return ""
+        case .waitingForPermission:
+            return "Allow location access to begin the 20-second GPS warm-up before point calibration."
+        case .denied:
+            return "Allow location access in Settings, then stand still under open sky for a 20-second GPS warm-up."
+        case .reducedAccuracy:
+            return "Turn on Precise Location in Settings to begin the 20-second GPS warm-up."
+        case .waitingForFix:
+            return "Stand still under open sky, away from buildings. The 20-second warm-up starts with a fresh GPS signal."
+        case .warmingUp:
+            return "Before point calibration, stand still under open sky for 20 seconds. Waiting can reduce GPS jitter; it does not remove GPS offset."
+        case .settled:
+            return "Now calibrate two well-separated known points and verify on a third. Waiting alone does not make GPS accurate."
+        case .poorAccuracy:
+            return "GPS still reports more than 10 m of uncertainty. Try a clearer view of the sky, or calibrate known points. Waiting does not guarantee accuracy."
+        }
+    }
+
+    private var symbol: String {
+        switch snapshot.phase {
+        case .settled: return "location"
+        case .denied, .reducedAccuracy, .poorAccuracy: return "location.slash"
+        default: return "clock"
+        }
+    }
 }
 
 private struct CameraView: UIViewRepresentable {
