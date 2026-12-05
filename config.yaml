@@ -48,7 +48,7 @@ view3d:
   orthophoto_url: https://ags.cuzk.gov.cz/arcgis1/services/ORTOFOTO/MapServer/WMSServer
   geocode_url: https://nominatim.openstreetmap.org/reverse
   orthophoto_layer: "0"
-  attribution: "Terrain, surface model and orthophoto: ČÚZK; survey: CC BY-SA 4.0"
+  attribution: "Terén, model povrchu a ortofoto: ČÚZK; data měření: CC BY-SA 4.0"
   margin_m: 80
   resolution: 128
   texture_size: 2048        # orthophoto pixels on the longer side
