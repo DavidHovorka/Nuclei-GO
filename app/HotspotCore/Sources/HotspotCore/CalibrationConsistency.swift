@@ -5,10 +5,16 @@ public struct CalibrationSample: Sendable {
     public let id: String
     public let ar: ARPlanar
     public let map: EN
+    /// Measurement sigma at capture time.
     public let sigma: Double
-    public init(id: String, ar: ARPlanar, map: EN, sigma: Double) {
+    /// Tracked distance walked since the sample was captured; VIO drift makes older samples less certain.
+    public let walkedSinceCapture: Double
+    public init(id: String, ar: ARPlanar, map: EN, sigma: Double, walkedSinceCapture: Double = 0) {
         self.id = id; self.ar = ar; self.map = map; self.sigma = sigma
+        self.walkedSinceCapture = walkedSinceCapture
     }
+    /// Sigma including the drift since capture (`ControlSampleAging`), used for fits and residual tests.
+    public var agedSigma: Double { ControlSampleAging.sigma(sigma, walkedSinceCapture: walkedSinceCapture) }
 }
 
 /// Decides whether a set of control point samples agrees with one rigid transform well enough to be applied.
@@ -35,7 +41,8 @@ public struct CalibrationCheck: Equatable, Sendable {
     public let chiSquareLimit: Double
     /// Heading sigma from geometry and sample sigmas only, before any residual inflation.
     public let geometryHeadingSigmaDeg: Double
-    /// Heading sigma of the fit, inflated by the residuals.
+    /// Heading sigma of the fit, inflated by the residuals. When some samples are aged by walking, this is the
+    /// capture-time layout inflated by the residuals, so stale samples alone never reject a fresh tap.
     public let fitHeadingSigmaDeg: Double
     /// Longest distance between two sampled map points.
     public let baselineM: Double
@@ -48,8 +55,12 @@ public struct CalibrationCheck: Equatable, Sendable {
 
     /// Shortest baseline that can fix the rotation.
     public static let minimumBaselineM = 4.0
-    /// Largest acceptable heading sigma, from geometry or from the residual-inflated fit.
-    public static let maximumHeadingSigmaDeg = 10.0
+    /// Largest acceptable heading sigma, from geometry or from the residual-inflated fit. An accepted set locks
+    /// the alignment against GPS and the compass, so it must fix the rotation well. 5 degrees is a compromise
+    /// (issue #72): 10 degrees let a nearly collinear set with 8 degrees through (about 7 m at 50 m), while
+    /// 2 degrees would rule out starting with mapped street lamps (sigma 3 m) at all. Two points with sigma 3 m
+    /// need a baseline of about 50 m; the geometry quality indicator reports the resulting accuracy.
+    public static let maximumHeadingSigmaDeg = 5.0
     /// Residual floor: real taps carry aim and tracking errors that the nominal sigmas understate.
     public static let minimumInconsistencyM = 1.0
     /// Minor to major axis ratio of the point spread below which three or more points count as nearly collinear.
@@ -58,7 +69,7 @@ public struct CalibrationCheck: Equatable, Sendable {
     public static func evaluate(_ samples: [CalibrationSample]) -> CalibrationCheck {
         let maximumPointSigma = samples.map(\.sigma).max() ?? .infinity
         guard samples.count >= 2,
-              let fit = try? RigidFit.solve(pairs: samples.map { ($0.ar, $0.map, $0.sigma) }) else {
+              let fit = try? RigidFit.solve(pairs: samples.map { ($0.ar, $0.map, $0.agedSigma) }) else {
             return CalibrationCheck(decision: samples.count >= 2 ? .poorGeometry : .insufficient, suspectID: nil,
                                     residuals: [:], leaveOneOut: [:], chiSquare: 0, chiSquareLimit: 0,
                                     geometryHeadingSigmaDeg: .infinity, fitHeadingSigmaDeg: .infinity,
@@ -74,13 +85,17 @@ public struct CalibrationCheck: Equatable, Sendable {
             for index in samples.indices {
                 var others = samples
                 let left = others.remove(at: index)
-                guard let partial = try? RigidFit.solve(pairs: others.map { ($0.ar, $0.map, $0.sigma) }) else { continue }
+                guard let partial = try? RigidFit.solve(pairs: others.map { ($0.ar, $0.map, $0.agedSigma) }) else { continue }
                 let predicted = partial.alignment.toMap(left.ar)
                 leaveOneOut[left.id] = hypot(predicted.e - left.map.e, predicted.n - left.map.n)
             }
         }
+        // Geometry and heading checks judge the point layout at capture sigmas. Aged sigmas only relax the
+        // residual test: drift since an old tap is not evidence that a fresh tap is wrong.
         let geometrySigma = geometryHeadingSigma(samples) * 180 / .pi
-        let fitSigma = fit.sigmaThetaRad * 180 / .pi
+        let isAged = samples.contains { $0.agedSigma > $0.sigma }
+        let fitSigmaRad: Double = isAged ? layoutHeadingSigma(samples, chiSquare: chi) : fit.sigmaThetaRad
+        let fitSigma = fitSigmaRad * 180 / .pi
         let span = baseline(samples)
         let worst = max(fit.residuals.max() ?? 0, leaveOneOut.values.max() ?? 0)
         let inconsistent = chi > limit && worst > minimumInconsistencyM
@@ -105,7 +120,7 @@ public struct CalibrationCheck: Equatable, Sendable {
         let candidates = samples.indices.filter { index in
             var others = samples
             others.remove(at: index)
-            guard let fit = try? RigidFit.solve(pairs: others.map { ($0.ar, $0.map, $0.sigma) }) else { return false }
+            guard let fit = try? RigidFit.solve(pairs: others.map { ($0.ar, $0.map, $0.agedSigma) }) else { return false }
             let consistent = chiSquare(others, residuals: fit.residuals) <= chiSquareLimit(degrees: 2 * others.count - 3)
                 || (fit.residuals.max() ?? 0) <= minimumInconsistencyM
             return consistent
@@ -114,7 +129,25 @@ public struct CalibrationCheck: Equatable, Sendable {
     }
 
     private static func chiSquare(_ samples: [CalibrationSample], residuals: [Double]) -> Double {
-        zip(samples, residuals).reduce(0) { $0 + $1.1 * $1.1 / ($1.0.sigma * $1.0.sigma) }
+        zip(samples, residuals).reduce(0) { $0 + $1.1 * $1.1 / ($1.0.agedSigma * $1.0.agedSigma) }
+    }
+
+    /// Heading sigma of the AR layout weighted by capture sigmas, inflated like `RigidFit` by the residuals.
+    private static func layoutHeadingSigma(_ samples: [CalibrationSample], chiSquare: Double) -> Double {
+        let weights: [Double] = samples.map { 1 / ($0.sigma * $0.sigma) }
+        let total: Double = weights.reduce(0, +)
+        var center = EN(e: 0, n: 0)
+        for (sample, weight) in zip(samples, weights) {
+            center.e += sample.ar.x * weight / total; center.n += sample.ar.y * weight / total
+        }
+        var spread = 0.0
+        for (sample, weight) in zip(samples, weights) {
+            let de: Double = sample.ar.x - center.e
+            let dn: Double = sample.ar.y - center.n
+            spread += weight * (de * de + dn * dn)
+        }
+        let inflation: Double = max(1, chiSquare / Double(max(1, 2 * samples.count - 3)))
+        return spread > 0 ? sqrt(inflation / spread) : .infinity
     }
 
     /// Wilson-Hilferty approximation of the 99.9 % chi-square quantile.
