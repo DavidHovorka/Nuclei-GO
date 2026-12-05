@@ -148,6 +148,11 @@ final class FieldModel: ObservableObject {
     }
     @Published private var compassIssue: String?
     @Published private(set) var siteFarFromGPS = false
+    /// Short warning while the user stands inside a visible boundary wall ("Jsi uvnitř oblasti Cs-137."), or nil.
+    @Published private(set) var wallWarning: String?
+    /// Wall keys the user was inside at the last check, for the exit margin and change logging.
+    private var insideWalls: Set<String> = []
+    private var lastWallCheckTime = -Double.infinity
     @Published private(set) var needsDriftCapture = false
 
     func name(_ identifier: String) -> String { pointNames.name(identifier) }
@@ -432,6 +437,7 @@ final class FieldModel: ObservableObject {
         resetFilter()
         selectedPoint = site.controlPoints.first?.id ?? ""
         renderer?.load(transformed)
+        resetWallWarning()
         if append, let renderer {
             // Earlier layers keep their visibility; added layers start in the default state (nuclides off).
             let added = Set(NuclideLayers.defaultVisible(transformed).filter { $0 >= previousCount })
@@ -839,9 +845,13 @@ final class FieldModel: ObservableObject {
         let crossfadeStatus = "Large alignment correction: overlay hidden until it settles."
         if shown.needsCrossfade && status != crossfadeStatus { status = crossfadeStatus }
         let ground = filter.isControlPointCalibrated || time - groundTime < 3 ? groundHeight : nil
+        let overlayEnabled: Bool = !replayLoaded && tracking == "normal" && filter.isInitialized
+            && !alignmentSession.calibrationRejected && !shown.needsCrossfade
         renderer?.update(alignment: shown.shown, groundHeight: ground, radius: radius, opacity: opacity,
-                         enabled: !replayLoaded && tracking == "normal" && filter.isInitialized
-                            && !alignmentSession.calibrationRejected && !shown.needsCrossfade)
+                         enabled: overlayEnabled)
+        // Warn only while the walls themselves are drawn (the renderer hides them above a 20 m margin).
+        let wallsDrawn: Bool = overlayEnabled && ground != nil && radius <= 20
+        updateWallWarning(user: shown.shown.toMap(user), active: wallsDrawn, time: time)
         // Markers and layers share one displayed transform during explicit recalibration.
         renderer?.updateMarkers(alignment: shown.shown, groundHeight: ground, sampled: Set(sampledPoints.keys),
                                 enabled: !replayLoaded && tracking == "normal" && filter.isInitialized
@@ -865,6 +875,7 @@ final class FieldModel: ObservableObject {
 
     private func hideOverlay() {
         renderer?.update(alignment: filter.alignment, groundHeight: nil, radius: .infinity, opacity: opacity, enabled: false)
+        updateWallWarning(user: EN(e: 0, n: 0), active: false, time: lastPoseTime)
         renderer?.updateMarkers(alignment: filter.alignment, groundHeight: nil, sampled: [], enabled: false)
     }
 
@@ -1355,6 +1366,7 @@ final class FieldModel: ObservableObject {
 
     /// Which nuclide layers were loaded and drawn, without coordinates.
     private func logNuclideLayers(_ layers: [DoseLayer]) {
+        logWalls()
         let legend: [NuclideLayers.LegendEntry] = NuclideLayers.legend(layers)
         guard !legend.isEmpty else { return }
         for entry in legend {
@@ -1369,6 +1381,67 @@ final class FieldModel: ObservableObject {
         }
         let labels: Int = NuclideLayers.labels(layers).count
         FieldDiagnostics.log.record("nuclide_layers", ["nuclides": String(legend.count), "labels": String(labels)])
+    }
+
+    /// Wall count, segments and vertices after a load or level change, without coordinates.
+    private func logWalls() {
+        guard let renderer, !renderer.wallPlans.isEmpty else { return }
+        let segments: Int = renderer.wallPlans.reduce(0) { $0 + $1.segmentCount }
+        FieldDiagnostics.log.record("nuclide_walls", [
+            "walls": String(renderer.wallPlans.count), "visible": String(renderer.visibleWalls.count),
+            "segments": String(segments), "vertices": String(renderer.wallVertexCount)])
+    }
+
+    /// Wall plan of the toggle group a layer belongs to, or nil when the group has no contour geometry.
+    func wallPlan(forLayer index: Int) -> WallPlan? {
+        guard let renderer, layers.indices.contains(index) else { return nil }
+        let key: String = BoundaryWalls.key(layers, index: index)
+        return renderer.wallPlans.first { $0.key == key }
+    }
+
+    func wallVisible(_ key: String) -> Bool { renderer?.visibleWalls.contains(key) ?? false }
+
+    func setWallVisible(_ plan: WallPlan, _ visible: Bool) {
+        guard let renderer, renderer.visibleWalls.contains(plan.key) != visible else { return }
+        if visible { renderer.visibleWalls.insert(plan.key) } else { renderer.visibleWalls.remove(plan.key) }
+        objectWillChange.send()
+        FieldDiagnostics.log.record("nuclide_wall_visibility", ["wall": plan.title, "visible": String(visible)])
+    }
+
+    func setWallLevel(_ plan: WallPlan, _ level: Double) {
+        guard let renderer else { return }
+        renderer.setWallLevel(plan.key, level: level)
+        objectWillChange.send()
+        FieldDiagnostics.log.record("nuclide_wall_level", ["wall": plan.title,
+                                                           "level": BoundaryWalls.levelText(level, unit: plan.unit)])
+        logWalls()
+    }
+
+    /// Checks twice a second whether the user stands inside a visible wall. Logs only changes, with wall titles
+    /// and no position.
+    private func updateWallWarning(user: EN, active: Bool, time: Double) {
+        guard time - lastWallCheckTime >= 0.5 || !active else { return }
+        lastWallCheckTime = time
+        let plans: [WallPlan] = renderer?.wallPlans ?? []
+        let visible: Set<String> = renderer?.visibleWalls ?? []
+        let inside: Set<String> = active
+            ? BoundaryWalls.containing(user, plans: plans, visible: visible, previous: insideWalls)
+            : []
+        let nextWarning = BoundaryWalls.insideText(inside, plans: plans)
+        if wallWarning != nextWarning { wallWarning = nextWarning }
+        guard inside != insideWalls else { return }
+        let entered: [String] = plans.filter { inside.contains($0.key) && !insideWalls.contains($0.key) }.map(\.title)
+        let left: [String] = plans.filter { !inside.contains($0.key) && insideWalls.contains($0.key) }.map(\.title)
+        insideWalls = inside
+        FieldDiagnostics.log.record("nuclide_wall_inside", [
+            "entered": entered.joined(separator: ","), "left": left.joined(separator: ","),
+            "inside_count": String(inside.count), "reason": active ? "position" : "overlay_hidden"])
+    }
+
+    private func resetWallWarning() {
+        insideWalls = []
+        wallWarning = nil
+        lastWallCheckTime = -Double.infinity
     }
 
     /// Switches all layers of one nuclide (raster and contours) together and logs it.
@@ -1391,6 +1464,7 @@ final class FieldModel: ObservableObject {
         preserveSiteOnImport = false
         resultsFolders = []
         renderer?.load([])
+        resetWallWarning()
         saveSession()
         status = "Layers cleared. Import another dataset without rebuilding."
     }
