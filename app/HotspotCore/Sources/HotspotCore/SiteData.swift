@@ -100,6 +100,9 @@ public struct ControlPoint: Codable, Sendable {
     public let sigma: Double
     public let kind: Kind
     public let note: String?
+    /// Reserved catalogue points measure independent accuracy and must never constrain alignment.
+    public var isCheckPoint: Bool { Self.isCheckPointID(id) }
+    public static func isCheckPointID(_ id: String) -> Bool { id.hasPrefix("CHECK-") }
     public enum Kind: String, Codable, Sendable { case ground, distantTarget }
     public init(id: String, utm: UTM33, sigma: Double, kind: Kind, note: String? = nil) {
         self.id = id; self.utm = utm; self.sigma = sigma; self.kind = kind; self.note = note
@@ -168,7 +171,10 @@ public enum SensorEvent: Codable, Sendable {
     case gps(t: Double, lat: Double, lon: Double, hAcc: Double)
     case heading(t: Double, trueDeg: Double, accDeg: Double)
     /// `range` is the camera-to-hit distance in metres; nil in recordings made before it was stored.
-    case controlTap(t: Double, pointId: String, x: Double, y: Double, z: Double, range: Double? = nil)
+    /// `captureSigma` is the capture part of the measurement uncertainty (source, distance, sample spread, see
+    /// `CaptureSigma`); nil in older recordings, which keep the range-only sigma.
+    case controlTap(t: Double, pointId: String, x: Double, y: Double, z: Double, range: Double? = nil,
+                    captureSigma: Double? = nil)
 }
 
 public struct SensorLog {
