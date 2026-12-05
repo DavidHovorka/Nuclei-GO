@@ -138,6 +138,9 @@ public struct FieldAlignmentSession: Sendable {
     private var preBearingFilter: GeoAlignFilter?
     /// AR pose time of each logged bearing, so a withdrawal replays the others where and when they were taken.
     private var bearingTimes: [String: Double] = [:]
+    /// Filter odometer (`predictedDistance`) at each logged bearing, so the rebuilt filter keeps the uncertainty of
+    /// the path walked between bearings and since the last one, even after walking back to the same spot.
+    private var bearingOdometers: [String: Double] = [:]
     /// Bearings the last withdrawal could not apply again (rejected by the filter gate), otherwise empty.
     public private(set) var lastWithdrawalDroppedIDs: Set<String> = []
     /// Points with a stored bearing (applied or buffered).
@@ -258,6 +261,7 @@ public struct FieldAlignmentSession: Sendable {
         bearingLog = []
         preBearingFilter = nil
         bearingTimes = [:]
+        bearingOdometers = [:]
     }
 
     /// Buffered bearings were dropped without touching the filter; only applied ones stay in the log.
@@ -269,28 +273,35 @@ public struct FieldAlignmentSession: Sendable {
 
     /// Withdraws the bearing of `id`: restores the filter from before the first logged bearing and applies the
     /// remaining bearings again in their original order, each at the AR position and time it was captured, then
-    /// advances the filter to the current pose. GPS and compass updates since the first bearing are not replayed;
-    /// the next fixes correct the filter again (a ground fit locks them out anyway). Ground samples are unaffected,
-    /// because an accepted ground fit clears the bearing log. Bearings the gate rejects on replay are reported in
-    /// `lastWithdrawalDroppedIDs`.
+    /// advances the filter to the current pose. Each replayed prediction carries the path length walked in between
+    /// (from the filter odometer), so walking away and back still adds its uncertainty. GPS and compass updates
+    /// since the first bearing are not replayed; the next fixes correct the filter again (a ground fit locks them
+    /// out anyway). Ground samples are unaffected, because an accepted ground fit clears the bearing log. Bearings
+    /// the gate rejects on replay are reported in `lastWithdrawalDroppedIDs`.
     private mutating func withdrawBearing(_ id: String, pose: FieldPose) {
         guard let base = preBearingFilter, bearingLog.contains(where: { $0.id == id }) else { return }
         let remaining: [BearingObservation] = bearingLog.filter { $0.id != id }
         let times: [String: Double] = bearingTimes
+        let odometers: [String: Double] = bearingOdometers
+        let walkedNow: Double = filter.predictedDistance
+        var walkedBefore: Double = base.predictedDistance
         filter = base
         sightedPointPrecisions = [:]
         pendingBearings = []
         bearingLog = []
         preBearingFilter = nil
         bearingTimes = [:]
+        bearingOdometers = [:]
         bearingInitialization = nil
         var dropped: Set<String> = []
         for observation in remaining {
             let time: Double = times[observation.id] ?? pose.timestamp
-            filter.predict(userAR: observation.userAR, timestamp: time)
+            let walkedAt: Double = odometers[observation.id] ?? walkedBefore
+            filter.predict(userAR: observation.userAR, timestamp: time, pathLength: max(0, walkedAt - walkedBefore))
+            walkedBefore = max(walkedBefore, walkedAt)
             if !addBearing(observation, at: observation.userAR, time: time) { dropped.insert(observation.id) }
         }
-        filter.predict(userAR: pose.planar, timestamp: pose.timestamp)
+        filter.predict(userAR: pose.planar, timestamp: pose.timestamp, pathLength: max(0, walkedNow - walkedBefore))
         lastWithdrawalDroppedIDs = dropped
     }
 
@@ -308,11 +319,13 @@ public struct FieldAlignmentSession: Sendable {
             if bearingLog.isEmpty { preBearingFilter = before }
             bearingLog.append(observation)
             bearingTimes[observation.id] = time
+            bearingOdometers[observation.id] = before.predictedDistance
         } else {
             // Logged before the initialization attempt, which prunes bearings it does not use.
             if bearingLog.isEmpty { preBearingFilter = before }
             bearingLog.append(observation)
             bearingTimes[observation.id] = time
+            bearingOdometers[observation.id] = before.predictedDistance
             pendingBearings.append(observation)
             attemptBearingInitialization(at: userAR)
         }
