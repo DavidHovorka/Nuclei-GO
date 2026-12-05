@@ -404,6 +404,7 @@ public struct FieldAlignmentSession: Sendable {
                     // The tap is kept so it can be undone, but the alignment stays at the last consistent fit.
                     rejectedPointIDs.insert(identifier)
                     if let suspect = check.suspectID { rejectedPointIDs.insert(suspect) }
+                    rejectedPointIDs.formUnion(check.suspectPairIDs)
                 case .insufficient:
                     pendingBearings.removeAll { $0.id == identifier }
                     if !filter.isInitialized, !pendingBearings.isEmpty {
