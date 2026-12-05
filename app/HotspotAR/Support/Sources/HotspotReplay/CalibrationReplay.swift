@@ -169,8 +169,9 @@ private struct Replayer {
                 ignored += 1
                 return
             }
-            // Match the live first-fit snap and subsequent shared marker/layer smoothing.
-            if !wasCalibrated {
+            // Match the live first-fit snap and subsequent shared marker/layer smoothing. A tap without an
+            // accepted fit keeps the smoother, as in the app.
+            if !wasCalibrated, session.filter.isControlPointCalibrated {
                 smoother = RenderSmoother(timeConstant: 0.35, maximumAngularSpeedDegrees: 30)
                 lastShown = nil
             }

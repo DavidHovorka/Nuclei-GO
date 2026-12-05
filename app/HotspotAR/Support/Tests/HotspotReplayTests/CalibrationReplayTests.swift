@@ -154,6 +154,15 @@ private let calibration = [
     #expect(report.summary.maxSmootherLag != nil)
 }
 
+@Test func tapWithoutAcceptedFitKeepsTheSmoother() throws {
+    // One ground tap cannot fix the rotation, so it is retained without a fit. The overlay must not snap to the
+    // current GPS alignment as if a first fit had been made.
+    let report = try replay([Segment(truth: firstTruth, taps: [Tap(id: "A", pose: 150)])])
+    #expect(report.controlPoints.count == 1)
+    #expect(report.summary.initialized)
+    #expect(report.summary.smootherSnaps == ["initial": 1])
+}
+
 @Test func subsequentRefitPreservesSmootherAndSettlesLikeTheApp() throws {
     let taps = Array(calibration.prefix(2)) + [Tap(id: "C", pose: 150, offset: EN(e: 0.4, n: -0.3))]
     let report = try replay([Segment(truth: firstTruth, taps: taps)])
