@@ -170,6 +170,10 @@ struct FieldView: View {
                 } else {
                     Text("Zaměřit: poloha bodu na zemi, přesné. Zamiř směr: jen směr k bodu. Obojí jde vrátit.").font(.caption)
                 }
+                if selection.hasRegistryPoints {
+                    Text("Pro kalibraci použij body ČÚZK a najdi jejich skutečnou značku. Body OSM jsou hrubé.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
                 if let geometry = model.calibrationGeometryQuality {
                     geometryStatus(geometry)
                 }
@@ -265,6 +269,7 @@ struct FieldView: View {
                     let verificationBlocked: Bool = point.isCheckPoint && !model.canVerifyCheckPoint
                     ControlPointCard(name: model.name(point.id), detail: model.controlPointDetails[point.id],
                         residual: model.pointResiduals[point.id],
+                        recapture: model.recaptureFeedback[point.id],
                         checkPoint: point.isCheckPoint, verificationAllowed: model.canVerifyCheckPoint,
                         verifications: recent,
                         distance: model.displayDistance(entry),

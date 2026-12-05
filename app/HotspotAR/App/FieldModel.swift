@@ -106,6 +106,7 @@ final class FieldModel: ObservableObject {
     @Published private(set) var pointResiduals: [String: ControlPointResidual] = [:]
     @Published private(set) var checkPointVerifications: [CheckPointVerification] = []
     @Published private(set) var sampledPoints: [String: Double] = [:]
+    @Published private(set) var recaptureFeedback: [String: PointRecaptureFeedback] = [:]
     @Published private(set) var bearingInitialization: BearingInitializationResult?
     @Published private(set) var pendingBearingPointIDs: Set<String> = []
     /// Human labels ("Survey mark A") shown instead of raw point ids such as registry codes.
@@ -190,7 +191,11 @@ final class FieldModel: ObservableObject {
         if alignmentSession.isAlignmentFrozen { return "Zarovnání je zmrazené, překalibruj body." }
         if let bearingInitializationGuidance { return bearingInitializationGuidance }
         if !filter.isControlPointCalibrated { return "AR body jsou orientační. Zaměř dvě skutečné značky." }
-        if needsDriftCapture { return "Zaměř znovu blízký bod." }
+        if let id = alignmentSession.initialDriftPointID { return "Vrať se a zaměř znovu \(name(id))." }
+        if needsDriftCapture {
+            if let id = alignmentSession.nearestCapturedPointID { return "Zaměř znovu \(name(id))." }
+            return "Zaměř znovu blízký bod."
+        }
         return "Ověř nezávislý bod"
     }
 
@@ -206,6 +211,9 @@ final class FieldModel: ObservableObject {
         }
         if let pair = alignmentSession.calibrationCheck?.suspectPairIDs, pair.count == 2 {
             return "Body \(name(pair[0])) a \(name(pair[1])) nesedí, zaměř je znovu."
+        }
+        if let id = alignmentSession.nearestCapturedPointID {
+            return "Zaměř znovu \(name(id)), pomalu. Potom ověř první bod."
         }
         return "Vrať poslední bod nebo resetuj."
     }
@@ -288,11 +296,20 @@ final class FieldModel: ObservableObject {
             guard let self else { return }
             self.status = message
             self.error = message
+            self.needsReset = true
+            self.alignmentSession.invalidatePose()
+            self.tracking = "unavailable"
+            self.hideOverlay()
+        }
+        camera.onInterruption = { [weak self] in
+            guard let self else { return }
+            self.calibrationTask?.cancel()
             self.alignmentSession.invalidatePose()
             self.tracking = "unavailable"
             self.hideOverlay()
         }
         camera.onReset = { [weak self] clearCalibration in
+            self?.needsReset = false
             self?.sessionReset(at: ProcessInfo.processInfo.systemUptime, clearCalibration: clearCalibration ? true : nil)
         }
         camera.shouldResumeAfterInterruption = { [weak self] in
@@ -408,7 +425,7 @@ final class FieldModel: ObservableObject {
         FieldDiagnostics.log.flush()
         alignmentSession.invalidatePose()
         tracking = "unavailable"
-        needsReset = true
+        // A pause keeps the AR world. Resume by relocalizing rather than discarding a valid calibration.
         hideOverlay()
     }
 
@@ -441,7 +458,7 @@ final class FieldModel: ObservableObject {
         resetWallWarning()
         if append, let renderer {
             // Earlier layers keep their visibility; added layers start in the default state (nuclides off).
-            let added = Set(NuclideLayers.defaultVisible(transformed).filter { $0 >= previousCount })
+            let added = Set(ARLayerVisibility.defaultVisible(transformed).filter { $0 >= previousCount })
             renderer.visibleLayers = previousVisible.union(added)
         }
         logNuclideLayers(transformed)
@@ -476,6 +493,7 @@ final class FieldModel: ObservableObject {
         telemetry.update(uncertainty: .infinity, sigmaPosition: .infinity, sigmaDegrees: .infinity)
         compassIssue = nil
         sampledPoints = [:]
+        recaptureFeedback = [:]
         checkPointVerifications = []
         pointResiduals = [:]
         bearingInitialization = nil
@@ -676,6 +694,8 @@ final class FieldModel: ObservableObject {
         fields["replaced_shift_m"] = replacement.map { String($0.shiftMetres) } ?? "unavailable"
         fields["replaced_walked_m"] = replacement.map { String($0.walkedSinceReplacedMetres) } ?? "unavailable"
         fields["oldest_sample_walked_m"] = alignmentSession.oldestSampleWalkedMetres.map { String($0) } ?? "unavailable"
+        fields["tracking_degraded_sample_count"] = String(alignmentSession.degradedSampleCount)
+        fields["degraded_aging_distance_m"] = String(alignmentSession.maximumDegradedAgingDistance)
         FieldDiagnostics.log.record("alignment_update", fields)
     }
 
@@ -757,6 +777,7 @@ final class FieldModel: ObservableObject {
             FieldDiagnostics.log.record("point_selection", ["gps_quality": String(describing: selection.quality),
                 "accuracy_m": selection.accuracy.map { String($0) } ?? "unknown",
                 "visibility": "all_ground_points", "visible_count": String(selection.visible.count),
+                "ordering": "cuzk_then_other_then_osm", "has_registry_points": String(selection.hasRegistryPoints),
                 "nearby_count": String(selection.nearby.count), "far_or_uncertain_count": String(selection.other.count),
                 "retained_count": String(selection.retained.count),
                 "recommended_index": site.controlPoints.firstIndex(where: { $0.id == selection.recommendedID }).map { String($0) } ?? "none"])
@@ -804,6 +825,7 @@ final class FieldModel: ObservableObject {
             let previous = filter.alignment
             let previousRMS = calibrationRMS
             try alignmentSession.removeControlPoint(identifier)
+            recaptureFeedback[identifier] = nil
             updatePointResiduals()
             logAlignmentChange(from: previous, previousRMS: previousRMS, trigger: "remove_point")
             if !filter.isControlPointCalibrated { groundTime = -.infinity }
@@ -937,6 +959,7 @@ final class FieldModel: ObservableObject {
         smoother = RenderSmoother(timeConstant: 0.35, maximumAngularSpeedDegrees: 30)
         compassIssue = nil
         sampledPoints = [:]
+        recaptureFeedback = [:]
         checkPointVerifications = []
         pointResiduals = [:]
         bearingInitialization = nil
@@ -1087,6 +1110,7 @@ final class FieldModel: ObservableObject {
         guard blockedReason == nil else {
             FieldDiagnostics.log.record("capture_result", ["point_id": identifier, "point_name": name(identifier),
                 "outcome": "blocked", "reason": blockedReason ?? "unknown", "source": "none",
+                "replaced": "false",
                 "sample_count": "0", "sample_spread_max_from_median_m": "unavailable"])
             return
         }
@@ -1099,6 +1123,7 @@ final class FieldModel: ObservableObject {
             var captureRange: Double?
             var captureSigma: Double?
             var measurementSigma: Double?
+            var replacement: ControlPointReplacement?
             var chosen: CaptureSource?
             var incidence: Double?
             var seen = Set<String>()
@@ -1118,6 +1143,9 @@ final class FieldModel: ObservableObject {
                 fields["capture_sigma_m"] = captureSigma.map { String($0) } ?? "unknown"
                 fields["catalog_sigma_m"] = self.groundPoints.first { $0.id == identifier }.map { String($0.sigma) } ?? "unknown"
                 fields["sigma_m"] = measurementSigma.map { String($0) } ?? "unknown"
+                fields["replaced"] = String(replacement != nil)
+                fields["shift_m"] = replacement.map { String($0.shiftMetres) } ?? "unavailable"
+                fields["walked_since_replaced_m"] = replacement.map { String($0.walkedSinceReplacedMetres) } ?? "unavailable"
                 fields["sample_spread_max_from_median_m"] = summary.maximumDeviation.map { String($0) } ?? "unavailable"
                 FieldDiagnostics.log.record("capture_result", fields)
             }
@@ -1196,6 +1224,10 @@ final class FieldModel: ObservableObject {
             let captureResult = self.alignmentSession.captureResult(for: result)
             outcome = captureResult.outcome
             reason = captureResult.reason
+            if outcome == "accepted", let info = self.alignmentSession.lastReplacement, info.pointID == identifier {
+                replacement = info
+                self.recaptureFeedback[identifier] = PointRecaptureFeedback(shiftMetres: info.shiftMetres)
+            }
             if outcome == "accepted", let warning = GroundSampling.rangeWarning(range: range), self.sampledPoints[identifier] != nil {
                 self.status += " " + warning
             }
@@ -1478,10 +1510,11 @@ final class FieldModel: ObservableObject {
         lastWallCheckTime = -Double.infinity
     }
 
-    /// Switches all layers of one nuclide (raster and contours) together and logs it.
+    /// Switches the contours of one nuclide. Rasters have their own optional toggles.
     func setNuclideVisible(_ entry: NuclideLayers.LegendEntry, _ visible: Bool) {
         guard let renderer else { return }
-        for index in entry.layerIndices where renderer.visibleLayers.contains(index) != visible { renderer.toggle(index) }
+        let contours: [Int] = entry.layerIndices.filter { layers[$0].raster == nil }
+        for index in contours where renderer.visibleLayers.contains(index) != visible { renderer.toggle(index) }
         objectWillChange.send()
         FieldDiagnostics.log.record("nuclide_layer_visibility", ["nuclide": entry.nuclide, "visible": String(visible)])
     }
@@ -1642,7 +1675,7 @@ extension FieldModel {
         let anchors = camera.anchorCounts()
         let nearbyCache = nearby.cacheCounts
         let pngBytes: Int = controlPointDetails.values.reduce(0) { $0 + ($1.png?.count ?? 0) }
-        return [
+        var counts: [String: Int] = [
             "ar_anchors": anchors.all,
             "ar_plane_anchors": anchors.planes,
             "rk_scene_anchors": camera.view.scene.anchors.count,
@@ -1657,6 +1690,8 @@ extension FieldModel {
             "diagnostics_pending": FieldDiagnostics.log.pendingCount,
             "recording_bytes": recordingBytes
         ]
+        counts.merge(FieldMediaCapture.shared.memoryCounts) { current, _ in current }
+        return counts
     }
 
     fileprivate func recordMemoryFootprint(trigger: MemoryFootprintEvent.Trigger) {

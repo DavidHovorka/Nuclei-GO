@@ -29,6 +29,9 @@ final class FieldMediaCapture {
 
     private let directory = FieldDiagnostics.documents?.appendingPathComponent("Diagnostics/Media", isDirectory: true)
     private let io = DispatchQueue(label: "HotspotAR.media", qos: .utility)
+    // These budgets survive stop/start: an older callback may still own an image or queued event.
+    nonisolated private static let eventBudget = InFlightWorkBudget(maximumCount: 16)
+    private let snapshotBudget = InFlightWorkBudget(maximumCount: 1)
     private weak var view: ARView?
     private var policy = FieldMediaPolicy()
     private var timer: Timer?
@@ -53,8 +56,25 @@ final class FieldMediaCapture {
 
     /// Diagnostics observer. Runs on the recording thread, so it filters before hopping to the main actor.
     nonisolated static func observe(_ event: String, _ fields: [String: String]) {
-        guard FieldMediaPolicy.isRelevant(event) else { return }
-        Task { @MainActor in shared.handle(event: event, fields: fields) }
+        guard FieldMediaPolicy.isRelevant(event), eventBudget.acquire() else { return }
+        Task { @MainActor in
+            defer { eventBudget.release() }
+            shared.handle(event: event, fields: fields)
+        }
+    }
+
+    /// Small scalar counters only, sampled with process memory. No images or event payloads escape.
+    var memoryCounts: [String: Int] {
+        let events = Self.eventBudget.counts
+        let snapshots = snapshotBudget.counts
+        return [
+            "media_events_pending": events.pending,
+            "media_events_dropped": events.dropped,
+            "media_snapshots_pending": snapshots.pending,
+            "media_snapshots_dropped": snapshots.dropped,
+            "media_clip_buffering": buffering ? 1 : 0,
+            "media_clip_exporting": exportInFlight ? 1 : 0
+        ]
     }
 
     func attach(_ view: ARView) { self.view = view }
@@ -162,27 +182,33 @@ final class FieldMediaCapture {
 
     private func snapshot(reason: String) {
         guard let view, view.window != nil, let url = fileURL(kind: "snap", reason: reason, extension: "jpg") else { return }
+        guard snapshotBudget.acquire() else { return }
+        let budget = snapshotBudget
         let io = self.io, directory = url.deletingLastPathComponent(), maximumPixels = Self.snapshotMaximumPixels
         view.snapshot(saveToHDR: false) { image in
-            guard let image else { return }
+            guard let image else { budget.release(); return }
             io.async {
-                let longest = max(image.size.width, image.size.height)
-                let scale = longest > 0 ? min(1, maximumPixels / longest) : 1
-                let size = CGSize(width: (image.size.width * scale).rounded(), height: (image.size.height * scale).rounded())
-                let format = UIGraphicsImageRendererFormat()
-                format.scale = 1
-                let data = UIGraphicsImageRenderer(size: size, format: format).jpegData(withCompressionQuality: 0.7) { _ in
-                    image.draw(in: CGRect(origin: .zero, size: size))
-                }
-                do {
-                    try data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
-                } catch {
-                    return
-                }
-                Self.prune(directory)
-                let name = url.lastPathComponent
-                Task { @MainActor in
-                    FieldDiagnostics.log.record("media_snapshot", ["file": name, "reason": reason, "bytes": String(data.count)])
+                defer { budget.release() }
+                // Drain UIKit temporaries after every write, even when the serial queue stays busy.
+                autoreleasepool {
+                    let longest = max(image.size.width, image.size.height)
+                    let scale = longest > 0 ? min(1, maximumPixels / longest) : 1
+                    let size = CGSize(width: (image.size.width * scale).rounded(), height: (image.size.height * scale).rounded())
+                    let format = UIGraphicsImageRendererFormat()
+                    format.scale = 1
+                    let data = UIGraphicsImageRenderer(size: size, format: format).jpegData(withCompressionQuality: 0.7) { _ in
+                        image.draw(in: CGRect(origin: .zero, size: size))
+                    }
+                    do {
+                        try data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+                    } catch {
+                        return
+                    }
+                    Self.prune(directory)
+                    let name = url.lastPathComponent
+                    Task { @MainActor in
+                        FieldDiagnostics.log.record("media_snapshot", ["file": name, "reason": reason, "bytes": String(data.count)])
+                    }
                 }
             }
         }
