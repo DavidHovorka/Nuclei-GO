@@ -103,6 +103,24 @@ def test_random_sources_are_deterministic_and_inside_margin():
         ({"random_sources": {"count": 1, "nuclides": ["Cs-137"], "margin_m": 60}}, "margin_m"),
         ({"random_sources": {"count": 1, "nuclides": ["Cs-137"], "strength": [2, 1]}}, "strength"),
         ({"size_m": 3000}, "allow_large"),
+        (
+            {
+                "origin": {"e": 1e300, "n": 0},
+                "size_m": 1e299,
+                "step_m": 1e299,
+                "sources": [{"nuclide": "Cs-137", "x_m": 1.7976931348623157e308, "y_m": 0}],
+            },
+            "position must be finite",
+        ),
+        (
+            {
+                "origin": {"e": 0, "n": 1e300},
+                "size_m": 1e299,
+                "step_m": 1e299,
+                "sources": [{"nuclide": "Cs-137", "x_m": 0, "y_m": 1.7976931348623157e308}],
+            },
+            "position must be finite",
+        ),
     ],
 )
 def test_invalid_scenes_are_rejected(overrides, message):
@@ -120,6 +138,28 @@ def test_load_scene_reports_invalid_json_without_content(tmp_path):
     with pytest.raises(ValueError, match=r"not valid JSON \(line 2\)") as info:
         load_scene(path)
     assert "oops" not in str(info.value)
+
+
+@pytest.mark.parametrize("constant", ["NaN", "Infinity", "-Infinity"])
+def test_load_scene_rejects_nonstandard_json_constants(tmp_path, constant):
+    path = tmp_path / "constant.json"
+    path.write_text(
+        f'{{"seed": 1, "origin": {{"e": 0, "n": 0}}, "size_m": 10, "description": {constant}}}',
+        encoding="utf-8",
+    )
+    with pytest.raises(SynthgenError, match=r"Scene file is not valid JSON\."):
+        load_scene(path)
+
+
+def test_load_scene_rejects_huge_digit_json_int(tmp_path):
+    path = tmp_path / "huge_int.json"
+    huge = "9" * 5000
+    path.write_text(
+        f'{{"seed": {huge}, "origin": {{"e": 0, "n": 0}}, "size_m": 10}}',
+        encoding="utf-8",
+    )
+    with pytest.raises(SynthgenError, match=r"Scene file is not valid JSON\."):
+        load_scene(path)
 
 
 def test_bundled_scenarios_are_valid():
