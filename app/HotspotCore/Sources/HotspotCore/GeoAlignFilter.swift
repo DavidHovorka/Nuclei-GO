@@ -40,6 +40,8 @@ public struct GeoAlignFilter: Sendable {
     private var unheadedDisplacement = EN(e: 0, n: 0)
     private var unheadedVariance = 0.0
     private var controlPairs: [(ar: ARPlanar, map: EN, sigma: Double)] = []
+    /// A successful, nondegenerate ground-point fit owns the live alignment until reset or explicit recalibration.
+    public private(set) var isControlPointCalibrated = false
 
     public init(config: FilterConfig = .default) {
         var sanitized = config
@@ -139,6 +141,9 @@ public struct GeoAlignFilter: Sendable {
 
     @discardableResult
     public mutating func updateGPS(_ p: EN, horizontalAccuracy: Double, timestamp: TimeInterval) -> Bool {
+        // Consumer GNSS must not move a surveyed fit, even after the GPS outlier gate opens. Keep predicting
+        // VIO uncertainty while walking; the user can explicitly resample control points to correct drift.
+        guard !isControlPointCalibrated else { return false }
         guard [p.e, p.n, horizontalAccuracy, timestamp].allSatisfy(\.isFinite), horizontalAccuracy > 0,
               lastGPSTimestamp.map({ timestamp > $0 }) ?? true else { return false }
         let sigma = max(0.05, horizontalAccuracy)
@@ -178,7 +183,7 @@ public struct GeoAlignFilter: Sendable {
               (0...360).contains(trueHeadingDeg), (0...Self.maximumCompassAccuracyDegrees).contains(accuracyDeg) else { return false }
         // Once two or more known ground points fix the rotation, the compass is ignored: its indoor and
         // near-metal errors are systematic rather than random and would slowly rotate the calibrated map.
-        if hasYaw, controlPairs.count >= 2 { return false }
+        if isControlPointCalibrated { return false }
         let thetaMeasurement = wrapped((config.gridConvergenceDeg - trueHeadingDeg) * .pi / 180 - deviceYawAR)
         let variance = pow(max(1, accuracyDeg) * .pi / 180, 2)
         if !hasYaw {
@@ -241,6 +246,7 @@ public struct GeoAlignFilter: Sendable {
             covariance[2] = c02; covariance[12] = c02
             covariance[8] = c12; covariance[13] = c12
             hasPosition = true; hasYaw = true
+            isControlPointCalibrated = true
             clearUnheadedMotion()
             distanceSinceControl = 0
             return
@@ -300,6 +306,7 @@ public struct GeoAlignFilter: Sendable {
         self.userAR = userAR
         lastTimestamp = nil
         controlPairs.removeAll()
+        isControlPointCalibrated = false
         distanceSinceControl = 0
         hasYaw = false
         clearUnheadedMotion()
