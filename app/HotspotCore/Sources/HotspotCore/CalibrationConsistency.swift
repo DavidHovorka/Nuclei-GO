@@ -1,0 +1,163 @@
+import Foundation
+
+/// One retained control point sample used by the consistency check.
+public struct CalibrationSample: Sendable {
+    public let id: String
+    public let ar: ARPlanar
+    public let map: EN
+    public let sigma: Double
+    public init(id: String, ar: ARPlanar, map: EN, sigma: Double) {
+        self.id = id; self.ar = ar; self.map = map; self.sigma = sigma
+    }
+}
+
+/// Decides whether a set of control point samples agrees with one rigid transform well enough to be applied.
+/// A small fit residual alone never proves accuracy; this check only rejects sets that are clearly inconsistent
+/// or too poorly spread to fix the rotation.
+public struct CalibrationCheck: Equatable, Sendable {
+    public enum Decision: String, Equatable, Sendable {
+        /// Fewer than two samples: nothing to check.
+        case insufficient
+        case accepted
+        /// The samples disagree with each other beyond their sigmas and the metre floor.
+        case inconsistent
+        /// The points are too close together to fix the rotation.
+        case poorGeometry
+    }
+
+    public let decision: Decision
+    /// The sample whose removal leaves a consistent set, when exactly one such sample exists.
+    public let suspectID: String?
+    public let residuals: [String: Double]
+    /// Error of each sample predicted from a fit of the others (only with three or more samples).
+    public let leaveOneOut: [String: Double]
+    public let chiSquare: Double
+    public let chiSquareLimit: Double
+    /// Heading sigma from geometry and sample sigmas only, before any residual inflation.
+    public let geometryHeadingSigmaDeg: Double
+    /// Heading sigma of the fit, inflated by the residuals.
+    public let fitHeadingSigmaDeg: Double
+    /// Longest distance between two sampled map points.
+    public let baselineM: Double
+    /// True when three or more points lie almost on one line, so a bad point may not be identifiable.
+    public let nearCollinear: Bool
+
+    public var isUsable: Bool { decision == .accepted || decision == .insufficient }
+
+    /// Shortest baseline that can fix the rotation.
+    public static let minimumBaselineM = 4.0
+    /// Largest acceptable heading sigma, from geometry or from the residual-inflated fit.
+    public static let maximumHeadingSigmaDeg = 10.0
+    /// Residual floor: real taps carry aim and tracking errors that the nominal sigmas understate.
+    public static let minimumInconsistencyM = 1.0
+    /// Minor to major axis ratio of the point spread below which three or more points count as nearly collinear.
+    public static let collinearRatio = 0.1
+
+    public static func evaluate(_ samples: [CalibrationSample]) -> CalibrationCheck {
+        guard samples.count >= 2,
+              let fit = try? RigidFit.solve(pairs: samples.map { ($0.ar, $0.map, $0.sigma) }) else {
+            return CalibrationCheck(decision: samples.count >= 2 ? .poorGeometry : .insufficient, suspectID: nil,
+                                    residuals: [:], leaveOneOut: [:], chiSquare: 0, chiSquareLimit: 0,
+                                    geometryHeadingSigmaDeg: .infinity, fitHeadingSigmaDeg: .infinity,
+                                    baselineM: baseline(samples), nearCollinear: false)
+        }
+        var residuals: [String: Double] = [:]
+        for (sample, residual) in zip(samples, fit.residuals) { residuals[sample.id] = residual }
+        let chi = chiSquare(samples, residuals: fit.residuals)
+        let limit = chiSquareLimit(degrees: 2 * samples.count - 3)
+        var leaveOneOut: [String: Double] = [:]
+        if samples.count >= 3 {
+            for index in samples.indices {
+                var others = samples
+                let left = others.remove(at: index)
+                guard let partial = try? RigidFit.solve(pairs: others.map { ($0.ar, $0.map, $0.sigma) }) else { continue }
+                let predicted = partial.alignment.toMap(left.ar)
+                leaveOneOut[left.id] = hypot(predicted.e - left.map.e, predicted.n - left.map.n)
+            }
+        }
+        let geometrySigma = geometryHeadingSigma(samples) * 180 / .pi
+        let fitSigma = fit.sigmaThetaRad * 180 / .pi
+        let span = baseline(samples)
+        let worst = max(fit.residuals.max() ?? 0, leaveOneOut.values.max() ?? 0)
+        let inconsistent = chi > limit && worst > minimumInconsistencyM
+        let decision: Decision
+        if span < minimumBaselineM || !(geometrySigma <= maximumHeadingSigmaDeg) {
+            decision = .poorGeometry
+        } else if inconsistent || !(fitSigma <= maximumHeadingSigmaDeg) {
+            decision = .inconsistent
+        } else {
+            decision = .accepted
+        }
+        return CalibrationCheck(decision: decision, suspectID: decision == .inconsistent ? suspect(samples) : nil,
+                                residuals: residuals, leaveOneOut: leaveOneOut, chiSquare: chi, chiSquareLimit: limit,
+                                geometryHeadingSigmaDeg: geometrySigma, fitHeadingSigmaDeg: fitSigma,
+                                baselineM: span, nearCollinear: collinear(samples))
+    }
+
+    /// The unique sample whose removal leaves at least two samples that pass the residual test.
+    private static func suspect(_ samples: [CalibrationSample]) -> String? {
+        guard samples.count >= 3 else { return nil }
+        let candidates = samples.indices.filter { index in
+            var others = samples
+            others.remove(at: index)
+            guard let fit = try? RigidFit.solve(pairs: others.map { ($0.ar, $0.map, $0.sigma) }) else { return false }
+            let consistent = chiSquare(others, residuals: fit.residuals) <= chiSquareLimit(degrees: 2 * others.count - 3)
+                || (fit.residuals.max() ?? 0) <= minimumInconsistencyM
+            return consistent
+        }
+        return candidates.count == 1 ? samples[candidates[0]].id : nil
+    }
+
+    private static func chiSquare(_ samples: [CalibrationSample], residuals: [Double]) -> Double {
+        zip(samples, residuals).reduce(0) { $0 + $1.1 * $1.1 / ($1.0.sigma * $1.0.sigma) }
+    }
+
+    /// Wilson-Hilferty approximation of the 99.9 % chi-square quantile.
+    static func chiSquareLimit(degrees: Int) -> Double {
+        let k = Double(max(1, degrees))
+        let term = 2 / (9 * k)
+        return k * pow(1 - term + 3.09 * sqrt(term), 3)
+    }
+
+    private static func geometryHeadingSigma(_ samples: [CalibrationSample]) -> Double {
+        let weights = samples.map { 1 / ($0.sigma * $0.sigma) }
+        let total = weights.reduce(0, +)
+        var center = EN(e: 0, n: 0)
+        for (sample, weight) in zip(samples, weights) {
+            center.e += sample.map.e * weight / total; center.n += sample.map.n * weight / total
+        }
+        let spread = zip(samples, weights).reduce(0) { sum, pair in
+            let de = pair.0.map.e - center.e, dn = pair.0.map.n - center.n
+            return sum + pair.1 * (de * de + dn * dn)
+        }
+        return spread > 0 ? sqrt(1 / spread) : .infinity
+    }
+
+    private static func baseline(_ samples: [CalibrationSample]) -> Double {
+        var longest = 0.0
+        for first in samples.indices {
+            for second in samples.indices where second > first {
+                longest = max(longest, hypot(samples[first].map.e - samples[second].map.e,
+                                             samples[first].map.n - samples[second].map.n))
+            }
+        }
+        return longest
+    }
+
+    private static func collinear(_ samples: [CalibrationSample]) -> Bool {
+        guard samples.count >= 3 else { return false }
+        let count = Double(samples.count)
+        let me = samples.reduce(0) { $0 + $1.map.e } / count
+        let mn = samples.reduce(0) { $0 + $1.map.n } / count
+        var see = 0.0, snn = 0.0, sen = 0.0
+        for sample in samples {
+            let de = sample.map.e - me, dn = sample.map.n - mn
+            see += de * de; snn += dn * dn; sen += de * dn
+        }
+        let mean = (see + snn) / 2
+        let radius = hypot((see - snn) / 2, sen)
+        let major = mean + radius, minor = max(0, mean - radius)
+        guard major > 0 else { return true }
+        return sqrt(minor / major) < collinearRatio
+    }
+}
