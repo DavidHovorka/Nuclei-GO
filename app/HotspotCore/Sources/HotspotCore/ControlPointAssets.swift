@@ -5,6 +5,9 @@ public struct ControlPointDetail: Sendable {
     public let source: String?
     public let descriptionURL: URL?
     public let png: Data?
+    public init(note: String?, source: String?, descriptionURL: URL?, png: Data?) {
+        self.note = note; self.source = source; self.descriptionURL = descriptionURL; self.png = png
+    }
 }
 
 /// Optional presentation data. Coordinates and uncertainties always come from the validated site.
