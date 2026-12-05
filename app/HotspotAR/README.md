@@ -323,3 +323,10 @@ Ověření na fyzickém iPadu před použitím v terénu:
 7. Pokud body stále ujíždějí při stabilním transformu a výšce, porovnejte události `ar_tracking` a `world_mapping`. To ukazuje na zbývající problém ARKit/VIO nebo relokalizace, nikoli na další korekce GPS. Zaznamenejte stav osvětlení, délku trasy a odchylku na nezávislém bodu. Samotný malý fit residual nepotvrzuje přesnost vůči terénu.
 
 Tato změna nebyla ověřena na fyzickém iPadu. Vypnutí mesh a scene depth z PR #24 se nevrací bez měření na zařízení; world tracking, gravitace a vodorovné roviny zůstávají zapnuté.
+
+
+### Průběžná kontrola driftu v terénu
+
+Po kalibraci se v existujícím řádku nápovědy objeví „Zaměř znovu blízký bod.“, když modelovaná polohová nejistota u iPadu dosáhne 0,5 m, od posledního přijatého zaměření zemního bodu ujdete 30 m nebo se obnoví omezené či ztracené sledování. Výzva nic neblokuje a přijaté zaměření vynuluje vzdálenost od kontroly i příznak obnovení sledování. Vzdálenost se počítá z vodorovných AR posunů v rámci jednoho světa, bez přemosťování výpadků. Mezera mezi polohami delší než 1 s nebo posun rychlejší než 5 m/s se nezapočítá ani při stavu `normal` a vyvolá připomínku kontroly. Jde o modelový odhad, skutečnou přesnost ověřte nezávislým bodem.
+
+Směrová zaměření s kombinovanou úhlovou směrodatnou odchylkou nad 2° jsou v kartě označena „Uložen hrubý směr“. Váhy filtru zůstávají stejné. Místní diagnostika ukládá třídu směru, samostatné důvody odmítnutí, u zachycení počet vzorků a největší 3D odchylku od souřadnicového mediánu. Událost `control_checkpoint` zaznamená před přepočtem chybu vůči známému bodu, pokud už existuje kalibrace, a pozorovanou celkovou vzdálenost i vzdálenost od poslední kontroly. Tyto nové metriky neobsahují souřadnice. Výpadky sledování znamenají nepozorovanou vzdálenost, která se do součtu nezapočítá.
