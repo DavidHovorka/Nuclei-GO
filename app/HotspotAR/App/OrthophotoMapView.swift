@@ -10,6 +10,7 @@ struct OrthophotoMapView: UIViewRepresentable {
 
     let content: SurveyMapContent
     let sampled: Set<String>
+    let recommendedID: String?
     let orthophoto: Bool
     let showIsolines: Bool
     /// Registry candidates near the device; selected with the key `nearbyKey(id)` so they never clash with site points.
@@ -54,7 +55,8 @@ struct OrthophotoMapView: UIViewRepresentable {
         coordinator.onLongPress = onLongPress
         // Focus first: once it has centered on the user or the selected point, the whole-site framing is skipped.
         coordinator.focus(map: map, user: user, point: focusPoint, centerToken: centerToken)
-        coordinator.update(map: map, content: content, sampled: sampled, orthophoto: orthophoto, showIsolines: showIsolines)
+        coordinator.update(map: map, content: content, sampled: sampled, recommendedID: recommendedID,
+                           orthophoto: orthophoto, showIsolines: showIsolines)
         coordinator.updateNearby(map: map, matches: nearby, center: nearbyCenter)
         coordinator.sync(map: map, selectedID: selectedID, followHeading: followHeading)
     }
@@ -83,6 +85,7 @@ struct OrthophotoMapView: UIViewRepresentable {
         var onLongPress: @MainActor (GeoPoint) -> Void = { _ in }
         private var content = SurveyMapContent()
         private var sampled: Set<String> = []
+        private var recommendedID: String?
         private var showIsolines = false
         private var drawnShapes = false
         private var tiles: MKTileOverlay?
@@ -181,7 +184,8 @@ struct OrthophotoMapView: UIViewRepresentable {
             return (annotation as? SitePointAnnotation)?.key
         }
 
-        func update(map: MKMapView, content: SurveyMapContent, sampled: Set<String>, orthophoto: Bool, showIsolines: Bool) {
+        func update(map: MKMapView, content: SurveyMapContent, sampled: Set<String>, recommendedID: String?,
+                    orthophoto: Bool, showIsolines: Bool) {
             if orthophoto, tiles == nil {
                 let overlay = MKTileOverlay(urlTemplate: OrthophotoMapView.tileTemplate)
                 overlay.canReplaceMapContent = true
@@ -228,10 +232,12 @@ struct OrthophotoMapView: UIViewRepresentable {
                     annotations[point.id] = annotation
                 }
                 map.addAnnotations(Array(annotations.values))
+                FieldDiagnostics.log.record("map_point_visibility", ["visibility": "all_site_points", "count": String(annotations.count)])
                 if !focusState.hasFramed { frame(map) }
             }
-            if sampled != self.sampled {
+            if sampled != self.sampled || recommendedID != self.recommendedID {
                 self.sampled = sampled
+                self.recommendedID = recommendedID
                 for (identifier, annotation) in annotations {
                     if let view = map.view(for: annotation) as? MKMarkerAnnotationView { style(view, identifier: identifier) }
                 }
@@ -287,7 +293,7 @@ struct OrthophotoMapView: UIViewRepresentable {
                 // A green check stays visible on yellow and gray markers; on a green marker it is drawn white.
                 view.glyphTintColor = quality == .precise ? .white : .systemGreen
             } else {
-                view.glyphImage = UIImage(systemName: point.isTarget ? "scope" : "mappin")
+                view.glyphImage = UIImage(systemName: identifier == recommendedID ? "star.fill" : point.isTarget ? "scope" : "mappin")
                 view.glyphTintColor = .white
             }
             view.titleVisibility = .visible

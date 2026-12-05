@@ -28,6 +28,13 @@ public struct CalibrationSelection: Equatable, Sendable {
     /// Every other ground point: farther than the radius, or all unsampled points when GPS cannot confirm proximity.
     public let other: [Entry]
 
+    /// Every ground point stays available, including far points and points without a usable GPS fix.
+    /// Proximity only affects ordering and recommendation, never visibility or capture eligibility.
+    public var visible: [Entry] { nearby + other + retained }
+
+    /// Recommend the nearest unsampled point only with a usable position, even outside the lookup radius.
+    public var recommendedID: String? { quality == .usable ? (nearby.first ?? other.first)?.id : nil }
+
     public init(site: SitePackage, position: UTM33?, accuracy: Double?, age: Double?, retainedIDs: Set<String>) {
         let fixQuality: GPSQuality
         if let position, position.easting.isFinite, position.northing.isFinite, let accuracy, let age {
