@@ -685,7 +685,7 @@ async function main() {
       verdict = q.present ? `<div class="verdict yes"><b>DETECTED</b>${score}${v?.lines_keV?.length ? `<br>lines ${v.lines_keV.map(fmt).join(", ")} keV` : ""}</div>`
         : `<div class="verdict no"><b>NOT DETECTED</b>${score}<br>The map shows statistical noise only.</div>`;
     }
-    const binLabel = b => b.low == null ? `< ${fmt(b.high)}` : b.high == null ? `≥ ${fmt(b.low)}` : `${fmt(b.low)} – ${fmt(b.high)}`;
+    const binLabel = b => b.low == null ? `< ${fmt(b.high)}` : b.high == null ? `≥ ${fmt(b.low)}` : `${fmt(b.low)}–${fmt(b.high)}`;
     const bins = q.bins.slice().reverse().map(b => {
       const reached = b.low == null || q.max >= b.low, hidden = b.rgba[3] === 0;
       return `<div class="bin${reached && !hidden ? "" : " off"}${b.faint ? " faint" : ""}"><i style="background:${hidden ? "repeating-linear-gradient(45deg,#3a3f48 0 3px,transparent 3px 6px)" : cssRGBA(b.rgba, 1)}"></i><span>${binLabel(b)}</span></div>`;
@@ -866,7 +866,7 @@ async function main() {
     } else if (s.i === 0) {
       side.innerHTML = `<div class="lg-head"><h3>Survey</h3><span class="lg-unit">${fmt(sW, 3)} × ${fmt(sD, 3)} m</span></div>` + [["Grid", `${fmt(step[0])} m`], ["Points", measured.toLocaleString("en-US")], ["Detector", survey.detector_height_m != null ? `${fmt(survey.detector_height_m)} m` : "–"]].map(([a, b]) => `<div class="kv"><span>${a}</span><span>${esc(b)}</span></div>`).join("");
     } else {
-      const bins = doseQ.bins.slice().reverse().map(b => `<div class="bin${b.low == null || doseQ.max >= b.low ? "" : " off"}${b.faint ? " faint" : ""}"><i style="background:${cssRGBA(b.rgba, 1)}"></i><span>${b.low == null ? `< ${fmt(b.high)}` : b.high == null ? `≥ ${fmt(b.low)}` : `${fmt(b.low)} – ${fmt(b.high)}`}</span></div>`).join("");
+      const bins = doseQ.bins.slice().reverse().map(b => `<div class="bin${b.low == null || doseQ.max >= b.low ? "" : " off"}${b.faint ? " faint" : ""}"><i style="background:${cssRGBA(b.rgba, 1)}"></i><span>${b.low == null ? `< ${fmt(b.high)}` : b.high == null ? `≥ ${fmt(b.low)}` : `${fmt(b.low)}–${fmt(b.high)}`}</span></div>`).join("");
       side.innerHTML = `<div class="lg-head"><h3>${esc(doseQ.name)}</h3><span class="lg-unit">${esc(unitD)}</span></div><div class="bins">${bins}</div>`;
     }
   }
