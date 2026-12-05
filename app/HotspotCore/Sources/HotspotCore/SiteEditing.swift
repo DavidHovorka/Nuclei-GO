@@ -41,6 +41,17 @@ extension SitePackage {
                            relocation: relocation, synthetic: synthetic, markers: markers)
     }
 
+    /// Returns a new package where the point picked on the orthophoto `identifier` sits at the shown `lat`/`lon`;
+    /// id, sigma, kind and note stay the same. Only points picked on the orthophoto can be moved.
+    public func moving(id identifier: String, toLat lat: Double, lon: Double) throws -> SitePackage {
+        guard let old = controlPoints.first(where: { $0.id == identifier }), old.note == Self.pickedPointNote,
+              let stored = storedPosition(lat: lat, lon: lon) else { throw CoreError.invalidValue }
+        let moved = ControlPoint(id: old.id, utm: stored, sigma: old.sigma, kind: old.kind, note: old.note)
+        return SitePackage(schemaVersion: schemaVersion, origin: origin,
+                           controlPoints: controlPoints.map { $0.id == identifier ? moved : $0 },
+                           relocation: relocation, synthetic: synthetic, markers: markers)
+    }
+
     /// Returns a new package without the control point `identifier`.
     public func removing(pointID identifier: String) throws -> SitePackage {
         guard controlPoints.contains(where: { $0.id == identifier }) else { throw CoreError.invalidValue }
