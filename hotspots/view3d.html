@@ -137,7 +137,6 @@ __LIBRARY_NOTICE__
   .sg:disabled { opacity: 0.4; cursor: default; }
   #terrain-note { position: fixed; left: 50%; bottom: 72px; transform: translateX(-50%); z-index: 5; margin: 0; padding: 5px 10px; border-radius: 6px;
     background: var(--panel); color: var(--muted); font-size: 11px; text-align: center; }
-  body.story #terrain-note { display: none; }
   #credit { position: fixed; right: 10px; bottom: 4px; z-index: 4; color: var(--faint); font-size: 10px; pointer-events: none; white-space: nowrap; }
   #credit:empty { display: none; }
   #terrain-note:empty { display: none; }
@@ -183,6 +182,7 @@ __LIBRARY_NOTICE__
   #status { position: fixed; inset: 0; display: grid; place-items: center; color: var(--muted); z-index: 20; background: var(--bg); transition: opacity .6s; padding: 24px; text-align: center; }
   #status.gone { opacity: 0; pointer-events: none; }
   #status.err { color: #fca5a5; }
+  #status-note:empty { display: none; }
 
   /* 3D-anchored labels */
   .lbl-peak { position: relative; width: 0; height: 0; pointer-events: none; }
@@ -295,7 +295,7 @@ __LIBRARY_NOTICE__
   </div>
   <div id="toggles" class="card" role="group" aria-label="__TEXT_toggles_label__"></div>
 </section>
-<p id="terrain-note" class="hidden" aria-live="polite"></p>
+<p id="terrain-note" aria-live="polite">__FALLBACK_NOTE__</p>
 <div id="credit"></div>
 <aside class="card" id="legend"></aside>
 <div id="story">
@@ -307,7 +307,7 @@ __LIBRARY_NOTICE__
   </div>
 </div>
 <div id="tip"></div>
-<div id="status" role="alert">__TEXT_loading__</div>
+<div id="status" role="alert"><div><span id="status-message">__TEXT_loading__</span><p id="status-note">__FALLBACK_NOTE__</p></div></div>
 <script id="scene-data" type="application/json">__SCENE_DATA__</script>
 <script id="viewer-text" type="application/json">__VIEWER_TEXT__</script>
 <script>
@@ -315,7 +315,7 @@ __LIBRARY_NOTICE__
   (function () {
     var status = document.getElementById("status");
     var text = JSON.parse(document.getElementById("viewer-text").textContent).html;
-    function fail(message) { if (!status.classList.contains("gone")) { status.textContent = message; status.className = "err"; } }
+    function fail(message) { if (!status.classList.contains("gone")) { document.getElementById("status-message").textContent = message; status.className = "err"; } }
     window.addEventListener("error", function (e) { fail(text.start_failed.replace("{message}", e.message || text.script_error)); });
     setTimeout(function () {
       if (!window.__viewerStarted) fail(text.library_missing);

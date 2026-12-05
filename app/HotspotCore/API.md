@@ -71,7 +71,8 @@ public struct GeoAlignFilter: Sendable {
     @discardableResult
     public mutating func updateCompass(trueHeadingDeg: Double, accuracyDeg: Double, deviceYawAR: Double) -> Bool
     public mutating func updateControlPoint(pointAR: ARPlanar, userAR: ARPlanar, map: EN, sigma: Double,
-                                            walkedSinceCapture: Double = 0)
+                                            walkedSinceCapture: Double = 0,
+                                            vioDriftPerMetre: Double = ControlSampleAging.driftPerMetre)
     public mutating func updateYaw(theta: Double, sigma: Double)
     public mutating func onSessionReset(userAR: ARPlanar, timestamp: TimeInterval)
     public var alignment: Alignment { get }
@@ -81,8 +82,10 @@ public struct GeoAlignFilter: Sendable {
     public func positionSigma(atMap point: EN) -> Double
 }
 public enum ControlSampleAging {
-    public static let driftPerMetre = 0.02
-    public static func sigma(_ sigma: Double, walkedSinceCapture walked: Double) -> Double
+    public static let driftPerMetre: Double
+    public static let degradedDriftPerMetre: Double
+    public static func sigma(_ sigma: Double, walkedSinceCapture walked: Double,
+                             driftPerMetre rate: Double = ControlSampleAging.driftPerMetre) -> Double
 }
 public enum SafetyMargin {
     public static func radius(distance d: Double, sigmaPos: Double, sigmaTheta: Double, k: Double = 2) -> Double

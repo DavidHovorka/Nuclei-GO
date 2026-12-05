@@ -21,8 +21,8 @@ public enum BearingSighting {
     }
 
     /// Measurement noise only. User position uncertainty belongs in the filter's bearing Jacobian, not here.
-    public static func angularSigma(pointSigma: Double, distance: Double) -> Double? {
-        guard distance.isFinite, distance >= minimumDistance(pointSigma: pointSigma) else { return nil }
-        return hypot(aimSigmaRad, atan(pointSigma / distance))
+    public static func angularSigma(pointSigma: Double, distance: Double, aimSigma: Double = aimSigmaRad) -> Double? {
+        guard aimSigma.isFinite, aimSigma > 0, distance.isFinite, distance >= minimumDistance(pointSigma: pointSigma) else { return nil }
+        return hypot(aimSigma, atan(pointSigma / distance))
     }
 }
