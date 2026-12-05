@@ -242,3 +242,6 @@ Dataset/
 DerivedData/
 xcuserdata/
 *.xcuserstate
+
+# Local agent work logs
+/docs/night-work-*.md

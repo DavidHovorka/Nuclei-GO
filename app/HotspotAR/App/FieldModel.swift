@@ -94,7 +94,7 @@ final class FieldModel: ObservableObject {
             }
             try configure(site: SitePackage.load(Data(contentsOf: siteURL)), geoJSON: Data(contentsOf: layerURL))
             status = "SYNTHETIC DEMO — not a measured radiation map. Import your own site."
-        } catch { self.error = "Cannot load bundled demo: \(error.localizedDescription)" }
+        } catch { self.error = "Cannot load the bundled demo. Reinstall the app or import valid site data." }
     }
 
     private func loadFromDocuments() -> Bool {
@@ -110,10 +110,9 @@ final class FieldModel: ObservableObject {
             }
             try configure(site: SitePackage.load(Data(contentsOf: siteURL)), geoJSON: Data(contentsOf: layerURL))
             status = "Loaded site.json + isolines.geojson from Documents: \(layers.count) layers."
-            print("HotspotAR: \(status)")
             return true
         } catch {
-            self.error = "Cannot load Documents data: \(error.localizedDescription). Using bundled synthetic demo."
+            self.error = "Cannot load saved site data. Using the bundled synthetic demo."
             return false
         }
     }
@@ -198,7 +197,7 @@ final class FieldModel: ObservableObject {
                 status = "Loaded \(layers.count) layers. Calibrate using known control points."
             }
             camera.start(reset: true)
-        } catch { self.error = "Import failed: \(error.localizedDescription). Check the file format and site coordinates." }
+        } catch { self.error = "Import failed. Check the file format, size, and site coordinates." }
     }
 
     private func receive(_ sample: PoseSample) {
@@ -337,11 +336,11 @@ final class FieldModel: ObservableObject {
             camera.start(reset: true)
             status = "Recording from a fresh calibration. Logs contain location; share only deliberately."
             exportURL = url
-        } catch { self.error = "Cannot start recording: \(error.localizedDescription)"; stopRecording() }
+        } catch { self.error = "Cannot start recording. Check available storage and try again."; stopRecording() }
     }
 
     func stopRecording() {
-        do { try file?.synchronize(); try file?.close() } catch { self.error = "Recording could not be finalized: \(error.localizedDescription)" }
+        do { try file?.synchronize(); try file?.close() } catch { self.error = "Recording could not be finalized. Check available storage." }
         file = nil
         recording = false
     }
@@ -359,7 +358,7 @@ final class FieldModel: ObservableObject {
             guard recordingBytes + data.count <= FieldRecording.maximumBytes else { throw RecordingError.oversizedRecording }
             try file?.write(contentsOf: data)
             recordingBytes += data.count
-        } catch { self.error = "Recording stopped: \(error.localizedDescription)"; stopRecording() }
+        } catch { self.error = "Recording stopped. Check available storage and the recording size limit."; stopRecording() }
     }
 
     private func startReplay(_ data: Data) throws {
