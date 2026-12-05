@@ -25,6 +25,13 @@
 - Run `cmp AGENTS.md CLAUDE.md` before committing, pushing, or merging. Resolve any mismatch before proceeding; the GitHub Actions consistency check must pass.
 - Before pushing changes to either instruction file, show the user the full proposed contents and wait for approval to push.
 
+## Target device
+- The app targets one physical device: an iPad Pro, Cellular model, with a built-in GNSS (GPS) receiver and a LiDAR scanner. The app requires iPadOS 18.0 or newer.
+- Available hardware: rear cameras for ARKit world tracking (visual-inertial odometry), LiDAR scene depth and mesh reconstruction, GNSS through CoreLocation, magnetometer, accelerometer, gyroscope, and cellular data. There is no RTK receiver or other external positioning hardware.
+- Plan for consumer GNSS accuracy of several metres and a compass heading error of roughly 10 to 20 degrees. Do not rely on GPS or the compass alone for sub-metre or sub-degree accuracy; use the calibration approaches documented in `docs/research/notes/`.
+- Features may use LiDAR raycasts, scene depth, and scene reconstruction. Check support at runtime (for example `ARWorldTrackingConfiguration.supportsSceneReconstruction(_:)` and `supportsFrameSemantics(.sceneDepth)`) so the app still runs in the iOS Simulator.
+- The iOS Simulator and CI have no camera, LiDAR, GNSS, or motion sensors. CI only proves that the app builds and the unit tests pass. Behavior that depends on sensors must be checked on the physical iPad, so state explicitly when a change has not been tested on the device.
+
 ## Build and test
 - Use Python 3.12 or newer in an isolated environment, for example an ignored `.venv`, installed from `requirements-dev.txt`. Keep dependency versions pinned.
 - Before committing code changes, run `ruff check .`, `ruff format --check .`, and `python -m pytest` from the repository root. GitHub Actions runs the same checks.
