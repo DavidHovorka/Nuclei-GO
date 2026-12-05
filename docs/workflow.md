@@ -52,7 +52,8 @@ Tyto příkazy fungují s právě vytvořenou konfigurací; u nového datasetu n
 2. **`isolines` (Ú1):** `isolines_total.geojson` obsahuje oblasti nad prahy `level_uSv_h`, obrázek `isolines_total.png` umožní kontrolu a `isolines_total_summary.json` uvádí dosažené prahy, plochy, počty polygonů a porovnání CSV/GeoTIFF. Na původních datech není dosaženo 100 µSv/h.
 3. **`spectra` (Ú2):** `summary_spectrum.png` je sumární spektrum, `hot_vs_cold_spectra.png` porovnává horké/chladné body, `nuclide_fits.png` ukazuje fit píků. `nuclides.md` vysvětluje verdikty a anomálie, `nuclides.json` je jejich strojový protějšek. Identifikace kombinuje prostorovou významnost čisté četnosti a fit píků nad kontinuem, nikoli pouhý výskyt maxima.
 4. **`maps` (Ú3):** pro každého kandidáta vzniká `maps/<nuclide>_cps.tif` (surová čistá četnost), `.geojson` (oblasti nad `level_cps`) a případně `.png` (průhledný překryv). `maps/nuclide_maps.png` je souhrnný obrázek. Čistá četnost není aktivita Bq ani příspěvek k dávce.
-5. **`export`:** vznikají `dose_uSv_h.tif`, volitelné `dose_uSv_h.png`, `results.kmz` a `manifest.json`. Export podle potřeby sám spustí izolinie, spektra a mapy, **ne však přehled**, protože ten může stahovat podklad.
+5. **`view3d` (Ú4):** `view3d/index.html` je samostatný stolní 3D model s terénem DMR5G a ortofotem ČÚZK, na který jsou položené izolinie, rastr dávky a mapy radionuklidů; `view3d/scene.json` zaznamenává původ podkladů. Otevřete jej v prohlížeči (Three.js se načítá z CDN). Bez sítě nebo s `view3d.dem_url: null` vznikne rovná plocha. Podrobnosti v [README](../README.md#3d-stolní-prohlížeč-úroveň-4).
+6. **`export`:** vznikají `dose_uSv_h.tif`, volitelné `dose_uSv_h.png`, `results.kmz` a `manifest.json`. Export podle potřeby sám spustí izolinie, spektra a mapy, **ne však přehled**, protože ten může stahovat podklad.
 
 **Závěrečný konzistentní balíček vytvořte jedním společným během**, nikoli jen posledním příkazem `export`:
 
@@ -60,7 +61,7 @@ Tyto příkazy fungují s právě vytvořenou konfigurací; u nového datasetu n
 .venv/bin/python -m hotspots --config build/config-new.yaml
 ```
 
-Manifest obsahuje jen dokumenty vytvořené v daném běhu, takže po samotném `export` úmyslně neodkazuje starý přehled. Přepínač `--steps` lze kombinovat; pořadí je vždy `overview`, `isolines`, `spectra`, `maps`, `export`. Starší soubory ve výstupní složce se automaticky nemažou. `--debug` může odhalit soukromé cesty nebo data; jeho log nesdílejte bez kontroly.
+Manifest obsahuje jen dokumenty vytvořené v daném běhu, takže po samotném `export` úmyslně neodkazuje starý přehled. Přepínač `--steps` lze kombinovat; pořadí je vždy `overview`, `isolines`, `spectra`, `maps`, `view3d`, `export`. Starší soubory ve výstupní složce se automaticky nemažou. `--debug` může odhalit soukromé cesty nebo data; jeho log nesdílejte bez kontroly.
 
 ## 4. Kontrola v GIS a předání výsledků
 
