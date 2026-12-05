@@ -119,7 +119,8 @@ Jde o výsledek konkrétního ověření na fyzickém zařízení, nikoli o zaru
 Pro opakovatelnou demonstraci použijte [balíček NTK](docs/ntk-test.md) vytvořený skriptem `scripts/make_ntk_package.py`. Pro vlastní páskový trojúhelník je dostupný `scripts/make_field_test_site.py`; postup a omezení přesunu jsou v [pracovním postupu](docs/workflow.md#5-import-do-ipadu). Výsledky původního datasetu zůstávají v původních souřadnicích, případný rigidní přesun pro AR je v konfiguraci.
 
 ## Známá omezení a zbývající ověření
-< AGI DOPLŇ TOTO PLS >
+- Rozmístění bodů: u NTK leží kalibrační i kontrolní bod skoro v jedné přímce, příště chceme přidat bod stranou.
+- Lampy z OSM: mají nejistotu kolem 3 m, přesnější je vybrat bod přímo na ortofotu v aplikaci.
 
 ## Podrobná dokumentace a licence
 
