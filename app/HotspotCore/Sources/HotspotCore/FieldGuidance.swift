@@ -97,9 +97,39 @@ public enum MapInitialFocus: Equatable, Sendable {
     case point(GeoPoint)
     case site
 
+    /// Cached, future-dated or inaccurate fixes must not claim the initial user focus.
+    public static func acceptsLocation(age: Double, accuracy: Double) -> Bool {
+        age.isFinite && (0..<15).contains(age) && accuracy.isFinite && accuracy > 0
+    }
+
+    private static func isValid(_ point: GeoPoint) -> Bool {
+        (-90...90).contains(point.latitude) && (-180...180).contains(point.longitude)
+    }
+
     public static func choose(user: GeoPoint?, selectedPoint: GeoPoint?) -> MapInitialFocus {
-        if let user, user.latitude.isFinite, user.longitude.isFinite { return .user(user) }
-        if let selectedPoint { return .point(selectedPoint) }
+        if let user, isValid(user) { return .user(user) }
+        if let selectedPoint, isValid(selectedPoint) { return .point(selectedPoint) }
         return .site
+    }
+}
+
+/// One initial device focus, with a late fix allowed until the user moves the map.
+public struct MapFocusState: Sendable {
+    public private(set) var hasFramed = false
+    private var centeredOnUser = false
+    public var userMovedMap = false
+
+    public init() {}
+
+    public mutating func shouldFocus(_ focus: MapInitialFocus, requested: Bool = false) -> Bool {
+        switch focus {
+        case .user:
+            guard requested || (!centeredOnUser && !userMovedMap) else { return false }
+            centeredOnUser = true
+        case .point, .site:
+            guard !hasFramed && !userMovedMap else { return false }
+        }
+        hasFramed = true
+        return true
     }
 }
