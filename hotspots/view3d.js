@@ -1,5 +1,5 @@
 // Gamma survey tabletop viewer: Explore (terrain + glass value surface) and
-// Story (deterministic five-chapter tour). Everything shown comes from the embedded scene JSON (schema 2);
+// Guided tour (deterministic five-chapter story mode). Everything shown comes from the embedded scene JSON (schema 2);
 // the code holds no site names, coordinates, levels or nuclide names.
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
@@ -21,16 +21,27 @@ const REDUCED = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 const $ = id => document.getElementById(id);
 const status = $("status");
 
+// ---------------------------------------------------------------- text (all visible strings come from the embedded text file)
+const TEXT = JSON.parse($("viewer-text").textContent);
+const T = TEXT.ui, LOCALE = TEXT.locale;
+const tr = (template, values = {}) => template.replace(/\{(\w+)\}/g, (m, k) => (k in values ? String(values[k]) : m));
+const pluralRules = new Intl.PluralRules(LOCALE);
+const plural = (forms, n, values = {}) => tr(forms[pluralRules.select(n)] ?? forms.other, { n: num(n), ...values });
+
 // ---------------------------------------------------------------- helpers
-const fmt = (v, d = 3) => {
-  if (v == null || !isFinite(v)) return "–";
+// "min2": four-digit numbers stay ungrouped (1173 keV), longer ones are grouped (10 201), as Czech style prefers.
+const num = (v, options = {}) => v.toLocaleString(LOCALE, { maximumFractionDigits: 20, useGrouping: "min2", ...options });
+const capitalize = s => s.charAt(0).toLocaleUpperCase(LOCALE) + s.slice(1);
+// Nuclide names (letters, hyphen, mass number) must not break at the hyphen in wrapped captions.
+const noBreak = s => s.replace(/([A-Za-z])-(\d)/g, "$1\u2011$2");
+const fixed = (v, d) => num(v, { minimumFractionDigits: d, maximumFractionDigits: d, useGrouping: false });
+const roundTo = (v, d = 3) => {
   const a = Math.abs(v);
-  if (a >= 1000) return Math.round(v).toLocaleString("en-US");
-  if (a >= 100) return v.toFixed(0);
-  return Number(v.toPrecision(d)).toString();
+  return a >= 100 ? Math.round(v) : Number(v.toPrecision(d));
 };
+const fmt = (v, d = 3) => (v == null || !isFinite(v) ? "–" : num(roundTo(v, d)));
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-const unitPretty = u => (u || "").replace(/^uSv/, "µSv").replace(/^u/, "µ");
+const unitPretty = u => T.units[u] ?? (u || "").replace(/^uSv/, "µSv").replace(/^u/, "µ");
 const srgb = rgba => new THREE.Color().setRGB(rgba[0] / 255, rgba[1] / 255, rgba[2] / 255, THREE.SRGBColorSpace);
 const cssRGBA = (rgba, a) => `rgba(${rgba[0]},${rgba[1]},${rgba[2]},${a ?? rgba[3] / 255})`;
 const cssRGB = rgba => `rgb(${rgba[0]},${rgba[1]},${rgba[2]})`;
@@ -40,7 +51,11 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const clamp01 = v => clamp(v, 0, 1);
 const lerp = (a, b, t) => a + (b - a) * t;
 const ease = t => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
-const list = names => names.length <= 1 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+// Decimal commas make a comma-separated list of numbers ambiguous; such lists are separated by semicolons.
+const list = names => {
+  const sep = names.some(n => /\d,\d/.test(n)) ? "; " : ", ";
+  return names.length <= 1 ? names.join("") : `${names.slice(0, -1).join(sep)}${T.and}${names[names.length - 1]}`;
+};
 
 function decodeF32(b64) {
   const bin = atob(b64), n = bin.length >> 2, view = new DataView(new ArrayBuffer(bin.length));
@@ -94,7 +109,7 @@ function setVis(group, v) {
 // ---------------------------------------------------------------- data adapter (the only place reading the scene)
 function loadScene() {
   const scene = JSON.parse($("scene-data").textContent);
-  if (!scene.grids?.length) throw new Error("The scene has no value grids (schema_version 2 is required).");
+  if (!scene.grids?.length) throw new Error(T.no_grids);
   const quantities = scene.grids.map(g => {
     const layer = scene.layers?.[g.layer] || {};
     const [nr, nc] = g.shape;
@@ -138,14 +153,18 @@ async function main() {
   const southFirst = (scene.heights_row_order || "south-to-north") === "south-to-north";
   const hAt = (rs, c) => (southFirst ? Hs[rs][c] : Hs[HR - 1 - rs][c]); // rs counts rows from the south edge
   // Same SW-SE-NW / SE-NE-NW triangles as the terrain mesh and the pipeline's drape().
-  let terrainScale = 1;
-  function terrainHeight(x, z) {
-    const c = clamp((x / W + 0.5) * (HC - 1), 0, HC - 1), r = clamp((0.5 - z / D) * (HR - 1), 0, HR - 1);
-    const c0 = Math.min(Math.floor(c), HC - 2), r0 = Math.min(Math.floor(r), HR - 2), fe = c - c0, fn = r - r0;
-    const sw = hAt(r0, c0), se = hAt(r0, c0 + 1), nw = hAt(r0 + 1, c0), ne = hAt(r0 + 1, c0 + 1);
-    return fe + fn <= 1 ? sw + fe * (se - sw) + fn * (nw - sw) : ne + (1 - fe) * (nw - ne) + (1 - fn) * (se - ne);
+  function fieldSampler(R, C, at) {
+    return (x, z) => {
+      const c = clamp((x / W + 0.5) * (C - 1), 0, C - 1), r = clamp((0.5 - z / D) * (R - 1), 0, R - 1);
+      const c0 = Math.min(Math.floor(c), C - 2), r0 = Math.min(Math.floor(r), R - 2), fe = c - c0, fn = r - r0;
+      const sw = at(r0, c0), se = at(r0, c0 + 1), nw = at(r0 + 1, c0), ne = at(r0 + 1, c0 + 1);
+      return fe + fn <= 1 ? sw + fe * (se - sw) + fn * (nw - sw) : ne + (1 - fe) * (nw - ne) + (1 - fn) * (se - ne);
+    };
   }
-  const terrainY = (x, z) => terrainHeight(x, z) * terrainScale;
+  const groundHeight = fieldSampler(HR, HC, hAt);
+  // terrainScale multiplies relief (0 = flat, 1 = true scale).
+  let terrainScale = 1;
+  const terrainY = (x, z) => groundHeight(x, z) * terrainScale;
   let hMax = 0; for (const row of Hs) for (const v of row) hMax = Math.max(hMax, v);
   const terrainMax = hMax;
   const terrainGeometries = [];
@@ -168,6 +187,12 @@ async function main() {
   const [sx0, sz0, sx1, sz1] = survey.local_rect || [doseQ.gb[0] - cE, cN - doseQ.gb[3], doseQ.gb[2] - cE, cN - doseQ.gb[1]];
   const sW = sx1 - sx0, sD = sz1 - sz0, sCx = (sx0 + sx1) / 2, sCz = (sz0 + sz1) / 2;
 
+  // The dose surface rises from the lowest isoline: background below it stays on the ground map, so the raised
+  // part meets the ground exactly at that drawn contour instead of floating above it.
+  const doseFloor = Math.min(...(scene.contours || []).filter(c => (c.grid || "dose") === "dose").map(c => c.level));
+  if (Number.isFinite(doseFloor) && doseFloor > doseQ.v0 && doseFloor < doseQ.max) {
+    doseQ.v0 = doseFloor; doseQ.decades = log10(doseQ.max / doseFloor); doseQ.show3d = doseQ.decades > 0.05;
+  }
   // Height encoding: glass surface height = K * log10(value / v0), one common K for every layer.
   const TARGET_H = 0.25 * Math.max(sW, sD);
   const maxDecades = Math.max(...quantities.filter(q => q.show3d).map(q => q.decades), 0);
@@ -187,7 +212,7 @@ async function main() {
   try {
     renderer = new THREE.WebGLRenderer({ antialias: !LITE, preserveDrawingBuffer: true, powerPreference: "high-performance" });
   } catch (e) {
-    throw new Error("WebGL is not available in this browser. Enable hardware acceleration or use a current Chrome, Firefox or Safari.");
+    throw new Error(T.no_webgl);
   }
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, STILL || LITE ? 1 : 1.5));
   renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -209,8 +234,9 @@ async function main() {
   controls.maxPolarAngle = Math.PI * 0.47;
   controls.rotateSpeed = 0.6; controls.zoomSpeed = 0.8; controls.autoRotateSpeed = 0.45;
 
-  world.add(new THREE.HemisphereLight(0xe8eef6, 0x353c48, 1.05));
-  const key = new THREE.DirectionalLight(0xffffff, 1.85);
+  // Summer daylight: blue sky fill, warm low-afternoon sun from the south-west.
+  world.add(new THREE.HemisphereLight(0xd3e2f4, 0x4a4433, 0.95));
+  const key = new THREE.DirectionalLight(0xfff0dc, 2.25);
   key.position.set(-0.75 * span, 1.45 * span, 0.85 * span);
   key.castShadow = !LITE;
   key.shadow.mapSize.set(2048, 2048);
@@ -222,8 +248,9 @@ async function main() {
   world.add(rim);
 
   // ---------------------------------------------------------------- topographic base block
-  const T = 0.068 * span, M = 0.058 * span, P = 0.026 * span;
-  const plinthTop = -T, floorY = -T - P;
+  // Zero elevation sits flush with the black base; only positive terrain relief rises above it.
+  const M = 0.032 * span, P = 0.014 * span;
+  const plinthTop = -0.05, floorY = plinthTop - P;
   const diorama = new THREE.Group(); world.add(diorama);
   const terrainGeo = new THREE.BufferGeometry();
   {
@@ -241,13 +268,94 @@ async function main() {
   const texLoader = new THREE.TextureLoader();
   const loadTex = uri => new Promise(res => texLoader.load(uri, t => { t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = renderer.capabilities.getMaxAnisotropy(); res(t); }, undefined, () => res(null)));
   const orthoTex = scene.orthophoto ? await loadTex(scene.orthophoto) : null;
-  const terrainMat = new THREE.MeshStandardMaterial({ map: orthoTex, color: orthoTex ? 0xffffff : 0x6f7a5c, roughness: 0.92, metalness: 0, envMapIntensity: 0.35 });
+  const terrainMat = new THREE.MeshStandardMaterial({ map: orthoTex, color: orthoTex ? 0xffffff : 0x6f7a5c, roughness: 0.92, metalness: 0, envMapIntensity: 0.35, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
   const terrain = new THREE.Mesh(terrainGeo, terrainMat);
   terrain.name = "terrain";
   terrain.receiveShadow = true; diorama.add(terrain);
   const overlayMat = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.6, depthWrite: false, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
   const overlay = new THREE.Mesh(terrainGeo, overlayMat);
   overlay.renderOrder = 2; diorama.add(overlay);
+  // 3D trees at the DSM positions: three crown shapes, per-tree proportions and orthophoto foliage colours.
+  // Trees over raised dose or between the camera and a hotspot turn see-through (dithered), so data stays visible.
+  const treeDefs = Array.isArray(scene.trees) ? scene.trees : [];
+  let treeGroup = null, updateTrees = () => {}, fadeTrees = () => {};
+  if (treeDefs.length) {
+    const fadeShader = shader => {
+      shader.vertexShader = shader.vertexShader.replace("#include <common>", "#include <common>\nattribute float aFade; varying float vFade;")
+        .replace("#include <begin_vertex>", "#include <begin_vertex>\nvFade = aFade;");
+      shader.fragmentShader = shader.fragmentShader.replace("#include <common>", `#include <common>
+        varying float vFade;
+        float bayer4(vec2 p) { ivec2 q = ivec2(mod(p, 4.0)); int i = q.x + 4 * q.y;
+          int m[16] = int[16](0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5); return (float(m[i]) + 0.5) / 16.0; }`)
+        .replace("void main() {", "void main() {\n  if (vFade < bayer4(gl_FragCoord.xy)) discard;");
+    };
+    const trunkGeo = buildTreeTrunkGeometry();
+    const crownGeos = [1, 2, 3].map(seed => buildTreeCrownGeometry(seed));
+    const foliageTex = makeFoliageTexture();
+    const trunkMat = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.94, metalness: 0, envMapIntensity: 0.2 });
+    const crownMat = new THREE.MeshStandardMaterial({ color: 0xffffff, map: foliageTex, bumpMap: foliageTex, bumpScale: 0.45, vertexColors: true, roughness: 0.88, metalness: 0, envMapIntensity: 0.3 });
+    trunkMat.onBeforeCompile = fadeShader; crownMat.onBeforeCompile = fadeShader;
+    const rnd = i => { const v = Math.sin(i * 127.1 + 311.7) * 43758.5453; return v - Math.floor(v); };
+    const variantOf = i => Math.floor(rnd(i * 3 + 1) * 3) % 3;
+    const members = [[], [], []]; treeDefs.forEach((_, i) => members[variantOf(i)].push(i));
+    const withFade = (geo, n) => { const g = geo.clone(); g.setAttribute("aFade", new THREE.InstancedBufferAttribute(new Float32Array(n).fill(1), 1)); return g; };
+    const trunks = new THREE.InstancedMesh(withFade(trunkGeo, treeDefs.length), trunkMat, treeDefs.length);
+    const crowns = members.map((ids, v) => new THREE.InstancedMesh(withFade(crownGeos[v], Math.max(1, ids.length)), crownMat, Math.max(1, ids.length)));
+    crowns.forEach((m, v) => { m.count = members[v].length; });
+    // hidden trees must not leave shadows behind: the shadow pass discards with the same pattern
+    const depthMat = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
+    depthMat.onBeforeCompile = fadeShader;
+    for (const m of [trunks, ...crowns]) { m.castShadow = !LITE; m.receiveShadow = true; m.customDepthMaterial = depthMat; }
+    const colTmp = new THREE.Color();
+    members.forEach((ids, v) => ids.forEach((i, slot) => {
+      const rgb = Array.isArray(treeDefs[i][4]) && treeDefs[i][4].length >= 3 ? treeDefs[i][4] : [92, 114, 78];
+      const k = 0.9 + 0.2 * rnd(i * 7 + 2);
+      colTmp.setRGB(rgb[0] / 255 * k, rgb[1] / 255 * k, rgb[2] / 255 * k * 0.96, THREE.SRGBColorSpace);
+      crowns[v].setColorAt(slot, colTmp);
+    }));
+    for (const m of crowns) if (m.instanceColor) m.instanceColor.needsUpdate = true;
+    treeGroup = new THREE.Group(); treeGroup.name = "trees";
+    treeGroup.add(trunks, ...crowns);
+    diorama.add(treeGroup);
+    const dummy = new THREE.Object3D();
+    updateTrees = () => {
+      members.forEach((ids, v) => ids.forEach((i, slot) => {
+        const [x, z, h, r] = treeDefs[i];
+        const cr = Math.max(r, h * 0.34), sx = 0.88 + 0.26 * rnd(i * 5 + 3), sz = 0.88 + 0.26 * rnd(i * 11 + 4);
+        dummy.position.set(x, terrainY(x, z), z);
+        dummy.rotation.set((rnd(i * 13 + 5) - 0.5) * 0.08, rnd(i * 17 + 6) * Math.PI * 2, (rnd(i * 19 + 7) - 0.5) * 0.08);
+        dummy.scale.set(cr * sx, h * (0.95 + 0.1 * rnd(i * 23 + 8)), cr * sz);
+        dummy.updateMatrix();
+        trunks.setMatrixAt(i, dummy.matrix);
+        crowns[v].setMatrixAt(slot, dummy.matrix);
+      }));
+      trunks.instanceMatrix.needsUpdate = true;
+      for (const m of crowns) m.instanceMatrix.needsUpdate = true;
+    };
+    updateTrees();
+    // see-through: target visibility per tree, eased towards it every frame
+    const vis = new Float32Array(treeDefs.length).fill(1), GHOST = 0; // faded trees leave only their orthophoto imprint
+    const seg = new THREE.Line3(), pt = new THREE.Vector3(), near = new THREE.Vector3();
+    fadeTrees = (cam, targets, inFocus, dt) => {
+      const k = dt > 0 ? 1 - Math.exp(-dt * 6) : 1;
+      let changed = false;
+      treeDefs.forEach(([x, z, h, r], i) => {
+        const cr = Math.max(r, h * 0.34), y0 = terrainY(x, z);
+        let goal = inFocus(x, z, cr) ? GHOST : 1;
+        if (goal === 1) for (const t of targets) {
+          seg.set(cam, t); pt.set(x, y0 + h * 0.62, z);
+          seg.closestPointToPoint(pt, true, near);
+          if (near.distanceTo(pt) < cr * 1.05 + 0.5 && near.distanceTo(t) > 1.5) { goal = GHOST; break; }
+        }
+        let nv = vis[i] + (goal - vis[i]) * k;
+        if (Math.abs(goal - nv) < 2e-3) nv = goal;
+        if (nv !== vis[i]) { vis[i] = nv; changed = true; }
+      });
+      if (!changed) return;
+      trunks.geometry.getAttribute("aFade").array.set(vis); trunks.geometry.getAttribute("aFade").needsUpdate = true;
+      members.forEach((ids, v) => { const a = crowns[v].geometry.getAttribute("aFade"); ids.forEach((i, slot) => { a.array[slot] = vis[i]; }); a.needsUpdate = true; });
+    };
+  }
   await Promise.all(quantities.map(async q => { q.tex = q.layer.image ? await loadTex(q.layer.image) : null; }));
   // Dose bins below the lowest isoline are context, not findings: they stay on the ground map, but faint.
   const isoFloor = Math.min(...(scene.contours || []).filter(c => (c.grid || "dose") === "dose").map(c => c.level));
@@ -256,11 +364,12 @@ async function main() {
 
   const strataTex = makeStrataTexture(); strataTex.wrapS = THREE.RepeatWrapping;
   const wallMat = new THREE.MeshStandardMaterial({ map: strataTex, roughness: 0.92, metalness: 0.02, envMapIntensity: 0.25, side: THREE.DoubleSide });
+  const wallGroup = new THREE.Group(); wallGroup.name = "terrain-walls"; diorama.add(wallGroup);
   function wall(points) {
     const pos = [], uv = [], idx = []; let s = 0;
     points.forEach(([x, z], k) => {
       if (k) s += Math.hypot(x - points[k - 1][0], z - points[k - 1][1]);
-      pos.push(x, terrainY(x, z), z, x, -T, z);
+      pos.push(x, terrainY(x, z), z, x, plinthTop, z);
       const u = s / (span * 0.5); uv.push(u, 0, u, 1);
       if (k) { const a = (k - 1) * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
     });
@@ -275,9 +384,7 @@ async function main() {
   const NE = 160;
   const southE = edge(NE, t => [(-0.5 + t) * W, D / 2]), eastE = edge(NE, t => [W / 2, (0.5 - t) * D]);
   const northE = edge(NE, t => [(0.5 - t) * W, -D / 2]), westE = edge(NE, t => [-W / 2, (-0.5 + t) * D]);
-  for (const e of [southE, eastE, northE, westE]) diorama.add(wall(e));
-  { const cap = new THREE.Mesh(new THREE.PlaneGeometry(W, D), new THREE.MeshStandardMaterial({ color: 0x1b2028 }));
-    cap.rotation.x = Math.PI / 2; cap.position.y = -T + 0.01; cap.castShadow = true; diorama.add(cap); }
+  for (const e of [southE, eastE, northE, westE]) wallGroup.add(wall(e));
   { const ring = [...southE, ...eastE.slice(1), ...northE.slice(1), ...westE.slice(1)].map(([x, z]) => new THREE.Vector3(x, terrainY(x, z) + 0.03, z));
     diorama.add(new THREE.Line(attachToTerrain(new THREE.BufferGeometry().setFromPoints(ring)), new THREE.LineBasicMaterial({ color: 0xdbe4f0, transparent: true, opacity: 0.35 }))); }
   // survey rectangle (the margin around it is context only)
@@ -289,23 +396,8 @@ async function main() {
 
   const plinth = new THREE.Mesh(new RoundedBoxGeometry(W + 2 * M, P, D + 2 * M, 3, Math.min(P * 0.18, M * 0.18)),
     new THREE.MeshStandardMaterial({ color: 0x1c212b, roughness: 0.78, metalness: 0.08, envMapIntensity: 0.35 }));
+  plinth.name = "plinth";
   plinth.position.y = plinthTop - P / 2; plinth.castShadow = true; plinth.receiveShadow = true; world.add(plinth);
-  {
-    const sv = survey.bounds_projected;
-    const left = `${doseQ.name} · ${nuclideQs.length} nuclide map${nuclideQs.length === 1 ? "" : "s"}`;
-    const mid = sv ? `E ${((sv[0] + sv[2]) / 2).toFixed(0)}  N ${((sv[1] + sv[3]) / 2).toFixed(0)}  ${scene.crs || ""}` : scene.crs || "";
-    const pw = W + 2 * M - 2 * Math.min(P * 0.35, M * 0.4), ph = P * 0.62;
-    const plate = new THREE.Mesh(new THREE.PlaneGeometry(pw, ph), new THREE.MeshStandardMaterial({ map: textPlate(pw, ph, [left, mid, scene.attribution || ""]), transparent: true, roughness: 0.5, metalness: 0.6 }));
-    plate.position.set(0, plinthTop - P / 2, D / 2 + M + 0.02); world.add(plate);
-  }
-  {
-    const nice = v => { const p = Math.pow(10, Math.floor(log10(v))); const m = v / p; return (m >= 5 ? 5 : m >= 2 ? 2 : 1) * p; };
-    const L = nice(span / 5), bh = M * 0.42;
-    const bar = new THREE.Mesh(new THREE.PlaneGeometry(L * 1.3, bh), new THREE.MeshBasicMaterial({ map: scaleBarTexture(L), transparent: true, depthWrite: false }));
-    bar.rotation.x = -Math.PI / 2; bar.position.set(-W / 2 + L * 0.65, plinthTop + 0.02, D / 2 + M * 0.5); world.add(bar);
-    const na = new THREE.Mesh(new THREE.PlaneGeometry(M * 0.8, M * 0.8), new THREE.MeshBasicMaterial({ map: northTexture(), transparent: true, depthWrite: false }));
-    na.rotation.x = -Math.PI / 2; na.position.set(W / 2 - M * 0.2, plinthTop + 0.02, D / 2 + M * 0.5); world.add(na);
-  }
   {
     const floor = new THREE.Mesh(new THREE.CircleGeometry(span * 9, 96), new THREE.MeshStandardMaterial({ map: floorTexture(), roughness: 0.9, metalness: 0, envMapIntensity: 0.15 }));
     floor.rotation.x = -Math.PI / 2; floor.position.y = floorY; floor.receiveShadow = true; world.add(floor);
@@ -345,7 +437,7 @@ async function main() {
   const G = doseQ, SUB = G.nr * G.nc > 20000 ? 1 : 2;
   const nxv = (G.nc - 1) * SUB + 1, nzv = (G.nr - 1) * SUB + 1, nV = nxv * nzv;
   const domeGeo = new THREE.BufferGeometry();
-  const vx = new Float32Array(nV), vz = new Float32Array(nV), vy0 = new Float32Array(nV);
+  const vx = new Float32Array(nV), vz = new Float32Array(nV), vy0 = new Float32Array(nV); // vy0: base of the dome
   {
     const idx = [], edgeA = new Float32Array(nV);
     for (let b = 0; b < nzv; b++) for (let a = 0; a < nxv; a++) {
@@ -424,7 +516,7 @@ async function main() {
     if (keyNow === domeKey) return;
     domeKey = keyNow;
     const p = posAttr.array;
-    for (let k = 0; k < nV; k++) { p[3 * k] = vx[k]; p[3 * k + 1] = (vy0[k] - LIFT) * terrainScale + LIFT + q.vH[k] * g; p[3 * k + 2] = vz[k]; }
+    for (let k = 0; k < nV; k++) { p[3 * k] = vx[k]; p[3 * k + 1] = vy0[k] + q.vH[k] * g; p[3 * k + 2] = vz[k]; }
     posAttr.needsUpdate = true; domeGeo.computeVertexNormals();
     domeMat.uniforms.uGrow.value = Math.min(1, g * 3);
   }
@@ -531,7 +623,7 @@ async function main() {
   const overlaps = (a, b) => a[0] < b[2] && a[2] > b[0] && a[1] < b[3] && a[3] > b[1];
   function panelRects() {
     const out = [];
-    for (const el of document.querySelectorAll("#ui .card, #right .card, #legend, #togglebar, #modes, #caption, #rail, #storyside, #badge")) {
+    for (const el of document.querySelectorAll("#ui .card, #layers, #legend, #togglebar, #modes, #caption, #rail, #storyside, #badge")) {
       if (!el.offsetParent && getComputedStyle(el).position !== "fixed") continue;
       const r = el.getBoundingClientRect(); if (r.width && r.height && getComputedStyle(el).display !== "none") out.push([r.left - 6, r.top - 6, r.right + 6, r.bottom + 6]);
     }
@@ -585,9 +677,9 @@ async function main() {
   const hatch = hatchTexture();
   const verdictWhy = q => {
     const v = q.verdict || {};
-    if (q.present) return "no signal above the lowest map level";
-    const score = v.score != null ? `detection score ${fmt(v.score)}${v.threshold_z != null && v.method === "auto" ? ` < threshold ${fmt(v.threshold_z)}` : ""}` : "";
-    return [score, v.method === "config" ? "set as absent in the configuration" : "", "map shows noise only"].filter(Boolean).join(" · ");
+    if (q.present) return T.why_no_signal;
+    const score = v.score != null ? `${tr(T.why_score, { score: fmt(v.score) })}${v.threshold_z != null && v.method === "auto" ? tr(T.why_threshold, { threshold: fmt(v.threshold_z) }) : ""}` : "";
+    return [score, v.method === "config" ? T.why_config : "", T.why_noise].filter(Boolean).join(" · ");
   };
   function buildND(q) {
     clearGroup(ndGroup);
@@ -598,40 +690,70 @@ async function main() {
     const frame = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.PlaneGeometry(sW, sD)), new THREE.LineDashedMaterial({ color: 0xe5e7eb, dashSize: 2, gapSize: 1.4, toneMapped: false }));
     frame.rotation.x = -Math.PI / 2; frame.position.copy(plate.position); frame.computeLineDistances(); ndGroup.add(frame);
     const el = document.createElement("div"); el.className = "lbl-nd";
-    el.innerHTML = `<div class="big">${esc(q.name)} · ${q.present ? "NO SIGNAL" : "NOT DETECTED"}</div><div class="sm">${esc(verdictWhy(q))}</div>`;
+    el.innerHTML = `<div class="big">${esc(q.name)} · ${esc(q.present ? T.no_signal_plate : T.not_detected_plate)}</div><div class="sm">${esc(verdictWhy(q))}</div>`;
     const o = new CSS2DObject(el); o.position.set(sCx, hMax + span * 0.06, sCz); ndGroup.add(o);
   }
 
   // ---------------------------------------------------------------- UI
-  const ui = { mode: null, q: doseQ, ortho: true, glass: false, iso: true, drape: true, peaks: true, points: false, spin: false };
+  const ui = { mode: null, q: doseQ, ortho: true, trees: !!treeGroup, glass: false, iso: true, drape: true, peaks: true, points: false, spin: false };
   let userHold = false, idleTimer = 0;
   function userActed() {
     userHold = true; controls.autoRotate = false; clearTimeout(idleTimer);
     idleTimer = setTimeout(() => { userHold = false; }, 12000);
   }
-  const verdictChip = q => !q.isNuclide ? `<span class="chip meas">MEASURED</span>` : q.present ? `<span class="chip yes">DETECTED</span>` : `<span class="chip no">NOT DETECTED</span>`;
+  const verdictChip = q => !q.isNuclide ? `<span class="chip meas">${esc(T.chip_measured)}</span>` : q.present ? `<span class="chip yes">${esc(T.chip_detected)}</span>` : `<span class="chip no">${esc(T.chip_not_detected)}</span>`;
+  let expandedId = doseQ.peaks.length ? doseQ.id : null;
   function renderList() {
     const box = $("quantities"); box.replaceChildren();
-    $("qhead").textContent = "Map layers";
     const items = quantities;
     for (const q of items) {
+      const wrap = document.createElement("div"); wrap.className = "layer"; wrap.dataset.layer = q.id;
       const b = document.createElement("button"); b.className = "q" + (q.present ? "" : " nd");
       const sw = accentOf(q);
-      const sub = q.isNuclide && !q.present ? "Below detection limit" : `Peak ${fmt(q.max)} ${q.unit}`;
+      const sub = q.isNuclide && !q.present ? T.below_detection : tr(T.layer_peak, { value: fmt(q.max), unit: q.unit });
       b.innerHTML = `<span class="dot" style="background:${q.present ? cssRGB(sw) : "transparent"};${q.present ? "" : "border:1px dashed #6b7280"}"></span>
-        <span class="nm">${esc(q.name)}<span class="sub">${esc(sub)}</span></span>${verdictChip(q)}`;
-      b.onclick = () => { userActed(); select(q); };
-      b.dataset.id = q.id; box.appendChild(b);
+        <span class="nm">${esc(q.name)}<span class="sub">${esc(sub)}</span></span>${verdictChip(q)}<span class="chev${q.peaks.length ? "" : " none"}" aria-hidden="true">›</span>`;
+      b.onclick = () => {
+        userActed();
+        if ((pendingQ || ui.q) === q) {
+          if (q.peaks.length) { expandedId = expandedId === q.id ? null : q.id; markList(); }
+          return;
+        }
+        expandedId = q.peaks.length ? q.id : null;
+        select(q);
+      };
+      b.dataset.id = q.id; wrap.appendChild(b);
+      if (q.peaks.length) {
+        const listEl = document.createElement("div"); listEl.className = "pk-list";
+        const timed = !q.isNuclide && limitRef && doseQ.unit === "µSv/h";
+        listEl.innerHTML = `<div class="pk-head"><span>${esc(T.hotspots_heading)}</span>${timed ? `<span>${esc(tr(T.time_to_limit, { limit: limitLabel }))}</span>` : ""}</div>` + q.peaks.map((p, n) => {
+          const subPk = !q.isNuclide && p.nuclides?.length ? `${p.nuclides.map(x => `${esc(x.name)} ${fmt(x.excess_cps, 2)}`).join(" · ")} ${esc(unitPretty("counts/s"))}` : `E ${fixed(p.easting, 0)} · N ${fixed(p.northing, 0)}`;
+          const rgba = binOf(q, p.value).rgba;
+          return `<button class="pk" data-n="${n}"><span class="ix" style="background:${cssRGB(rgba)};color:${inkOn(rgba)}">${p.rank ?? n + 1}</span><span><span class="v">${fmt(p.value)} <small>${esc(q.unit)}</small></span><span class="s">${subPk}</span></span>${timed ? `<span class="t">${esc(duration(toLimitH(p.value)))}</span>` : ""}</button>`;
+        }).join("") + `<div class="pk-note">${esc(T.hotspot_hint)}</div>`;
+        for (const pkBtn of listEl.querySelectorAll(".pk")) pkBtn.onclick = () => { userActed(); flyToPeak(q.peaks[+pkBtn.dataset.n], q); };
+        wrap.appendChild(listEl);
+      }
+      box.appendChild(wrap);
     }
     markList();
   }
   function markList() {
-    for (const b of $("quantities").children) {
-      const on = (pendingQ || ui.q).id === b.dataset.id;
-      b.classList.toggle("on", on); b.setAttribute("aria-pressed", String(on));
+    const activeId = (pendingQ || ui.q).id;
+    for (const wrap of $("quantities").children) {
+      const id = wrap.dataset.layer;
+      const b = wrap.querySelector(".q");
+      const hasPeaks = !!wrap.querySelector(".pk-list");
+      const on = activeId === id;
+      const open = on && hasPeaks && expandedId === id;
+      wrap.classList.toggle("on", on);
+      wrap.classList.toggle("open", open);
+      b.classList.toggle("on", on);
+      b.setAttribute("aria-pressed", String(on));
+      if (hasPeaks) b.setAttribute("aria-expanded", String(open));
     }
   }
-  const toggleDefs = [["glass", "Radiation height"], ["iso", "Isolines"], ["drape", "Ground map"], ["peaks", "Peaks"], ["points", "Points"], ["ortho", "Orthophoto"], ["spin", "Turntable"]];
+  const toggleDefs = [["glass", T.toggle_surface], ["iso", T.toggle_isolines], ["drape", T.toggle_drape], ["peaks", T.toggle_peaks], ["points", T.toggle_points], ...(treeGroup ? [["trees", T.toggle_trees]] : []), ["ortho", T.toggle_ortho], ["spin", T.toggle_spin]];
   for (const [k, label] of toggleDefs) {
     const b = document.createElement("button"); b.className = "tg"; b.textContent = label; b.dataset.k = k;
     b.onclick = () => { ui[k] = !ui[k]; if (k === "spin") userHold = false; renderPanels(); };
@@ -640,70 +762,82 @@ async function main() {
   const step = survey.step_m || [doseQ.dx, doseQ.dy];
   const doseMedian = median(doseQ.raw);
   const limitRef = (scene.thresholds || []).find(t => t.kind === "public_annual_limit" && t.unit === "uSv" && t.value > 0);
-  const limitLabel = limitRef ? `${fmt(limitRef.value / 1000)} mSv` : "";
+  const limitLabel = limitRef ? `${fmt(limitRef.value / 1000)}\u00a0mSv` : "";
   const toLimitH = v => (limitRef && doseQ.unit === "µSv/h" && v > 0 ? limitRef.value / v : null);
-  const duration = h => h == null ? "–" : h < 1 ? `${Math.max(1, Math.round(h * 60))} min` : h < 48 ? `${fmt(h, 2)} h` : `${fmt(h / 24, 2)} days`;
+  const duration = h => h == null ? "–" : h < 1 ? tr(T.minutes, { n: Math.max(1, Math.round(h * 60)) }) : h < 48 ? tr(T.hours, { n: fmt(h, 2) }) : plural(T.days, roundTo(h / 24, 2));
   const siteName = typeof survey.location_name === "string" && survey.location_name.trim() ? survey.location_name.trim() : "";
   const measured = survey.measured_nodes ?? doseQ.raw.filter(Number.isFinite).length;
   const relief = scene.terrain?.height_range_m;
-  $("h1").textContent = siteName || "Radiation landscape";
+  $("h1").textContent = siteName || TEXT.html.heading;
   const coordsEl = $("coords");
   const centreLonLat = survey.centre_lonlat;
   if (Array.isArray(centreLonLat) && centreLonLat.length === 2 && centreLonLat.every(Number.isFinite)) {
     const [lon, lat] = centreLonLat;
-    coordsEl.textContent = `${Math.abs(lat).toFixed(5)}° ${lat >= 0 ? "N" : "S"}, ${Math.abs(lon).toFixed(5)}° ${lon >= 0 ? "E" : "W"}`;
+    coordsEl.textContent = tr(T.coords, { lat: fixed(Math.abs(lat), 5), ns: lat >= 0 ? T.north : T.south, lon: fixed(Math.abs(lon), 5), ew: lon >= 0 ? T.east : T.west });
     coordsEl.classList.remove("hidden");
   }
-  $("meta").textContent = `${fmt(sW, 4)} × ${fmt(sD, 4)} m · ${measured.toLocaleString("en-US")} points · ${fmt(step[0])} m grid`;
+  $("credit").textContent = scene.attribution || "";
+  $("meta").textContent = tr(T.meta, { width: fmt(sW, 4), depth: fmt(sD, 4), points: plural(T.points, measured), step: fmt(step[0]) });
   $("statv").textContent = fmt(doseQ.max);
-  $("statl").innerHTML = `${esc(doseQ.unit)}<br>highest measured ${esc(doseQ.name.toLowerCase())}`;
+  $("statl").innerHTML = `${esc(doseQ.unit)}<br>${esc(T.stat_label)}`;
   {
     const rows = [];
-    if (doseMedian > 0 && doseQ.max > doseMedian) rows.push([`${fmt(doseQ.max / doseMedian, 2)}×`, `the survey median of ${fmt(doseMedian)} ${doseQ.unit}`]);
+    if (doseMedian > 0 && doseQ.max > doseMedian) rows.push([tr(T.ratio_value, { ratio: fmt(doseQ.max / doseMedian, 2) }), tr(T.ratio_text, { median: fmt(doseMedian), unit: doseQ.unit })]);
     const h = toLimitH(doseQ.max);
-    if (h != null) rows.push([duration(h), `at the peak reaches ${limitLabel}, the annual limit for the public`]);
+    if (h != null) rows.push([duration(h), tr(T.limit_text, { limit: limitLabel })]);
     $("ctx").innerHTML = rows.map(([v, t]) => `<div><b>${esc(v)}</b><span>${esc(t)}</span></div>`).join("");
     $("ctx").classList.toggle("hidden", !rows.length);
   }
+  const maxLevel = scene.terrain?.flat ? 0 : 1;
+  const levelNow = () => terrainScale;
+  // Level 0 = flat, 1 = terrain. Everything anchored to the ground (walls, ground map, isolines, points, hotspots,
+  // radiation surface) follows it; the 3D trees only stand on real terrain.
   function setTerrainScale(value) {
-    const next = scene.terrain?.flat ? 0 : Number(value);
-    if (![0, 1].includes(next)) return;
-    terrainScale = next;
+    const level = scene.terrain?.flat ? 0 : Number(value);
+    if (![0, 1].includes(level) || level > maxLevel) return;
+    terrainScale = level;
     hMax = terrainMax * terrainScale;
+    wallGroup.visible = hMax > 0.01;
     for (const { geometry, base, fixedBottom } of terrainGeometries) {
       const pos = geometry.getAttribute("position");
       for (let i = 0; i < pos.count; i++) {
         if (fixedBottom && i % 2 === 1) continue;
         const x = base[3 * i], z = base[3 * i + 2];
-        pos.setY(i, base[3 * i + 1] + terrainHeight(x, z) * (terrainScale - 1));
+        pos.setY(i, base[3 * i + 1] - groundHeight(x, z) + terrainY(x, z)); // base positions sit on the DEM
       }
       pos.needsUpdate = true;
       geometry.computeVertexNormals(); geometry.computeBoundingSphere();
     }
+    for (let k = 0; k < nV; k++) vy0[k] = terrainY(vx[k], vz[k]) + LIFT;
     for (const o of isoLabels) o.position.y = terrainY(o.position.x, o.position.z) + 0.8;
+    updateTrees();
     domeKey = "";
     buildAxis(ui.q); buildPeaks(ui.q); buildND(ui.q);
     renderPanels();
   }
-  for (const b of $("terrain-controls").querySelectorAll("button")) {
-    b.disabled = !!scene.terrain?.flat && b.dataset.scale !== "0";
-    b.onclick = () => { userActed(); setTerrainScale(b.dataset.scale); };
+  {
+    const box = $("terrain-controls").querySelector(".seg");
+    for (const b of box.querySelectorAll("button")) {
+      b.disabled = Number(b.dataset.scale) > maxLevel;
+      b.onclick = () => { userActed(); setTerrainScale(b.dataset.scale); };
+    }
   }
 
   function legendHTML(q, extraNote) {
     const v = q.verdict;
     let verdict = "";
     if (q.isNuclide) {
-      const score = v?.score != null ? ` · score ${fmt(v.score)}${v.threshold_z != null ? ` (threshold ${fmt(v.threshold_z)}, ${esc(v.method)})` : ""}` : "";
-      verdict = q.present ? `<div class="verdict yes"><b>DETECTED</b>${score}${v?.lines_keV?.length ? `<br>lines ${v.lines_keV.map(fmt).join(", ")} keV` : ""}</div>`
-        : `<div class="verdict no"><b>NOT DETECTED</b>${score}<br>The map shows statistical noise only.</div>`;
+      const method = v?.method === "auto" ? T.method_auto : v?.method === "config" ? T.method_config : v?.method ?? "";
+      const score = v?.score != null ? ` · ${esc(v.threshold_z != null ? tr(T.score_threshold, { score: fmt(v.score), threshold: fmt(v.threshold_z), method }) : tr(T.score, { score: fmt(v.score) }))}` : "";
+      verdict = q.present ? `<div class="verdict yes"><b>${esc(T.detected)}</b>${score}${v?.lines_keV?.length ? `<br>${esc(tr(T.lines, { lines: list(v.lines_keV.map(x => fmt(x))) }))}` : ""}</div>`
+        : `<div class="verdict no"><b>${esc(T.not_detected)}</b>${score}<br>${esc(T.noise_only)}</div>`;
     }
-    const binLabel = b => b.low == null ? `< ${fmt(b.high)}` : b.high == null ? `≥ ${fmt(b.low)}` : `${fmt(b.low)} – ${fmt(b.high)}`;
+    const binLabel = b => b.low == null ? `< ${fmt(b.high)}` : b.high == null ? `≥ ${fmt(b.low)}` : `${fmt(b.low)}–${fmt(b.high)}`;
     const bins = q.bins.slice().reverse().map(b => {
       const reached = b.low == null || q.max >= b.low, hidden = b.rgba[3] === 0;
       return `<div class="bin${reached && !hidden ? "" : " off"}${b.faint ? " faint" : ""}"><i style="background:${hidden ? "repeating-linear-gradient(45deg,#3a3f48 0 3px,transparent 3px 6px)" : cssRGBA(b.rgba, 1)}"></i><span>${binLabel(b)}</span></div>`;
     }).join("");
-    const unitLabel = q.isNuclide ? `net ${q.unit}` : q.unit;
+    const unitLabel = q.isNuclide ? tr(T.net_unit, { unit: q.unit }) : q.unit;
     const note = extraNote ? `<div class="enc">${extraNote}</div>` : "";
     return `<div class="lg-head"><h3>${esc(q.name)}</h3><span class="lg-unit">${esc(unitLabel)}</span></div>${verdict}<div class="bins${q.bins.length > 7 ? " two" : ""}">${bins}</div>${note}`;
   }
@@ -713,31 +847,21 @@ async function main() {
     markList();
     for (const b of $("toggles").children) {
       b.classList.toggle("on", !!ui[b.dataset.k]); b.setAttribute("aria-pressed", String(!!ui[b.dataset.k]));
+      if (b.dataset.k === "trees") { b.disabled = terrainScale === 0; b.title = b.disabled ? T.trees_on_relief_only : ""; }
     }
     for (const b of $("terrain-controls").querySelectorAll("button")) {
-      const on = Number(b.dataset.scale) === terrainScale;
+      const on = Number(b.dataset.scale) === levelNow();
       b.classList.toggle("on", on); b.setAttribute("aria-pressed", String(on));
     }
-    const terrainMsg = scene.terrain?.flat ? "No elevation model available. Regenerate with a DEM to enable terrain." : "";
+    const terrainMsg = scene.terrain?.flat ? T.no_dem : "";
     $("terrain-note").textContent = terrainMsg;
     $("terrain-note").classList.toggle("hidden", !terrainMsg);
     terrainMat.map = ui.ortho ? orthoTex : null; terrainMat.color.set(ui.ortho && orthoTex ? 0xffffff : 0x6c7564); terrainMat.needsUpdate = true;
+    if (treeGroup) treeGroup.visible = !!ui.trees && terrainScale > 0;
     const enc = q.show3d
       ? ""
-      : `No 3D surface: ${q.present ? "values stay below the lowest map level." : "the nuclide was not detected."}`;
+      : esc(q.present ? T.no_surface_below : T.no_surface_absent);
     $("legend").innerHTML = legendHTML(q, enc);
-    // right column
-    const pc = $("peaks");
-    if (q.peaks.length) {
-      pc.style.display = "";
-      const timed = !q.isNuclide && limitRef && doseQ.unit === "µSv/h";
-      pc.innerHTML = `<div class="pk-head"><h2>Hotspots${q.isNuclide ? ` · ${esc(q.name)}` : ""}</h2>${timed ? `<span>to ${esc(limitLabel)}</span>` : ""}</div>` + q.peaks.map((p, n) => {
-        const sub = !q.isNuclide && p.nuclides?.length ? `${p.nuclides.map(x => `${esc(x.name)} ${fmt(x.excess_cps, 2)}`).join(" · ")} cps` : `E ${p.easting.toFixed(0)} · N ${p.northing.toFixed(0)}`;
-        const rgba = binOf(q, p.value).rgba;
-        return `<button class="pk" data-n="${n}"><span class="ix" style="background:${cssRGB(rgba)};color:${inkOn(rgba)}">${p.rank ?? n + 1}</span><span><span class="v">${fmt(p.value)} <small>${esc(q.unit)}</small></span><span class="s">${sub}</span></span>${timed ? `<span class="t">${esc(duration(toLimitH(p.value)))}</span>` : ""}</button>`;
-      }).join("") + `<div class="pk-note">Click a hotspot to focus</div>`;
-      for (const b of pc.querySelectorAll(".pk")) b.onclick = () => { userActed(); flyToPeak(q.peaks[+b.dataset.n], q); };
-    } else pc.style.display = "none";
   }
 
   // ---------------------------------------------------------------- camera
@@ -765,8 +889,7 @@ async function main() {
     const w = window.innerWidth, h = window.innerHeight;
     renderer.setSize(w, h); labelRenderer.setSize(w, h);
     camera.aspect = w / h;
-    const shift = w > 900 && ui.mode !== "story" ? Math.min(60, w * 0.04) : 0;
-    camera.setViewOffset(w, h, -shift, viewShiftY * h, w, h);
+    camera.setViewOffset(w, h, 0, viewShiftY * h, w, h);
     camera.updateProjectionMatrix();
   }
   window.addEventListener("resize", resize);
@@ -775,6 +898,7 @@ async function main() {
   let grow = 0, growTarget = 1, pendingQ = null;
   function select(q) {
     if (ui.q === q && !pendingQ) return;
+    expandedId = q.peaks.length ? q.id : null;
     if (STILL || REDUCED) { commit(q); return; }
     pendingQ = q; growTarget = 0; markList();
   }
@@ -794,41 +918,50 @@ async function main() {
   const attributionText = () => {
     if (!peaks.length) return "";
     const groups = new Map();
-    for (const p of peaks) { const k = p.nuclides?.length ? p.nuclides.map(n => n.name).join(" + ") : "no detected nuclide"; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(p.rank); }
-    return [...groups].map(([k, ranks]) => `hotspot${ranks.length > 1 ? "s" : ""} ${list(ranks.map(String))}: ${k}`).join("; ");
+    for (const p of peaks) { const k = p.nuclides?.length ? p.nuclides.map(n => n.name).join(" + ") : T.no_nuclide; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(p.rank); }
+    return [...groups].map(([k, ranks]) => plural(T.hotspot_group, ranks.length, { ranks: list(ranks.map(String)), nuclides: k })).join("; ");
   };
   const unitD = doseQ.unit;
   function overviewBody() {
     const h = peaks.length ? toLimitH(peaks[0].value) : null;
-    if (h == null) return "All layers aligned on true-scale terrain. Switch to Explore to inspect individual maps.";
-    const rest = peaks.slice(1).map(p => duration(toLimitH(p.value)));
-    return `Standing at hotspot 1 for ${duration(h)} gives ${limitLabel}, the annual dose limit for the public${rest.length ? `; at ${rest.length > 1 ? "hotspots" : "hotspot"} ${list(peaks.slice(1).map(p => String(p.rank)))} it takes ${list(rest)}` : ""}.`;
+    if (h == null) return tr(T.overview_body_no_limit, { explore: TEXT.html.mode_explore });
+    const rest = peaks.slice(1).map(p => tr(T.overview_other, { rank: p.rank, duration: duration(toLimitH(p.value)) })).join("");
+    return tr(T.overview_body, { rank: peaks[0].rank, limit: limitLabel, duration: duration(h), rest });
   }
+  const badge = (title, text) => `<b>${esc(title)}</b> · ${esc(text)}`;
+  const kicker = (n, name) => tr(T.chapter_kicker, { n: `0${n}`, total: "05", name });
+  const isoBody = () => {
+    const rest = unreachedC.length ? tr(T.iso_unreached, { levels: list(unreachedC.map(c => fmt(c.level))), unit: unitD }) : "";
+    if (!reachedC.length) return tr(T.iso_body_none, { rest });
+    return plural(T.iso_body, reachedC.length, { levels: list(reachedC.map(c => fmt(c.level))), unit: unitD, rest });
+  };
   const chapters = [
-    { short: "Site", dur: 9, kicker: "01 / 05 · Site",
-      title: `${survey.shape ? `${survey.shape[1]} × ${survey.shape[0]}` : ""} grid · ${fmt(step[0])} m step`,
-      body: `${measured.toLocaleString("en-US")} spectra over ${fmt(sW, 3)} × ${fmt(sD, 3)} m.${scene.terrain?.flat ? " Shown on a flat plane." : ` Elevation ${fmt(relief?.[0], 4)}–${fmt(relief?.[1], 4)} m a.s.l.`}`,
-      badge: scene.terrain?.flat ? `<b>Site</b> · flat ground and survey grid` : `<b>Site</b> · true-scale terrain (${fmt(relief[1] - relief[0], 2)} m relief)`,
+    { short: T.site_short, dur: 9, kicker: kicker(1, T.site_kicker),
+      title: survey.shape ? tr(T.site_title, { cols: survey.shape[1], rows: survey.shape[0], step: fmt(step[0]) }) : tr(T.site_title_no_shape, { step: fmt(step[0]) }),
+      body: tr(T.site_body, { spectra: plural(T.spectra, measured), width: fmt(sW, 3), depth: fmt(sD, 3) }) + (scene.terrain?.flat ? T.site_flat : tr(T.site_elevation, { min: fmt(relief?.[0], 4), max: fmt(relief?.[1], 4) })),
+      badge: badge(T.site_badge_title, scene.terrain?.flat ? T.site_badge_flat : tr(T.site_badge_relief, { relief: fmt(relief[1] - relief[0], 2) })),
       cam: [{ az: -0.75, el: 0.72, r: 2.15 }, { az: -0.15, el: 0.6, r: 1.85 }], ty: 0 },
-    { short: "Dose", dur: 10, kicker: "02 / 05 · Dose rate",
-      title: `Peak ${fmt(doseQ.max)} ${unitD} across ${peaks.length || "no"} hotspot${peaks.length === 1 ? "" : "s"}`,
-      body: `${doseMedian > 0 && doseQ.max > doseMedian ? `${fmt(doseQ.max / doseMedian, 2)}× the survey median of ${fmt(doseMedian)} ${unitD}` : `Median ${fmt(doseMedian)} ${unitD}`}${background ? ` (natural background < ${fmt(background.value)} ${unitD})` : ""}.${peaks.length > 1 ? ` Other hotspots: ${peaks.slice(1).map(p => fmt(p.value)).join(", ")} ${unitD}.` : ""}`,
-      badge: `<b>Dose rate</b> · surface height on a log scale`,
+    { short: T.dose_short, dur: 10, kicker: kicker(2, T.dose_kicker),
+      title: tr(T.dose_title, { value: fmt(doseQ.max), unit: unitD, hotspots: peaks.length ? plural(T.hotspot_count, peaks.length) : T.no_hotspots }),
+      body: (doseMedian > 0 && doseQ.max > doseMedian ? tr(T.dose_ratio, { ratio: fmt(doseQ.max / doseMedian, 2), median: fmt(doseMedian), unit: unitD }) : tr(T.dose_median, { median: fmt(doseMedian), unit: unitD }))
+        + (background ? tr(T.dose_background, { value: fmt(background.value), unit: unitD }) : "") + "."
+        + (peaks.length > 1 ? plural(T.dose_others, peaks.length - 1, { values: list(peaks.slice(1).map(p => fmt(p.value))), unit: unitD }) : ""),
+      badge: badge(T.dose_badge_title, T.dose_badge),
       cam: [{ az: 0.05, el: 0.52, r: 1.55 }, { az: 0.55, el: 0.42, r: 1.3 }], ty: TARGET_H * 0.25 },
-    { short: "Isolines", dur: 10, kicker: "03 / 05 · Isolines",
-      title: `${reachedC.length} of ${isoContours.length} dose levels reached`,
-      body: `Contours at ${list(reachedC.map(c => fmt(c.level)))} ${unitD} mapped on the ground${unreachedC.length ? `; ${list(unreachedC.map(c => fmt(c.level)))} ${unitD} not reached` : ""}.`,
-      badge: `<b>Isolines</b> · dose contours projected on the ground`,
+    { short: T.iso_short, dur: 10, kicker: kicker(3, T.iso_kicker),
+      title: tr(T.iso_title, { reached: reachedC.length, total: isoContours.length }),
+      body: isoBody(),
+      badge: badge(T.iso_badge_title, T.iso_badge),
       cam: [{ az: 0.6, el: 0.95, r: 1.35 }, { az: 0.15, el: 1.05, r: 1.25 }], ty: 0 },
-    { short: "Nuclides", dur: 12, kicker: "04 / 05 · Nuclides",
-      title: detected.length ? `${list(detected.map(q => q.name))} detected` : "No candidate nuclide detected",
-      body: `${attributionText() ? `${attributionText()}. ` : ""}${absent.length ? `${list(absent.map(q => q.name))} below detection limit.` : ""}`,
-      badge: `<b>Nuclides</b> · detected isotopes per hotspot`,
+    { short: T.nuclides_short, dur: 12, kicker: kicker(4, T.nuclides_kicker),
+      title: detected.length ? tr(T.nuclides_title, { names: list(detected.map(q => q.name)) }) : T.nuclides_title_none,
+      body: [attributionText() ? `${capitalize(attributionText())}.` : "", absent.length ? plural(T.nuclides_absent, absent.length, { names: list(absent.map(q => q.name)) }) : ""].filter(Boolean).join(" "),
+      badge: badge(T.nuclides_badge_title, T.nuclides_badge),
       cam: [{ az: -0.55, el: 0.7, r: 1.65 }, { az: 0.5, el: 0.7, r: 1.65 }], ty: TARGET_H * 0.25 },
-    { short: "Overview", dur: 11, kicker: "05 / 05 · Overview",
-      title: peaks.length ? `Top hotspot ${fmt(peaks[0].value)} ${unitD}${peaks[0].nuclides?.length ? ` · ${peaks[0].nuclides.map(n => n.name).join(" + ")}` : ""}` : `Peak dose rate ${fmt(doseQ.max)} ${unitD}`,
+    { short: T.overview_short, dur: 11, kicker: kicker(5, T.overview_kicker),
+      title: peaks.length ? tr(T.overview_title, { value: fmt(peaks[0].value), unit: unitD, nuclides: peaks[0].nuclides?.length ? ` · ${peaks[0].nuclides.map(n => n.name).join(" + ")}` : "" }) : tr(T.overview_title_no_peaks, { value: fmt(doseQ.max), unit: unitD }),
       body: overviewBody(),
-      badge: `<b>Overview</b> · all survey layers combined`,
+      badge: badge(T.overview_badge_title, T.overview_badge),
       cam: [{ az: 0.3, el: 0.5, r: 1.95 }, { az: 0.8, el: 0.46, r: 1.85 }], ty: 0 },
   ];
   let acc = 0; for (const c of chapters) { c.start = acc; acc += c.dur; }
@@ -871,15 +1004,15 @@ async function main() {
     if (shownChapter === s.i) return;
     shownChapter = s.i;
     const c = chapters[s.i];
-    $("ckicker").textContent = c.kicker; $("ctitle").textContent = c.title; $("cbody").textContent = c.body;
+    $("ckicker").textContent = c.kicker; $("ctitle").textContent = noBreak(c.title); $("cbody").textContent = noBreak(c.body);
     $("badge").innerHTML = c.badge;
     const side = $("storyside");
     if (s.i === 3) {
-      side.innerHTML = `<div class="lg-head"><h3>Nuclides</h3><span class="lg-unit">verdicts</span></div>` + nuclideQs.map(q => `<div class="s-nucl${q.present ? "" : " nd"}"><span class="dot" style="background:${q.present ? cssRGB(accentOf(q)) : "transparent"};${q.present ? "" : "border:1px dashed #6b7280"}"></span><span class="nm">${esc(q.name)}</span>${verdictChip(q)}</div>`).join("");
+      side.innerHTML = `<div class="lg-head"><h3>${esc(T.side_nuclides)}</h3><span class="lg-unit">${esc(T.side_verdicts)}</span></div>` + nuclideQs.map(q => `<div class="s-nucl${q.present ? "" : " nd"}"><span class="dot" style="background:${q.present ? cssRGB(accentOf(q)) : "transparent"};${q.present ? "" : "border:1px dashed #6b7280"}"></span><span class="nm">${esc(q.name)}</span>${verdictChip(q)}</div>`).join("");
     } else if (s.i === 0) {
-      side.innerHTML = `<div class="lg-head"><h3>Survey</h3><span class="lg-unit">${fmt(sW, 3)} × ${fmt(sD, 3)} m</span></div>` + [["Grid", `${fmt(step[0])} m`], ["Points", measured.toLocaleString("en-US")], ["Detector", survey.detector_height_m != null ? `${fmt(survey.detector_height_m)} m` : "–"]].map(([a, b]) => `<div class="kv"><span>${a}</span><span>${esc(b)}</span></div>`).join("");
+      side.innerHTML = `<div class="lg-head"><h3>${esc(T.side_survey)}</h3><span class="lg-unit">${fmt(sW, 3)} × ${fmt(sD, 3)} m</span></div>` + [[T.side_grid, `${fmt(step[0])} m`], [T.side_points, num(measured)], [T.side_detector, survey.detector_height_m != null ? `${fmt(survey.detector_height_m)} m` : "–"]].map(([a, b]) => `<div class="kv"><span>${esc(a)}</span><span>${esc(b)}</span></div>`).join("");
     } else {
-      const bins = doseQ.bins.slice().reverse().map(b => `<div class="bin${b.low == null || doseQ.max >= b.low ? "" : " off"}${b.faint ? " faint" : ""}"><i style="background:${cssRGBA(b.rgba, 1)}"></i><span>${b.low == null ? `< ${fmt(b.high)}` : b.high == null ? `≥ ${fmt(b.low)}` : `${fmt(b.low)} – ${fmt(b.high)}`}</span></div>`).join("");
+      const bins = doseQ.bins.slice().reverse().map(b => `<div class="bin${b.low == null || doseQ.max >= b.low ? "" : " off"}${b.faint ? " faint" : ""}"><i style="background:${cssRGBA(b.rgba, 1)}"></i><span>${b.low == null ? `< ${fmt(b.high)}` : b.high == null ? `≥ ${fmt(b.low)}` : `${fmt(b.low)}–${fmt(b.high)}`}</span></div>`).join("");
       side.innerHTML = `<div class="lg-head"><h3>${esc(doseQ.name)}</h3><span class="lg-unit">${esc(unitD)}</span></div><div class="bins">${bins}</div>`;
     }
   }
@@ -890,7 +1023,8 @@ async function main() {
     applyDome(v.q, ease(clamp01(v.grow)));
     dome.visible = v.grow > 0.002 && v.q.show3d;
     setVis(axisGroup, !!v.axis && dome.visible);
-    overlay.visible = v.drape > 0.003 && !!v.q.tex; overlayMat.opacity = v.drape;
+    const drapeOn = v.drape > 0.003 && !!v.q.tex;
+    overlay.visible = drapeOn; overlayMat.opacity = v.drape;
     setVis(isoGroup, !!v.isoOn);
     if (v.isoOn) drawIso(v.iso);
     for (const L of peakLabels) L.o.position.y = peakApex(v.q, L.p, ease(clamp01(v.grow)));
@@ -900,13 +1034,14 @@ async function main() {
     }
     if (peakGroup.visible !== !!v.peaks) setVis(peakGroup, !!v.peaks);
     setVis(ndGroup, !!v.nd);
+    if (treeGroup) treeGroup.visible = (ui.mode === "story" || !!ui.trees) && terrainScale > 0;
     points.visible = v.pointsAlpha > 0.003;
     pointMat.uniforms.uAlpha.value = v.pointsAlpha;
     pointMat.uniforms.uSweep.value = v.sweep == null ? 1e9 : lerp(sx0 - span * 0.05, sx1 + span * 0.08, v.sweep);
   }
 
   function explorePose() { return camFrom(presets[SHOT] || presets.hero); }
-  let exploreTerrainScale = 1;
+  let exploreLevel = maxLevel;
   function setMode(mode, opts = {}) {
     mode = mode === "story" ? "story" : "explore";
     const prev = ui.mode; ui.mode = mode;
@@ -917,14 +1052,14 @@ async function main() {
     resize();
     $("tip").style.display = "none";
     if (mode === "story") {
-      if (prev !== "story") exploreTerrainScale = terrainScale;
-      setTerrainScale(1);
+      if (prev !== "story") exploreLevel = levelNow();
+      setTerrainScale(maxLevel);
       shownChapter = -1;
       story.playing = !STILL && !REDUCED && !opts.paused;
     } else {
       if (prev === "story") { // keep the current story camera as the starting view
         controls.target.copy(storyTarget);
-        setTerrainScale(exploreTerrainScale);
+        setTerrainScale(exploreLevel);
       }
       renderList(); renderPanels();
     }
@@ -969,8 +1104,8 @@ async function main() {
     if (!hit) { tip.style.display = "none"; return; }
     const { x, z } = hit.point;
     if (!isFinite(sampleQ(doseQ, doseQ.raw, x, z))) { tip.style.display = "none"; return; }
-    const rows = quantities.map(q => `<div class="r"><span>${esc(q.name)}${q.isNuclide && !q.present ? " (not detected)" : ""}</span><span>${fmt(sampleQ(q, q.raw, x, z))} ${esc(q.unit)}</span></div>`).join("");
-    tip.innerHTML = `<div class="h">E ${(x + cE).toFixed(1)} · N ${(cN - z).toFixed(1)} · interpolated grid values</div>${rows}`;
+    const rows = quantities.map(q => `<div class="r"><span>${esc(q.name)}${q.isNuclide && !q.present ? esc(T.tip_not_detected) : ""}</span><span>${fmt(sampleQ(q, q.raw, x, z))} ${esc(q.unit)}</span></div>`).join("");
+    tip.innerHTML = `<div class="h">${esc(tr(T.tip_heading, { easting: fixed(x + cE, 1), northing: fixed(cN - z, 1) }))}</div>${rows}`;
     tip.style.display = "block";
     tip.style.left = Math.min(window.innerWidth - 220, e.clientX + 16) + "px"; tip.style.top = (e.clientY + 16) + "px";
   }
@@ -979,7 +1114,7 @@ async function main() {
   const initialQ = quantities.find(q => q.name === params.get("q")) || doseQ;
   commit(initialQ);
   const storyTarget = new THREE.Vector3();
-  setTerrainScale(params.has("terrain") ? Number(params.get("terrain")) : 1);
+  setTerrainScale(params.has("terrain") ? Number(params.get("terrain")) : maxLevel);
   const mode0 = MODE_PARAM === "story" ? "story" : "explore";
   if (mode0 === "story") {
     story.t = T_PARAM != null ? clamp((CHAPTER_PARAM ? chapters[Math.min(CHAPTER_PARAM, chapters.length) - 1].start : 0) + T_PARAM, 0, STORY_LEN - 1e-3)
@@ -992,6 +1127,14 @@ async function main() {
   }
   if (STILL || REDUCED) grow = 1;
 
+  // A tree is in focus when its crown covers raised values of the shown layer (dose: from the lowest isoline).
+  function treeInFocus(x, z, cr) {
+    const q = ui.mode === "story" ? doseQ : ui.q;
+    if (!q.show3d) return false;
+    const floor = q === doseQ && Number.isFinite(isoFloor) ? isoFloor : Math.min(...q.bins.filter(b => b.rgba[3] > 0 && b.low != null).map(b => b.low));
+    for (const [dx, dz] of [[0, 0], [cr, 0], [-cr, 0], [0, cr], [0, -cr]]) if (sampleQ(q, q.smooth, x + dx, z + dz) >= floor) return true;
+    return false;
+  }
   const clock = new THREE.Clock();
   let frames = 0;
   function renderStory(t) {
@@ -1030,6 +1173,7 @@ async function main() {
       controls.update();
       updateHover();
     }
+    if (treeGroup?.visible) fadeTrees(camera.position, peakGroup.visible ? peakLabels.map(L => L.o.position) : [], treeInFocus, dt);
     declutter();
     renderer.render(world, camera);
     labelRenderer.render(world, camera);
@@ -1039,10 +1183,120 @@ async function main() {
   window.hotspotsViewer = {
     scene: world, camera, renderer, controls, quantities, select, setMode, setTerrainScale,
     get terrainScale() { return terrainScale; },
+    get terrainLevel() { return levelNow(); },
     story: { chapters: chapters.map(c => ({ title: c.title, start: c.start, duration: c.dur })), duration: STORY_LEN,
       renderAt(t) { story.playing = false; story.t = clamp(t, 0, STORY_LEN - 1e-3); if (ui.mode !== "story") setMode("story", { paused: true }); renderStory(story.t); declutter(); renderer.render(world, camera); labelRenderer.render(world, camera); declutter(); labelRenderer.render(world, camera); } },
   };
 
+}
+
+// ---------------------------------------------------------------- procedural 3D tree geometry
+function mergeNonIndexed(parts, withUv = false) {
+  let total = 0;
+  for (const g of parts) total += g.getAttribute("position").count;
+  const pos = new Float32Array(total * 3), norm = new Float32Array(total * 3), col = new Float32Array(total * 3);
+  const uv = withUv ? new Float32Array(total * 2) : null;
+  let off = 0, uvOff = 0;
+  for (const g of parts) {
+    const p = g.getAttribute("position"), n = g.getAttribute("normal"), c = g.getAttribute("color");
+    pos.set(p.array, off); norm.set(n.array, off); col.set(c.array, off);
+    if (uv) { uv.set(g.getAttribute("uv").array, uvOff); uvOff += p.count * 2; }
+    off += p.count * 3;
+    g.dispose();
+  }
+  const out = new THREE.BufferGeometry();
+  out.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+  out.setAttribute("normal", new THREE.BufferAttribute(norm, 3));
+  out.setAttribute("color", new THREE.BufferAttribute(col, 3));
+  if (uv) out.setAttribute("uv", new THREE.BufferAttribute(uv, 2));
+  return out;
+}
+
+function makeFoliageTexture() {
+  const [c, g] = canvas(256, 256);
+  g.fillStyle = "#c8cfc4"; g.fillRect(0, 0, 256, 256);
+  let seed = 42; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  for (let i = 0; i < 1800; i++) {
+    const x = rnd() * 256, y = rnd() * 256, rx = 3 + rnd() * 6, ry = 2 + rnd() * 4, ang = rnd() * Math.PI;
+    const tone = Math.round(145 + rnd() * 105);
+    g.fillStyle = `rgba(${tone - 8},${tone + 4},${tone - 14},0.55)`;
+    for (const ox of [-256, 0, 256]) for (const oy of [-256, 0, 256]) {
+      if (x + ox < -12 || x + ox > 268 || y + oy < -12 || y + oy > 268) continue;
+      g.beginPath(); g.ellipse(x + ox, y + oy, rx, ry, ang, 0, Math.PI * 2); g.fill();
+    }
+  }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(2, 2);
+  return t;
+}
+
+function buildTreeTrunkGeometry() {
+  const parts = [];
+  const addLimb = (rTop, rBot, len, tx, ty, tz, rx, ry, rz, shade) => {
+    const raw = new THREE.CylinderGeometry(rTop, rBot, len, 8, 1, false);
+    raw.translate(0, len / 2, 0);
+    raw.rotateX(rx); raw.rotateZ(rz); raw.rotateY(ry);
+    raw.translate(tx, ty, tz);
+    raw.computeVertexNormals();
+    const g = raw.toNonIndexed(); raw.dispose();
+    const p = g.getAttribute("position"), cols = new Float32Array(p.count * 3);
+    for (let i = 0; i < p.count; i++) {
+      const k = shade * (0.76 + 0.34 * clamp01(p.getY(i) / 0.65));
+      cols[3 * i] = 0.28 * k; cols[3 * i + 1] = 0.21 * k; cols[3 * i + 2] = 0.16 * k;
+    }
+    g.setAttribute("color", new THREE.BufferAttribute(cols, 3));
+    parts.push(g);
+  };
+  // Main trunk with slight root flare
+  addLimb(0.058, 0.095, 0.14, 0, -0.02, 0, 0, 0, 0, 0.85);
+  addLimb(0.028, 0.058, 0.44, 0, 0.11, 0, 0.025, 0, -0.02, 1.0);
+  // Four primary limbs fanning into the crown
+  addLimb(0.013, 0.028, 0.36, 0, 0.34, 0, 0.68, 0.3, 0, 0.95);
+  addLimb(0.013, 0.026, 0.34, 0, 0.38, 0, 0.64, 1.9, 0, 0.95);
+  addLimb(0.012, 0.025, 0.32, 0, 0.41, 0, 0.70, 3.55, 0, 0.92);
+  addLimb(0.011, 0.024, 0.30, 0, 0.44, 0, 0.60, 5.1, 0, 0.92);
+  return mergeNonIndexed(parts);
+}
+
+function buildTreeCrownGeometry(seed = 1) {
+  // Irregular broadleaf canopy: a dense core and 18 seeded foliage clusters on an ellipsoidal shell, so the three
+  // variants have different silhouettes. Unit size: crown radius 1, tree height 1 (scaled per instance).
+  let st = seed * 9301 + 49297; const rnd = () => ((st = (st * 16807) % 2147483647) / 2147483647);
+  const lobes = [[0, 0.66, 0, 0.55, 0.27, 0.55]];
+  const n = 18;
+  for (let k = 0; k < n; k++) {
+    const a = (k / n) * Math.PI * 2 + rnd() * 0.6, up = rnd();
+    const ring = 0.5 - 0.22 * up + 0.08 * (rnd() - 0.5);
+    const rr = 0.26 + 0.2 * rnd();
+    lobes.push([Math.cos(a) * ring, 0.5 + 0.4 * up + 0.05 * rnd(), Math.sin(a) * ring, rr, rr * (0.55 + 0.2 * rnd()), rr * (0.9 + 0.2 * rnd())]);
+  }
+  const parts = [];
+  lobes.forEach(([cx, cy, cz, rx, ry, rz], li) => {
+    const raw = new THREE.SphereGeometry(1, 12, 9);
+    const p0 = raw.getAttribute("position");
+    const ph = rnd() * 6.28;
+    for (let i = 0; i < p0.count; i++) {
+      const ux = p0.getX(i), uy = p0.getY(i), uz = p0.getZ(i);
+      const n1 = Math.sin(ux * 3.7 + ph) * Math.cos(uy * 4.1 + li) * Math.sin(uz * 3.5 - ph);
+      const n2 = Math.cos((ux + uz) * 7.5 + ph) * Math.sin((uy - ux) * 6.9 + li);
+      const bump = 1.0 + 0.16 * n1 + 0.09 * n2;
+      p0.setXYZ(i, cx + ux * rx * bump, cy + uy * ry * bump, cz + uz * rz * bump);
+    }
+    raw.computeVertexNormals();
+    const g = raw.toNonIndexed(); raw.dispose();
+    const p = g.getAttribute("position"), nn = g.getAttribute("normal");
+    const cols = new Float32Array(p.count * 3);
+    for (let i = 0; i < p.count; i++) {
+      const x = p.getX(i), y = p.getY(i), z = p.getZ(i), ny = nn.getY(i);
+      const radial = Math.hypot(x, (y - 0.67) * 1.5, z);
+      const ao = clamp(0.42 + 0.5 * clamp01(radial / 0.9) + 0.24 * Math.max(ny, -0.45), 0.36, 1.16);
+      const sun = Math.max(0, ny) * 0.06; // sunlit tops warm slightly
+      cols[3 * i] = ao + sun; cols[3 * i + 1] = ao + sun * 0.7; cols[3 * i + 2] = ao - sun * 0.6;
+    }
+    g.setAttribute("color", new THREE.BufferAttribute(cols, 3));
+    parts.push(g);
+  });
+  return mergeNonIndexed(parts, true);
 }
 
 // ---------------------------------------------------------------- procedural textures
@@ -1057,40 +1311,6 @@ function makeStrataTexture() {
   g.fillStyle = grd; g.fillRect(0, 0, 64, 256);
   g.fillStyle = "rgba(226,232,240,0.08)"; g.fillRect(0, 0, 64, 3);
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.flipY = false;
-  return t;
-}
-
-function textPlate(w, h, [left, mid, right]) {
-  const px = 2048, py = Math.max(32, Math.round(px * h / w));
-  const [c, g] = canvas(px, py);
-  const fs = Math.round(py * 0.36), pad = py * 0.8;
-  g.font = `600 ${fs}px "Inter","Segoe UI",system-ui,sans-serif`; g.textBaseline = "middle"; g.fillStyle = "rgba(205,210,220,0.78)";
-  if (g.letterSpacing !== undefined) g.letterSpacing = `${fs * 0.06}px`;
-  g.textAlign = "left"; g.fillText(left, pad, py / 2);
-  g.textAlign = "center"; g.fillText(mid, px / 2, py / 2);
-  g.textAlign = "right"; g.font = `500 ${fs}px "Inter","Segoe UI",system-ui,sans-serif`; g.fillText(right, px - pad, py / 2);
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
-  return t;
-}
-
-function scaleBarTexture(L) {
-  const [c, g] = canvas(1024, 256);
-  const x0 = 1024 * (0.15 / 1.3), x1 = 1024 * (1.15 / 1.3), y = 150, h = 26;
-  for (let i = 0; i < 4; i++) { g.fillStyle = i % 2 ? "rgba(30,30,32,1)" : "rgba(235,236,240,0.92)"; g.fillRect(x0 + (x1 - x0) * i / 4, y, (x1 - x0) / 4, h); }
-  g.strokeStyle = "rgba(235,236,240,0.92)"; g.lineWidth = 3; g.strokeRect(x0, y, x1 - x0, h);
-  g.fillStyle = "rgba(235,236,240,0.92)"; g.font = `700 70px "Inter",system-ui,sans-serif`; g.textAlign = "center"; g.textBaseline = "bottom";
-  g.fillText("0", x0, y - 12); g.fillText(`${L} m`, x1, y - 12); g.fillText(`${L / 2}`, (x0 + x1) / 2, y - 12);
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
-  return t;
-}
-
-function northTexture() {
-  const [c, g] = canvas(256, 256);
-  g.strokeStyle = "rgba(218,225,236,0.75)"; g.lineWidth = 4; g.beginPath(); g.arc(128, 140, 88, 0, 7); g.stroke();
-  g.fillStyle = "rgba(218,225,236,0.92)"; g.beginPath(); g.moveTo(128, 60); g.lineTo(154, 166); g.lineTo(128, 148); g.lineTo(102, 166); g.closePath(); g.fill();
-  g.fillStyle = "rgba(218,225,236,0.92)"; g.font = `700 52px "Inter",system-ui,sans-serif`; g.textAlign = "center"; g.textBaseline = "middle";
-  g.fillText("N", 128, 30);
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
   return t;
 }
 
@@ -1136,6 +1356,6 @@ function hatchTexture() {
 
 main().catch(err => {
   console.error(err);
-  status.textContent = `3D viewer could not start: ${err.message}`;
+  status.textContent = tr(TEXT.html.start_failed, { message: err.message });
   status.className = "err";
 });

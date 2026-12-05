@@ -44,6 +44,9 @@ public struct MemoryFootprintCounts: Equatable, Sendable {
     public let rkWarningMeshes: Int
     public let rkMarkers: Int
     public let thermalState: Int
+    /// Sizes of the main growing collections (AR anchors, caches, queues), logged as `count_<name>` so memory
+    /// growth during a run can be attributed.
+    public let collections: [String: Int]
 
     public init(
         layers: Int,
@@ -53,7 +56,8 @@ public struct MemoryFootprintCounts: Equatable, Sendable {
         rkTextures: Int,
         rkWarningMeshes: Int,
         rkMarkers: Int,
-        thermalState: Int
+        thermalState: Int,
+        collections: [String: Int] = [:]
     ) {
         self.layers = layers
         self.rasters = rasters
@@ -63,6 +67,7 @@ public struct MemoryFootprintCounts: Equatable, Sendable {
         self.rkWarningMeshes = rkWarningMeshes
         self.rkMarkers = rkMarkers
         self.thermalState = thermalState
+        self.collections = collections
     }
 }
 
@@ -99,7 +104,7 @@ public struct MemoryFootprintEvent: Equatable, Sendable {
             physMiBText = "unavailable"
             residentBytesText = "unavailable"
         }
-        return [
+        var fields: [String: String] = [
             "trigger": trigger.rawValue,
             "phys_footprint_bytes": physBytesText,
             "phys_footprint_mib": physMiBText,
@@ -113,6 +118,8 @@ public struct MemoryFootprintEvent: Equatable, Sendable {
             "rk_warning_meshes": String(counts.rkWarningMeshes),
             "rk_markers": String(counts.rkMarkers)
         ]
+        for (name, count) in counts.collections { fields["count_\(name)"] = String(count) }
+        return fields
     }
 }
 
