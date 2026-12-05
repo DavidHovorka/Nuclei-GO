@@ -77,15 +77,19 @@ public struct FieldAlignmentSession: Sendable {
     private var observationSigmas: [String: Double] = [:]
     /// Odometer reading (`walkedDistance`) when each observation was captured, for `ControlSampleAging`.
     private var observationWalked: [String: Double] = [:]
+    /// Odometer readings of the samples in the fit the filter currently uses. A rejected or unapplied tap updates
+    /// `observationWalked` but not this, so the diagnostics report the samples that actually shape the alignment.
+    private var appliedWalked: [String: Double] = [:]
     /// Tracked AR distance walked in this AR world, summed between consecutive normal poses.
     public private(set) var walkedDistance = 0.0
     private var lastWalkedPosition: ARPlanar?
     /// Set by the latest control tap when it replaced an earlier sample of the same point, otherwise nil.
     public private(set) var lastReplacement: ControlPointReplacement?
-    /// Largest tracked distance walked since any retained, non-excluded sample was captured.
+    /// Largest tracked distance walked since any sample of the filter's current control fit was captured; nil
+    /// without a control fit. A rejected new tap of a point leaves its older, still used sample in this figure.
     public var oldestSampleWalkedMetres: Double? {
         var oldest: Double?
-        for (id, walkedAt) in observationWalked where !excludedPointIDs.contains(id) {
+        for (_, walkedAt) in appliedWalked {
             let age: Double = max(0, walkedDistance - walkedAt)
             oldest = max(oldest ?? 0, age)
         }
@@ -168,6 +172,7 @@ public struct FieldAlignmentSession: Sendable {
             let replacement = rebuiltFilter(pairs: pairs, pose: pose)
             guard replacement.isControlPointCalibrated else { throw CoreError.degenerateGeometry }
             filter = replacement
+            markApplied(excluding: excluded)
             sightedPointPrecisions = [:]
             isAlignmentFrozen = false
         } else {
@@ -197,6 +202,7 @@ public struct FieldAlignmentSession: Sendable {
             let replacement = rebuiltFilter(pairs: pairs, pose: pose)
             guard replacement.isControlPointCalibrated else { throw CoreError.degenerateGeometry }
             filter = replacement
+            markApplied(excluding: remaining)
             sightedPointPrecisions = [:]
             isAlignmentFrozen = false
         } else {
@@ -218,6 +224,12 @@ public struct FieldAlignmentSession: Sendable {
     /// unaccepted sample ever touched) simply continues.
     private mutating func freezeOrKeepAlignment() {
         if filter.isControlPointCalibrated { isAlignmentFrozen = true }
+    }
+
+    /// Records the samples of a fit that was just applied to the filter.
+    private mutating func markApplied(excluding excluded: Set<String>) {
+        appliedWalked = observationWalked.filter { !excluded.contains($0.key) }
+        if !filter.isControlPointCalibrated { appliedWalked = [:] }
     }
 
     private func walkedSinceCapture(_ id: String) -> Double {
@@ -298,6 +310,7 @@ public struct FieldAlignmentSession: Sendable {
             observations = [:]
             observationSigmas = [:]
             observationWalked = [:]
+            appliedWalked = [:]
             walkedDistance = 0
             lastWalkedPosition = nil
             lastReplacement = nil
@@ -415,6 +428,7 @@ public struct FieldAlignmentSession: Sendable {
                         // from every retained tap.
                         filter = rebuiltFilter(pairs: retainedPairs(excluding: excludedPointIDs), pose: pose)
                     }
+                    markApplied(excluding: excludedPointIDs)
                     isAlignmentFrozen = false
                     sightedPointPrecisions = [:]
                     pendingBearings.removeAll()
