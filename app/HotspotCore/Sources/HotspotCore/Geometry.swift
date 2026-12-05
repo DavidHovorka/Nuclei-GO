@@ -199,19 +199,56 @@ public enum YawSighting {
 }
 
 public struct RenderSmoother: Sendable {
-    private let timeConstant: Double
-    private var previous: Alignment?
-    public init(timeConstant: Double = 1.5) {
-        self.timeConstant = timeConstant.isFinite && timeConstant > 0 ? timeConstant : 1.5
+    /// Why the last `step` jumped straight to the target instead of easing towards it.
+    public enum Snap: String, Sendable {
+        /// First step after creation or `reset()`: there is no previous overlay to ease from.
+        case initial
+        /// The target moved the user's map position by more than `snapDistance`, far beyond any AR or GPS
+        /// correction (for example a new site origin); easing would crawl for minutes or hours.
+        case jump
     }
+
+    private let timeConstant: Double
+    /// Position change in metres above which the overlay snaps instead of easing in.
+    public let snapDistance: Double
+    private var previous: Alignment?
+    /// Set by the most recent `step`; nil when that step eased or rejected a non-finite target.
+    public private(set) var lastSnap: Snap?
+    /// Distance in metres the most recent snap skipped (0 for an initial snap).
+    public private(set) var lastSnapDistance: Double = 0
+
+    public init(timeConstant: Double = 1.5, snapDistance: Double = 500) {
+        self.timeConstant = timeConstant.isFinite && timeConstant > 0 ? timeConstant : 1.5
+        self.snapDistance = snapDistance.isFinite && snapDistance > 0 ? snapDistance : 500
+    }
+
+    /// Forgets the shown alignment so the next `step` snaps, for example while the filter is not initialized.
+    public mutating func reset() {
+        previous = nil
+        lastSnap = nil
+        lastSnapDistance = 0
+    }
+
     public mutating func step(target: Alignment, userAR: ARPlanar, dt: Double) -> (shown: Alignment, needsCrossfade: Bool) {
+        lastSnap = nil
+        lastSnapDistance = 0
         guard [target.theta, target.t.e, target.t.n, userAR.x, userAR.y].allSatisfy(\.isFinite) else {
             return (previous ?? Alignment(theta: 0, t: EN(e: 0, n: 0)), false)
         }
-        guard let previous else { self.previous = target; return (target, false) }
+        guard let previous else {
+            self.previous = target
+            lastSnap = .initial
+            return (target, false)
+        }
         let oldPosition = previous.toMap(userAR)
         let newPosition = target.toMap(userAR)
         let distance = hypot(newPosition.e - oldPosition.e, newPosition.n - oldPosition.n)
+        if distance > snapDistance {
+            self.previous = target
+            lastSnap = .jump
+            lastSnapDistance = distance
+            return (target, false)
+        }
         let elapsed = dt.isFinite && dt > 0 ? min(dt, 0.1) : 0
         let fraction = -expm1(-elapsed / timeConstant)
         let angleDifference = wrapped(target.theta - previous.theta)
