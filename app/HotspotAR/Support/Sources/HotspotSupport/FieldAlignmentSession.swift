@@ -34,7 +34,7 @@ public enum AlignmentChangeTrigger {
         case .gps: return hadPosition ? "gps" : "gps_initialization"
         case .heading: return hadHeading ? "heading" : "heading_initialization"
         case .controlPoint: return "control_point"
-        case .ignored, .pose, .reset, .yaw, .bearing: return nil
+        case .ignored, .pose, .reset, .yaw, .bearing, .bearingRemoved: return nil
         }
     }
 }
@@ -43,6 +43,8 @@ public struct FieldAlignmentSession: Sendable {
     public enum Outcome: Equatable, Sendable {
         case ignored, pose, gps, heading, reset, yaw, bearing
         case controlPoint(id: String, residual: Double)
+        /// A stored bearing was withdrawn and the filter rebuilt without it.
+        case bearingRemoved(id: String)
     }
 
     public struct CaptureResult: Equatable, Sendable {
@@ -113,6 +115,16 @@ public struct FieldAlignmentSession: Sendable {
     /// Bearing sightings buffered before the filter has a heading, used to initialize without a compass.
     private var pendingBearings: [BearingObservation] = []
     public var pendingBearingPointIDs: Set<String> { Set(pendingBearings.map(\.id)) }
+    /// Every bearing in the current filter, applied or still buffered for initialization, in capture order. With
+    /// `preBearingFilter` it lets one bearing be withdrawn: the filter is rebuilt from the state before the first
+    /// bearing and the remaining bearings are applied again in order.
+    private var bearingLog: [BearingObservation] = []
+    /// Filter state just before the first bearing of `bearingLog`.
+    private var preBearingFilter: GeoAlignFilter?
+    /// Points with a stored bearing (applied or buffered).
+    public var bearingPointIDs: Set<String> { Set(bearingLog.map(\.id)) }
+    /// Set by the latest control tap when it replaced a stored bearing of the same point, otherwise nil.
+    public private(set) var lastReplacedBearingID: String?
     /// Latest bearing initialization attempt while waiting for heading/position, or the solution that succeeded.
     public private(set) var bearingInitialization: BearingInitializationResult?
     public var sampledPointCount: Int { observations.count - excludedPointIDs.count }
@@ -168,7 +180,7 @@ public struct FieldAlignmentSession: Sendable {
             let replacement = rebuiltFilter(pairs: pairs, pose: pose)
             guard replacement.isControlPointCalibrated else { throw CoreError.degenerateGeometry }
             filter = replacement
-            sightedPointPrecisions = [:]
+            forgetBearings()
             isAlignmentFrozen = false
         } else {
             freezeOrKeepAlignment()
@@ -177,7 +189,7 @@ public struct FieldAlignmentSession: Sendable {
         calibrationCheck = check
         rejectedPointIDs.remove(id)
         if check.isUsable { rejectedPointIDs.removeAll() }
-        pendingBearings.removeAll()
+        dropPendingBearings()
         bearingInitialization = nil
     }
 
@@ -197,7 +209,7 @@ public struct FieldAlignmentSession: Sendable {
             let replacement = rebuiltFilter(pairs: pairs, pose: pose)
             guard replacement.isControlPointCalibrated else { throw CoreError.degenerateGeometry }
             filter = replacement
-            sightedPointPrecisions = [:]
+            forgetBearings()
             isAlignmentFrozen = false
         } else {
             freezeOrKeepAlignment()
@@ -210,8 +222,63 @@ public struct FieldAlignmentSession: Sendable {
         excludedPointIDs.remove(id)
         rejectedPointIDs.remove(id)
         if check.isUsable { rejectedPointIDs.removeAll() }
-        pendingBearings.removeAll()
+        dropPendingBearings()
         bearingInitialization = nil
+    }
+
+    /// Ground fits discard bearing corrections, so their bookkeeping goes too.
+    private mutating func forgetBearings() {
+        sightedPointPrecisions = [:]
+        pendingBearings = []
+        bearingLog = []
+        preBearingFilter = nil
+    }
+
+    /// Buffered bearings were dropped without touching the filter; only applied ones stay in the log.
+    private mutating func dropPendingBearings() {
+        pendingBearings.removeAll()
+        bearingLog.removeAll { sightedPointPrecisions[$0.id] == nil }
+        if bearingLog.isEmpty { preBearingFilter = nil }
+    }
+
+    /// Withdraws the bearing of `id`: restores the filter from before the first logged bearing and applies the
+    /// remaining bearings again in their original order. GPS and compass updates since the first bearing are not
+    /// replayed; the next fixes correct the filter again (a ground fit locks them out anyway). Ground samples are
+    /// unaffected, because an accepted ground fit clears the bearing log.
+    private mutating func withdrawBearing(_ id: String, pose: FieldPose) {
+        guard let base = preBearingFilter, bearingLog.contains(where: { $0.id == id }) else { return }
+        let remaining: [BearingObservation] = bearingLog.filter { $0.id != id }
+        filter = base
+        filter.predict(userAR: pose.planar, timestamp: pose.timestamp)
+        sightedPointPrecisions = [:]
+        pendingBearings = []
+        bearingLog = []
+        preBearingFilter = nil
+        bearingInitialization = nil
+        for observation in remaining { _ = addBearing(observation, at: pose.planar) }
+    }
+
+    /// Applies one bearing (or buffers it until the filter can be initialized) and logs it. False when rejected.
+    private mutating func addBearing(_ observation: BearingObservation, at userAR: ARPlanar) -> Bool {
+        let before: GeoAlignFilter = filter
+        if filter.isInitialized {
+            let station: EN = filter.alignment.toMap(observation.userAR)
+            let distance: Double = hypot(observation.target.e - station.e, observation.target.n - station.n)
+            guard let sigma = BearingSighting.angularSigma(pointSigma: observation.pointSigma, distance: distance),
+                  filter.updateBearing(target: observation.target, azimuthAR: observation.azimuthAR, sigma: sigma) else {
+                return false
+            }
+            sightedPointPrecisions[observation.id] = BearingSighting.precision(angularSigma: sigma)
+            if bearingLog.isEmpty { preBearingFilter = before }
+            bearingLog.append(observation)
+        } else {
+            // Logged before the initialization attempt, which prunes bearings it does not use.
+            if bearingLog.isEmpty { preBearingFilter = before }
+            bearingLog.append(observation)
+            pendingBearings.append(observation)
+            attemptBearingInitialization(at: userAR)
+        }
+        return true
     }
 
     /// A displayed control fit stays locked and is marked frozen; an alignment from GPS and compass alone (which no
@@ -294,7 +361,8 @@ public struct FieldAlignmentSession: Sendable {
             }
             pose = nil
             compassAccuracyDegrees = nil
-            sightedPointPrecisions = [:]
+            forgetBearings()
+            lastReplacedBearingID = nil
             observations = [:]
             observationSigmas = [:]
             observationWalked = [:]
@@ -305,7 +373,6 @@ public struct FieldAlignmentSession: Sendable {
             rejectedPointIDs = []
             calibrationCheck = nil
             isAlignmentFrozen = false
-            pendingBearings = []
             bearingInitialization = nil
             return .reset
         case let .bearing(_, identifier, azimuth):
@@ -315,24 +382,19 @@ public struct FieldAlignmentSession: Sendable {
                   !pendingBearings.contains(where: { $0.id == identifier }),
                   let point = site.controlPoints.first(where: { $0.id == identifier }) else { return .ignored }
             let target = frame.local(site.relocation?.apply(point.utm) ?? point.utm)
-            if filter.isInitialized {
-                let user = filter.alignment.toMap(pose.planar)
-                let distance = hypot(target.e - user.e, target.n - user.n)
-                guard let sigma = BearingSighting.angularSigma(pointSigma: point.sigma, distance: distance),
-                      filter.updateBearing(target: target, azimuthAR: azimuth, sigma: sigma) else { return .ignored }
-                sightedPointPrecisions[identifier] = BearingSighting.precision(angularSigma: sigma)
-                return .bearing
-            }
-            if let priorPosition = filter.positionEstimate, filter.sigmaPos.isFinite {
+            if !filter.isInitialized, let priorPosition = filter.positionEstimate, filter.sigmaPos.isFinite {
                 let distance = hypot(target.e - priorPosition.e, target.n - priorPosition.n)
                 let minimum = BearingSighting.minimumDistance(pointSigma: point.sigma)
                 guard distance.isFinite, distance + 2 * filter.sigmaPos >= minimum else { return .ignored }
             }
-            pendingBearings.append(BearingObservation(
-                id: identifier, target: target, azimuthAR: azimuth,
-                pointSigma: point.sigma, userAR: pose.planar))
-            attemptBearingInitialization(at: pose.planar)
-            return .bearing
+            let observation = BearingObservation(id: identifier, target: target, azimuthAR: azimuth,
+                                                 pointSigma: point.sigma, userAR: pose.planar)
+            return addBearing(observation, at: pose.planar) ? .bearing : .ignored
+        case let .removeBearing(_, identifier):
+            guard let pose, pose.tracking == "normal", abs(time - pose.timestamp) < 1,
+                  bearingLog.contains(where: { $0.id == identifier }) else { return .ignored }
+            withdrawBearing(identifier, pose: pose)
+            return .bearingRemoved(id: identifier)
         case let .yaw(_, theta, sigma):
             guard let pose, pose.tracking == "normal", abs(time - pose.timestamp) < 1,
                   filter.isInitialized, theta.isFinite, sigma.isFinite, sigma > 0,
@@ -372,7 +434,7 @@ public struct FieldAlignmentSession: Sendable {
                       abs(time - pose.timestamp) < 0.5 else { return .ignored }
                 let accepted = filter.updateCompass(trueHeadingDeg: heading, accuracyDeg: accuracy, deviceYawAR: yaw)
                 if accepted, filter.isInitialized, !pendingBearings.isEmpty {
-                    pendingBearings.removeAll()
+                    dropPendingBearings()
                     bearingInitialization = nil
                 }
                 return accepted ? .heading : .ignored
@@ -380,6 +442,12 @@ public struct FieldAlignmentSession: Sendable {
                 guard let point = site.controlPoints.first(where: { $0.id == identifier && $0.kind == .ground }),
                       let pose, pose.tracking == "normal", abs(time - pose.timestamp) < 1,
                       [east, height, south].allSatisfy(\.isFinite), (range ?? 0).isFinite else { return .ignored }
+                // A ground sample is more precise than a bearing: it replaces a stored bearing of the same point.
+                lastReplacedBearingID = nil
+                if bearingLog.contains(where: { $0.id == identifier }) {
+                    withdrawBearing(identifier, pose: pose)
+                    lastReplacedBearingID = identifier
+                }
                 let map = frame.local(site.relocation?.apply(point.utm) ?? point.utm)
                 let tap = ARPlanar(arX: east, arZ: south)
                 // A far raycast hit is less precise, so the sample counts less. The range is recorded with the tap;
@@ -403,7 +471,6 @@ public struct FieldAlignmentSession: Sendable {
                     rejectedPointIDs.insert(identifier)
                     if let suspect = check.suspectID { rejectedPointIDs.insert(suspect) }
                 case .insufficient:
-                    pendingBearings.removeAll { $0.id == identifier }
                     if !filter.isInitialized, !pendingBearings.isEmpty {
                         attemptBearingInitialization(at: pose.planar)
                     }
@@ -416,8 +483,7 @@ public struct FieldAlignmentSession: Sendable {
                         filter = rebuiltFilter(pairs: retainedPairs(excluding: excludedPointIDs), pose: pose)
                     }
                     isAlignmentFrozen = false
-                    sightedPointPrecisions = [:]
-                    pendingBearings.removeAll()
+                    forgetBearings()
                     bearingInitialization = nil
                 }
                 if check.isUsable {
@@ -467,7 +533,8 @@ public struct FieldAlignmentSession: Sendable {
                     ?? BearingSighting.aimSigmaRad
                 sightedPointPrecisions[observation.id] = BearingSighting.precision(angularSigma: sigma) ?? .coarse
             }
-            pendingBearings.removeAll()
+            // Outliers of the initialization are dropped, so they no longer count as stored bearings.
+            dropPendingBearings()
         }
     }
 }
