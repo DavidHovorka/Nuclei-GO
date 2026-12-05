@@ -1,10 +1,12 @@
 # Strážci měsíčního svitu
 
-Analytická pipeline pro radiační průzkum (hotová pro úrovně 0–3) a plánovaný nativní prohlížeč pro iPad pro HackFJFI 2026, úloha 4: **Ukažte mi hotspoty!**
+Analytická pipeline pro radiační průzkum (úrovně 0–3), funkční webový 3D přehled nad terénem a ortofotem (úroveň 4) a nativní prohlížeč pro iPad pro HackFJFI 2026, úloha 4: **Ukažte mi hotspoty!**
 
 Cílem je převést simulovaná gama-spektrometrická měření na geografické mapy záření, určit, které z kandidátních radionuklidů jsou přítomny, a zobrazit výsledky ve 3D a v rozšířené realitě (AR) venku v terénu.
 
 ## Aktuální stav
+
+**Nově: krok `view3d` vytváří přenositelný stolní 3D model**, s terénem DMR5G a ortofotem ČÚZK, izoliniemi, rastrem dávky a přepínatelnými mapami radionuklidů. Je ověřený na poskytnutých datech i na jiné syntetické lokalitě s nečtvercovou mřížkou. [Postup, metodu a omezení](#3d-stolní-prohlížeč-úroveň-4) popisuje samostatná kapitola níže. Pro odevzdání úrovně 4 **stále musí člověk natočit demonstrační video `results/tabletop.mp4`**; screenshot není video ani měření přesnosti AR.
 
 Repozitář obsahuje zadání, poskytnuté datasety, projektovou dokumentaci, generátor syntetických testovacích datasetů, analytickou pipeline v Pythonu, výpočetní jádro [`app/HotspotCore`](app/HotspotCore/README.md) a nativní aplikaci pro iPad [`app/HotspotAR`](app/HotspotAR/README.md). Analytická pipeline v `hotspots/` je **hotová pro úrovně 0 až 3 včetně exportů** (`results.kmz`, GeoTIFF, GeoJSON, PNG překryvy a `manifest.json` pro prohlížeč) a ověřená na poskytnutých i syntetických datech. Aplikace pro iPad zatím nenačítá `manifest.json` ani rastry z pipeline a její chování na fyzickém iPadu v terénu ještě nebylo ověřeno. Architektura a milníky níže popisují celkový plán; spustitelnou část popisují kapitoly [Spuštění analýzy](#spuštění-analýzy), [Syntetické testovací datasety](#syntetické-testovací-datasety) a [dokumentace aplikace](app/HotspotAR/README.md).
 
@@ -51,11 +53,62 @@ Pipeline čte poskytnutý dataset přímo z archivu `assignments/4/Dataset.zip`,
 | `results/maps/<nuclide>_cps.geojson` | 3 | vyplněné izolinie vyhlazené čisté četnosti nad pozadím mapy; vlastnost `level_cps`, WGS 84 |
 | `results/maps/<nuclide>_cps.png` | 3 | RGBA překryv pro prohlížeč (1 pixel na bod mřížky, pod nejnižší úrovní průhledný) |
 | `results/maps/nuclide_maps.png` | 3 | souhrnný obrázek map všech kandidátních radionuklidů s vyznačenými izoliniemi |
+| `results/view3d/index.html`, `results/view3d/scene.json` | 4 | interaktivní 3D terén s vloženými texturami a vrstvami; malá metadata zdroje, rozsahu a fallbacků |
 | `results/dose_uSv_h.tif`, `results/dose_uSv_h.png` | export | surový rastr H*(10) v µSv/h a RGBA překryv s pevnou bezpečnostní barevnou škálou |
 | `results/results.kmz` | export | balíček pro Google Earth se všemi překryvy a polygony |
 | `results/manifest.json` | export | strojový kontrakt pro AR prohlížeč (vrstvy, barevné škály RGBA, rohy rastrů, `relocation`) |
 
-Parametrem `--steps` lze spustit jen vybrané kroky (`overview`, `isolines`, `spectra`, `maps`, `export`), například `python -m hotspots --steps spectra maps`. Vybrané kroky se spustí vždy v uvedeném pořadí pipeline a každý jen jednou.
+Parametrem `--steps` lze spustit jen vybrané kroky (`overview`, `isolines`, `spectra`, `maps`, `view3d`, `export`), například `python -m hotspots --steps spectra maps`. Vybrané kroky se spustí vždy v uvedeném pořadí pipeline a každý jen jednou. Výchozí běh zahrnuje i `view3d`; samotný `export` jej nespouští, aby implicitně nestahoval mapy. Manifest odkazuje na 3D výstupy pouze tehdy, když `view3d` proběhl ve stejném běhu.
+
+### 3D stolní prohlížeč (úroveň 4)
+
+```bash
+python -m hotspots --config config.yaml --steps view3d export
+python -m http.server 8000 --directory results/view3d
+```
+
+Otevřete `http://localhost:8000`. Lze také otevřít přímo `results/view3d/index.html`: data i PNG textury jsou vložené v HTML, nepoužívají se `fetch` ani moduly vyžadující lokální HTTP server. Jediná externí závislost při otevření je **Three.js 0.160.1 z jsDelivr**. Soubor lze přenést na jiný počítač bez CSV, TIFFu či adresáře `maps/`. V Git jsou malé `scene.json` a obrázek, nikoli velké HTML s vloženým ortofotem; po checkoutu je proto nutné výstup vygenerovat. `export` přidává dokumenty `view3d` a `view3d_scene` do `results/manifest.json`.
+
+![3D model poskytnutého průzkumu: DMR5G, ortofoto, dávka a izolinie; výškové převýšení 5×](docs/img/tabletop-3d.png)
+
+**Ovládání:** tažením se model otáčí, kolečkem přibližuje, pravým tlačítkem nebo Shift+tažením posouvá. Přepínače zapínají dávku, každý nakonfigurovaný nuklid (včetně verdiktu), naměřené body, podklad a jednotlivé izolinie. Posuvníky řídí svislé převýšení 0,1–10× a průhlednost překryvů. Legenda pro zapnuté rastry je níže v posuvném panelu; izolinie mají barevné popisky u přepínačů. Dávka je v µSv/h, nuklidové překryvy v counts/s po odečtu kontinua, vyhlazení a odečtu mapového pozadí `baseline_cps` (stejně jako PNG úrovně 3), nikoli v Bq ani v dílčí dávce. Prázdná izolinie má vysvětlení „no contour“; v originálním datasetu není dosaženo 100 µSv/h.
+
+**Konfigurace `view3d` v `config.yaml`:**
+
+| Klíč | Význam |
+| --- | --- |
+| `dem_path` | Volitelný lokální jednopásmový GeoTIFF s výškami v metrech a platným CRS; relativní vůči konfiguraci. Má přednost před URL. |
+| `dem_url` | HTTPS ArcGIS ImageServer s `exportImage` a neobarvenými výškami `F32`; výchozí DMR5G ČÚZK, lze použít i službu `dmr4g`. `null` bez lokálního DEM znamená rovinu. |
+| `orthophoto_url`, `orthophoto_layer` | HTTPS WMS 1.1.1, vrstva a PNG v EPSG:3857; výchozí ČÚZK `arcgis1/services/ORTOFOTO/MapServer/WMSServer`, vrstva `"0"`. `null` vypíná stahování. |
+| `attribution` | Uvedení poskytovatelů a licencí pro zvolené zdroje, zobrazené v panelu. Při změně poskytovatele upravte. |
+| `margin_m` | Okraj za rozsahem rastru; výchozí 20 m. Žádné souřadnice lokality nejsou v kódu prohlížeče. |
+| `resolution`, `texture_size` | Počet vrcholů v obou osách DEM (8–512, výchozí 128) a pixelů v obou osách textur (8–2048, výchozí 768). Pro nečtvercový průzkum se zachovají skutečné poměry stran v metrech. |
+| `timeout_s` | Timeout mapového požadavku, výchozí 10 s; odpověď je omezená na 32 MiB. |
+
+**Metoda a souřadnice:** `hotspots/view3d.py` odvodí bbox z mřížky včetně půl kroku po obvodu a přidá okraj. Načte georeferencovaný DEM a pomocí nově explicitně připnuté závislosti Rasterio/GDAL jej bilineárně převzorkuje do `input.crs`; vzdálené služby dostávají bbox převedený do EPSG:3857. Stejně reprojektuje ortofoto, nikoli jen jeho rohy. U rastrů záření zůstávají třídy barev zachované nejbližším sousedem; mezery a plochy mimo průzkum jsou průhledné. Převod respektuje severní orientaci obrazů a opačnou (jižní) orientaci datové mřížky. Three.js kreslí trojúhelníkový terén: nepotřebujeme glóbus ani API klíč a lze zabalit všechny vrstvy do jednoho lokálního souboru. Souřadnice se posunou do lokálního středu (východ = X, nahoru = Y, sever = −Z), čímž se nepočítá ve velkých UTM číslech ve WebGL. Minimální výška DEM se odečte, skutečný výškový rozsah zůstává v metadatech. Izolinie z konfigurace se počítají stejnou metodou jako úroveň 1, rozdělí v průsečících s hranami a diagonálami terénní mřížky a výška každého vrcholu se dopočítá na **stejném trojúhelníku** jako terén; linie jsou o 8 cm nad povrchem proti blikání. Rastrové překryvy používají tutéž geometrii s polygonovým odsazením. Body leží na povrchu DEM, nikoli ve výšce detektoru; kvůli výkonu se zobrazuje nejvýše 10 000 bodů a `point_stride` udává jejich redukci. `relocation` pro AR nemění geografickou polohu této stolní vizualizace.
+
+**Offline chování a omezení:** když síť selže, DEM nepokryje celý bbox či je neplatný, krok vypíše varování a vytvoří rovinu v 0 m; při výpadku ortofota použije barvy dávky. Oba fallbacky jsou zřetelně uvedené i v prohlížeči a `scene.json`. Při úmyslném vypnutí zdroje se místo varování vypíše informační zpráva. Pro offline generování nastavte `dem_url: null`, `orthophoto_url: null` a případně `dem_path`; pro celou pipeline také `overview.basemap: null`. Testy žádné mapy nestahují. **Samotné otevření HTML stále vyžaduje dostupný nebo cachovaný Three.js z CDN**; není to plně offline balíček knihovny. Při nedostupném CDN či WebGL stránka zobrazí chybu. Služby závisí na dostupnosti, pokrytí a licencích poskytovatele; ČÚZK nepokrývá zahraniční průzkumy a neplatnou WMS vrstvu je třeba opravit. Výšky lokálního DEM musí být v metrech, svislé datum se automaticky nepřevádí. Rozlišení terénu i textur je pro přehled omezené a není náhradou geodetického modelu, bezpečnostního rozhodnutí nebo fyzické AR demonstrace.
+
+**Ověření opakovatelnosti (5. 12. 2026):** poskytnutá data mají 101 × 101 bodů, model s okrajem 141 × 141 m, skutečně načtený DMR5G 226,79–228,61 m a ortofoto. Syntetický scénář `other_grid` je v Brně, má 81 × 121 bodů, krok 2 m a model 202 × 282 m; bez změny kódu načetl terén 214,68–229,08 m a ortofoto. V obou případech proběhly `view3d export`. Screenshot vznikl v prohlížeči se zapnutou dávkou a převýšením 5×; ověřené jsou přepínače vrstev a převýšení. Python sada má 630 úspěšných testů včetně 18 nových pro konfiguraci, offline běh, mockované DEM/WMS, CRS, orientaci textur, geometrii drapování a aktuálnost manifestu.
+
+Reprodukce druhé lokality (generované datasety zůstávají v ignorovaném `synthetic/output/`):
+
+```bash
+python -m synthgen make synthetic/scenarios/other_grid.json --out synthetic/output/view3d-other-grid
+python - <<'PY'
+from pathlib import Path
+import yaml
+folder = Path("synthetic/output/view3d-other-grid")
+config = yaml.safe_load(Path("config.yaml").read_text())
+config["input"] = {"csv": "Hackathon_data.csv", "geotiff": "Complete_dose_map.tif", "crs": "EPSG:3045"}
+config["output_dir"] = "results"
+(folder / "config.yaml").write_text(yaml.safe_dump(config, sort_keys=False))
+PY
+python -m hotspots --config synthetic/output/view3d-other-grid/config.yaml --steps view3d export
+python -m http.server 8000 --directory synthetic/output/view3d-other-grid/results/view3d
+```
+
+**Zbývá člověkem nahrát video:** otevřít scénu, otočit ji, změnit převýšení a přepnout dávku i nuklidové mapy; záznam uložit jako `results/tabletop.mp4`. Tato změna video nevytváří a netvrdí splnění této odevzdávací podmínky.
 
 ### Jiný dataset
 
@@ -144,7 +197,7 @@ Testy generují data jen do dočasných adresářů a poskytnutý dataset neměn
 | `app/HotspotCore/` | Samostatný Swift balíček pro projekci EPSG:3045, EKF zarovnání, rigidní fit a parsování GeoJSON / `site.json` |
 | `app/HotspotAR/` | Nativní SwiftUI / ARKit / RealityKit aplikace pro iPad (`HotspotAR.xcodeproj`) a podpůrný balíček `Support` |
 | `config.yaml` | Výchozí konfigurace analytické pipeline pro poskytnutý dataset |
-| `hotspots/` | Analytická pipeline v Pythonu (úrovně 0–3, export KMZ a manifestu) |
+| `hotspots/` | Analytická pipeline v Pythonu (úrovně 0–4, export KMZ a manifestu); `view3d.py` připravuje geometrii/textury, `view3d.html` obsahuje Three.js prohlížeč |
 | `results/` | Vygenerované výsledky pro poskytnutý dataset (`rough.png`, izolinie, spektra, mapy, KMZ, `manifest.json`) |
 | `synthgen/`, `synthetic/` | Generátor syntetických testovacích datasetů a scénáře |
 | `tests/` | Automatické testy pipeline a generátoru (`pytest`) |
@@ -165,7 +218,7 @@ Zadání odděluje analýzu od vizualizace pomocí zdokumentovaných souborů. N
 | 1 | Vygenerovat polygony izolinií dávkového příkonu, zpočátku na 1, 10 a 100 µSv/h | `results/isolines_total.geojson` s vlastností `level_uSv_h` | 10 |
 | 2 | Sečíst spektra, identifikovat fotopíky a vydat verdikty přítomen/nepřítomen pro kandidátní radionuklidy | `results/summary_spectrum.png` a `results/nuclides.md` | 10 |
 | 3 | Zmapovat čisté četnosti ve fotopících pro každý identifikovaný radionuklid, nejlépe s odečtem kontinua | `results/maps/<nuclide>_cps.geojson` | 15 |
-| 4 | Ukázat výsledky ve 3D nad terénem a ortofotem, případně i jako miniaturu na stole | `results/tabletop.mp4` | 5 |
+| 4 | Ukázat výsledky ve 3D nad terénem a ortofotem, případně i jako miniaturu na stole | `results/view3d/index.html`; člověkem ještě nahrát `results/tabletop.mp4` | 5 |
 | 5 | Ukázat rastr dávky, izolinie a vrstvy jednotlivých radionuklidů venku v AR, s umístěním a orientací svázanými s GPS a kompasem | Video z procházky, na které odkazuje `demo/` | 25 |
 
 Zbývajících **30 bodů** je za open source (5), dokumentaci (10) a opakovatelnost spuštění (15). Úrovně 1 a 3 přijímají i KMZ nebo GeoTIFF podle zadání. Zdokumentujte úrovně izolinií, kterých data nedosahují, a zdůvodněte případné jiné úrovně nebo vyhlazení.
@@ -323,7 +376,7 @@ Milník 3 (analytické výstupy úrovní 0–3 a kontrakt souborů) je **hotový
 
 - Importovat libovolné platné výstupní balíčky bez nového sestavení aplikace.
 - Implementovat čitelné vrstvy a legendy pro rastr dávky, izolinie a mapy radionuklidů.
-- Přidat 3D přehled s terénem a ortofotem a režim AR venku ve skutečném měřítku.
+- Webový 3D přehled s terénem a ortofotem je implementovaný v kroku `view3d`; zbývá lidský videozáznam a dokončení návaznosti vrstev na AR venku ve skutečném měřítku.
 - Implementovat explicitní přesun pro demonstraci, stav určení polohy, kalibraci a obnovení sledování.
 - Ověřit práci venku na skutečném iPadu, včetně všech požadovaných vrstev.
 
