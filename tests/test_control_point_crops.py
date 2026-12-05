@@ -133,6 +133,20 @@ def test_ntk_points_have_committed_crops_and_description_links():
         assert url and url.startswith("https://geoportal.cuzk.cz/mistopis")
 
 
+def test_ntk_notes_do_not_rely_on_the_original_grid_centre():
+    note = (
+        "Real ČÚZK detailed control point (PPBP, accuracy class 3), "
+        "46 m SSE of the grid centre, south of the synthetic grid. "
+        "Find the mark with its description sheet: https://geoportal.cuzk.cz/mistopis2/x"
+    )
+
+    portable = package.note_without_grid_centre_distance(note)
+
+    assert "grid centre" not in portable
+    assert "south of the synthetic grid" in portable
+    assert portable.endswith("https://geoportal.cuzk.cz/mistopis2/x")
+
+
 def test_ntk_control_points_file_links_crops(tmp_path):
     crops = tmp_path / "crops"
     (crops / "control_points").mkdir(parents=True)
