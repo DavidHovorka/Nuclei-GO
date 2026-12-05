@@ -188,8 +188,9 @@ private let triangle = ["a": EN(e: 0, n: 0), "b": EN(e: 25, n: 0), "c": EN(e: 10
 
 @Test func fitSigmaAloneCannotRejectSubMetreResiduals() {
     let pair = [
-        CalibrationSample(id: "A", ar: ARPlanar(x: 0, y: 0), map: EN(e: 0, n: 0), sigma: 0.4),
-        CalibrationSample(id: "B", ar: ARPlanar(x: 2.2, y: 0), map: EN(e: 4, n: 0), sigma: 0.4)
+        // Sigma 0.35 m: chi-square 13.2 exceeds its limit 11.2, yet both 0.9 m residuals stay below the 1 m floor.
+        CalibrationSample(id: "A", ar: ARPlanar(x: 0, y: 0), map: EN(e: 0, n: 0), sigma: 0.35),
+        CalibrationSample(id: "B", ar: ARPlanar(x: 2.2, y: 0), map: EN(e: 4, n: 0), sigma: 0.35)
     ]
     let check = CalibrationCheck.evaluate(pair)
     #expect(check.chiSquare > check.chiSquareLimit)
