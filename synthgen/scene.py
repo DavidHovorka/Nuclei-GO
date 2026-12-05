@@ -17,7 +17,7 @@ import numpy as np
 from pyproj import CRS, Transformer
 
 from synthgen.dataset import COORD_FLOAT_FORMAT, GRID_TOLERANCE_M, infer_axis
-from synthgen.errors import SynthgenError, is_nuclide_name
+from synthgen.errors import SynthgenError, is_finite_number, is_nuclide_name
 from synthgen.model import PlacedSource
 
 ROW_ORDERS = ("x_major", "y_major", "shuffled")
@@ -71,19 +71,10 @@ def to_wgs84(e: float, n: float) -> tuple[float, float]:
     return float(lon), float(lat)
 
 
-def _is_number(value: object) -> bool:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        return False
-    try:
-        return math.isfinite(float(value))
-    except OverflowError:  # Integers beyond the float range.
-        return False
-
-
 def _number(obj: dict, key: str, where: str, positive: bool = False) -> float:
     if key not in obj:
         raise SynthgenError(f"{where}: missing '{key}'.")
-    if not _is_number(obj[key]):
+    if not is_finite_number(obj[key]):
         raise SynthgenError(f"{where}: '{key}' must be a finite number.")
     if positive and obj[key] <= 0:
         raise SynthgenError(f"{where}: '{key}' must be positive.")
@@ -150,7 +141,7 @@ def _grid_from(raw: dict) -> GridSpec:
         raise SynthgenError(f"scene: 'step_m' must be at least {MIN_STEP_M} m.")
     size = raw.get("size_m")
     if isinstance(size, list):
-        if len(size) != 2 or not all(_is_number(v) and v > 0 for v in size):
+        if len(size) != 2 or not all(is_finite_number(v) and v > 0 for v in size):
             raise SynthgenError("scene: 'size_m' must be a positive number or [width, height].")
         width, height = float(size[0]), float(size[1])
     else:
@@ -226,7 +217,7 @@ def _random_sources(value: object, grid: GridSpec, rng: np.random.Generator) -> 
     if (
         not isinstance(bounds, list)
         or len(bounds) != 2
-        or not all(_is_number(v) for v in bounds)
+        or not all(is_finite_number(v) for v in bounds)
         or not 0 <= bounds[0] <= bounds[1]
     ):
         raise SynthgenError(f"{where}: 'strength' must be [min, max] with 0 <= min <= max.")

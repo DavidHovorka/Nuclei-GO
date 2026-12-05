@@ -1,5 +1,7 @@
-"""Error type for invalid input."""
+"""Error type and shared checks for invalid input."""
 
+import math
+import numbers
 import re
 
 # Nuclide names such as Cs-137, Co-60 or Tc-99m. Names end up in output file names,
@@ -22,6 +24,16 @@ KNOWN_NUCLIDES = ("Co-57", "Co-60", "Cs-137", "Ir-192")
 
 def is_nuclide_name(value: object) -> bool:
     return isinstance(value, str) and NUCLIDE_PATTERN.fullmatch(value) is not None
+
+
+def is_finite_number(value: object) -> bool:
+    """A finite real number, including NumPy scalars; bool, complex and strings are rejected."""
+    if isinstance(value, bool) or not isinstance(value, numbers.Real):  # np.bool_ is not a numbers.Real.
+        return False
+    try:
+        return math.isfinite(float(value))
+    except OverflowError:  # Integers beyond the float range.
+        return False
 
 
 def describe_nuclides(names) -> str:
