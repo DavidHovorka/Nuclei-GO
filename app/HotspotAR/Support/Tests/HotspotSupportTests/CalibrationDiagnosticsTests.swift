@@ -49,6 +49,18 @@ import Testing
     #expect(fields["suspect_id"] == "")
 }
 
+@Test func calibrationDiagnosticsExplainPreciseShortBaselineAcceptance() {
+    let samples = [
+        CalibrationSample(id: "A", ar: ARPlanar(x: 0, y: 0), map: EN(e: 0, n: 0), sigma: 0.03),
+        CalibrationSample(id: "B", ar: ARPlanar(x: 2, y: 0), map: EN(e: 2, n: 0), sigma: 0.03)
+    ]
+    let fields = CalibrationCheck.evaluate(samples).diagnosticFields
+    #expect(fields["decision"] == "accepted")
+    #expect(fields["short_baseline"] == "true")
+    #expect(fields["heading_sigma_limit_deg"] == "5.0")
+    #expect(fields["baseline_m"] == "2.0")
+}
+
 @Test func calibrationDiagnosticsDistinguishWeakAcceptanceFromDegenerateRejection() {
     for (baseline, reason) in [(14.7, "accepted_weak_geometry"), (10.0, "rejected_degenerate")] {
         let samples = [
