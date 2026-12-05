@@ -297,6 +297,19 @@ Každý řádek je objekt JSON s klíči `timestamp` (ISO 8601 UTC s milisekunda
 
 **Soukromí:** diagnostika může obsahovat přesnou polohu, názvy a poznámky bodů. Aplikace ji nikam neodesílá a nevypisuje ji do veřejných systémových logů. Na iPadu ji najdete v **Soubory → Na mém iPadu → HotspotAR → Diagnostics**. Na spárovaném Macu ji lze vyzvednout z kontejneru aplikace přes Xcode (**Devices and Simulators → iPad → HotspotAR → Download Container**) nebo nástrojem `xcrun devicectl device copy from` ze složky `Documents/Diagnostics/`. Vedle ní stáhněte `Documents/BUILD.txt` a potřebné `sensors-*.jsonl`. Sdílejte je pouze vědomě s týmem, který test vyhodnocuje; do Gitu nepatří.
 
+### Měření paměti v diagnostice (`memory_footprint`)
+
+Pro vyhodnocení spotřeby paměti v terénu (issue #19) zapisuje aplikace do `Documents/Diagnostics` událost `memory_footprint` při aktivaci běhu, po resetu AR, přibližně každých **30 s** během aktivního používání (včetně otevřené mapy a přehrávání) a okamžitě při každém systémovém `memory_warning`. Při přechodu aplikace na pozadí se časovač zastaví. Událost neobsahuje polohu ani osobní údaje. Pole události:
+
+- `trigger`: `periodic` (pravidelný 30s vzorek nebo počáteční stav běhu) nebo `memory_warning` (reakce na varování systému).
+- `phys_footprint_bytes` a `phys_footprint_mib`: fyzická paměťová stopa procesu z `task_vm_info.phys_footprint` (odpovídá účtování iOS Jetsam a ukazateli v Xcode; `unavailable`, pokud dotaz selže).
+- `resident_bytes`: rezidentní velikost procesu z `task_vm_info.resident_size` (nebo `unavailable`).
+- `thermal_state`: aktuální `ProcessInfo.ThermalState.rawValue` (0 = nominal, 1 = fair, 2 = serious, 3 = critical) pro odlišení teplotního omezení od růstu paměti.
+- `layers`, `rasters`, `raster_png_bytes`: počet načtených vrstev, rastrů a celková velikost držených komprimovaných PNG dat v bajtech.
+- `rk_entities`, `rk_textures`, `rk_warning_meshes`, `rk_markers`: levně počítané počty entit v RealityKit scéně, připojených textur rastrů, aktivních meshí výstražného pásu a 3D značek kontrolních bodů.
+
+Jeden řádek `memory_footprint` zabere zhruba 390 bajtů, tedy přibližně **47 KiB za hodinu** (120 vzorků/h, asi 2,2 % z limitu 2 MiB na běh). Při zavření 2D mapy (`OrthophotoMapView.dismantleUIView`) se uvolní překryvy, anotace i sledování polohy v `MKMapView`.
+
 ### Terénní ověření oprav běhu 0.1.8
 
 Na fyzickém iPadu tyto opravy zatím nejsou ověřené:
