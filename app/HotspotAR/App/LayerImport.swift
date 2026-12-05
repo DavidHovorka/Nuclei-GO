@@ -6,21 +6,17 @@ enum LayerImport {
     static let empty = Data("{\"type\":\"FeatureCollection\",\"features\":[]}".utf8)
 
     static func results(_ url: URL, site: SitePackage?) throws -> AnalysisPackage {
-        let isDirectory = try url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory == true
-        let folder = (isDirectory ? url : url.deletingLastPathComponent()).resolvingSymlinksInPath()
-        let manifest = isDirectory ? folder.appendingPathComponent("manifest.json") : url
-        func read(_ file: URL) throws -> Data {
-            let resolved = file.resolvingSymlinksInPath()
-            guard resolved.path.hasPrefix(folder.path + "/"),
-                  try resolved.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0 <= AnalysisManifest.maximumBytes else {
-                throw CoreError.invalidSitePackage
-            }
-            return try Data(contentsOf: resolved)
-        }
-        let package = try AnalysisManifest.load(read(manifest), site: site) { try read(folder.appendingPathComponent($0)) }
+        let package = try AnalysisResultsFolder.load(url, site: site)
         for layer in package.layers {
             if let raster = layer.raster {
                 guard let image = UIImage(data: raster.png)?.cgImage, image.width <= 4096, image.height <= 4096 else {
+                    throw CoreError.invalidSitePackage
+                }
+            }
+        }
+        for detail in package.controlPointDetails.values {
+            if let png = detail.png {
+                guard let image = UIImage(data: png)?.cgImage, image.width <= 4096, image.height <= 4096 else {
                     throw CoreError.invalidSitePackage
                 }
             }
