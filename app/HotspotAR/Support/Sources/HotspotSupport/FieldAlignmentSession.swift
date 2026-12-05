@@ -513,7 +513,6 @@ public struct FieldAlignmentSession: Sendable {
                     if checkPointVerifications.count > 20 { checkPointVerifications.removeFirst() }
                     return .checkPoint(verification)
                 }
-                let wasRejected = calibrationRejected
                 lastReplacement = replacementInfo(of: identifier, by: tap)
                 observations[identifier] = tap
                 observationSigmas[identifier] = sigma
@@ -537,13 +536,9 @@ public struct FieldAlignmentSession: Sendable {
                     }
                 case .accepted:
                     lastAcceptedCalibrationWalked = walkedDistance
-                    if filter.isControlPointCalibrated, !wasRejected, !isAlignmentFrozen {
-                        filter.updateControlPoint(pointAR: tap, userAR: pose.planar, map: map, sigma: sigma)
-                    } else {
-                        // Unapplied, rejected or removed taps may differ from the filter's samples, so rebuild
-                        // from every retained tap.
-                        filter = rebuiltFilter(pairs: retainedPairs(excluding: excludedPointIDs), pose: pose)
-                    }
+                    // Use exactly the retained samples and session ages that passed consistency. The filter's
+                    // internal odometer can include a tracking-recovery jump that the session correctly ignored.
+                    filter = rebuiltFilter(pairs: retainedPairs(excluding: excludedPointIDs), pose: pose)
                     markApplied(excluding: excludedPointIDs)
                     isAlignmentFrozen = false
                     forgetBearings()
