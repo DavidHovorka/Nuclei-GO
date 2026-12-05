@@ -114,6 +114,10 @@ Jde o výsledek konkrétního ověření na fyzickém zařízení, nikoli o zaru
 
 *Oranžová značka „Check point 1“ je vykreslena podle kalibrace vedle skutečné značky ve zdi. Nejlepší ověření mělo chybu 0,40 m; snímek ukazuje umístění bodu, číselná chyba na něm zobrazena není.*
 
+![Zaměření kontrolního bodu CHECK-1054 při posledním měření](docs/img/field/check-point-capture-latest.jpg)
+
+*Poslední měření 5. 12. 2026 večer: šroub kontrolního bodu CHECK-1054 ve zdi nasvícený baterkou při zaměření LiDARem, vlevo oranžová AR značka bodu podle kalibrace.*
+
 ### Test v terénu mimo skutečnou lokalitu
 
 Pro opakovatelnou demonstraci použijte [balíček NTK](docs/ntk-test.md) vytvořený skriptem `scripts/make_ntk_package.py`. Pro vlastní páskový trojúhelník je dostupný `scripts/make_field_test_site.py`; postup a omezení přesunu jsou v [pracovním postupu](docs/workflow.md#5-import-do-ipadu). Výsledky původního datasetu zůstávají v původních souřadnicích, případný rigidní přesun pro AR je v konfiguraci.
