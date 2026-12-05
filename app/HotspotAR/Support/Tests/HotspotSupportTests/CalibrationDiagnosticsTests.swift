@@ -32,7 +32,8 @@ import Testing
         #expect(try #require(errors[ids[2]]) > 1)
     }
     for key in ["chi_square", "limit", "geometry_heading_sigma_deg", "fit_heading_sigma_deg", "baseline_m"] {
-        let value = try #require(Double(try #require(fields[key])))
+        let text = try #require(fields[key])
+        let value = try #require(Double(text))
         #expect(value.isFinite && value > 0)
     }
 }
