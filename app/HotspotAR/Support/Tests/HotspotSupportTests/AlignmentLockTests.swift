@@ -108,8 +108,11 @@ private func gpsInitialized(_ site: SitePackage) -> FieldAlignmentSession {
     session.apply(lockTap(1, "A", EN(e: 0, n: 0)))
     #expect(!session.filter.isControlPointCalibrated)
     #expect(sameAlignment(session.filter.alignment, approximate))
-    for (id, east) in [("B", 14.7), ("C", 29.7)] {
-        let outcome = session.apply(lockTap(1, id, EN(e: east, n: 0)))
+    for (index, entry) in [("B", 14.7), ("C", 29.7)].enumerated() {
+        let (id, east) = entry
+        let time = Double(index) + 2
+        session.apply(lockPose(time))
+        let outcome = session.apply(lockTap(time, id, EN(e: east, n: 0)))
         #expect(session.captureResult(for: outcome).outcome == "accepted")
         #expect(session.calibrationCheck?.decision == .accepted)
         #expect(session.calibrationCheck?.geometryWeak == true)
@@ -118,8 +121,8 @@ private func gpsInitialized(_ site: SitePackage) -> FieldAlignmentSession {
         #expect(session.renderResponse == .calibrated)
         #expect(distance(positionAtUser(session), EN(e: 0, n: 0)) < 1e-6)
         let locked = session.filter.alignment
-        #expect(session.apply(lockGPS(1, jitter: 10)) == .ignored)
-        #expect(session.apply(lockHeading(1, degrees: 30)) == .ignored)
+        #expect(session.apply(lockGPS(time + 0.1, jitter: 10)) == .ignored)
+        #expect(session.apply(lockHeading(time + 0.2, degrees: 30)) == .ignored)
         #expect(sameAlignment(session.filter.alignment, locked))
     }
 }
