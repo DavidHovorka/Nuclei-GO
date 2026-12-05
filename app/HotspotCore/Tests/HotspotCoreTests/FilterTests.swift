@@ -42,7 +42,7 @@ final class FilterTests: XCTestCase {
         XCTAssertLessThan(hypot(calibrated.e - expected.e, calibrated.n - expected.n), 0.5)
         XCTAssertLessThan(filter.sigmaTheta, 0.01)
         let newUser = ARPlanar(x: 0, y: 0)
-        filter.onSessionReset(userAR: newUser)
+        filter.onSessionReset(userAR: newUser, timestamp: 180)
         XCTAssertEqual(filter.alignment.toMap(newUser).e, calibrated.e, accuracy: 1e-10)
         XCTAssertEqual(filter.alignment.toMap(newUser).n, calibrated.n, accuracy: 1e-10)
         XCTAssertFalse(filter.isInitialized)
@@ -84,7 +84,8 @@ final class FilterTests: XCTestCase {
         filter.predict(userAR: ARPlanar(x: .nan, y: 0), timestamp: 1)
         filter.updateControlPoint(pointAR: ARPlanar(x: 0, y: 0), userAR: ARPlanar(x: 0, y: 0), map: EN(e: .infinity, n: 0), sigma: 1)
         filter.updateYaw(theta: .nan, sigma: 1)
-        filter.onSessionReset(userAR: ARPlanar(x: .nan, y: 0))
+        filter.onSessionReset(userAR: ARPlanar(x: .nan, y: 0), timestamp: 1)
+        filter.onSessionReset(userAR: ARPlanar(x: 0, y: 0), timestamp: .nan)
         XCTAssertEqual(filter.alignment.theta, initial.theta)
         XCTAssertEqual(filter.alignment.t, initial.t)
         XCTAssertTrue(filter.sigmaPos.isFinite)
@@ -157,7 +158,7 @@ final class FilterTests: XCTestCase {
                 filter.predict(userAR: ARPlanar(x: 0, y: 0), timestamp: 0)
                 filter.updateYaw(theta: 0, sigma: 0.01)
                 XCTAssertTrue(filter.updateGPS(EN(e: 0, n: 0), horizontalAccuracy: 1, timestamp: 0))
-                filter.onSessionReset(userAR: ARPlanar(x: 0, y: 0))
+                filter.onSessionReset(userAR: ARPlanar(x: 0, y: 0), timestamp: 0)
             } else {
                 XCTAssertTrue(filter.updateGPS(EN(e: 0, n: 0), horizontalAccuracy: 1, timestamp: 0))
             }
@@ -169,6 +170,50 @@ final class FilterTests: XCTestCase {
             XCTAssertLessThan(abs(position.n), 15)
             XCTAssertGreaterThan(filter.sigmaPos, 9)
             XCTAssertTrue(filter.updateGPS(EN(e: 0, n: 10), horizontalAccuracy: 1, timestamp: 3))
+        }
+    }
+
+    func testResetAfterUnobservedMovementWidensPositionAndAcceptsGPS() {
+        var filter = GeoAlignFilter()
+        let user = ARPlanar(x: 0, y: 0)
+        filter.predict(userAR: user, timestamp: 0)
+        filter.updateControlPoint(pointAR: ARPlanar(x: -10, y: 0), userAR: user, map: EN(e: -10, n: 0), sigma: 0.1)
+        filter.updateControlPoint(pointAR: ARPlanar(x: 10, y: 0), userAR: user, map: EN(e: 10, n: 0), sigma: 0.1)
+        XCTAssertLessThan(filter.sigmaPos, 0.1)
+        filter.onSessionReset(userAR: user, timestamp: 25) // 25 s without tracking: up to 50 m of walking
+        filter.predict(userAR: user, timestamp: 25)
+        filter.updateYaw(theta: 0, sigma: 0.01)
+        XCTAssertTrue(filter.isInitialized)
+        XCTAssertGreaterThanOrEqual(filter.sigmaPos, 50)
+        XCTAssertTrue(filter.updateGPS(EN(e: 47, n: 0), horizontalAccuracy: 3, timestamp: 26))
+        XCTAssertGreaterThan(filter.alignment.toMap(user).e, 40)
+    }
+
+    func testResetWithoutTimeReferenceDropsPositionUntilGPS() {
+        var filter = GeoAlignFilter()
+        let user = ARPlanar(x: 0, y: 0)
+        filter.updateControlPoint(pointAR: ARPlanar(x: -10, y: 0), userAR: user, map: EN(e: -10, n: 0), sigma: 0.1)
+        filter.updateControlPoint(pointAR: ARPlanar(x: 10, y: 0), userAR: user, map: EN(e: 10, n: 0), sigma: 0.1)
+        XCTAssertTrue(filter.isInitialized)
+        filter.onSessionReset(userAR: user, timestamp: 5)
+        filter.updateYaw(theta: 0, sigma: 0.01)
+        XCTAssertFalse(filter.isInitialized)
+        XCTAssertTrue(filter.updateGPS(EN(e: 100, n: 0), horizontalAccuracy: 3, timestamp: 6))
+        XCTAssertTrue(filter.isInitialized)
+        XCTAssertGreaterThan(filter.alignment.toMap(user).e, 90)
+    }
+
+    func testUnknownHeadingUncertaintyCoversWholeWalkAtAnyFrameRate() {
+        for steps in [1, 10, 1000] {
+            var filter = GeoAlignFilter(config: FilterConfig(vioDrift: 0))
+            XCTAssertTrue(filter.updateGPS(EN(e: 0, n: 0), horizontalAccuracy: 1, timestamp: 0))
+            filter.predict(userAR: ARPlanar(x: 0, y: 0), timestamp: 0)
+            for step in 1...steps {
+                let fraction = Double(step) / Double(steps)
+                filter.predict(userAR: ARPlanar(x: 100 * fraction, y: 0), timestamp: fraction)
+            }
+            XCTAssertGreaterThanOrEqual(filter.sigmaPos, 100, "steps \(steps)")
+            XCTAssertLessThan(filter.sigmaPos, 100.2, "steps \(steps)")
         }
     }
 

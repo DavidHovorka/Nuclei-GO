@@ -63,7 +63,10 @@ private func normalPose(_ time: Double, east: Double = 0) -> FieldRecord {
     session.apply(.sensor(.gps(t: 1, lat: 49, lon: 15, hAcc: 4)))
     session.apply(.sensor(.heading(t: 1, trueDeg: 0, accDeg: 5)))
     let previous = session.filter.alignment.toMap(session.pose!.planar)
+    let sigmaBefore = session.filter.sigmaPos
     #expect(session.apply(.reset(t: 2)) == .reset)
+    // One second since the last tracked pose: up to 2 m of unobserved walking.
+    #expect(session.filter.sigmaPos * session.filter.sigmaPos >= sigmaBefore * sigmaBefore + 4 - 1e-9)
     #expect(session.pose == nil)
     #expect(session.apply(.sensor(.heading(t: 2, trueDeg: 0, accDeg: 5))) == .ignored)
     session.apply(normalPose(2.1))
