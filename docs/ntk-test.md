@@ -4,6 +4,17 @@ Návod a podklady k [issue #17](https://github.com/HackFJFI-2026/strazci-mesicni
 
 > **Radiace v tomto testu je vymyšlená.** Dávkový příkon, izolinie a mapy nuklidů vytvořil generátor `synthgen`, nikdo je u NTK nenaměřil. Na místě nejsou žádné radioaktivní zdroje a hodnoty nic neříkají o skutečném záření u NTK. Skutečné jsou jen kontrolní body pro kalibraci: body bodového pole ČÚZK na svých skutečných souřadnicích.
 
+## Jak aplikace funguje (stručně)
+
+- **Kalibrace** spočítá z bodů se známými souřadnicemi, kde iPad v mapě je a kam se dívá. Bez ní kreslí aplikace jen hrubý odhad z GPS a kompasu.
+- **Zaměřit** (poloha): křížek na značku na zemi do 5 m, klepnout. Přesné; dva takové body stačí. Karta: **Zaměřeno (poloha)**.
+- **Zamiř směr**: křížek na vzdálenou značku, klepnout. Uloží jen směr k bodu, hodí se pro body, ke kterým nedojdete. Karta: **Směr uložen**.
+- Text „Bod je daleko. Přibliž se, nebo zamiř směr.“ je jen doporučení, obě tlačítka fungují dál. Neúspěšné **Zaměřit** nic neuloží, zkuste znovu blíž.
+- Oprava: **Vrátit směr** stáhne jeden směr bez resetu kalibrace. **Zaměřit** na bodu se směrem směr nahradí polohou. Šipka zpět vrátí zaměření polohy, **Reset** smaže vše.
+- **Kontrolní bod** (zde 1054) se nezaměřuje. Postavte se na jeho značku a porovnejte ji s AR; jen tak zůstane nezávislou kontrolou.
+
+Podrobnosti jsou v [README aplikace](../app/HotspotAR/README.md#jak-aplikace-funguje).
+
 ## 1. Dvě kandidátní plochy
 
 Obě plochy mají střed v místě, kam by se položila testovací mřížka 36 × 36 m. Obě leží 20–25 m od jednoho vchodu NTK. Hledá se v kruhu o **stejném poloměru 120 m**. Zvlášť počítáme body do **50 m**: tolik je poloměr, ve kterém aplikace sama hledá body kolem iPadu.
@@ -182,7 +193,7 @@ Výsledky doplňte do issue #17 nebo do PR.
 
 ## 8. Směrové zaměření z jednoho stanoviště (0.1.14)
 
-Po zahřátí GPS a kompasu a při normálním sledování můžete zůstat na místě. Namiřte křížek na skutečnou patku známé lampy a na její kartě klepněte na **Zamiř**. Opakujte pro další dvě nebo více značek v různých směrech. Nepoužívejte přibližné AR značky jako cíl. Body nad 15 m používají směr bez raycastu, vhodné body už nad 8 m; po selhání blízkého raycastu se nabídne stejná akce pro nový pokus.
+Po zahřátí GPS a kompasu a při normálním sledování můžete zůstat na místě. Namiřte křížek na skutečnou patku známé lampy a na její kartě klepněte na **Zamiř směr**. Opakujte pro další dvě nebo více značek v různých směrech. Nepoužívejte přibližné AR značky jako cíl. U bodů nad 15 m (vhodných už nad 8 m) karta směr doporučí krátkým textem; po selhání blízkého raycastu zůstává **Zaměřit** pro nový pokus. Špatný směr vrátí **Vrátit směr** bez resetu kalibrace.
 
 Lampy OSM mají σ 3 m. Směr přijímáme až od vzdálenosti asi 11,2 m (`atan(3 / vzdálenost) ≤ 15°`), s dalším 1° nejistoty míření. Při 20 m je celková úhlová nejistota asi 8,6°, tedy jen hrubá orientace. ČÚZK s σ 0,144 m dává mnohem přesnější směry. Tři dobře rozložené směry mohou vedle natočení zpřesnit i polohu v EKF, nejsou zárukou přesné resekce při špatné geometrii nebo chybném výchozím odhadu. Kontrolní bod 1054 stále nezaměřujte, má zůstat nezávislý.
 
