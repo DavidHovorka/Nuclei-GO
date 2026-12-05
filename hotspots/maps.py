@@ -15,8 +15,8 @@ For each nuclide (whatever its verdict, so a missed detection never means a miss
    strong, wide field the baseline contains the far tails of that field. Contour levels, the PNG overlay and the
    figure refer to this **excess above the baseline**; ``baseline_cps`` is stored with them.
 4. The **noise** of the smoothed map is the median counting-statistics standard deviation of the smoothed map
-   over measured nodes, ``sqrt(smooth_variance(sigma^2))`` with the count quantum included, i.e. the noise of
-   a background node after smoothing.
+   over measured nodes, ``sqrt(smooth_variance(sigma^2))`` with the count quantum included and scaled by the
+   over-dispersion factor of the map, i.e. the noise of a background node after smoothing.
 5. **Levels** (``maps.levels_cps: auto``): a 1-2-5 series starting at the first value at or above
    ``maps.auto_min_sigma`` x noise and ending at the maximum of the smoothed excess (at most
    :data:`MAX_LEVELS` levels; the series is thinned to 1-10 or decades for strong sources). The lowest level is
