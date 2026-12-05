@@ -60,6 +60,8 @@ SCHEMA_VERSION = 1
 LONLAT_DECIMALS = 8
 MM = 4  # decimals of projected coordinates (0.1 mm)
 DOCUMENTS = {
+    "view3d": "view3d/index.html",
+    "view3d_scene": "view3d/scene.json",
     "overview": "rough.png",
     "overview_geotiff": "overview_geotiff.png",
     "overview_geotiff_raster": "overview_geotiff_uSv_h.tif",
@@ -76,6 +78,8 @@ DOCUMENTS = {
 # Pipeline step that writes each document; the manifest lists only documents written in the current run, so a
 # reused output directory never links reports of an earlier dataset or configuration.
 DOCUMENT_STEPS = {
+    "view3d": "view3d",
+    "view3d_scene": "view3d",
     "overview": "overview",
     "overview_geotiff": "overview_geotiff",
     "overview_geotiff_raster": "overview_geotiff",
