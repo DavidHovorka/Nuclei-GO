@@ -120,6 +120,7 @@ final class FieldModel: ObservableObject {
     }
     @Published private var compassIssue: String?
     @Published private(set) var siteFarFromGPS = false
+    @Published private(set) var needsDriftCapture = false
 
     func name(_ identifier: String) -> String { pointNames.name(identifier) }
 
@@ -149,6 +150,7 @@ final class FieldModel: ObservableObject {
         if let calibrationRejectionGuidance { return calibrationRejectionGuidance }
         if let bearingInitializationGuidance { return bearingInitializationGuidance }
         if !filter.isControlPointCalibrated { return "AR body jsou orientační. Zaměř dvě skutečné značky." }
+        if needsDriftCapture { return "Zaměř znovu blízký bod." }
         return "Ověř nezávislý bod"
     }
 
@@ -392,6 +394,7 @@ final class FieldModel: ObservableObject {
         lastSelectionTime = -.infinity
         smoother = RenderSmoother(timeConstant: 0.35, maximumAngularSpeedDegrees: 30)
         tracking = "unavailable"
+        needsDriftCapture = false
         groundHeight = nil
         groundTime = -.infinity
         lastPoseTime = -.infinity
@@ -495,7 +498,23 @@ final class FieldModel: ObservableObject {
         let wasCalibrated = filter.isControlPointCalibrated
         let previousRMS: Double?
         if case .arPose = event { previousRMS = nil } else { previousRMS = calibrationRMS }
+        if case let .controlTap(_, identifier, x, _, z, _) = event {
+            var checkpointError: Double?
+            if wasCalibrated, let site, let point = site.controlPoints.first(where: { $0.id == identifier }) {
+                let measured = previous.toMap(ARPlanar(arX: x, arZ: z))
+                let known = frame.local(site.relocation?.apply(point.utm) ?? point.utm)
+                checkpointError = hypot(measured.e - known.e, measured.n - known.n)
+            }
+            FieldDiagnostics.log.record("control_checkpoint", [
+                "cumulative_distance_m": String(alignmentSession.driftGuidance.cumulativeDistance),
+                "distance_since_control_m": String(alignmentSession.driftGuidance.distanceSinceControl),
+                "checkpoint_error_before_refit_m": checkpointError.map { String($0) } ?? "unavailable",
+                "world_id": alignmentSession.worldID.uuidString])
+        }
         let result = alignmentSession.apply(.sensor(event), worldID: worldID ?? alignmentSession.worldID)
+        let recommendCapture = alignmentSession.driftGuidance.shouldRecommendCapture(
+            positionSigma: filter.sigmaPos, calibrated: filter.isControlPointCalibrated)
+        if needsDriftCapture != recommendCapture { needsDriftCapture = recommendCapture }
         syncBearingInitializationState()
         if !wasInitialized, filter.isInitialized,
            let initResult = alignmentSession.bearingInitialization, initResult.status == .initialized {
@@ -715,6 +734,10 @@ final class FieldModel: ObservableObject {
 
     private func logAlignment(_ event: String) {
         FieldDiagnostics.log.record(event, ["sigma_position_m": String(filter.sigmaPos),
+            "cumulative_distance_m": String(alignmentSession.driftGuidance.cumulativeDistance),
+            "distance_since_control_m": String(alignmentSession.driftGuidance.distanceSinceControl),
+            "tracking_recovered": String(alignmentSession.driftGuidance.recoveredTracking),
+            "drift_guidance": String(needsDriftCapture),
             "sigma_heading_deg": String(filter.sigmaTheta * 180 / .pi),
             "initialized": String(filter.isInitialized), "theta_rad": String(filter.alignment.theta),
             "translation_e_m": String(filter.alignment.t.e), "translation_n_m": String(filter.alignment.t.n),
@@ -780,6 +803,7 @@ final class FieldModel: ObservableObject {
         groundHeight = nil
         groundTime = -.infinity
         tracking = "unavailable"
+        needsDriftCapture = false
         telemetry.update(uncertainty: .infinity, sigmaPosition: filter.sigmaPos, sigmaDegrees: filter.sigmaTheta * 180 / .pi)
         refreshPointSelection()
         lastPoseTime = -.infinity
@@ -798,13 +822,15 @@ final class FieldModel: ObservableObject {
     func hasSighted(_ id: String) -> Bool {
         alignmentSession.sightedPointIDs.contains(id) || pendingBearingPointIDs.contains(id)
     }
+    func hasCoarseBearing(_ id: String) -> Bool { alignmentSession.sightedPointPrecisions[id] == .coarse }
 
     func calibrateGround() {
         let identifier = selectedPoint
         FieldDiagnostics.log.record("capture_attempt", ["point_id": identifier, "point_name": name(identifier)])
         guard !busy, !replayLoaded, tracking == "normal", groundPoints.contains(where: { $0.id == selectedPoint }) else {
             FieldDiagnostics.log.record("capture_result", ["point_id": identifier, "point_name": name(identifier),
-                "outcome": "blocked", "reason": "busy_replay_tracking_or_selection", "source": "none"])
+                "outcome": "blocked", "reason": "busy_replay_tracking_or_selection", "source": "none",
+                "sample_count": "0", "sample_spread_max_from_median_m": "unavailable"])
             return
         }
         if let point = groundPoints.first(where: { $0.id == identifier }), usesBearing(point) {
@@ -820,14 +846,19 @@ final class FieldModel: ObservableObject {
             var captureRange: Double?
             var captureSigma: Double?
             var sources = Set<String>()
-            defer {
-                if self.alignmentSession.worldID == worldID { self.busy = false }
-                FieldDiagnostics.log.record("capture_result", ["point_id": identifier, "point_name": self.name(identifier),
-                    "outcome": outcome, "reason": reason, "source": sources.sorted().joined(separator: ","),
-                    "distance_m": captureRange.map { String($0) } ?? "unknown",
-                    "sigma_m": captureSigma.map { String($0) } ?? "unknown", "world_id": worldID.uuidString])
-            }
             var samples: [SIMD3<Float>] = []
+            defer {
+                let diagnosticSamples = samples.map { SIMD3<Double>(Double($0.x), Double($0.y), Double($0.z)) }
+                let summary = GroundCaptureSummary(samples: diagnosticSamples)
+                if self.alignmentSession.worldID == worldID { self.busy = false }
+                var fields: [String: String] = ["point_id": identifier, "point_name": self.name(identifier),
+                    "outcome": outcome, "reason": reason, "source": sources.sorted().joined(separator: ","),
+                    "world_id": worldID.uuidString, "sample_count": String(summary.count)]
+                fields["distance_m"] = captureRange.map { String($0) } ?? "unknown"
+                fields["sigma_m"] = captureSigma.map { String($0) } ?? "unknown"
+                fields["sample_spread_max_from_median_m"] = summary.maximumDeviation.map { String($0) } ?? "unavailable"
+                FieldDiagnostics.log.record("capture_result", fields)
+            }
             var ranges: [Float] = []
             for _ in 0..<7 {
                 guard !Task.isCancelled, self.tracking == "normal", self.alignmentSession.worldID == worldID else { return }
@@ -884,15 +915,33 @@ final class FieldModel: ObservableObject {
         let identifier = selectedPoint
         var range: Double?
         var angularSigma: Double?
+        var precision: BearingSighting.Precision?
         var reason = "unavailable_pose_or_point"
         var accepted = false
         defer {
             var fields: [String: String] = ["point_id": identifier, "accepted": String(accepted), "reason": reason]
             fields["distance_m"] = range.map { String($0) } ?? "unknown"
             fields["angular_sigma_rad"] = angularSigma.map { String($0) } ?? "unknown"
+            fields["precision"] = precision?.rawValue ?? "unavailable"
             FieldDiagnostics.log.record("bearing_sighting", fields)
         }
+        let blockedReason: String?
+        if busy { blockedReason = "busy" }
+        else if replayLoaded { blockedReason = "replaying" }
+        else if tracking != "normal" { blockedReason = "tracking_not_normal" }
+        else { blockedReason = nil }
+        if let blockedReason {
+            reason = blockedReason
+            error = "Sighting requires normal tracking."
+            return
+        }
         guard let site, let pose, let point = site.controlPoints.first(where: { $0.id == identifier }) else { return }
+        let time = ProcessInfo.processInfo.systemUptime
+        guard abs(time - pose.timestamp) < 1 else {
+            reason = "stale_pose"
+            error = "Sighting requires normal tracking."
+            return
+        }
         let wasInitialized = filter.isInitialized
         let target = frame.local(site.relocation?.apply(point.utm) ?? point.utm)
         let userEstimate: EN? = wasInitialized
@@ -903,16 +952,17 @@ final class FieldModel: ObservableObject {
             range = distance
             if distance > 0 {
                 angularSigma = hypot(BearingSighting.aimSigmaRad, atan(point.sigma / distance))
+                precision = angularSigma.flatMap { BearingSighting.precision(angularSigma: $0) }
             }
-        }
-        guard !busy, !replayLoaded, tracking == "normal" else {
-            reason = "busy_replay_or_tracking"
-            error = "Sighting requires normal tracking."
-            return
         }
         guard !hasSighted(identifier) else {
             reason = "already_sighted"
             error = "Bearing already recorded. Reset calibration to sight this point again."
+            return
+        }
+        guard !alignmentSession.calibrationRejected, alignmentSession.controlPointResiduals[identifier] == nil else {
+            reason = alignmentSession.calibrationRejected ? "calibration_rejected" : "ground_already_sampled"
+            error = "Sighting disagrees with the alignment. Check the physical point and try again."
             return
         }
         if wasInitialized {
@@ -935,13 +985,11 @@ final class FieldModel: ObservableObject {
             return
         }
         let planar = ARPlanar(arX: Double(ray.x), arZ: Double(ray.z))
-        let timestamp = ProcessInfo.processInfo.systemUptime
-        let record = FieldRecord.bearing(t: timestamp, pointId: identifier,
-                                        azimuthAR: atan2(planar.y, planar.x))
+        let record = FieldRecord.bearing(t: time, pointId: identifier, azimuthAR: atan2(planar.y, planar.x))
         let previous = filter.alignment
         let previousRMS = calibrationRMS
         guard alignmentSession.apply(record) == .bearing else {
-            reason = "stale_pose_or_filter_gate"
+            reason = "filter_gate"
             error = "Sighting disagrees with the alignment. Check the physical point and try again."
             return
         }
@@ -959,7 +1007,7 @@ final class FieldModel: ObservableObject {
                 smoother = RenderSmoother(timeConstant: 0.35, maximumAngularSpeedDegrees: 30)
                 updatePointResiduals()
                 logAlignmentChange(from: previous, previousRMS: previousRMS, trigger: "bearing_initialization")
-                refresh(time: timestamp)
+                refresh(time: time)
                 status = "Heading initialized from bearings. Verify on an independent point or sample two ground points."
             } else {
                 status = bearingInitializationGuidance ?? "Bearing stored for heading initialization."
@@ -968,7 +1016,9 @@ final class FieldModel: ObservableObject {
             reason = "accepted"
             updatePointResiduals()
             logAlignmentChange(from: previous, previousRMS: previousRMS, trigger: "bearing_sighting")
-            status = "Bearing recorded. Sight another well-separated point, then verify independently."
+            status = precision == .coarse
+                ? "Uložen hrubý směr. Ověř nezávislý bod."
+                : "Bearing recorded. Sight another well-separated point, then verify independently."
         }
         error = nil
     }
