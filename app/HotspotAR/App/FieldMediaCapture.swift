@@ -35,6 +35,9 @@ final class FieldMediaCapture {
     private var active = false
     private var buffering = false
     private var clipPending = false
+    /// True while ReplayKit writes a clip. Unlike `clipPending` it survives `stop()`, so a quick
+    /// stop and start never runs two exports at once.
+    private var exportInFlight = false
     private var thermalPaused = false
     private var thermalObserver: NSObjectProtocol?
     /// Increments on every start and stop, so a delayed clip export never leaks into a later session.
@@ -186,7 +189,7 @@ final class FieldMediaCapture {
     }
 
     private func clip(reason: String) {
-        guard buffering, !thermalPaused, !clipPending else { return }
+        guard buffering, !thermalPaused, !clipPending, !exportInFlight else { return }
         clipPending = true
         let session = self.session
         Task { @MainActor [weak self] in
@@ -196,6 +199,11 @@ final class FieldMediaCapture {
                 self.clipPending = false
                 return
             }
+            guard !self.exportInFlight else {
+                self.clipPending = false
+                return
+            }
+            self.exportInFlight = true
             let io = self.io
             RPScreenRecorder.shared().exportClip(to: url, duration: Self.clipDuration) { error in
                 let code = (error as NSError?).map { String($0.code) }
@@ -208,6 +216,7 @@ final class FieldMediaCapture {
                     let name = url.lastPathComponent
                     Task { @MainActor in
                         let capture = FieldMediaCapture.shared
+                        capture.exportInFlight = false
                         if capture.session == session { capture.clipPending = false }
                         if let code {
                             FieldDiagnostics.log.record("media_clip_failed", ["reason": reason, "code": code])
