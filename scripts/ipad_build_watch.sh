@@ -7,7 +7,6 @@
 set -euo pipefail
 root=$(git rev-parse --show-toplevel)
 cd "$root"
-watch_args=("$@")
 once=0
 interval=120
 while [ $# -gt 0 ]; do
@@ -31,7 +30,9 @@ mkdir -p "$logs"
 # lock file that another process might already have opened. Python is also needed
 # by ipad_install.sh and fcntl.flock is available on macOS.
 if [ "${IPAD_BUILD_WATCH_LOCKED:-}" != 1 ]; then
-  exec python3 - "$lock" "$0" "${watch_args[@]}" <<'PYLOCK'
+  # Reconstruct validated arguments without empty arrays under Bash 3.2 nounset.
+  if [ "$once" = 1 ]; then set -- --once; fi
+  exec python3 - "$lock" "$0" --interval "$interval" "$@" <<'PYLOCK'
 import fcntl
 import os
 import sys
