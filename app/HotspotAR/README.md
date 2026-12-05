@@ -282,3 +282,21 @@ Na fyzickém iPadu tyto opravy zatím nejsou ověřené:
 4. Zopakujte **Nový běh** během probíhajícího zaměření a po přehrání JSONL. Staré vzorky se nesmějí po chvíli vrátit. Ukončete a znovu spusťte aplikaci: obnoví se jen referenční body, ne staré vrstvy nebo kalibrace.
 
 Zaměření používá vodorovné roviny ARKit: nejprve pozorovanou geometrii, potom prodloužení rozpoznané roviny a nakonec odhad roviny. Nepoužívá syrovou hloubku LiDAR ani rekonstrukční mesh. Limit 15 m nezaručuje detekci ani přesnost na této vzdálenosti. Pro spolehlivější zaměření zůstaňte do 5 m.
+
+## Stabilita kalibrace při testu NTK
+
+Od verze 0.1.11 úspěšný fit alespoň dvou nedegenerovaných pozemních bodů zamkne zarovnání vůči GPS i kompasu. Další GPS fixy zůstávají dostupné pro mapu a diagnostiku, ale neposunou ani neotočí kalibrovaný obsah. Nejistota VIO dál roste s chůzí. Nové zaměření, vyřazení bodu nebo ruční zaměření vzdáleného cíle zarovnání stále může změnit. První fit se použije okamžitě; následné ruční změny plynule sdílejí značky i vrstvy. Replay používá stejné nastavení vyhlazování.
+
+Výška rovného terénu se při prvním úspěšném fitu převezme ze zaměřeného bodu a drží do zrušení kalibrace nebo resetu AR. Nově nalezená rovina pod kamerou už nemění výšku celého obsahu. To odpovídá dosavadnímu modelu jediné vodorovné plochy, nikoli modelu svažitého terénu. Reset nebo odebrání bodu pod hranici platného fitu opět povolí hrubé senzory a průběžné hledání země.
+
+Ověření na fyzickém iPadu před použitím v terénu:
+
+1. Ověřte verzi 0.1.11 v sestavení a v úvodní události diagnostiky, spusťte nový běh a načtěte balíček NTK. Zapněte záznam senzorů, pokud chcete také replay. Diagnostika běží automaticky.
+2. Zaměřte skutečné značky 1055 a 539 zblízka, ideálně do 5 m od značky. Nezaměřujte kontrolní bod 1054. Po druhém bodu ověřte zelené značky a stabilní výšku nad dlažbou.
+3. Zůstaňte 60 sekund stát, otáčejte pomalu iPadem a sledujte značku vůči skutečné značce. Poté projděte trasu mezi body, vraťte se stejnou cestou a zkontrolujte také nezávislý bod 1054. Porovnávejte odchylku po zastavení, nikoli pohyb perspektivy při chůzi. Natočení 1° způsobí ve vzdálenosti 50 m odchylku asi 0,87 m.
+4. Při chůzi namiřte spodní část záběru postupně na dlažbu, obrubník a vzdálenější plochu. Celý obsah nesmí při novém raycastu poskočit svisle. Nevydávejte to za ověření svahů, aplikace stále používá jedinou vodorovnou plochu.
+5. Opakujte zaměření jednoho již změřeného bodu. Následná malá korekce se má během několika sekund ustálit, značky a vrstvy mají postupovat společně. Zrušte kalibraci a ověřte, že je nutné znovu zaměřit dva body. Stejně ověřte nový běh a návrat po přerušení kamery.
+6. Stáhněte příslušný soubor z `Documents/Diagnostics`. Událost `alignment_update` obsahuje `trigger`, `delta_position_at_user_m`, `delta_heading_deg`, `old_residual_rms_m`, `new_residual_rms_m` a `control_point_locked`. Rezidua jsou RMS právě zahrnutých bodů, po přidání či odebrání bodu nejsou přímo porovnatelná jako nezávislá přesnost. Po úspěšném fitu musí být zámek `true` a mezi ručními kroky nesmí přibývat změny se spouštěčem `gps` nebo `heading`, i když události `gnss` a `heading` dál přicházejí. Pravidelná událost `alignment` obsahuje také `ground_height_m`, který zůstává při zamčené kalibraci stejný.
+7. Pokud body stále ujíždějí při stabilním transformu a výšce, porovnejte události `ar_tracking` a `world_mapping`. To ukazuje na zbývající problém ARKit/VIO nebo relokalizace, nikoli na další korekce GPS. Zaznamenejte stav osvětlení, délku trasy a odchylku na nezávislém bodu. Samotný malý fit residual nepotvrzuje přesnost vůči terénu.
+
+Tato změna nebyla ověřena na fyzickém iPadu. Vypnutí mesh a scene depth z PR #24 se nevrací bez měření na zařízení; world tracking, gravitace a vodorovné roviny zůstávají zapnuté.
