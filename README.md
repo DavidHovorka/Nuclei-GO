@@ -36,6 +36,8 @@ Postup spuštění a testování nativní iPad aplikace je v [`app/HotspotAR/REA
 3. Vrstvy mají vlastní přepínače, názvy, úrovně a jednotky: dávka `level_uSv_h` v µSv/h, nuklidy `level_cps` v counts/s. Prázdné nuklidové obrysy zůstávají v seznamu. **GeoJSON layer** umožňuje vybrat více souborů a přidává je místo nahrazování kolekce; dosavadní viditelnost se zachová.
 4. Pro druhý dataset vymažte vrstvy a vyberte jeho výsledkovou složku. Počátek se odvodí z `grid.centre_lonlat`, nové sestavení aplikace není potřeba. Kalibraci proveďte znovu. Import nového `site.json` záměrně mění lokalitu a vrstvy vymaže.
 
+Kontrolní body lze přibalit jako `results/site.json`. Volitelné odkazy `site` a `control_points` v manifestu přidají místopisná metadata z `control_points.geojson` a PNG výřezy. Karty v **Calibration** zobrazují poznámku, σ, zdroj, místopis, přibližnou vzdálenost podle GPS a **Sample**. Po třech zaměřených bodech se odchylka nad 3σ označí **Suspicious**; **Exclude and refit** přepočte zarovnání bez vybraného bodu, pokud zůstanou dva odlišné body. [Přesný kontrakt a omezení](app/HotspotAR/README.md#karty-kontrolních-bodů-a-volitelné-soubory) popisuje dokumentace aplikace. Tyto změny nebyly ověřeny na fyzickém iPadu.
+
 ### Test v terénu mimo skutečnou lokalitu
 
 Data z poskytnutého datasetu leží na Letné. Pro test jinde aplikace celou lokalitu (kontrolní body i všechny vrstvy) přesune tuhou transformací bez změny měřítka:
