@@ -79,7 +79,14 @@ public enum NearbyRegistries {
 
     /// ArcGIS REST `query` around a point. The server buffers the point by `radius` metres; the caller still filters
     /// by true distance because the server buffer is only approximate.
-    public static func bodovaPoleQuery(layer: Int, center: GeoPoint, radius: Double, base: URL = bodovaPoleURL) -> URL {
+    /// Attributes requested per layer. The layers differ (PPBP has `CISLO_KU` and `PRESNOST`, ZPBP and ZhB have
+    /// `ZTLTL`), and the server rejects the whole query when a listed field does not exist.
+    public static func outFields(_ source: NearbyCandidate.Source) -> String {
+        source == .cuzkPPBP ? "CISLO,CISLO_KU,PRESNOST,GEODETICKE_UDAJE,NAZEV_KU" : "CISLO,ZTLTL,GEODETICKE_UDAJE,NAZEV_KU"
+    }
+
+    public static func bodovaPoleQuery(source: NearbyCandidate.Source, layer: Int, center: GeoPoint, radius: Double,
+                                       base: URL = bodovaPoleURL) -> URL {
         var components = URLComponents(url: base.appendingPathComponent("\(layer)/query"), resolvingAgainstBaseURL: false)!
         components.queryItems = [
             URLQueryItem(name: "geometry", value: String(format: "%.6f,%.6f", center.longitude, center.latitude)),
@@ -88,7 +95,7 @@ public enum NearbyRegistries {
             URLQueryItem(name: "distance", value: String(format: "%.0f", radius)),
             URLQueryItem(name: "units", value: "esriSRUnit_Meter"),
             URLQueryItem(name: "spatialRel", value: "esriSpatialRelIntersects"),
-            URLQueryItem(name: "outFields", value: "CISLO,CISLO_KU,ZTLTL,PRESNOST,GEODETICKE_UDAJE,NAZEV_KU"),
+            URLQueryItem(name: "outFields", value: outFields(source)),
             URLQueryItem(name: "returnGeometry", value: "true"),
             URLQueryItem(name: "outSR", value: "4326"),
             URLQueryItem(name: "datumTransformation", value: String(datumTransformation)),

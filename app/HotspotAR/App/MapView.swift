@@ -8,6 +8,7 @@ import UIKit
 /// control point picked on the orthophoto; the edited site is saved to Documents and can be shared.
 struct MapView: View {
     @ObservedObject var model: FieldModel
+    @ObservedObject var nearby: NearbyControlPointService
     @Environment(\.dismiss) private var dismiss
     @StateObject private var screen = MapScreenModel()
     @State private var selectedID: String?
@@ -18,18 +19,25 @@ struct MapView: View {
     @State private var pendingDelete: String?
     @State private var notice: String?
     @State private var problem: String?
+    @State private var pendingCandidate: NearbyCandidate?
+    @State private var centerToken = 0
 
     private var editingBlocked: Bool { model.recording || model.busy || model.replayLoaded }
 
     var body: some View {
         ZStack(alignment: .bottom) {
             OrthophotoMapView(content: screen.content, sampled: Set(model.sampledPoints.keys), orthophoto: orthophoto,
-                              showIsolines: showIsolines, selectedID: $selectedID, followHeading: $followHeading,
+                              showIsolines: showIsolines, nearby: nearby.matches, nearbyCenter: nearby.enabled || !nearby.matches.isEmpty ? nearby.position : nil,
+                              centerToken: centerToken, selectedID: $selectedID, followHeading: $followHeading,
                               onLongPress: pick)
                 .ignoresSafeArea()
             VStack(alignment: .leading, spacing: 8) {
                 if let id = selectedID, let point = screen.content.points.first(where: { $0.id == id }) {
                     card(point)
+                } else if let id = selectedID, let match = nearby.matches.first(where: { OrthophotoMapView.nearbyKey($0.id) == id }) {
+                    candidateCard(match)
+                } else {
+                    nearbyList
                 }
                 Text(orthophoto ? "Orthophoto © ČÚZK, CC BY 4.0" : "Apple Maps")
                     .font(.caption2)
@@ -43,6 +51,15 @@ struct MapView: View {
         .onAppear { screen.start() }
         .onDisappear { screen.stop() }
         .onReceive(model.$site.combineLatest(model.$layers)) { value in screen.rebuild(site: value.0, layers: value.1) }
+        .onReceive(screen.$location) { location in if let location { nearby.update(location) } }
+        .confirmationDialog("Use this registry point for calibration?",
+                            isPresented: Binding(get: { pendingCandidate != nil }, set: { if !$0 { pendingCandidate = nil } }),
+                            titleVisibility: .visible, presenting: pendingCandidate) { candidate in
+            Button("Add \(candidate.id) and restart calibration") { addCandidate(candidate) }
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in
+            Text("Editing control points clears the \(model.sampledPoints.count) recorded samples. The radiation layers do not move.")
+        }
         .confirmationDialog("Add a control point here?", isPresented: Binding(get: { pendingPick != nil }, set: { if !$0 { pendingPick = nil } }),
                             titleVisibility: .visible, presenting: pendingPick) { position in
             Button("Add point and restart calibration") { addPoint(at: position) }
@@ -74,6 +91,12 @@ struct MapView: View {
                 .frame(maxWidth: 260)
                 Toggle("Isolines", isOn: $showIsolines).fixedSize()
                 Button {
+                    centerToken += 1
+                } label: {
+                    Label("Near me", systemImage: "location.circle")
+                }
+                .disabled(nearby.position == nil)
+                Button {
                     followHeading.toggle()
                 } label: {
                     Label("Follow heading", systemImage: followHeading ? "location.north.line.fill" : "location.north.line")
@@ -90,9 +113,120 @@ struct MapView: View {
             Text(notice ?? "Long-press the orthophoto on a sharp ground feature to add a control point (σ 0.3 m).")
                 .font(.caption)
             Text(locationLine).font(.caption).foregroundStyle(.secondary)
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Toggle(isOn: $nearby.enabled) {
+                    Label("Look up public points within 50 m", systemImage: "antenna.radiowaves.left.and.right")
+                }
+                .fixedSize()
+                Button("Refresh") { nearby.refresh() }
+                    .disabled(!nearby.enabled || nearby.state == .loading || nearby.position == nil)
+                if nearby.state == .loading { ProgressView().controlSize(.small) }
+            }
+            .font(.caption)
+            Text(nearby.statusText).font(.caption)
+            Text(NearbyControlPointService.disclosure).font(.caption2).foregroundStyle(.secondary)
         }
         .padding()
         .background(.regularMaterial)
+    }
+
+    /// Nearby candidates when nothing is selected: tap one to see it on the map.
+    @ViewBuilder private var nearbyList: some View {
+        let siteIDs = Set(screen.content.points.map(\.id))
+        let rows = nearby.matches.prefix(8)
+        if !rows.isEmpty {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Public points within 50 m").font(.subheadline.bold())
+                ForEach(Array(rows)) { match in
+                    Button {
+                        selectedID = siteIDs.contains(match.id) ? match.id : OrthophotoMapView.nearbyKey(match.id)
+                    } label: {
+                        HStack {
+                            Image(systemName: match.candidate.source.isGeodetic ? "triangle.fill" : "questionmark.circle.fill")
+                                .foregroundStyle(match.candidate.source.isGeodetic ? Color.blue : Color.purple)
+                            Text(match.candidate.title).lineLimit(1)
+                            Spacer()
+                            Text(siteIDs.contains(match.id) ? "in site" : String(format: "σ %.1f m", match.candidate.sigma))
+                                .foregroundStyle(.secondary)
+                            Text(MapNavigation.distanceText(match.distance)).monospacedDigit()
+                        }
+                        .font(.caption)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding()
+            .frame(maxWidth: 420, alignment: .leading)
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
+        }
+    }
+
+    private func candidateCard(_ match: NearbyMatch) -> some View {
+        let candidate = match.candidate
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text(candidate.title).font(.headline)
+                Text(String(format: "σ %.2f m", candidate.sigma)).font(.caption).monospacedDigit()
+                Spacer()
+                Button { selectedID = nil } label: { Image(systemName: "xmark.circle.fill") }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Close point details")
+            }
+            Text("\(candidate.id) · \(candidate.source.label)").font(.caption).foregroundStyle(.secondary)
+            Text(guidance(to: candidate.position)).font(.title3).monospacedDigit()
+            Text(candidate.note).font(.callout).foregroundStyle(.secondary)
+            if !candidate.source.isGeodetic {
+                Label("Volunteer-mapped feature: much less accurate than a ČÚZK mark. Prefer geodetic points.",
+                      systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(.orange)
+            }
+            if let site = model.site, site.relocation != nil {
+                Label("The site is relocated (Place site here): layers show at the placed position, not where they were measured.",
+                      systemImage: "arrow.triangle.swap").font(.caption).foregroundStyle(.orange)
+            }
+            HStack {
+                Button("Use for calibration") { useCandidate(candidate) }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(editingBlocked)
+                if let url = candidate.descriptionURL {
+                    Link(candidate.source.isGeodetic ? "Description sheet" : "OSM node", destination: url).buttonStyle(.bordered)
+                }
+            }
+        }
+        .padding()
+        .frame(maxWidth: 420, alignment: .leading)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
+    }
+
+    private func useCandidate(_ candidate: NearbyCandidate) {
+        guard let site = model.site else { problem = "Load a site before adding control points."; return }
+        guard !editingBlocked else { problem = "Stop recording, calibration or replay before editing control points."; return }
+        let distance = site.distanceFromShownOrigin(lat: candidate.position.latitude, lon: candidate.position.longitude)
+        guard distance <= SitePackage.maximumPickDistance else {
+            problem = String(format: "This point is %.1f km from the loaded dataset. Its radiation layers stay where they were measured, "
+                + "so calibrating here would not bring them to you. Go to the dataset, or use Place site here for a field test first.",
+                distance / 1000)
+            return
+        }
+        if model.sampledPoints.isEmpty { addCandidate(candidate) } else { pendingCandidate = candidate }
+    }
+
+    private func addCandidate(_ candidate: NearbyCandidate) {
+        guard let site = model.site else { return }
+        let point: ControlPoint
+        let edited: SitePackage
+        do {
+            point = try site.registryPoint(candidate)
+            edited = try site.adding(point)
+        } catch {
+            problem = "Cannot add \(candidate.id). It may already be in the site or lie over 10 km from it."
+            return
+        }
+        if commit(edited) {
+            model.rememberDetail(ControlPointDetail(note: nil, source: candidate.source.label, descriptionURL: candidate.descriptionURL, png: nil),
+                                 for: point.id)
+            selectedID = point.id
+            notice = "\(point.id) added (σ \(String(format: "%.2f", point.sigma)) m). Walk to it, then Sample it in AR."
+        }
     }
 
     private var locationLine: String {
@@ -115,7 +249,7 @@ struct MapView: View {
                 Label(String(format: "Recorded (fit residual %.1f cm)", residual * 100), systemImage: "checkmark.circle.fill")
                     .foregroundStyle(.green).font(.subheadline)
             }
-            Text(guidance(to: point)).font(.title3).monospacedDigit()
+            Text(guidance(to: point.position)).font(.title3).monospacedDigit()
             if let note = point.note { Text(note).font(.callout).foregroundStyle(.secondary) }
             HStack {
                 if !point.isTarget {
@@ -137,15 +271,15 @@ struct MapView: View {
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
     }
 
-    private func guidance(to point: MapPoint) -> String {
+    private func guidance(to position: GeoPoint) -> String {
         guard let location = screen.location, Date().timeIntervalSince(location.timestamp) < 15 else {
             return "Waiting for your location"
         }
         let from = location.coordinate
         let distance = MapNavigation.distance(fromLat: from.latitude, fromLon: from.longitude,
-                                              toLat: point.position.latitude, toLon: point.position.longitude)
+                                              toLat: position.latitude, toLon: position.longitude)
         let azimuth = MapNavigation.azimuth(fromLat: from.latitude, fromLon: from.longitude,
-                                            toLat: point.position.latitude, toLon: point.position.longitude)
+                                            toLat: position.latitude, toLon: position.longitude)
         let text = MapNavigation.guidance(distance: distance, azimuth: azimuth, heading: screen.heading)
         return text + String(format: " (GPS ±%.0f m)", location.horizontalAccuracy)
     }

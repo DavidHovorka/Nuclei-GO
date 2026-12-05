@@ -56,6 +56,10 @@ Tlačítko **Map** otevře mapu s ortofotem ČÚZK (CC BY 4.0, © ČÚZK), obrys
 
 GPS (jednotky metrů) a kompas (10–20°) určují jen hrubé první umístění; po zaměření dvou bodů filtr kompas ignoruje a GPS jen pomalu doplňuje polohu. Na fyzickém iPadu venku zatím nebylo ověřeno.
 
+### Kontrolní body v okolí přímo z iPadu
+
+Mapa v aplikaci sama podle GPS hledá veřejné body do 50 m od iPadu: geodetické body ČÚZK (PPBP, ZPBP, ZhB z `BodovaPole`) a vybrané bodové prvky OpenStreetMap (poklopy, hydranty, patky lamp a sloupů, hraniční kameny, body `survey_point`). Body ukáže na mapě s navigací a místopisem, po **Use for calibration** je přidá do lokality a lze je zaměřit v AR přes **Sample**. Službám se posílá poloha zaokrouhlená asi na 20 m, hledání jde vypnout a výsledky zůstávají jen v paměti. Body ČÚZK mají na iPadu σ ≈ 1 m (Helmertova transformace S-JTSK → ETRS89 na serveru ČÚZK), body OSM σ 3 m; přesnější body s opravnou tabulkou dál připravuje Python krok `controlpoints`. Podrobnosti a omezení v [dokumentaci aplikace](app/HotspotAR/README.md#veřejné-kontrolní-body-do-50-m-od-ipadu-automaticky-na-zařízení). Na fyzickém iPadu zatím neověřeno.
+
 ### Jak import funguje a kde je kód
 
 - `app/HotspotCore/Sources/HotspotCore/AnalysisManifest.swift`: parser schématu 1 načítá `geojson.path` a `overlay.path`, kontroluje jednotky, úrovně, rohy a relativní odkazy. Manifest je atomický; neúspěšný import nesmaže předchozí kolekci. Více vybraných GeoJSON souborů se zpracovává jednotlivě a předchozí úspěšné importy zůstávají.
@@ -342,6 +346,7 @@ Ověření postupu 5. 12. 2026: na macOS s Pythonem 3.14.5 byla vytvořena čist
 | `app/HotspotCore/Sources/HotspotCore/AnalysisManifest.swift`, `LayerCollection.swift` | Analytický manifest, společné umístění a limit celé kolekce |
 | `app/HotspotAR/App/LayerImport.swift`, `LayerListView.swift`, `GroundTexture.swift` | Import složky a více souborů, přepínače vrstev a rastr na zemi |
 | `app/HotspotAR/App/MapView.swift`, `OrthophotoMapView.swift`, `MapContent.swift`, `app/HotspotCore/Sources/HotspotCore/MapNavigation.swift`, `SiteEditing.swift` | Mapa s ortofotem, navigace k bodům a body vybrané na leteckém snímku |
+| `app/HotspotAR/App/NearbyControlPointService.swift`, `app/HotspotCore/Sources/HotspotCore/NearbyControlPoints.swift` | Hledání veřejných kontrolních bodů (ČÚZK BodovaPole, OSM Overpass) do 50 m od iPadu, cache a převod na kontrolní bod |
 | `scripts/generate_ar_fixtures.py`, `app/HotspotCore/Tests/HotspotCoreTests/Fixtures/` | Výroba a malé syntetické fixture skutečné pipeline pro Swift testy importu |
 | `app/HotspotAR/` | Nativní SwiftUI / ARKit / RealityKit aplikace pro iPad (`HotspotAR.xcodeproj`) a podpůrný balíček `Support` |
 | `app/HotspotAR/Support/Sources/HotspotReplay/`, `hotspot-replay/` | Přehrání senzorového záznamu a metriky přesnosti kalibrace (knihovna a CLI `hotspot-replay`) |
@@ -571,6 +576,7 @@ Po dohodě na kontraktu souborů může práce běžet nezávisle: analýza, viz
 
 - **Přesnost AR nemůže být lepší než georeferencování samotné mapy záření.** Pokud byly souřadnice dat změřené GPS bez RTK, nese mapa sama chybu řádově metrů a žádná kalibrace iPadu ji neopraví.
 - Kompas iPadu (10–20°) a GPS (3–5 m) samy na přesné umístění nestačí. Přesnost ~0,5 m závisí na kalibraci z okraje a na dostupnosti kontrolních bodů a výhledu na vzdálený cíl.
+- Body nalezené přímo na iPadu v okolí 50 m mají kvůli Helmertově transformaci na serveru ČÚZK σ ≈ 1 m (OSM 3 m) a okruh se měří od GPS s chybou několika metrů; v mnoha místech se žádný bod nenajde.
 - Kontrolní body z kroku `controlpoints` jsou jen kandidáti z databází; zda jsou v terénu dohledatelné a nepoškozené, zatím nikdo na místě neověřil. Na Letné leží všechny tři zemní body jižně od plochy (viz [kontrolní body](#kontrolní-body-pro-kalibraci-ar-úroveň-5)).
 - Drift ARKitu venku na našem iPadu zatím nikdo nezměřil (literatura 0,5–2 % ušlé vzdálenosti). Do rezervy ho proto započítáváme a po delší chůzi je nutná rekontrola.
 - AR je navigační pomůcka, ne bezpečnostní systém. Hlavní ochranou při vstupu do plochy zůstává dozimetr.
