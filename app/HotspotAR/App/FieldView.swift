@@ -171,6 +171,11 @@ struct FieldView: View {
     private var setup: some View {
         DisclosureGroup(isExpanded: $showingSettings) {
             imports
+            Toggle("LiDAR při zaměření", isOn: $model.captureDepthEnabled)
+                .disabled(model.busy)
+            Text("Experimentální. Jen při zaměření bodu do 5 m; jinak použije roviny. Vyšší spotřeba paměti.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
             if model.groundPoints.count >= 2 {
                 // Field test away from the surveyed site: move the whole site so the first ground point is here.
                 Button("Přesunout lokalitu sem") {
@@ -196,6 +201,7 @@ struct FieldView: View {
                         recommended: selection.recommendedID == point.id, selected: model.selectedPoint == point.id,
                         origin: model.pointOrigin(point),
                         bearing: model.usesBearing(point), sighted: model.hasSighted(point.id),
+                        coarseBearing: model.hasCoarseBearing(point.id),
                         sampling: model.busy && model.selectedPoint == point.id,
                         sampleDisabled: blocked,
                         excludeDisabled: blocked || model.recording || model.pointResiduals.values.filter { !$0.excluded }.count < 3,
