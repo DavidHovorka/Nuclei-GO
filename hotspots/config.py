@@ -13,6 +13,7 @@ Sections and the pipeline level that uses them:
 ``spectra``                summary spectra and automatic nuclide verdicts (L2)
 ``nuclides``               candidate nuclides, their energy windows and manual verdicts (L2, L3)
 ``maps``                   per-nuclide net count rate maps (L3)
+``stripping``               removal of Compton cross-talk between nuclide windows (L2, L3)
 ``relocation``             optional rigid move of all layers for the AR demonstration (L4, L5)
 ``outputs``                optional export formats
 """
@@ -139,6 +140,20 @@ class MapsConfig:
     levels_cps: tuple[float, ...] | str = "auto"
     auto_min_sigma: float = 5.0
     min_polygon_area_m2: float = 5.0
+    confirm_islands: bool = True  # drop contour islands whose spectrum does not show the nuclide's peaks
+
+
+@dataclass(frozen=True)
+class StrippingConfig:
+    """Cross-talk removal between nuclide windows (:mod:`hotspots.stripping`).
+
+    With ``enabled``, the net count rate of every window is corrected for the Compton continuum of each
+    higher-energy nuclide whose map reaches ``min_source_z`` standard deviations; the coefficients are fitted on
+    the survey itself.
+    """
+
+    enabled: bool = True
+    min_source_z: float = 10.0
 
 
 @dataclass(frozen=True)
@@ -182,6 +197,7 @@ class Config:
     spectra: SpectraConfig = SpectraConfig()
     nuclides: tuple[NuclideConfig, ...] = ()
     maps: MapsConfig = MapsConfig()
+    stripping: StrippingConfig = StrippingConfig()
     relocation: RelocationConfig | None = None
     outputs: OutputsConfig = OutputsConfig()
 
@@ -412,6 +428,7 @@ TOP_LEVEL = {
     "spectra",
     "nuclides",
     "maps",
+    "stripping",
     "relocation",
     "outputs",
 }
@@ -482,7 +499,9 @@ def parse_config(raw: Any, base_dir: Path) -> Config:
     if spectra.cold_quantile >= spectra.hot_quantile:
         raise ConfigError("'spectra.cold_quantile' must be below 'spectra.hot_quantile'")
 
-    mp = _section(raw, "maps", {"smoothing_sigma_m", "levels_cps", "auto_min_sigma", "min_polygon_area_m2"})
+    mp = _section(
+        raw, "maps", {"smoothing_sigma_m", "levels_cps", "auto_min_sigma", "min_polygon_area_m2", "confirm_islands"}
+    )
     mdef = MapsConfig()
     levels_cps = mp.get("levels_cps", mdef.levels_cps)
     if levels_cps != "auto":
@@ -498,6 +517,14 @@ def parse_config(raw: Any, base_dir: Path) -> Config:
         min_polygon_area_m2=_positive(
             "maps", "min_polygon_area_m2", mp.get("min_polygon_area_m2", mdef.min_polygon_area_m2), True
         ),
+        confirm_islands=_bool("maps.confirm_islands", mp.get("confirm_islands", mdef.confirm_islands)),
+    )
+
+    st = _section(raw, "stripping", {"enabled", "min_source_z"})
+    stdef = StrippingConfig()
+    stripping = StrippingConfig(
+        enabled=_bool("stripping.enabled", st.get("enabled", stdef.enabled)),
+        min_source_z=_positive("stripping", "min_source_z", st.get("min_source_z", stdef.min_source_z)),
     )
 
     out = _section(raw, "outputs", {"kmz", "png_overlays"})
@@ -517,6 +544,7 @@ def parse_config(raw: Any, base_dir: Path) -> Config:
         spectra=spectra,
         nuclides=_nuclides(raw.get("nuclides")),
         maps=maps,
+        stripping=stripping,
         relocation=_relocation(raw.get("relocation"), input_cfg.crs),
         outputs=outputs,
     )

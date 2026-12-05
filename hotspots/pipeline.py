@@ -8,7 +8,8 @@ Steps share data only through :class:`Context`, whose properties load or compute
 ``ctx.raster``       GeoTIFF aligned to the grid, or ``None`` (not configured, or unusable unless the source is geotiff)
 ``ctx.dose``         dose rate field of ``dose.source`` in uSv/h, unsmoothed, NaN where missing
 ``ctx.dose_source``  the dose source actually used (``mean`` falls back to ``csv`` when the GeoTIFF is unusable)
-``ctx.net_rate(n)``  net count rate of nuclide ``n`` (:class:`~hotspots.spectra.NetRate`)
+``ctx.net_rate(n)``  net count rate of nuclide ``n`` after stripping (:class:`~hotspots.spectra.NetRate`)
+``ctx.stripping``    stripped rates and fitted cross-talk coefficients (:mod:`hotspots.stripping`)
 ``ctx.verdicts``     presence verdicts by nuclide name (:mod:`hotspots.verdicts`)
 
 Steps, in run order:
@@ -24,14 +25,14 @@ Steps, in run order:
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 import numpy as np
 
 from . import __version__
 from .colors import DOSE_SCALE, write_overlay_png
-from .config import Config
+from .config import Config, NuclideConfig
 from .dataset import DatasetError, DoseRaster, SurveyGrid, load_dose_raster, load_survey
 from .export import build_manifest, dose_layers, nuclide_layers, quad_lonlat, read_geojson, write_kmz
 from .geo import write_json
@@ -52,7 +53,8 @@ from .overview import plot_overview
 from .raster import write_geotiff
 from .smoothing import smooth
 from .spectra import NetRate, nuclide_net_rate
-from .verdicts import NuclideVerdict, compute_verdicts, spectral_reference
+from .stripping import StrippingResult, strip_rates
+from .verdicts import NuclideVerdict, compute_verdicts, spectral_reference, spectral_test
 
 
 @dataclass
@@ -65,6 +67,7 @@ class Context:
     _raster: DoseRaster | None = None
     _raster_loaded: bool = False
     _net_rates: dict[str, NetRate] = field(default_factory=dict)
+    _stripping: StrippingResult | None = None
     _verdicts: dict[str, NuclideVerdict] | None = None
     summary: dict[str, Any] = field(default_factory=dict)
     done: set[str] = field(default_factory=set)
@@ -127,18 +130,37 @@ class Context:
             return raster.values_usv_h
         return self.grid.dose_usv_h
 
-    def net_rate(self, name: str) -> NetRate:
-        """Net count rate of the configured nuclide ``name`` (sum of its windows), cached."""
+    def raw_net_rate(self, name: str) -> NetRate:
+        """Window net count rate of the configured nuclide ``name`` (sum of its windows) before stripping, cached."""
         if name not in self._net_rates:
             self._net_rates[name] = nuclide_net_rate(self.grid, self.config.nuclide(name), self.config.spectrum)
         return self._net_rates[name]
+
+    @property
+    def stripping(self) -> StrippingResult:
+        if self._stripping is None:
+            raw = {n.name: self.raw_net_rate(n.name) for n in self.config.nuclides}
+            self._stripping = strip_rates(self.grid, self.config, raw)
+            for target, coefficients in self._stripping.coefficients.items():
+                for c in coefficients:
+                    self.log(f"stripping: {target} window minus {c.k:.4g} x {c.source} net rate (quadratic {c.q:.4g})")
+        return self._stripping
+
+    def net_rate(self, name: str) -> NetRate:
+        """Net count rate of the configured nuclide ``name`` after stripping (:mod:`hotspots.stripping`)."""
+        self.config.nuclide(name)  # KeyError for an unknown nuclide, as before
+        return self.stripping.rates[name]
 
     @property
     def verdicts(self) -> dict[str, NuclideVerdict]:
         """Presence verdict of every configured nuclide, in configuration order (see :mod:`hotspots.verdicts`)."""
         if self._verdicts is None:
             rates = {n.name: self.net_rate(n.name) for n in self.config.nuclides}
-            self._verdicts = compute_verdicts(self.grid, self.config, rates, dose_usv_h=self.dose)
+            verdicts = compute_verdicts(self.grid, self.config, rates, dose_usv_h=self.dose)
+            self._verdicts = {
+                name: replace(v, details={**v.details, "stripping": self.stripping.details(name)})
+                for name, v in verdicts.items()
+            }
         return self._verdicts
 
 
@@ -241,7 +263,8 @@ def step_spectra(ctx: Context) -> None:
     if cfg.nuclides:
         render_fits(out / "nuclide_fits.png", fit_plots(grid, cfg, reference, verdicts))
     write_json(out / "nuclides.json", nuclides_document(cfg, verdicts, peaks, summary, anomaly, __version__))
-    (out / "nuclides.md").write_text(nuclides_markdown(cfg, verdicts, peaks, summary, anomaly, grid), encoding="utf-8")
+    markdown = nuclides_markdown(cfg, verdicts, peaks, summary, anomaly, grid)
+    (out / "nuclides.md").write_text(markdown, encoding="utf-8")
 
     for v in verdicts.values():
         score = "n/a" if v.score is None else f"{v.score:.1f}"
@@ -256,8 +279,14 @@ def nuclide_maps(ctx: Context) -> list[NuclideMap]:
     """Maps of every configured nuclide (see :mod:`hotspots.maps`), computed once per run."""
     if "maps" not in ctx.summary:
         cfg = ctx.config
+        reference = spectral_reference(ctx.grid, cfg.spectra, cfg.spectrum, cfg.nuclides, dose_usv_h=ctx.dose)
+        sigma_m = cfg.spectra.detection_smoothing_sigma_m
+
+        def confirmer(nuclide: NuclideConfig) -> Callable[[tuple[int, int]], float]:
+            return lambda node: spectral_test(ctx.grid, nuclide, reference, node, sigma_m)[0]
+
         ctx.summary["maps"] = [
-            compute_nuclide_map(ctx.grid, cfg, n, ctx.net_rate(n.name), ctx.verdicts[n.name], i)
+            compute_nuclide_map(ctx.grid, cfg, n, ctx.net_rate(n.name), ctx.verdicts[n.name], i, confirmer(n))
             for i, n in enumerate(cfg.nuclides)
         ]
     return ctx.summary["maps"]

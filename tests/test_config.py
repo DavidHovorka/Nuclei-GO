@@ -109,7 +109,8 @@ def test_defaults_of_the_newer_sections(tmp_path):
     assert cfg.overview.basemap == "CUZK.Ortofoto"
     assert cfg.spectra.hot_quantile == 0.95 and cfg.spectra.detection_z == 5
     assert cfg.nuclides == ()
-    assert cfg.maps.levels_cps == "auto" and cfg.maps.smoothing_sigma_m == 1
+    assert cfg.maps.levels_cps == "auto" and cfg.maps.smoothing_sigma_m == 1 and cfg.maps.confirm_islands
+    assert cfg.stripping.enabled and cfg.stripping.min_source_z == 10
     assert cfg.relocation is None
     assert cfg.outputs.kmz and cfg.outputs.png_overlays
 
@@ -203,6 +204,7 @@ def _window(**parts):
         (_with(nuclides={"Cs-137": {**CS, "smoothing_sigma_m": -1}}), "smoothing_sigma_m"),
         (_with(maps={"levels_cps": "some"}), "maps.levels_cps"),
         (_with(maps={"levels_cps": [0]}), "maps.levels_cps"),
+        (_with(maps={"confirm_islands": 1}), "maps.confirm_islands"),
         (_with(maps={"min_polygon_area_m2": -1}), "maps.min_polygon_area_m2"),
         (_with(relocation={"anchor_source": {"easting": 1, "northing": 2}}), "anchor_target"),
         (

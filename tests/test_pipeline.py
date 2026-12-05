@@ -244,11 +244,22 @@ def test_provided_dataset_nuclide_hotspots(provided_maps):
         assert (out / "maps" / f"{absent}_cps.tif").is_file()
 
 
-def test_provided_dataset_ir192_offset_is_removed(provided_maps):
+def test_provided_dataset_ir192_offset_and_cs137_cross_talk_are_removed(provided_maps):
     _, ctx = provided_maps
     ir = next(m for m in ctx.summary["maps"] if m.name == "Ir-192")
     assert -1.5 < ir.baseline_cps < -1.0
-    assert ir.max_excess_cps < ir.levels[0]
+    assert not ir.levels_reached and np.nanmax(ir.contoured_cps) < ir.levels[0]
+    # 10 to 25 m from the Cs-137 hot spots the raw Ir-192 window reads about 1 cps below the far field; stripping
+    # removes that bias (Co-57 likewise, about 0.5 cps).
+    rows, cols = np.indices(ctx.grid.shape)
+    distance = np.minimum(np.hypot(rows - 30, cols - 36), np.hypot(rows - 27, cols - 61))
+    ring, far = (distance > 10) & (distance < 25), distance > 60
+    for name, raw_bias in (("Ir-192", -0.8), ("Co-57", -0.4)):
+        raw, stripped = ctx.raw_net_rate(name).cps, ctx.net_rate(name).cps
+        assert np.nanmean(raw[ring]) - np.nanmedian(raw[far]) < raw_bias
+        assert abs(np.nanmean(stripped[ring]) - np.nanmedian(stripped[far])) < 0.2
+    assert [c["source"] for c in ctx.verdicts["Ir-192"].details["stripping"]] == ["Co-60", "Cs-137"]
+    assert ctx.verdicts["Cs-137"].details["stripping"] == []
 
 
 def test_export_step_overwrites_stale_isolines_with_updated_levels(tmp_path):
