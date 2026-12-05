@@ -50,6 +50,8 @@ final class FieldModel: ObservableObject {
     @Published private(set) var busy = false
     @Published private(set) var demo = true
     @Published private(set) var exportURL: URL?
+    @Published private(set) var controlPointDetails: [String: ControlPointDetail] = [:]
+    @Published private(set) var pointResiduals: [String: ControlPointResidual] = [:]
     @Published private(set) var sampledPoints: [String: Double] = [:]
     @Published var opacity = 0.65
     @Published var selectedPoint = ""
@@ -188,6 +190,7 @@ final class FieldModel: ObservableObject {
         sigmaDegrees = .infinity
         compassIssue = nil
         sampledPoints = [:]
+        pointResiduals = [:]
     }
 
     func importFile(_ url: URL, kind: ImportKind) {
@@ -198,7 +201,9 @@ final class FieldModel: ObservableObject {
             if kind == .results {
                 guard !replayLoaded else { throw RecordingError.invalidContext }
                 let package = try LayerImport.results(url, site: preserveSiteOnImport || !layers.isEmpty ? site : nil)
-                try configure(site: package.site, geoJSON: LayerImport.empty, append: !layers.isEmpty, imported: package.layers)
+                let appending = !layers.isEmpty
+                try configure(site: package.site, geoJSON: LayerImport.empty, append: appending, imported: package.layers)
+                controlPointDetails = appending ? controlPointDetails.merging(package.controlPointDetails) { _, new in new } : package.controlPointDetails
                 status = "Analysis layers added. Clear layers before changing dataset or relocation."
                 camera.start(reset: true)
                 return
@@ -211,6 +216,7 @@ final class FieldModel: ObservableObject {
             if kind == .site {
                 let newSite = try SitePackage.load(data)
                 try configure(site: newSite, geoJSON: Data("{\"type\":\"FeatureCollection\",\"features\":[]}".utf8))
+                controlPointDetails = [:]
                 preserveSiteOnImport = true
                 status = "Site loaded. Import a GeoJSON layer next; previous layers were cleared."
             } else {
@@ -246,7 +252,7 @@ final class FieldModel: ObservableObject {
         }
         if compassIssue != issue { compassIssue = issue }
         if case let .controlPoint(identifier, residual) = result {
-            sampledPoints[identifier] = residual
+            updatePointResiduals()
             // A control point is a deliberate calibration step, so the overlay jumps to the new fit at once.
             // Smoothing it in at 1°/s left the map up to several metres off for minutes after a large rotation fix.
             smoother = RenderSmoother()
@@ -257,6 +263,29 @@ final class FieldModel: ObservableObject {
                     : "Orange markers show where the remaining points should lie\(remaining.isEmpty ? "." : ": " + remaining.joined(separator: ", ") + ".")")
         }
         return result
+    }
+
+    private func updatePointResiduals() {
+        pointResiduals = alignmentSession.controlPointResiduals
+        sampledPoints = pointResiduals.filter { !$0.value.excluded }.mapValues(\.metres)
+    }
+
+    func distanceToPoint(_ point: ControlPoint) -> Double? {
+        guard !replayLoaded, let fix = lastFix,
+              ProcessInfo.processInfo.systemUptime - fix.time < 15 else { return nil }
+        let position = site?.relocation?.apply(point.utm) ?? point.utm
+        return hypot(position.easting - fix.utm.easting, position.northing - fix.utm.northing)
+    }
+
+    func excludePoint(_ identifier: String) {
+        guard !recording, !busy, !replayLoaded, tracking == "normal" else { return }
+        do {
+            try alignmentSession.excludeControlPoint(identifier)
+            updatePointResiduals()
+            smoother = RenderSmoother()
+            status = "Point excluded. Alignment refitted using the remaining sampled points."
+            if let pose { refresh(time: pose.timestamp) }
+        } catch { self.error = "Cannot exclude this point. Keep at least two distinct sampled points and normal tracking." }
     }
 
     private func refresh(time: Double) {
@@ -300,6 +329,7 @@ final class FieldModel: ObservableObject {
         smoother = RenderSmoother()
         compassIssue = nil
         sampledPoints = [:]
+        pointResiduals = [:]
         groundHeight = nil
         groundTime = -.infinity
         tracking = "unavailable"
@@ -378,6 +408,20 @@ final class FieldModel: ObservableObject {
         } catch { self.error = "Cannot place the site here. Check that the site has two distinct ground points." }
     }
 
+    /// Single entry point for swapping in an edited copy of the current site (control points added or removed),
+    /// keeping all imported layers. The alignment session is built for one site, so calibration restarts.
+    func replaceSite(_ edited: SitePackage) throws {
+        guard !recording, !busy, !replayLoaded, let site, edited.hasSamePlacement(as: site) else {
+            throw RecordingError.invalidContext
+        }
+        let selected = selectedPoint
+        try configure(site: edited, geoJSON: rawGeoJSON, imported: sourceLayers)
+        if edited.controlPoints.contains(where: { $0.id == selected }) { selectedPoint = selected }
+        preserveSiteOnImport = true
+        camera.start(reset: true)
+        status = "Control points edited. Calibration restarted: sample the ground points again."
+    }
+
     func layerVisible(_ index: Int) -> Bool { renderer?.visibleLayers.contains(index) ?? false }
     func toggleLayer(_ index: Int) { renderer?.toggle(index); objectWillChange.send() }
 
@@ -443,6 +487,7 @@ final class FieldModel: ObservableObject {
         let records = try FieldRecording.decode(data)
         guard let first = records.first, case let .context(_, site, geoJSON) = first else { throw RecordingError.invalidContext }
         try configure(site: site, geoJSON: geoJSON)
+        controlPointDetails = [:]
         replayTask?.cancel()
         camera.pause()
         location.stop()
