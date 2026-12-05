@@ -7,10 +7,12 @@ import json
 from pathlib import Path
 
 import numpy as np
+import pytest
 
 from hotspots.config import EnergyWindow, NuclideConfig, parse_config
 from hotspots.dataset import SurveyGrid
 from hotspots.nuclide_report import (
+    IdentifiedPeak,
     dose_anomaly,
     fit_plots,
     identify_peaks,
@@ -23,7 +25,7 @@ from hotspots.nuclide_report import (
 )
 from hotspots.peakfit import gaussian_counts
 from hotspots.pipeline import run
-from hotspots.spectra import channel_edges_kev, fwhm_kev, nuclide_net_rate
+from hotspots.spectra import NetRate, channel_edges_kev, fwhm_kev, nuclide_net_rate
 from hotspots.verdicts import compute_verdicts, spectral_reference
 
 BASE_CFG = parse_config({"input": {"csv": "a.csv"}}, Path("."))
@@ -243,3 +245,118 @@ def test_all_zero_spectra_and_zero_dose_do_not_crash_or_flag_anomaly(tmp_path):
     assert (tmp_path / "hot_cold.png").read_bytes().startswith(b"\x89PNG\r\n\x1a\n")
     md = nuclides_markdown(cfg, verdicts, peaks, summary, anomaly, grid)
     assert "0,5 h" not in md or "h měření" in md
+
+
+@pytest.mark.parametrize("bad", [np.nan, np.inf])
+def test_dose_anomaly_ignores_non_finite_dose_values(bad):
+    cfg = dataclasses.replace(BASE_CFG, nuclides=(CS, CO60))
+    grid = _toy_grid(anomalous_dose=True)
+    dose = grid.dose_usv_h.copy()
+    dose[15, 15] = bad  # elsewhere on the grid: +inf must not become the maximum
+    dose[5, 8] = bad  # on the 3 m ring around the spike at (5, 5)
+    grid = dataclasses.replace(grid, dose_usv_h=dose)
+    rates = {n.name: nuclide_net_rate(grid, n, cfg.spectrum) for n in cfg.nuclides}
+    info = dose_anomaly(grid, cfg, rates)
+    assert info["dose_max_uSv_h"] == 50.0
+    assert info["anomalous"]
+    json.dumps(info, allow_nan=False)
+
+
+@pytest.mark.parametrize("step_m", [8.0, 10.0])
+def test_dose_anomaly_never_compares_the_maximum_with_itself_on_a_coarse_grid(step_m):
+    # Regression: with a grid step above ~7 m the ring tolerance reached distance 0, so the "ring" was the maximum
+    # itself and the report claimed the dose 3 m away equals the maximum.
+    cfg = dataclasses.replace(BASE_CFG, nuclides=(CS, CO60))
+    grid = _toy_grid(anomalous_dose=True)
+    n = grid.easting.size
+    grid = dataclasses.replace(
+        grid, easting=458100.0 + step_m * np.arange(float(n)), northing=5549500.0 + step_m * np.arange(float(n))
+    )
+    rates = {nuc.name: nuclide_net_rate(grid, nuc, cfg.spectrum) for nuc in cfg.nuclides}
+    assert dose_anomaly(grid, cfg, rates) is None
+
+
+def test_dose_anomaly_skips_nuclides_without_finite_rates():
+    cfg = dataclasses.replace(BASE_CFG, nuclides=(CS, CO60))
+    grid = _toy_grid()
+    rates = {n.name: nuclide_net_rate(grid, n, cfg.spectrum) for n in cfg.nuclides}
+    nan = np.full(grid.shape, np.nan)
+    rates["Co-60"] = NetRate(cps=nan, sigma_cps=nan)
+    cs = rates["Cs-137"]
+    rates["Cs-137"] = NetRate(cps=cs.cps, sigma_cps=np.zeros(grid.shape))  # zero noise falls back to 1
+    info = dose_anomaly(grid, cfg, rates)
+    assert info["strongest_nuclide"] == "Cs-137"
+    json.dumps(info, allow_nan=False)
+    only_nan = dose_anomaly(grid, cfg, {"Co-60": NetRate(cps=nan, sigma_cps=nan)})
+    assert only_nan["strongest_nuclide"] is None
+    json.dumps(only_nan, allow_nan=False)
+
+
+def test_fit_plots_without_cold_reference_returns_no_plots():
+    cfg = dataclasses.replace(BASE_CFG, nuclides=(CS, CO60))
+    grid = _toy_grid()
+    rates = {n.name: nuclide_net_rate(grid, n, cfg.spectrum) for n in cfg.nuclides}
+    verdicts = compute_verdicts(grid, cfg, rates)
+    ref = spectral_reference(grid, cfg.spectra, cfg.spectrum, cfg.nuclides)
+    assert fit_plots(grid, cfg, ref, verdicts)
+    no_cold = dataclasses.replace(ref, cold=np.zeros(grid.shape, dtype=bool))
+    assert fit_plots(grid, cfg, no_cold, verdicts) == []
+
+
+def test_markdown_and_document_survive_missing_verdicts_and_non_finite_numbers():
+    cfg = dataclasses.replace(BASE_CFG, nuclides=(CS, CO60))
+    grid = _toy_grid()
+    rates = {n.name: nuclide_net_rate(grid, n, cfg.spectrum) for n in cfg.nuclides}
+    verdicts = compute_verdicts(grid, cfg, rates)
+    verdicts["Cs-137"] = dataclasses.replace(
+        verdicts["Cs-137"],
+        score=float("nan"),
+        details={**verdicts["Cs-137"].details, "map_z": np.inf, "lines": [{"lines_keV": [661.7], "z": -np.inf}]},
+    )
+    ref = spectral_reference(grid, cfg.spectra, cfg.spectrum, cfg.nuclides)
+    summary = summary_spectra(grid, cfg, ref)
+    peaks = [*identify_peaks(summary, cfg, verdicts), IdentifiedPeak("Xx-1", (500.0,), 500.0, 9.0, "candidate", None)]
+    anomaly = {**dose_anomaly(grid, cfg, rates), "dose_ratio": np.float64(np.nan)}
+
+    md = nuclides_markdown(cfg, verdicts, peaks, summary, anomaly, grid)
+    assert "- Xx-1: 500 keV" in md and "kandidát, –" in md
+
+    doc = json.loads(json.dumps(nuclides_document(cfg, verdicts, peaks, summary, anomaly, "0.1.0"), allow_nan=False))
+    cs = doc["nuclides"][0]
+    assert (
+        cs["score"] is None
+        and cs["details"]["map_z"] is None
+        and cs["details"]["lines"] == [{"lines_keV": [661.7], "z": None}]
+    )
+    assert doc["dose_anomaly"]["dose_ratio"] is None
+
+
+def _anomaly_markdown(cfg, grid, rates):
+    verdicts = compute_verdicts(grid, cfg, rates)
+    ref = spectral_reference(grid, cfg.spectra, cfg.spectrum, cfg.nuclides)
+    summary = summary_spectra(grid, cfg, ref)
+    anomaly = dose_anomaly(grid, cfg, rates)
+    assert anomaly["anomalous"]
+    md = nuclides_markdown(cfg, verdicts, identify_peaks(summary, cfg, verdicts), summary, anomaly, grid)
+    return md.split("## Pozorování", 1)[1]
+
+
+def test_anomaly_text_without_configured_nuclides_names_no_nuclide():
+    # Regression: with no candidate nuclides the report said the strongest signal was "–" with 0,0 cps and called
+    # it spatially broad.
+    cfg = dataclasses.replace(BASE_CFG, nuclides=())
+    text = _anomaly_markdown(cfg, _toy_grid(anomalous_dose=True), {})
+    assert "nejsilnější –" not in text and "široký" not in text
+    assert "neobsahuje žádný kandidátní radionuklid" in text
+    assert "{" not in text and "}" not in text
+
+
+def test_anomaly_text_calls_a_weak_signal_weak_not_broad():
+    # Regression: a strongest nuclide with almost no net rate at the maximum was described as spatially broad.
+    cfg = dataclasses.replace(BASE_CFG, nuclides=(CS,))
+    grid = _toy_grid(anomalous_dose=True)
+    flat = NetRate(cps=np.zeros(grid.shape), sigma_cps=np.ones(grid.shape))
+    text = _anomaly_markdown(cfg, grid, {"Cs-137": flat})
+    assert "široký" not in text
+    assert "nejsilnější Cs-137, ale má čistou četnost jen 0,0 cps" in text
+    assert "{" not in text and "}" not in text

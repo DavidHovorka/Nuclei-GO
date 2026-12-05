@@ -51,3 +51,33 @@ def test_smoothed_variance_matches_monte_carlo():
     for node in [(12, 12), (0, 0), (10, 11), (12, 4), (24, 24)]:
         assert predicted[node] == pytest.approx(empirical[node], rel=0.05)
     assert np.isnan(predicted[10, 10])
+
+
+@pytest.mark.parametrize("fn", [smooth, smooth_variance])
+@pytest.mark.parametrize("sigma_m", [float("nan"), float("inf"), float("-inf")])
+def test_non_finite_sigma_raises(fn, sigma_m):
+    values = np.ones((5, 5))
+    with pytest.raises(ValueError, match="sigma_m"):
+        fn(values, sigma_m, (1.0, 1.0))
+
+
+@pytest.mark.parametrize("fn", [smooth, smooth_variance])
+@pytest.mark.parametrize(
+    "step_m",
+    [
+        (0.0, 1.0),
+        (1.0, 0.0),
+        (-1.0, 1.0),
+        (1.0, -1.0),
+        (float("nan"), 1.0),
+        (1.0, float("nan")),
+        (float("inf"), 1.0),
+        (1.0, float("inf")),
+    ],
+)
+def test_invalid_step_raises(fn, step_m):
+    values = np.ones((5, 5))
+    with pytest.raises(ValueError, match="step_m"):
+        fn(values, 1.0, step_m)
+    with pytest.raises(ValueError, match="step_m"):
+        fn(values, 0.0, step_m)

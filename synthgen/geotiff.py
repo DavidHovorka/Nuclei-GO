@@ -30,6 +30,8 @@ _GEOASCII = "ETRS89 / UTM zone 33N (N-E)|ETRS89|"
 _TAG_MODEL_TRANSFORMATION = 34264
 _TAG_GEOKEY_DIRECTORY = 34735
 _TAG_GEOASCII_PARAMS = 34737
+_EPSG_USER_DEFINED = 32767
+_NOT_FINITE = "GeoTIFF georeferencing must be finite with non-zero pixel size."
 
 
 @dataclass(frozen=True)
@@ -68,21 +70,38 @@ def read_raster(source) -> Raster:
         raise
     except Exception:  # tifffile raises many types; their messages may contain file metadata.
         raise SynthgenError("GeoTIFF could not be read.") from None
-    epsg = meta.get("ProjectedCSTypeGeoKey")
-    epsg = int(epsg) if epsg is not None else None
-    if "ModelTransformation" in meta:
-        m = np.asarray(meta["ModelTransformation"], dtype=float)
-        if abs(m[0][1]) > 1e-12 or abs(m[1][0]) > 1e-12:
-            raise SynthgenError("Rotated GeoTIFF rasters are not supported.")
-        transform = RasterTransform(x0=m[0][3], y0=m[1][3], step_x=m[0][0], step_y=m[1][1])
-    elif "ModelPixelScale" in meta and "ModelTiepoint" in meta:
-        scale = meta["ModelPixelScale"]
-        tie = meta["ModelTiepoint"]
-        transform = RasterTransform(
-            x0=tie[3] - tie[0] * scale[0], y0=tie[4] + tie[1] * scale[1], step_x=scale[0], step_y=-scale[1]
-        )
-    else:
-        raise SynthgenError("GeoTIFF has no supported georeferencing tags.")
+    if values.ndim != 2:
+        raise SynthgenError("GeoTIFF must have a single band.")
+    try:
+        epsg = meta.get("ProjectedCSTypeGeoKey")
+        epsg = int(epsg) if epsg is not None else None
+        if "ModelTransformation" in meta:
+            m = np.asarray(meta["ModelTransformation"], dtype=float).reshape(4, 4)
+            if abs(m[0][1]) > 1e-12 or abs(m[1][0]) > 1e-12:
+                raise SynthgenError("Rotated GeoTIFF rasters are not supported.")
+            transform = RasterTransform(x0=m[0][3], y0=m[1][3], step_x=m[0][0], step_y=m[1][1])
+        elif "ModelPixelScale" in meta and "ModelTiepoint" in meta:
+            scale = np.asarray(meta["ModelPixelScale"], dtype=float).ravel()
+            tie = np.asarray(meta["ModelTiepoint"], dtype=float).ravel()  # Several tiepoints come nested.
+            if scale.size < 2 or tie.size < 6:
+                raise SynthgenError("GeoTIFF georeferencing tags are incomplete.")
+            if not (np.isfinite(scale[:2]).all() and np.isfinite(tie[:6]).all()):
+                raise SynthgenError(_NOT_FINITE)
+            transform = RasterTransform(
+                x0=tie[3] - tie[0] * scale[0], y0=tie[4] + tie[1] * scale[1], step_x=scale[0], step_y=-scale[1]
+            )
+        else:
+            raise SynthgenError("GeoTIFF has no supported georeferencing tags.")
+    except SynthgenError:
+        raise
+    except (TypeError, ValueError, AttributeError, OverflowError):  # Tag values are not echoed.
+        raise SynthgenError("GeoTIFF georeferencing tags are malformed.") from None
+    parts = (transform.x0, transform.y0, transform.step_x, transform.step_y)
+    if not all(np.isfinite(v) for v in parts) or transform.step_x == 0 or transform.step_y == 0:
+        raise SynthgenError(_NOT_FINITE)
+    transform = RasterTransform(*(float(v) for v in parts))
+    if epsg in (0, _EPSG_USER_DEFINED):
+        epsg = None  # Undefined and user-defined codes name no EPSG system.
     return Raster(values=values, transform=transform, epsg=epsg)
 
 

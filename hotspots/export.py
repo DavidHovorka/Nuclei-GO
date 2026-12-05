@@ -33,6 +33,7 @@ Manifest schema (``schema_version`` 1)::
 
 from __future__ import annotations
 
+import io
 import json
 import math
 import zipfile
@@ -46,8 +47,8 @@ import numpy as np
 from . import __version__
 from .colors import DOSE_SCALE, ColorScale, kml_color
 from .config import Config
-from .dataset import SurveyGrid
-from .geo import to_lonlat_transformer
+from .dataset import DatasetError, SurveyGrid
+from .geo import to_lonlat_transformer, write_atomic
 from .maps import NuclideMap
 from .overview import grid_extent
 from .raster import crs_epsg
@@ -79,10 +80,17 @@ def _r(value: float | None, digits: int = 6) -> float | None:
     return float(f"{value:.{digits}g}")
 
 
+def _check_lonlat(lon: Any, lat: Any) -> None:
+    # A point the projection cannot map comes back as inf, which is not valid JSON and would fail at export.
+    if not (np.isfinite(lon).all() and np.isfinite(lat).all()):
+        raise DatasetError("survey grid is outside the valid domain of 'input.crs'")
+
+
 def quad_lonlat(grid: SurveyGrid, crs: str) -> list[list[float]]:
     """Raster corners in WGS 84: south-west, south-east, north-east, north-west."""
     west, east, south, north = grid_extent(grid)
     lon, lat = to_lonlat_transformer(crs).transform([west, east, east, west], [south, south, north, north])
+    _check_lonlat(lon, lat)
     return [[round(float(a), LONLAT_DECIMALS), round(float(b), LONLAT_DECIMALS)] for a, b in zip(lon, lat, strict=True)]
 
 
@@ -226,6 +234,7 @@ def build_manifest(
     quad = quad_lonlat(grid, crs)
     transformer = to_lonlat_transformer(crs)
     clon, clat = transformer.transform((west + east) / 2, (south + north) / 2)
+    _check_lonlat(clon, clat)
     heights = grid.height_m[np.isfinite(grid.height_m)]
     relocation = None
     if config.relocation is not None:
@@ -278,7 +287,7 @@ def build_manifest(
             for key, path in DOCUMENTS.items()
             if (output_dir / path).is_file()
             and (key != "kmz" or config.outputs.kmz)
-            and (key != "nuclide_fits" or bool(config.nuclides))
+            and (key not in ("nuclide_fits", "nuclide_maps_figure") or bool(config.nuclides))
         },
     }
 
@@ -365,15 +374,18 @@ def write_kmz(path: Path, output_dir: Path, layers: list[RasterLayer | PolygonLa
     ``<href>`` resolves both inside the archive and next to the extracted results."""
     kml = kml_document(layers, quad, "Gamma survey hotspots")
     overlays = [layer.overlay for layer in layers if isinstance(layer, RasterLayer) and layer.overlay is not None]
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with zipfile.ZipFile(path, "w", compression=zipfile.ZIP_DEFLATED) as archive:
-        entries = [("doc.kml", kml.encode("utf-8"))]
-        entries += [(name, (output_dir / name).read_bytes()) for name in overlays]
+    # Read and pack everything first, then replace the file atomically: a missing overlay or a failed write never
+    # leaves a truncated archive (or destroys the previous one).
+    entries = [("doc.kml", kml.encode("utf-8"))]
+    entries += [(name, (output_dir / name).read_bytes()) for name in overlays]
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", compression=zipfile.ZIP_DEFLATED) as archive:
         for name, data in entries:
             info = zipfile.ZipInfo(name, date_time=KMZ_DATE)
             info.compress_type = zipfile.ZIP_DEFLATED
             info.external_attr = 0o644 << 16
             archive.writestr(info, data)
+    write_atomic(path, buffer.getvalue())
 
 
 def read_geojson(path: Path) -> dict[str, Any]:
