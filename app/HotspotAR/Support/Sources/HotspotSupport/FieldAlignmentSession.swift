@@ -125,7 +125,7 @@ public struct FieldAlignmentSession: Sendable {
             // A rejected fit must still refresh every retained tap's diagnostics without moving the filter.
             // Excluded taps and unsolvable fits fall back to the alignment currently in use.
             let candidateResidual = calibrationRejected ? calibrationCheck?.residuals[point.id] : nil
-            let residual = candidateResidual ?? hypot(fitted.e - map.e, fitted.n - map.n)
+            let residual = samplesUnfitted ? 0 : candidateResidual ?? hypot(fitted.e - map.e, fitted.n - map.n)
             let excluded = excludedPointIDs.contains(point.id)
             let sigma = agedSigma(point)
             let needsRedo = !excluded && rejectedPointIDs.contains(point.id)
@@ -135,6 +135,9 @@ public struct FieldAlignmentSession: Sendable {
         }
         return results
     }
+    /// No fit uses the retained samples yet (a single sample, or none): the distance of a sample from the GPS and
+    /// compass alignment is not a fit residual, and a sample fits itself exactly.
+    private var samplesUnfitted: Bool { !filter.isControlPointCalibrated && !calibrationRejected }
     private let site: SitePackage
     private var minimumTimestamp = 0.0
     private var lastPoseTimestamp = -Double.infinity
@@ -423,7 +426,8 @@ public struct FieldAlignmentSession: Sendable {
                 }
                 let fitted = filter.alignment.toMap(tap)
                 let candidateResidual = check.isUsable ? nil : check.residuals[identifier]
-                return .controlPoint(id: identifier, residual: candidateResidual ?? hypot(fitted.e - map.e, fitted.n - map.n))
+                let residual: Double = samplesUnfitted ? 0 : candidateResidual ?? hypot(fitted.e - map.e, fitted.n - map.n)
+                return .controlPoint(id: identifier, residual: residual)
             }
         }
     }
