@@ -6,7 +6,7 @@
 
 - [ ] `ruff check .`, `ruff format --check .`, `python -m pytest`, `cmp AGENTS.md CLAUDE.md`
 - [ ] `swift test --package-path app/HotspotCore` a `swift test --package-path app/HotspotAR/Support` (pokud se mění `app/`)
-- [ ] README (a další dotčená dokumentace) aktualizované, záznam v `AI_USE.md`, pokud pomáhala AI
+- [ ] README (a další dotčená dokumentace) aktualizované
 
 ## Test na iPadu (doplní ten, kdo má iPad)
 
