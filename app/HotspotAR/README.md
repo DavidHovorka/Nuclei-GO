@@ -116,6 +116,8 @@ Bez proměnné prostředí se pouze tento volitelný integrační test přeskoč
 
 Při spuštění je ovládání skryté. Kamera ukazuje názvy bodů a jejich značky, krátký pokyn, upozornění na prototyp a případně syntetická data. **Ovládání** otevře karty bodů a sbalené sekce **Vrstvy**, **Vzdálené cíle** a **Data a nastavení**. Podrobné stavy, tracking, GPS, přesnosti a rezerva 2σ se zapisují do souboru, v AR nejsou ani v rozbalovacím detailu. Červená ikona záznamu zůstává viditelná i při skrytém ovládání.
 
+Tlačítko **Reset** v sekci **Body** vymaže všechny zaměřené i vyřazené body včetně polohy a nejistoty předchozího fitu a restartuje AR sezení; lokalita i vrstvy zůstanou. Platí to i během záznamu: do JSONL se uloží `reset.clearCalibration: true`, takže přehrání také čeká na nové GPS a kompas nebo kontrolní body. Starší záznamy bez tohoto příznaku zachovávají původní obnovu po přerušení AR.
+
 ### Výběr kalibračních bodů
 
 `CalibrationSelection` dál řadí nezaměřené body do 50 m od použitelné GPS, ponechá všechny zaměřené a vyřazené body a ostatní nabídne ve sbalené sekci **Další body**. Bez použitelné GPS nabídne **Všechny body** pro ruční výběr; GPS kalibraci neblokuje. Vzdálenosti po kalibraci využívají přesnější polohu filtru, je-li dostupná. Karta při vzdálenosti nad 5 m ukazuje pouze **Přibliž se**. Seznam se aktualizuje nejvýše jednou za sekundu a stav rozbalení zůstává zachovaný. Stránkování dalších bodů brání stavbě stovek karet najednou.
@@ -248,7 +250,7 @@ xcodebuild -project app/HotspotAR/HotspotAR.xcodeproj -scheme HotspotAR -configu
 xcodebuild -project app/HotspotAR/HotspotAR.xcodeproj -scheme HotspotAR -configuration Debug -destination 'generic/platform=iOS' -derivedDataPath .cache/HotspotAR-ios CODE_SIGNING_ALLOWED=NO build
 ```
 
-Workflow `.github/workflows/ipad-checks.yml` spouští oba Swift balíčky a nepodepsaná sestavení pro iOS Simulator i zařízení na macOS. Kontroluje také shodu verze sestavené aplikace s `MARKETING_VERSION`. Aktuální verze je 0.1.9 (2); podepisovací tým si každý vývojář nastavuje lokálně v Xcode. CI neověřuje vzhled ani přesnost na fyzickém zařízení.
+Workflow `.github/workflows/ipad-checks.yml` spouští oba Swift balíčky a nepodepsaná sestavení pro iOS Simulator i zařízení na macOS. Kontroluje také shodu verze sestavené aplikace s `MARKETING_VERSION`. Aktuální verze je 0.1.11 (2); podepisovací tým si každý vývojář nastavuje lokálně v Xcode. CI neověřuje vzhled ani přesnost na fyzickém zařízení.
 
 **Omezení aktuální verze:**
 - Aplikace používá lokální aproximaci roviny země z ARKit raycastu; **neobsahuje** 3D model terénu (DMR) ani stolní (tabletop) náhled; ortofoto je jen v 2D mapě (**Map**), ne v AR. Dávkový a nuklidový rastr už načítá jako PNG, ne jako výškový terén. Volitelné výřezy ortofota jsou součástí karet kontrolních bodů.
@@ -283,13 +285,13 @@ Zaměření používá vodorovné roviny ARKit: nejprve pozorovanou geometrii, p
 
 ## Stabilita kalibrace při testu NTK
 
-Od verze 0.1.10 úspěšný fit alespoň dvou nedegenerovaných pozemních bodů zamkne zarovnání vůči GPS i kompasu. Další GPS fixy zůstávají dostupné pro mapu a diagnostiku, ale neposunou ani neotočí kalibrovaný obsah. Nejistota VIO dál roste s chůzí. Nové zaměření, vyřazení bodu nebo ruční zaměření vzdáleného cíle zarovnání stále může změnit. První fit se použije okamžitě; následné ruční změny plynule sdílejí značky i vrstvy. Replay používá stejné nastavení vyhlazování.
+Od verze 0.1.11 úspěšný fit alespoň dvou nedegenerovaných pozemních bodů zamkne zarovnání vůči GPS i kompasu. Další GPS fixy zůstávají dostupné pro mapu a diagnostiku, ale neposunou ani neotočí kalibrovaný obsah. Nejistota VIO dál roste s chůzí. Nové zaměření, vyřazení bodu nebo ruční zaměření vzdáleného cíle zarovnání stále může změnit. První fit se použije okamžitě; následné ruční změny plynule sdílejí značky i vrstvy. Replay používá stejné nastavení vyhlazování.
 
 Výška rovného terénu se při prvním úspěšném fitu převezme ze zaměřeného bodu a drží do zrušení kalibrace nebo resetu AR. Nově nalezená rovina pod kamerou už nemění výšku celého obsahu. To odpovídá dosavadnímu modelu jediné vodorovné plochy, nikoli modelu svažitého terénu. Reset nebo odebrání bodu pod hranici platného fitu opět povolí hrubé senzory a průběžné hledání země.
 
 Ověření na fyzickém iPadu před použitím v terénu:
 
-1. Ověřte verzi 0.1.10 v sestavení a v úvodní události diagnostiky, spusťte nový běh a načtěte balíček NTK. Zapněte záznam senzorů, pokud chcete také replay. Diagnostika běží automaticky.
+1. Ověřte verzi 0.1.11 v sestavení a v úvodní události diagnostiky, spusťte nový běh a načtěte balíček NTK. Zapněte záznam senzorů, pokud chcete také replay. Diagnostika běží automaticky.
 2. Zaměřte skutečné značky 1055 a 539 zblízka, ideálně do 5 m od značky. Nezaměřujte kontrolní bod 1054. Po druhém bodu ověřte zelené značky a stabilní výšku nad dlažbou.
 3. Zůstaňte 60 sekund stát, otáčejte pomalu iPadem a sledujte značku vůči skutečné značce. Poté projděte trasu mezi body, vraťte se stejnou cestou a zkontrolujte také nezávislý bod 1054. Porovnávejte odchylku po zastavení, nikoli pohyb perspektivy při chůzi. Natočení 1° způsobí ve vzdálenosti 50 m odchylku asi 0,87 m.
 4. Při chůzi namiřte spodní část záběru postupně na dlažbu, obrubník a vzdálenější plochu. Celý obsah nesmí při novém raycastu poskočit svisle. Nevydávejte to za ověření svahů, aplikace stále používá jedinou vodorovnou plochu.
