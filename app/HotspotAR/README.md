@@ -365,7 +365,7 @@ xcodebuild -project app/HotspotAR/HotspotAR.xcodeproj -scheme HotspotAR -configu
 xcodebuild -project app/HotspotAR/HotspotAR.xcodeproj -scheme HotspotAR -configuration Debug -destination 'generic/platform=iOS' -derivedDataPath .cache/HotspotAR-ios CODE_SIGNING_ALLOWED=NO build
 ```
 
-Workflow `.github/workflows/ipad-checks.yml` spouští oba Swift balíčky a nepodepsaná sestavení pro iOS Simulator i zařízení na macOS. Kontroluje také shodu verze sestavené aplikace s `MARKETING_VERSION`. Aktuální verze je 0.1.27 (2); podepisovací tým si každý vývojář nastavuje lokálně v Xcode. CI neověřuje vzhled ani přesnost na fyzickém zařízení.
+Workflow `.github/workflows/ipad-checks.yml` spouští oba Swift balíčky a nepodepsaná sestavení pro iOS Simulator i zařízení na macOS. Kontroluje také shodu verze sestavené aplikace s `MARKETING_VERSION`. Aktuální verze je 0.1.29 (2); podepisovací tým si každý vývojář nastavuje lokálně v Xcode. CI neověřuje vzhled ani přesnost na fyzickém zařízení.
 
 **Omezení aktuální verze:**
 - Aplikace používá lokální aproximaci roviny země z ARKit raycastu; **neobsahuje** 3D model terénu (DMR) ani stolní (tabletop) náhled; ortofoto je jen v 2D mapě (**Map**), ne v AR. Dávkový a nuklidový rastr už načítá jako PNG, ne jako výškový terén. Volitelné výřezy ortofota jsou součástí karet kontrolních bodů.
@@ -542,3 +542,16 @@ Po přijetí takové sady nápověda doporučí návrat a nové zaměření dř�
 Místní `capture_result` zemního záchytu obsahuje `replaced`, `shift_m` a `walked_since_replaced_m`; při odmítnutí nebo zrušení je `replaced=false`. `alignment_update` přidává `tracking_degraded_sample_count` a `degraded_aging_distance_m`, bez souřadnic. Druhá hodnota je vzdálenost použitá pro nejistotu po počátečním výpadku, nikoli změřená chůze.
 
 Ověření na iPadu: zaměřte první bod, pomalu přejděte k druhému a zaměřte jej. Po výpadku za chůze musí správný druhý bod projít bez opakovaného klepání a nápověda nabídnout návrat k prvnímu. Vraťte se, použijte **Zaměřit znovu** a zkontrolujte krátký údaj o posunu i nezměněný počet vzorků. Ověřte nezávislý bod, potom ověřte odmítnutí záměrně hrubě chybného zásahu. Tato změna dosud nebyla ověřena na fyzickém iPadu.
+
+## Přesné zamíření
+
+1. Zůstaň na jednom místě a vyber dobře rozpoznatelný vzdálený bod. Ověř jeho totožnost podle místopisu. Přesně známý bod je vhodnější než nepřesná souřadnice blízké lampy.
+2. Namiř kameru přibližně na bod a stiskni **Zamiř směr**. Aplikace zastaví právě viditelný snímek. V šeru počkej před stiskem na ostrý obraz a normální sledování AR.
+3. Dvěma prsty snímek zvětši a tažením posuň. Klepni přesně na stejný fyzický detail bodu, který má známou souřadnici. Žlutý kroužek označuje vybrané místo. Po změně zvětšení klepni znovu.
+4. Stiskni **Uložit směr**. **Nový snímek** pořídí nový záběr, **Zrušit** nic nezmění. Použije se poloha a orientace kamery z okamžiku pořízení snímku, nikoli z okamžiku uložení.
+5. Pro opravu směrového driftu ze stejného stanoviště opakuj **Zamiř znovu** u dvou až tří vzdálených bodů rozložených do různých směrů. Nové zamíření nahradí předchozí směr daného bodu. **Vrátit směr** odstraní jeho uložený směr a přepočítá ostatní, neobnovuje starší snímek.
+6. Výsledek ověř na nezávislém bodu. Zamíření směru nenahrazuje přesné zaměření polohy na zemi ani bezpečnostní kontrolu dozimetrem.
+
+Nejistota klepnutí odpovídá třem bodům displeje přepočteným podle zvětšení na pixely snímku a následně na úhel, nejméně 0,1°. Přičítá se také nejistota souřadnice cíle. Zvětšení nevytvoří detail v rozmazaném snímku. Opakování stejného cíle se neprůměruje a nesnižuje nejistotu počtem pokusů. Starší záznamy se živým křížkem nadále používají 1°. Diagnostika obsahuje režim zamíření, zvětšení, pixelovou a úhlovou nejistotu a informaci o nahrazení, nikoli souřadnici klepnutí. Zastavený snímek zůstává pouze v paměti po dobu výběru, samostatně se neukládá.
+
+Geometrii a nahrazování ověřují automatické testy. Ostrost v šeru, orientaci obrazu, gesta a opravu driftu je nutné ověřit na fyzickém iPadu; simulátor nemá kameru ani pohybové senzory.

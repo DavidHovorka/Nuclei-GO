@@ -128,16 +128,15 @@ struct ControlPointCard: View {
                     .accessibilityLabel("\(actionTitle) \(name)")
                 // A check point stays independent of the fit, so it never takes a bearing.
                 if residual == nil, !checkPoint {
+                    Button(sighted ? "Zamiř znovu" : "Zamiř směr") { sightBearing() }
+                        .buttonStyle(.bordered)
+                        .disabled(bearingDisabled)
+                        .accessibilityLabel("Zamiř směr na \(name)")
                     if sighted {
                         Button("Vrátit směr") { undoBearing() }
                             .buttonStyle(.bordered)
                             .disabled(bearingDisabled)
                             .accessibilityLabel("Vrátit uložený směr \(name)")
-                    } else {
-                        Button("Zamiř směr") { sightBearing() }
-                            .buttonStyle(.bordered)
-                            .disabled(bearingDisabled)
-                            .accessibilityLabel("Zamiř směr na \(name)")
                     }
                 }
                 if let residual, !residual.excluded {
