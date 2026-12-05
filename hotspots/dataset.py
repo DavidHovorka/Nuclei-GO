@@ -29,7 +29,7 @@ import pandas as pd
 import tifffile
 
 from .config import InputConfig
-from .geo import scale_error
+from .geo import scale_error, to_lonlat_transformer
 
 SV_TO_USV = 1e6
 COORD_TOLERANCE_M = 1e-3  # coordinates closer than this are the same grid line
@@ -264,8 +264,14 @@ def load_survey(cfg: InputConfig) -> SurveyGrid:
         except (pd.errors.ParserError, pd.errors.EmptyDataError, UnicodeDecodeError) as exc:
             raise DatasetError("CSV could not be parsed") from exc
     grid = grid_from_frame(frame)
-    centre = 0.5 * (grid.easting[0] + grid.easting[-1]), 0.5 * (grid.northing[0] + grid.northing[-1])
-    if scale_error(cfg.crs, *centre) > MAX_SCALE_ERROR:  # NaN (outside the projection's domain) is not checked here
+    west, east, south, north = grid.easting[0], grid.easting[-1], grid.northing[0], grid.northing[-1]
+    # Outputs are also written in WGS 84. A grid the projection cannot map (e.g. coordinates in millimetres) would
+    # only fail at export after every earlier step had silently dropped its polygons.
+    lon, lat = to_lonlat_transformer(cfg.crs).transform([west, east, east, west], [south, south, north, north])
+    if not (np.isfinite(lon).all() and np.isfinite(lat).all()):
+        raise DatasetError("survey grid is outside the valid domain of 'input.crs'")
+    centre = 0.5 * (west + east), 0.5 * (south + north)
+    if scale_error(cfg.crs, *centre) > MAX_SCALE_ERROR:  # NaN (factors not available) is not checked here
         raise DatasetError(
             f"'input.crs' distorts distances at the survey site by more than {MAX_SCALE_ERROR:.0%}; use a local "
             "projected system such as UTM"

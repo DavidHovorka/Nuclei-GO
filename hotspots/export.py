@@ -33,9 +33,9 @@ Manifest schema (``schema_version`` 1)::
 
 from __future__ import annotations
 
+import io
 import json
 import math
-import os
 import zipfile
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -48,7 +48,7 @@ from . import __version__
 from .colors import DOSE_SCALE, ColorScale, kml_color
 from .config import Config
 from .dataset import DatasetError, SurveyGrid
-from .geo import to_lonlat_transformer
+from .geo import to_lonlat_transformer, write_atomic
 from .maps import NuclideMap
 from .overview import grid_extent
 from .raster import crs_epsg
@@ -374,23 +374,18 @@ def write_kmz(path: Path, output_dir: Path, layers: list[RasterLayer | PolygonLa
     ``<href>`` resolves both inside the archive and next to the extracted results."""
     kml = kml_document(layers, quad, "Gamma survey hotspots")
     overlays = [layer.overlay for layer in layers if isinstance(layer, RasterLayer) and layer.overlay is not None]
-    # Read everything first and write to a temporary file: a missing overlay or a failed write never leaves a
-    # truncated archive (or destroys the previous one).
+    # Read and pack everything first, then replace the file atomically: a missing overlay or a failed write never
+    # leaves a truncated archive (or destroys the previous one).
     entries = [("doc.kml", kml.encode("utf-8"))]
     entries += [(name, (output_dir / name).read_bytes()) for name in overlays]
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(f".{path.name}.tmp")
-    try:
-        with zipfile.ZipFile(tmp, "w", compression=zipfile.ZIP_DEFLATED) as archive:
-            for name, data in entries:
-                info = zipfile.ZipInfo(name, date_time=KMZ_DATE)
-                info.compress_type = zipfile.ZIP_DEFLATED
-                info.external_attr = 0o644 << 16
-                archive.writestr(info, data)
-        os.replace(tmp, path)
-    except BaseException:
-        tmp.unlink(missing_ok=True)
-        raise
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+        for name, data in entries:
+            info = zipfile.ZipInfo(name, date_time=KMZ_DATE)
+            info.compress_type = zipfile.ZIP_DEFLATED
+            info.external_attr = 0o644 << 16
+            archive.writestr(info, data)
+    write_atomic(path, buffer.getvalue())
 
 
 def read_geojson(path: Path) -> dict[str, Any]:

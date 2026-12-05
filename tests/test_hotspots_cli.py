@@ -24,16 +24,22 @@ def test_steps_default_passes_none(monkeypatch):
     assert recorded == [None]
 
 
-def test_steps_repeated_flags_are_combined_and_ordered(monkeypatch):
+def test_steps_repeated_flags_are_combined(monkeypatch):
     recorded = _stub_pipeline(monkeypatch)
     assert cli.main(["--steps", "maps", "--steps", "isolines"]) == 0
-    assert recorded == [["isolines", "maps"]]
+    assert recorded == [["maps", "isolines"]]
 
 
-def test_steps_duplicates_and_out_of_order_are_deduplicated_with_export_last(monkeypatch):
-    recorded = _stub_pipeline(monkeypatch)
+def test_steps_duplicates_and_out_of_order_run_once_in_pipeline_order(monkeypatch):
+    # Only the step functions are replaced, so the real pipeline.run decides the order.
+    from hotspots import pipeline
+
+    ran: list[str] = []
+    for name in pipeline.STEPS:
+        monkeypatch.setitem(pipeline.STEPS, name, lambda _ctx, name=name: ran.append(name))
+    monkeypatch.setattr(cli, "load_config", lambda _path: object())
     assert cli.main(["--steps", "export", "maps", "--steps", "overview", "maps", "--steps", "export"]) == 0
-    assert recorded == [["overview", "maps", "export"]]
+    assert ran == ["overview", "maps", "export"]
 
 
 def test_keyboard_interrupt_in_main_returns_130_without_path_leak(monkeypatch, capsys):

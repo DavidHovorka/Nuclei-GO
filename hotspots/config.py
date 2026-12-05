@@ -26,8 +26,10 @@ from pathlib import Path
 from typing import Any
 
 import yaml
-from pyproj import CRS, Transformer
+from pyproj import CRS
 from pyproj.exceptions import CRSError
+
+from .geo import to_lonlat_transformer
 
 DOSE_SOURCES = ("csv", "geotiff")
 # Element symbol, mass number, optional metastable flag: "Cs-137", "Tc-99m". Names are used in output file
@@ -388,8 +390,7 @@ def _relocation(value: Any, crs: str) -> RelocationConfig | None:
         _number("relocation.anchor_source.northing", src["northing"]),
     )
     # The anchor is exported in WGS 84 too; a point the projection cannot map (inf) would only fail at export.
-    transformer = Transformer.from_crs(CRS.from_user_input(crs), "EPSG:4326", always_xy=True)
-    if not all(math.isfinite(v) for v in transformer.transform(source.easting, source.northing)):
+    if not all(math.isfinite(v) for v in to_lonlat_transformer(crs).transform(source.easting, source.northing)):
         raise ConfigError("'relocation.anchor_source' is outside the valid domain of 'input.crs'")
     return RelocationConfig(
         anchor_source=source,
