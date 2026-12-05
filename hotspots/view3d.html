@@ -88,15 +88,10 @@ __LIBRARY_NOTICE__
   .verdict.no { background: rgba(148, 163, 184, 0.10); color: #d1d5db; border: 1px dashed rgba(148,163,184,0.45); }
 
   /* right column */
-  #right { position: fixed; right: 20px; top: 20px; bottom: 20px; width: 250px; display: flex; flex-direction: column; justify-content: space-between; gap: 10px; z-index: 5; pointer-events: none; }
+  #right { position: fixed; right: 20px; top: 20px; width: 250px; display: flex; flex-direction: column; gap: 10px; z-index: 5; pointer-events: none; }
   #right > * { pointer-events: auto; }
   #peaks, #attrib { padding: 12px; }
   .pk-note { color: var(--faint); font-size: 11px; margin: 6px 6px 0; line-height: 1.4; }
-  #notes { padding: 12px 14px; color: var(--muted); font-size: 11.5px; line-height: 1.45; }
-  #notes p { margin: 0 0 6px; } #notes p:last-child { margin: 0; }
-  #notes b { color: var(--text); font-weight: 600; }
-  #notes .attr { color: var(--faint); }
-  #notes .warn { color: var(--warn); }
   .pk { display: grid; grid-template-columns: 22px 1fr; gap: 8px; width: 100%; padding: 7px 6px; border-radius: 8px; cursor: pointer;
     background: transparent; border: 0; color: var(--text); text-align: left; }
   .pk:hover { background: rgba(255,255,255,0.06); }
@@ -112,6 +107,7 @@ __LIBRARY_NOTICE__
   #terrain-controls button { border-radius: 6px; }
   #terrain-controls button:disabled { opacity: 0.4; cursor: default; }
   #terrain-note { color: var(--muted); font-size: 11px; text-align: center; margin: 0 0 8px; }
+  #terrain-note:empty { display: none; }
   #togglebar { width: 500px; }
   #ui { max-height: calc(100vh - 340px); overflow-y: auto; }
   #peaks { overflow-y: auto; max-height: 45vh; }
@@ -233,11 +229,11 @@ __LIBRARY_NOTICE__
     <button class="tg" data-scale="5" aria-pressed="false">Relief 5×</button>
     <button class="tg" data-scale="10" aria-pressed="false">Relief 10×</button>
   </div>
-  <p id="terrain-note" aria-live="polite"></p>
+  <p id="terrain-note" class="hidden" aria-live="polite"></p>
   <div id="toggles"></div><div class="hint" id="hint"></div>
 </section>
 <aside class="card" id="legend"></aside>
-<div id="right"><aside class="card" id="peaks"></aside><aside class="card" id="notes"></aside></div>
+<div id="right"><aside class="card" id="peaks"></aside></div>
 <div id="story">
   <div id="badge" class="card"></div>
   <aside id="storyside" class="card"></aside>
