@@ -519,6 +519,55 @@ def test_dsm_trees_are_detected_and_failure_is_nonfatal(config, monkeypatch):
     assert any("DSM unavailable" in message for message in messages)
 
 
+def test_dsm_surface_is_embedded_above_the_dem_and_failure_is_nonfatal(config, monkeypatch):
+    options = replace(config.view3d, dem_url="https://example.test/dem", dsm_url="https://example.test/dsm")
+    config = replace(config, view3d=options)
+
+    def response(url, params, timeout):
+        bounds = tuple(map(float, params["bbox"].split(",")))
+        size = int(params["size"].split(",")[0])
+        values = np.broadcast_to(np.linspace(200.0, 215.0, size, dtype="float32")[:, None], (size, size)).copy()
+        if "dsm" in url:
+            values[size // 4 : 3 * size // 4, size // 4 : 3 * size // 4] += 12.0
+        with MemoryFile() as memory:
+            with memory.open(
+                driver="GTiff",
+                width=size,
+                height=size,
+                count=1,
+                dtype="float32",
+                crs="EPSG:3857",
+                transform=from_bounds(*bounds, size, size),
+            ) as dataset:
+                dataset.write(values, 1)
+            return memory.read()
+
+    monkeypatch.setattr("hotspots.view3d.download", response)
+    grid = load_survey(config.input)
+    build_viewer(config, grid, grid.dose_usv_h, [], lambda _: None)
+    data = scene_data(config)
+    surface = data["surface"]
+    rows, cols = surface["shape"]
+    heights = np.frombuffer(base64.b64decode(surface["data"]), dtype="<u2").reshape(rows, cols)
+    heights = heights.astype(float) / 65535 * surface["max_m"]
+    dem = np.array(data["heights"])
+    assert surface["row_order"] == "south-to-north" and rows == cols >= config.view3d.resolution
+    assert heights.min() >= dem.min() - 1e-3
+    assert heights[rows // 2, cols // 2] - heights[rows // 2, 2] > 8.0  # the raised block survives
+    assert surface["max_m"] == pytest.approx(heights.max(), abs=1e-3)
+
+    def fail_dsm(url, params, timeout):
+        if "dsm" in url:
+            raise OSError("dsm down")
+        return response(url, params, timeout)
+
+    messages = []
+    monkeypatch.setattr("hotspots.view3d.download", fail_dsm)
+    build_viewer(config, grid, grid.dose_usv_h, [], messages.append)
+    assert scene_data(config)["surface"] is None
+    assert any("DSM unavailable" in message for message in messages)
+
+
 def test_reverse_geocode_embeds_location_and_handles_failure(config, monkeypatch):
     options = replace(config.view3d, geocode_url="https://example.test/reverse")
     config = replace(config, view3d=options)
