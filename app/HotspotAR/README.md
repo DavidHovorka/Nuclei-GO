@@ -22,8 +22,6 @@ Nativní aplikace pro iPad (minimálně iPadOS 18.0, Swift 6.0) v projektu Xcode
 
 Při spuštění aplikace nejprve zkusí dvojici `site.json` a `isolines.geojson` v jejím `Documents`. Oba soubory musejí existovat, každý se vejít do 32 MiB a projít validací; jinak použije vestavěné syntetické demo a zobrazí chybu. Volitelné `synthetic: true` v `site.json` se zachovává i v senzorových záznamech a označuje syntetický původ také u prázdné mapy pozadí. Stejné upozornění vyvolá vlastnost `synthetic` v GeoJSON vrstvách.
 
-V noci 5. 12. byly na zařízení nahrány aktualizované exporty všech 10 scénářů z generátoru s opravou `c9b68c5`. Najdete je v aplikaci **Files → On My iPad → HotspotAR → scenarios-night-20261205-0010**. Aktivní je `moved`. Pro přepnutí zvolte **Import → Site / calibration JSON**, otevřete `site.json` z vybrané podsložky a pak přes **Import → GeoJSON layer** načtěte její `all-layers.geojson` (nebo jednotlivou vrstvu). V `background_only` použijte prázdné `isolines.geojson`; nepřítomnost kontur je u tohoto syntetického scénáře očekávaná. Python generátor samotný běží na Macu, aplikace zobrazuje jeho výstupy.
-
 Aplikace umí načítat nová data přímo za běhu přes **Import** (výběr souborů přes Apple Files, bez úpravy kódu a bez překompilování):
 
 1. Nejprve nahrajte **Site / calibration JSON** (`site.json`). Načtení nové lokality vymaže předchozí vrstvy.
@@ -82,9 +80,11 @@ Z kořene repozitáře na Macu s Xcode:
 ```sh
 swift test --package-path app/HotspotCore
 swift test --package-path app/HotspotAR/Support
-xcodebuild -project app/HotspotAR/HotspotAR.xcodeproj -scheme HotspotAR -configuration Debug -destination 'generic/platform=iOS Simulator' -derivedDataPath /tmp/HotspotAR-sim CODE_SIGNING_ALLOWED=NO build
-xcodebuild -project app/HotspotAR/HotspotAR.xcodeproj -scheme HotspotAR -configuration Debug -destination 'generic/platform=iOS' -derivedDataPath /tmp/HotspotAR-ios CODE_SIGNING_ALLOWED=NO build
+xcodebuild -project app/HotspotAR/HotspotAR.xcodeproj -scheme HotspotAR -configuration Debug -destination 'generic/platform=iOS Simulator' -derivedDataPath .cache/HotspotAR-sim CODE_SIGNING_ALLOWED=NO build
+xcodebuild -project app/HotspotAR/HotspotAR.xcodeproj -scheme HotspotAR -configuration Debug -destination 'generic/platform=iOS' -derivedDataPath .cache/HotspotAR-ios CODE_SIGNING_ALLOWED=NO build
 ```
+
+Workflow `.github/workflows/ipad-checks.yml` spouští oba Swift balíčky a nepodepsaná sestavení pro iOS Simulator i zařízení na macOS. Kontroluje také shodu verze sestavené aplikace s `MARKETING_VERSION`. Aktuální verze je 0.1.1 (2); podepisovací tým si každý vývojář nastavuje lokálně v Xcode. CI neověřuje vzhled ani přesnost na fyzickém zařízení.
 
 **Omezení aktuální verze:**
 - Aplikace používá lokální aproximaci roviny země z ARKit raycastu; **neobsahuje** 3D model terénu (DMR), ortofoto, rastr dávky ani stolní (tabletop) náhled.
