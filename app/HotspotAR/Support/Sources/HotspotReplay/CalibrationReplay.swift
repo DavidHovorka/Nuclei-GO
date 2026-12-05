@@ -140,7 +140,7 @@ private struct Replayer {
             firstTime = min(firstTime ?? time, time)
             lastTime = max(lastTime ?? time, time)
         }
-        if case let .sensor(.controlTap(_, id, x, _, z)) = record {
+        if case let .sensor(.controlTap(_, id, x, _, z, _)) = record {
             let tap = ARPlanar(arX: x, arZ: z)
             if options.checkPointIDs.contains(id) {
                 applyCheck(id: id, tap: tap, time: time)

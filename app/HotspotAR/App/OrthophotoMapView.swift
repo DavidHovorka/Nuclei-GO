@@ -16,7 +16,11 @@ struct OrthophotoMapView: UIViewRepresentable {
     let nearby: [NearbyMatch]
     /// Device position the 50 m lookup circle is drawn around.
     let nearbyCenter: GeoPoint?
-    /// Incremented to zoom the map to the lookup circle around the device.
+    /// Device position; the map opens on it and "Center on me" returns to it.
+    let user: GeoPoint?
+    /// Point selected for sampling; the map opens on it when the device position is unknown.
+    let focusPoint: GeoPoint?
+    /// Incremented to center the map on the device.
     let centerToken: Int
     @Binding var selectedID: String?
     @Binding var followHeading: Bool
@@ -48,8 +52,10 @@ struct OrthophotoMapView: UIViewRepresentable {
         coordinator.onSelect = { identifier in if selection.wrappedValue != identifier { selection.wrappedValue = identifier } }
         coordinator.onFollowChange = { value in if follow.wrappedValue != value { follow.wrappedValue = value } }
         coordinator.onLongPress = onLongPress
+        // Focus first: once it has centered on the user or the selected point, the whole-site framing is skipped.
+        coordinator.focus(map: map, user: user, point: focusPoint, centerToken: centerToken)
         coordinator.update(map: map, content: content, sampled: sampled, orthophoto: orthophoto, showIsolines: showIsolines)
-        coordinator.updateNearby(map: map, matches: nearby, center: nearbyCenter, centerToken: centerToken)
+        coordinator.updateNearby(map: map, matches: nearby, center: nearbyCenter)
         coordinator.sync(map: map, selectedID: selectedID, followHeading: followHeading)
     }
 
@@ -67,6 +73,11 @@ struct OrthophotoMapView: UIViewRepresentable {
             var source = NearbyCandidate.Source.osm
         }
 
+        /// Site control point; `key` is the point id, the visible title is its human name.
+        final class SitePointAnnotation: MKPointAnnotation {
+            var key = ""
+        }
+
         var onSelect: @MainActor (String?) -> Void = { _ in }
         var onFollowChange: @MainActor (Bool) -> Void = { _ in }
         var onLongPress: @MainActor (GeoPoint) -> Void = { _ in }
@@ -75,7 +86,7 @@ struct OrthophotoMapView: UIViewRepresentable {
         private var showIsolines = false
         private var drawnShapes = false
         private var tiles: MKTileOverlay?
-        private var hasFramed = false
+        private var focusState = MapFocusState()
         private var annotations: [String: MKPointAnnotation] = [:]
         private var points: [String: MapPoint] = [:]
         /// Number of map selection changes not yet delivered to SwiftUI; until then the binding is stale.
@@ -87,7 +98,7 @@ struct OrthophotoMapView: UIViewRepresentable {
         private var centerToken = 0
 
         /// Shows candidates that are not already site points, and the lookup circle around the device.
-        func updateNearby(map: MKMapView, matches: [NearbyMatch], center: GeoPoint?, centerToken: Int) {
+        func updateNearby(map: MKMapView, matches: [NearbyMatch], center: GeoPoint?) {
             let siteIDs = Set(content.points.map(\.id))
             let wanted = Dictionary(matches.filter { !siteIDs.contains($0.id) }.map { (OrthophotoMapView.nearbyKey($0.id), $0) },
                                     uniquingKeysWith: { first, _ in first })
@@ -105,7 +116,7 @@ struct OrthophotoMapView: UIViewRepresentable {
                 annotation.source = match.candidate.source
                 annotation.coordinate = CLLocationCoordinate2D(latitude: match.candidate.position.latitude,
                                                                longitude: match.candidate.position.longitude)
-                annotation.title = match.candidate.title
+                annotation.title = match.candidate.displayName
                 nearbyAnnotations[key] = annotation
                 added.append(annotation)
             }
@@ -127,19 +138,38 @@ struct OrthophotoMapView: UIViewRepresentable {
                 map.removeOverlay(nearbyCircle)
                 self.nearbyCircle = nil
             }
-            if centerToken != self.centerToken {
-                self.centerToken = centerToken
-                if let center {
-                    let region = MKCoordinateRegion(center: CLLocationCoordinate2D(latitude: center.latitude, longitude: center.longitude),
-                                                    latitudinalMeters: 160, longitudinalMeters: 160)
-                    map.setRegion(region, animated: true)
-                }
+        }
+
+        /// Opens the map on the device position (else the selected point, else the whole site, see `frame`), follows
+        /// the first fix that arrives late unless the user already moved the map, and recenters on "Center on me".
+        func focus(map: MKMapView, user: GeoPoint?, point: GeoPoint?, centerToken: Int) {
+            let requested = centerToken != self.centerToken
+            self.centerToken = centerToken
+            let focus = MapInitialFocus.choose(user: user, selectedPoint: point)
+            // Site framing runs after content is loaded below.
+            guard focus != .site, focusState.shouldFocus(focus, requested: requested) else { return }
+            switch focus {
+            case let .user(position): center(map, on: position, animated: requested || map.window != nil)
+            case let .point(position): center(map, on: position, animated: false)
+            case .site: break
             }
+        }
+
+        private func center(_ map: MKMapView, on position: GeoPoint, animated: Bool) {
+            let region = MKCoordinateRegion(center: CLLocationCoordinate2D(latitude: position.latitude, longitude: position.longitude),
+                                            latitudinalMeters: 160, longitudinalMeters: 160)
+            map.setRegion(region, animated: animated)
+        }
+
+        func mapView(_ mapView: MKMapView, regionWillChangeAnimated animated: Bool) {
+            // Only a gesture in progress means the user moved the map; programmatic changes leave it alone.
+            let gestures = mapView.subviews.first?.gestureRecognizers ?? []
+            if gestures.contains(where: { $0.state == .began || $0.state == .changed }) { focusState.userMovedMap = true }
         }
 
         private func key(of annotation: any MKAnnotation) -> String? {
             if let nearby = annotation as? NearbyAnnotation { return nearby.key }
-            return (annotation as? MKPointAnnotation)?.title ?? nil
+            return (annotation as? SitePointAnnotation)?.key
         }
 
         func update(map: MKMapView, content: SurveyMapContent, sampled: Set<String>, orthophoto: Bool, showIsolines: Bool) {
@@ -182,13 +212,14 @@ struct OrthophotoMapView: UIViewRepresentable {
                 annotations = [:]
                 points = Dictionary(content.points.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
                 for point in content.points where annotations[point.id] == nil {
-                    let annotation = MKPointAnnotation()
+                    let annotation = SitePointAnnotation()
+                    annotation.key = point.id
                     annotation.coordinate = CLLocationCoordinate2D(latitude: point.position.latitude, longitude: point.position.longitude)
-                    annotation.title = point.id
+                    annotation.title = point.name
                     annotations[point.id] = annotation
                 }
                 map.addAnnotations(Array(annotations.values))
-                if !hasFramed { frame(map) }
+                if !focusState.hasFramed { frame(map) }
             }
             if sampled != self.sampled {
                 self.sampled = sampled
@@ -229,7 +260,7 @@ struct OrthophotoMapView: UIViewRepresentable {
             }
             let margin = MKMapPointsPerMeterAtLatitude(first.latitude) * 40
             rect = rect.insetBy(dx: -margin, dy: -margin)
-            hasFramed = true
+            guard focusState.shouldFocus(.site) else { return }
             map.setVisibleMapRect(rect, edgePadding: UIEdgeInsets(top: 90, left: 40, bottom: 220, right: 40), animated: false)
         }
 
@@ -306,7 +337,8 @@ struct OrthophotoMapView: UIViewRepresentable {
                 view.canShowCallout = false
                 return view
             }
-            guard let point = annotation as? MKPointAnnotation, let identifier = point.title else { return nil }
+            guard let point = annotation as? SitePointAnnotation else { return nil }
+            let identifier = point.key
             let view = (mapView.dequeueReusableAnnotationView(withIdentifier: Self.reuseIdentifier) as? MKMarkerAnnotationView)
                 ?? MKMarkerAnnotationView(annotation: annotation, reuseIdentifier: Self.reuseIdentifier)
             view.annotation = annotation

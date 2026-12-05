@@ -73,28 +73,51 @@ public enum ControlPointAssets {
 /// The caller holds security-scoped access for the complete synchronous load.
 public enum AnalysisResultsFolder {
     public static func load(_ url: URL, site: SitePackage? = nil) throws -> AnalysisPackage {
-        let isDirectory = try url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory == true
-        let folder = (isDirectory ? url : url.deletingLastPathComponent()).resolvingSymlinksInPath()
-        let manifest = isDirectory ? folder.appendingPathComponent("manifest.json") : url
-        func read(_ file: URL) throws -> Data {
-            let resolved = file.resolvingSymlinksInPath()
-            guard resolved.path.hasPrefix(folder.path + "/"),
-                  try resolved.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true,
-                  let size = try resolved.resourceValues(forKeys: [.fileSizeKey]).fileSize,
-                  size <= AnalysisManifest.maximumBytes else { throw CoreError.invalidSitePackage }
-            let data = try Data(contentsOf: resolved)
-            guard data.count <= AnalysisManifest.maximumBytes else { throw CoreError.invalidSitePackage }
-            return data
-        }
-        let manifestData = try read(manifest)
+        let (folder, manifest) = try locate(url)
+        let manifestData = try read(manifest, in: folder)
         let root = try JSONSerialization.jsonObject(with: manifestData) as? [String: Any]
         let adjacentURL = folder.appendingPathComponent("site.json")
         let adjacent: Data?
         if site == nil, root?["site"] == nil, FileManager.default.fileExists(atPath: adjacentURL.path) {
-            adjacent = try read(adjacentURL)
+            adjacent = try read(adjacentURL, in: folder)
         } else { adjacent = nil }
         return try AnalysisManifest.load(manifestData, site: site, adjacentSite: adjacent) {
-            try read(folder.appendingPathComponent($0))
+            try read(folder.appendingPathComponent($0), in: folder)
         }
+    }
+
+    /// The folder's own site: the file named by the manifest `site` key, else a sibling `site.json`; nil when the
+    /// folder has neither. Used to decide whether an import replaces the loaded site.
+    public static func packageSite(_ url: URL) throws -> SitePackage? {
+        let (folder, manifest) = try locate(url)
+        let root = try JSONSerialization.jsonObject(with: read(manifest, in: folder)) as? [String: Any]
+        let file: URL
+        if let path = root?["site"] as? String {
+            let parts = path.split(separator: "/", omittingEmptySubsequences: false)
+            guard !parts.isEmpty, parts.allSatisfy({ !$0.isEmpty && $0 != "." && $0 != ".." }),
+                  !path.contains("\\"), !path.contains(":"), !path.contains("%") else { throw CoreError.invalidSitePackage }
+            file = folder.appendingPathComponent(path)
+        } else {
+            file = folder.appendingPathComponent("site.json")
+            guard FileManager.default.fileExists(atPath: file.path) else { return nil }
+        }
+        return try SitePackage.load(read(file, in: folder))
+    }
+
+    private static func locate(_ url: URL) throws -> (folder: URL, manifest: URL) {
+        let isDirectory = try url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory == true
+        let folder = (isDirectory ? url : url.deletingLastPathComponent()).resolvingSymlinksInPath()
+        return (folder, isDirectory ? folder.appendingPathComponent("manifest.json") : url)
+    }
+
+    private static func read(_ file: URL, in folder: URL) throws -> Data {
+        let resolved = file.resolvingSymlinksInPath()
+        guard resolved.path.hasPrefix(folder.path + "/"),
+              try resolved.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true,
+              let size = try resolved.resourceValues(forKeys: [.fileSizeKey]).fileSize,
+              size <= AnalysisManifest.maximumBytes else { throw CoreError.invalidSitePackage }
+        let data = try Data(contentsOf: resolved)
+        guard data.count <= AnalysisManifest.maximumBytes else { throw CoreError.invalidSitePackage }
+        return data
     }
 }
