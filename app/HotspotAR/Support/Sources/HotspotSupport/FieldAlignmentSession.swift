@@ -121,6 +121,10 @@ public struct FieldAlignmentSession: Sendable {
     private var bearingLog: [BearingObservation] = []
     /// Filter state just before the first bearing of `bearingLog`.
     private var preBearingFilter: GeoAlignFilter?
+    /// AR pose time of each logged bearing, so a withdrawal replays the others where and when they were taken.
+    private var bearingTimes: [String: Double] = [:]
+    /// Bearings the last withdrawal could not apply again (rejected by the filter gate), otherwise empty.
+    public private(set) var lastWithdrawalDroppedIDs: Set<String> = []
     /// Points with a stored bearing (applied or buffered).
     public var bearingPointIDs: Set<String> { Set(bearingLog.map(\.id)) }
     /// Set by the latest control tap when it replaced a stored bearing of the same point, otherwise nil.
@@ -232,6 +236,7 @@ public struct FieldAlignmentSession: Sendable {
         pendingBearings = []
         bearingLog = []
         preBearingFilter = nil
+        bearingTimes = [:]
     }
 
     /// Buffered bearings were dropped without touching the filter; only applied ones stay in the log.
@@ -242,24 +247,34 @@ public struct FieldAlignmentSession: Sendable {
     }
 
     /// Withdraws the bearing of `id`: restores the filter from before the first logged bearing and applies the
-    /// remaining bearings again in their original order. GPS and compass updates since the first bearing are not
-    /// replayed; the next fixes correct the filter again (a ground fit locks them out anyway). Ground samples are
-    /// unaffected, because an accepted ground fit clears the bearing log.
+    /// remaining bearings again in their original order, each at the AR position and time it was captured, then
+    /// advances the filter to the current pose. GPS and compass updates since the first bearing are not replayed;
+    /// the next fixes correct the filter again (a ground fit locks them out anyway). Ground samples are unaffected,
+    /// because an accepted ground fit clears the bearing log. Bearings the gate rejects on replay are reported in
+    /// `lastWithdrawalDroppedIDs`.
     private mutating func withdrawBearing(_ id: String, pose: FieldPose) {
         guard let base = preBearingFilter, bearingLog.contains(where: { $0.id == id }) else { return }
         let remaining: [BearingObservation] = bearingLog.filter { $0.id != id }
+        let times: [String: Double] = bearingTimes
         filter = base
-        filter.predict(userAR: pose.planar, timestamp: pose.timestamp)
         sightedPointPrecisions = [:]
         pendingBearings = []
         bearingLog = []
         preBearingFilter = nil
+        bearingTimes = [:]
         bearingInitialization = nil
-        for observation in remaining { _ = addBearing(observation, at: pose.planar) }
+        var dropped: Set<String> = []
+        for observation in remaining {
+            let time: Double = times[observation.id] ?? pose.timestamp
+            filter.predict(userAR: observation.userAR, timestamp: time)
+            if !addBearing(observation, at: observation.userAR, time: time) { dropped.insert(observation.id) }
+        }
+        filter.predict(userAR: pose.planar, timestamp: pose.timestamp)
+        lastWithdrawalDroppedIDs = dropped
     }
 
     /// Applies one bearing (or buffers it until the filter can be initialized) and logs it. False when rejected.
-    private mutating func addBearing(_ observation: BearingObservation, at userAR: ARPlanar) -> Bool {
+    private mutating func addBearing(_ observation: BearingObservation, at userAR: ARPlanar, time: Double) -> Bool {
         let before: GeoAlignFilter = filter
         if filter.isInitialized {
             let station: EN = filter.alignment.toMap(observation.userAR)
@@ -271,10 +286,12 @@ public struct FieldAlignmentSession: Sendable {
             sightedPointPrecisions[observation.id] = BearingSighting.precision(angularSigma: sigma)
             if bearingLog.isEmpty { preBearingFilter = before }
             bearingLog.append(observation)
+            bearingTimes[observation.id] = time
         } else {
             // Logged before the initialization attempt, which prunes bearings it does not use.
             if bearingLog.isEmpty { preBearingFilter = before }
             bearingLog.append(observation)
+            bearingTimes[observation.id] = time
             pendingBearings.append(observation)
             attemptBearingInitialization(at: userAR)
         }
@@ -389,7 +406,7 @@ public struct FieldAlignmentSession: Sendable {
             }
             let observation = BearingObservation(id: identifier, target: target, azimuthAR: azimuth,
                                                  pointSigma: point.sigma, userAR: pose.planar)
-            return addBearing(observation, at: pose.planar) ? .bearing : .ignored
+            return addBearing(observation, at: pose.planar, time: pose.timestamp) ? .bearing : .ignored
         case let .removeBearing(_, identifier):
             guard let pose, pose.tracking == "normal", abs(time - pose.timestamp) < 1,
                   bearingLog.contains(where: { $0.id == identifier }) else { return .ignored }
