@@ -31,6 +31,7 @@ from .dataset import SurveyGrid
 from .peakfit import NATURAL_LINES_KEV, LineGroup, PeakFit, fit_group, line_groups
 from .spectra import fwhm_kev
 from .verdicts import (
+    CONTINUUM_SYSTEMATIC,
     CROSSTALK_FRACTION,
     DETECTOR,
     MAX_CANDIDATES,
@@ -538,6 +539,7 @@ def nuclides_document(
         "threshold_z": config.spectra.detection_z,
         "detection_smoothing_sigma_m": config.spectra.detection_smoothing_sigma_m,
         "crosstalk_fraction": CROSSTALK_FRACTION,
+        "continuum_systematic": CONTINUUM_SYSTEMATIC,
         "coordinates_crs": config.input.crs,
         "summary_spectrum": {
             "points": summary.n_points,
@@ -653,6 +655,7 @@ def nuclides_markdown(
             candidates=MAX_CANDIDATES,
             cold_pct=_fmt(100 * config.spectra.cold_quantile, 0),
             threshold=threshold,
+            systematic=_fmt(100 * CONTINUUM_SYSTEMATIC, 0),
         )
     )
     out += ["", t["validation"], "", t["per_nuclide_heading"]]

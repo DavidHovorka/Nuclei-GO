@@ -213,3 +213,24 @@ def test_nuisance_lines_chain_near_coincident_lines():
     group = LineGroup((351.9,), (267.0, 437.0))
     merged = nuisance_lines(group, [295.2, 296.0, 308.5, 316.5], SPECTRUM.fwhm_662_rel, separation_fwhm=1.0)
     assert merged == [pytest.approx(np.mean([295.2, 296.0, 308.5, 316.5]))]
+
+
+def test_continuum_systematic_widens_a_weak_peak_on_a_huge_continuum_only():
+    group = LineGroup((316.5,), (255.0, 363.0))
+    fwhm = fwhm_kev(316.5, SPECTRUM.fwhm_662_rel)
+    peak = 3000.0 * gaussian_counts(EDGES, 316.5, fwhm)
+    under = np.abs(CENTRES - 316.5) <= fwhm
+    for level, expect_reduced in ((1e4, True), (1.0, False)):
+        # A peak of about 2 % of the continuum under it (the Compton continuum of a strong source, measured
+        # precisely by summing many spectra), or the same peak on almost nothing.
+        spectrum = level + peak
+        variance = np.clip(0.01 * spectrum, 1.0, None)
+        plain = fit_group(spectrum, variance, EDGES, group, SPECTRUM.fwhm_662_rel)
+        careful = fit_group(spectrum, variance, EDGES, group, SPECTRUM.fwhm_662_rel, continuum_systematic=0.01)
+        assert plain is not None and careful is not None
+        assert careful.area == pytest.approx(plain.area, rel=0.05)  # the gain scan may pick a neighbouring shift
+        assert careful.sigma >= 0.95 * np.hypot(plain.sigma, 0.01 * level * under.sum())
+        if expect_reduced:
+            assert plain.z > 5 > careful.z
+        else:
+            assert careful.z == pytest.approx(plain.z, rel=0.01)
