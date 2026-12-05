@@ -122,7 +122,17 @@ public final class DiagnosticsLog: @unchecked Sendable {
                                    "event": event, "fields": fields]
         guard var data = try? JSONSerialization.data(withJSONObject: line, options: [.sortedKeys]) else { return }
         data.append(0x0A)
+        // With rotation, an event too large for even a fresh segment is dropped on its own: a short marker names it
+        // and the open segment stays usable, so later events and media links keep being written.
+        if rotateAtLimit, data.count > maximumBytes - 1024 {
+            guard event != "log_event_dropped" else { return }
+            write(event: "log_event_dropped", fields: ["event": event, "bytes": String(data.count)],
+                  allowRotation: allowRotation)
+            return
+        }
         if bytes + data.count > maximumBytes - 512 {
+            // A fresh segment that still cannot take the event (its header used the room) drops it, never caps.
+            if rotateAtLimit, !allowRotation { return }
             // Reserve enough room for one final marker so the collector can distinguish a capped run.
             capped = true
             let marker = "{\"timestamp\":\"\(now)\",\"run_id\":\"\(runID)\",\"event\":\"log_limit\",\"fields\":{}}\n"
