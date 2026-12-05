@@ -194,6 +194,7 @@ private struct Replayer {
             lastPoseTime = time
             // As in the app, the overlay is only smoothed once the filter has a real alignment; before that
             // the target is a placeholder and easing from it would show the site origin offset as lag.
+            smoother.setResponse(session.renderResponse)
             lastShown = smoother.stepIfInitialized(target: session.filter.alignment, userAR: pose.planar, dt: dt,
                                                    isInitialized: session.filter.isInitialized)?.shown
             var snapped = false
