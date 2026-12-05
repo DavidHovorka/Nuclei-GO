@@ -47,7 +47,7 @@ view3d:
   orthophoto_url: https://ags.cuzk.gov.cz/arcgis1/services/ORTOFOTO/MapServer/WMSServer
   orthophoto_layer: "0"
   attribution: "Terrain and orthophoto: ČÚZK; survey: CC BY-SA 4.0"
-  margin_m: 20
+  margin_m: 80
   resolution: 128
   texture_size: 1536        # orthophoto pixels on the longer side
   timeout_s: 10
