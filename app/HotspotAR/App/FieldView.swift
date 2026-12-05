@@ -154,7 +154,7 @@ struct FieldView: View {
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(.orange)
                 } else {
-                    Text("Zamiř křížkem na skutečný bod. Blízké body měř na zemi, vzdálené směrem.").font(.caption)
+                    Text("Zaměřit: poloha bodu na zemi, přesné. Zamiř směr: jen směr k bodu. Obojí jde vrátit.").font(.caption)
                 }
                 if let geometry = model.calibrationGeometryQuality {
                     geometryStatus(geometry)
@@ -170,12 +170,18 @@ struct FieldView: View {
                     DisclosureGroup(isExpanded: $showingTargets) {
                         Text("Zamiř křížkem na skutečný cíl. Přesnější a vzdálenější body dávají lepší směr.").font(.caption)
                         ForEach(model.targets, id: \.id) { point in
-                            Button(model.hasSighted(point.id) ? "Směr uložen: \(model.name(point.id))" : "Zamiř: \(model.name(point.id))") {
-                                model.selectedPoint = point.id
-                                model.sightTarget()
+                            if model.hasSighted(point.id) {
+                                HStack {
+                                    Label("Směr uložen: \(model.name(point.id))", systemImage: "scope").font(.caption)
+                                    Button("Vrátit směr") { model.undoBearing(point.id) }
+                                        .buttonStyle(.bordered)
+                                        .disabled(blocked)
+                                }
+                            } else {
+                                Button("Zamiř: \(model.name(point.id))") { model.sightBearing(point.id) }
+                                    .buttonStyle(.bordered)
+                                    .disabled(blocked)
                             }
-                            .buttonStyle(.bordered)
-                            .disabled(blocked)
                         }
                     } label: {
                         Text("Vzdálené cíle").font(.headline)
@@ -252,16 +258,18 @@ struct FieldView: View {
                         distance: model.displayDistance(entry),
                         recommended: selection.recommendedID == point.id, selected: model.selectedPoint == point.id,
                         origin: model.pointOrigin(point),
-                        bearing: model.usesBearing(point), sighted: model.hasSighted(point.id),
+                        suggestBearing: model.suggestsBearing(point), sighted: model.hasSighted(point.id),
                         coarseBearing: model.hasCoarseBearing(point.id),
                         sampling: model.busy && model.selectedPoint == point.id,
                         sampleDisabled: blocked || verificationBlocked,
                         excludeDisabled: blocked || model.recording || model.pointResiduals.values.filter { !$0.excluded }.count < 3,
                         undoDisabled: blocked || model.recording,
+                        bearingDisabled: blocked,
                         sample: {
                             model.selectedPoint = point.id
                             model.calibrateGround()
-                        }, exclude: { model.excludePoint(point.id) }, undo: { model.undoSample(point.id) })
+                        }, exclude: { model.excludePoint(point.id) }, undo: { model.undoSample(point.id) },
+                        sightBearing: { model.sightBearing(point.id) }, undoBearing: { model.undoBearing(point.id) })
                     Divider()
                 }
             }
