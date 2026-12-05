@@ -1,0 +1,402 @@
+import ARKit
+import Combine
+import CoreLocation
+import Foundation
+import HotspotCore
+import HotspotSupport
+
+@MainActor
+final class FieldModel: ObservableObject {
+    let camera = ARSessionController()
+    private let location = LocationController()
+    private var renderer: OverlayRenderer?
+    private var alignmentSession = FieldAlignmentSession(site: SitePackage(origin: UTM33(easting: 500000, northing: 5540000)))
+    private var filter: GeoAlignFilter { alignmentSession.filter }
+    private var smoother = RenderSmoother()
+    private var pose: PoseSample? {
+        alignmentSession.pose.map {
+            PoseSample(timestamp: $0.timestamp, position: SIMD3(Float($0.position.x), Float($0.position.y), Float($0.position.z)),
+                       headingYaw: $0.headingYaw, tracking: $0.tracking)
+        }
+    }
+    private var frame: SiteFrame { alignmentSession.frame }
+    private var rawGeoJSON = Data()
+    private var file: FileHandle?
+    private var recordingBytes = 0
+    private var lastRecordTime = 0.0
+    private var replayTask: Task<Void, Never>?
+    private var calibrationTask: Task<Void, Never>?
+    private var groundHeight: Float?
+    private var groundTime = -Double.infinity
+    private var lastPoseTime = -Double.infinity
+    private var needsReset = true
+    private var isActive = false
+
+    @Published private(set) var site: SitePackage?
+    @Published private(set) var layers: [DoseLayer] = []
+    @Published private(set) var tracking = "unavailable"
+    @Published private(set) var locationStatus = "Location not started"
+    @Published private(set) var status = "Load site.json and a GeoJSON layer, then calibrate."
+    @Published private(set) var uncertainty = Double.infinity
+    @Published private(set) var sigmaPosition = Double.infinity
+    @Published private(set) var sigmaDegrees = Double.infinity
+    @Published private(set) var recording = false
+    @Published private(set) var replaying = false
+    @Published private(set) var replayLoaded = false
+    @Published private(set) var busy = false
+    @Published private(set) var demo = true
+    @Published private(set) var exportURL: URL?
+    @Published var opacity = 0.65
+    @Published var selectedPoint = ""
+    @Published var error: String?
+    @Published private var compassIssue: String?
+
+    var groundPoints: [ControlPoint] { site?.controlPoints.filter { $0.kind == .ground } ?? [] }
+    var targets: [ControlPoint] { site?.controlPoints.filter { $0.kind == .distantTarget } ?? [] }
+    var quality: String {
+        if tracking != "normal" { return "Aim at textured ground" }
+        if let compassIssue { return compassIssue }
+        if !uncertainty.isFinite { return "Waiting for GPS and heading or two control points" }
+        if uncertainty > 3 { return "Calibrate ground points; sight a distant target" }
+        if uncertainty > 1 { return "Check another known point" }
+        return "Estimated alignment only — check independent points"
+    }
+
+    init() {
+        renderer = OverlayRenderer(view: camera.view)
+        camera.onPose = { [weak self] sample in self?.receive(sample) }
+        camera.onFailure = { [weak self] message in
+            guard let self else { return }
+            self.status = message
+            self.alignmentSession.invalidatePose()
+            self.tracking = "unavailable"
+            self.hideOverlay()
+        }
+        camera.onReset = { [weak self] in self?.sessionReset(at: ProcessInfo.processInfo.systemUptime) }
+        camera.shouldResumeAfterInterruption = { [weak self] in
+            guard let self else { return false }
+            return self.isActive && !self.replayLoaded
+        }
+        location.onGPS = { [weak self] value, time in
+            guard let self, self.isActive, !self.replayLoaded else { return }
+            self.accept(.gps(t: time, lat: value.coordinate.latitude, lon: value.coordinate.longitude, hAcc: value.horizontalAccuracy))
+        }
+        location.onHeading = { [weak self] value, time in
+            guard let self, self.isActive, !self.replayLoaded else { return }
+            self.accept(.heading(t: time, trueDeg: value.trueHeading, accDeg: value.headingAccuracy))
+        }
+        location.onStatus = { [weak self] value in self?.locationStatus = value }
+        if loadFromDocuments() { return }
+        do {
+            guard let siteURL = Bundle.main.url(forResource: "site", withExtension: "json"),
+                  let layerURL = Bundle.main.url(forResource: "isolines", withExtension: "geojson") else {
+                throw RecordingError.invalidContext
+            }
+            try configure(site: SitePackage.load(Data(contentsOf: siteURL)), geoJSON: Data(contentsOf: layerURL))
+            status = "SYNTHETIC DEMO — not a measured radiation map. Import your own site."
+        } catch { self.error = "Cannot load the bundled demo. Reinstall the app or import valid site data." }
+    }
+
+    private func loadFromDocuments() -> Bool {
+        guard let directory = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else { return false }
+        let siteURL = directory.appendingPathComponent("site.json")
+        let layerURL = directory.appendingPathComponent("isolines.geojson")
+        guard FileManager.default.fileExists(atPath: siteURL.path), FileManager.default.fileExists(atPath: layerURL.path) else { return false }
+        do {
+            for url in [siteURL, layerURL] {
+                guard try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0 <= FieldRecording.maximumBytes else {
+                    throw RecordingError.oversizedRecording
+                }
+            }
+            try configure(site: SitePackage.load(Data(contentsOf: siteURL)), geoJSON: Data(contentsOf: layerURL))
+            status = "Loaded site.json + isolines.geojson from Documents: \(layers.count) layers."
+            return true
+        } catch {
+            self.error = "Cannot load saved site data. Using the bundled synthetic demo."
+            return false
+        }
+    }
+
+    func activate() {
+        isActive = true
+        guard !replayLoaded else { return }
+        camera.start(reset: needsReset)
+        needsReset = false
+        location.start()
+    }
+
+    func deactivate() {
+        isActive = false
+        replayTask?.cancel()
+        replaying = false
+        calibrationTask?.cancel()
+        camera.pause()
+        location.stop()
+        stopRecording()
+        alignmentSession.invalidatePose()
+        tracking = "unavailable"
+        needsReset = true
+        hideOverlay()
+    }
+
+    private func configure(site: SitePackage, geoJSON: Data) throws {
+        let sourceFrame = SiteFrame(origin: site.origin)
+        let loaded = try GeoJSONLoader.loadIsolines(geoJSON, frame: sourceFrame)
+        let count = loaded.reduce(0) { $0 + $1.polygons.flatMap { $0 }.reduce(0) { $0 + $1.count } }
+        guard count <= GeoJSONLoader.maximumVertices else { throw RecordingError.oversizedRecording }
+        let relocation = site.relocation
+        let effectiveOrigin = relocation?.apply(site.origin) ?? site.origin
+        let effectiveFrame = SiteFrame(origin: effectiveOrigin)
+        let transformed = loaded.map { layer in
+            DoseLayer(id: layer.id, levelMicroSvPerHour: layer.levelMicroSvPerHour,
+                polygons: layer.polygons.map { polygon in polygon.map { ring in ring.map { point in
+                    effectiveFrame.local(relocation?.apply(sourceFrame.utm(point)) ?? sourceFrame.utm(point))
+                } } }, properties: layer.properties)
+        }
+        let allPoints = transformed.flatMap { $0.polygons.flatMap { $0.flatMap { $0 } } }
+        guard allPoints.allSatisfy({ hypot($0.e, $0.n) < 10000 }) else { throw RecordingError.invalidContext }
+        self.site = site
+        rawGeoJSON = geoJSON
+        layers = transformed
+        demo = site.synthetic == true || transformed.contains { $0.properties["synthetic"] == "true" }
+        resetFilter()
+        selectedPoint = site.controlPoints.first?.id ?? ""
+        renderer?.load(transformed)
+    }
+
+    private func resetFilter() {
+        alignmentSession = FieldAlignmentSession(site: site ?? SitePackage(origin: frame.origin))
+        smoother = RenderSmoother()
+        tracking = "unavailable"
+        groundHeight = nil
+        groundTime = -.infinity
+        lastPoseTime = -.infinity
+        uncertainty = .infinity
+        sigmaPosition = .infinity
+        sigmaDegrees = .infinity
+        compassIssue = nil
+    }
+
+    func importFile(_ url: URL, kind: ImportKind) {
+        guard !recording, !busy else { error = "Stop recording or calibration before importing."; return }
+        let access = url.startAccessingSecurityScopedResource()
+        defer { if access { url.stopAccessingSecurityScopedResource() } }
+        do {
+            let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
+            guard size <= FieldRecording.maximumBytes else { throw RecordingError.oversizedRecording }
+            let data = try Data(contentsOf: url)
+            if kind == .replay { try startReplay(data); return }
+            guard !replayLoaded else { throw RecordingError.invalidContext }
+            if kind == .site {
+                let newSite = try SitePackage.load(data)
+                try configure(site: newSite, geoJSON: Data("{\"type\":\"FeatureCollection\",\"features\":[]}".utf8))
+                status = "Site loaded. Import a GeoJSON layer next; previous layers were cleared."
+            } else {
+                guard let site else { throw RecordingError.invalidContext }
+                try configure(site: site, geoJSON: data)
+                status = "Loaded \(layers.count) layers. Calibrate using known control points."
+            }
+            camera.start(reset: true)
+        } catch { self.error = "Import failed. Check the file format, size, and site coordinates." }
+    }
+
+    private func receive(_ sample: PoseSample) {
+        guard isActive, !replayLoaded else { return }
+        let event = SensorEvent.arPose(t: sample.timestamp, x: Double(sample.position.x), y: Double(sample.position.y), z: Double(sample.position.z), yaw: sample.headingYaw, tracking: sample.tracking)
+        guard accept(event) == .pose else { return }
+        if sample.tracking == "normal", let ground = camera.groundHit(at: CGPoint(x: camera.view.bounds.midX, y: camera.view.bounds.height * 0.85)),
+           simd_distance(ground, sample.position) < 8, ground.y < sample.position.y - 0.3 {
+            groundHeight = ground.y
+            groundTime = sample.timestamp
+        }
+        refresh(time: sample.timestamp)
+    }
+
+    @discardableResult
+    private func accept(_ event: SensorEvent, record: Bool = true) -> FieldAlignmentSession.Outcome {
+        if record { append(.sensor(event)) }
+        let result = alignmentSession.apply(.sensor(event))
+        if result == .pose { tracking = alignmentSession.pose?.tracking ?? "unavailable" }
+        let issue = alignmentSession.compassAccuracyDegrees.flatMap { accuracy in
+            accuracy > GeoAlignFilter.maximumCompassAccuracyDegrees
+                ? String(format: "Compass uncertainty %.0f° exceeds %.0f°. Move away from magnetic interference or use known control points.", accuracy, GeoAlignFilter.maximumCompassAccuracyDegrees)
+                : nil
+        }
+        if compassIssue != issue { compassIssue = issue }
+        if case let .controlPoint(identifier, residual) = result {
+            status = String(format: "Point %@: fitted residual %.2f m (not independent accuracy)", identifier, residual)
+        }
+        return result
+    }
+
+    private func refresh(time: Double) {
+        guard let pose else { return }
+        sigmaPosition = filter.sigmaPos
+        sigmaDegrees = filter.sigmaTheta * 180 / .pi
+        let user = ARPlanar(arX: Double(pose.position.x), arZ: Double(pose.position.z))
+        let shown = smoother.step(target: filter.alignment, userAR: user, dt: time - lastPoseTime)
+        let boundaries = layers.flatMap { $0.polygons.flatMap { $0.flatMap { $0 } } }
+        uncertainty = filter.isInitialized ? OverlayGeometry.uncertaintyRadius(boundaries: boundaries, filter: filter, shown: shown.shown) : .infinity
+        lastPoseTime = time
+        if shown.needsCrossfade { status = "Large alignment correction: overlay hidden until it settles." }
+        let ground = time - groundTime < 3 ? groundHeight : nil
+        renderer?.update(alignment: shown.shown, groundHeight: ground, radius: uncertainty, opacity: opacity,
+                         enabled: !replayLoaded && tracking == "normal" && filter.isInitialized && !shown.needsCrossfade)
+    }
+
+    private func hideOverlay() {
+        renderer?.update(alignment: filter.alignment, groundHeight: nil, radius: .infinity, opacity: opacity, enabled: false)
+    }
+
+    func resetLive() {
+        replayTask?.cancel()
+        calibrationTask?.cancel()
+        replaying = false
+        replayLoaded = false
+        resetFilter()
+        camera.start(reset: true)
+        location.start()
+        status = "Live mode restarted. Recalibrate heading and verify control points."
+    }
+
+    private func sessionReset(at time: Double) {
+        guard alignmentSession.apply(.reset(t: time)) == .reset else { return }
+        calibrationTask?.cancel()
+        append(.reset(t: time))
+        smoother = RenderSmoother()
+        compassIssue = nil
+        groundHeight = nil
+        groundTime = -.infinity
+        tracking = "unavailable"
+        uncertainty = .infinity
+        sigmaPosition = filter.sigmaPos
+        sigmaDegrees = filter.sigmaTheta * 180 / .pi
+        lastPoseTime = -.infinity
+        hideOverlay()
+    }
+
+    func calibrateGround() {
+        guard !busy, !replayLoaded, tracking == "normal", groundPoints.contains(where: { $0.id == selectedPoint }) else { return }
+        let identifier = selectedPoint
+        busy = true
+        calibrationTask = Task { [weak self] in
+            guard let self else { return }
+            defer { self.busy = false }
+            var samples: [SIMD3<Float>] = []
+            for _ in 0..<7 {
+                guard !Task.isCancelled, self.tracking == "normal" else { return }
+                if let hit = self.camera.groundHit(), let pose = self.pose,
+                   simd_distance(hit, pose.position) < 8 { samples.append(hit) }
+                do { try await Task.sleep(for: .milliseconds(100)) } catch { return }
+            }
+            guard samples.count >= 5 else { self.error = "No stable horizontal ground surface within 8 m. Aim lower and try again."; return }
+            let middle = samples.count / 2
+            let hit = SIMD3(samples.map(\.x).sorted()[middle], samples.map(\.y).sorted()[middle], samples.map(\.z).sorted()[middle])
+            guard samples.allSatisfy({ simd_distance($0, hit) < 0.25 }) else {
+                self.error = "Ground samples moved by more than 25 cm. Hold the crosshair on one point."; return
+            }
+            self.accept(.controlTap(t: ProcessInfo.processInfo.systemUptime, pointId: identifier, x: Double(hit.x), y: Double(hit.y), z: Double(hit.z)))
+        }
+    }
+
+    func sightTarget() {
+        guard !replayLoaded, tracking == "normal", filter.isInitialized, let site, let pose,
+              let point = targets.first(where: { $0.id == selectedPoint }), let ray = camera.sightRay() else { return }
+        let user = filter.alignment.toMap(ARPlanar(arX: Double(pose.position.x), arZ: Double(pose.position.z)))
+        let target = frame.local(site.relocation?.apply(point.utm) ?? point.utm)
+        let distance = hypot(target.e - user.e, target.n - user.n)
+        guard distance > 30, hypot(ray.x, ray.z) > 0.2 else { error = "Choose a target over 30 m away and avoid steep sight lines."; return }
+        let theta = YawSighting.theta(userMap: user, targetMap: target, rayAR: ARPlanar(arX: Double(ray.x), arZ: Double(ray.z)))
+        let sigma = hypot(.pi / 180, hypot(filter.sigmaPos, point.sigma) / distance)
+        let record = FieldRecord.yaw(t: ProcessInfo.processInfo.systemUptime, theta: theta, sigma: sigma)
+        guard alignmentSession.apply(record) == .yaw else { return }
+        append(record)
+        status = "Distant target applied. Verify on an independent point."
+    }
+
+    func layerVisible(_ index: Int) -> Bool { renderer?.visibleLayers.contains(index) ?? false }
+    func toggleLayer(_ index: Int) { renderer?.toggle(index); objectWillChange.send() }
+
+    func startRecording() {
+        guard !recording, !replayLoaded, !busy, let site, pose != nil, tracking == "normal" else {
+            error = "Start live tracking before recording."; return
+        }
+        do {
+            let directory = try FileManager.default.url(for: .documentDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
+            let url = directory.appendingPathComponent("sensors-\(UUID().uuidString).jsonl")
+            let context = try FieldRecording.line(.context(version: 1, site: site, geoJSON: rawGeoJSON))
+            try context.write(to: url, options: .atomic)
+            file = try FileHandle(forWritingTo: url)
+            try file?.seekToEnd()
+            recordingBytes = context.count
+            lastRecordTime = 0
+            recording = true
+            exportURL = nil
+            resetFilter()
+            camera.start(reset: true)
+            status = "Recording from a fresh calibration. Logs contain location; share only deliberately."
+            exportURL = url
+        } catch { self.error = "Cannot start recording. Check available storage and try again."; stopRecording() }
+    }
+
+    func stopRecording() {
+        do { try file?.synchronize(); try file?.close() } catch { self.error = "Recording could not be finalized. Check available storage." }
+        file = nil
+        recording = false
+    }
+
+    private func append(_ record: FieldRecord) {
+        guard recording else { return }
+        if let time = record.timestamp {
+            if time < lastRecordTime {
+                guard case .sensor = record, lastRecordTime - time <= FieldRecording.maximumSensorDelay else { return }
+            }
+            lastRecordTime = max(lastRecordTime, time)
+        }
+        do {
+            let data = try FieldRecording.line(record)
+            guard recordingBytes + data.count <= FieldRecording.maximumBytes else { throw RecordingError.oversizedRecording }
+            try file?.write(contentsOf: data)
+            recordingBytes += data.count
+        } catch { self.error = "Recording stopped. Check available storage and the recording size limit."; stopRecording() }
+    }
+
+    private func startReplay(_ data: Data) throws {
+        let records = try FieldRecording.decode(data)
+        guard let first = records.first, case let .context(_, site, geoJSON) = first else { throw RecordingError.invalidContext }
+        try configure(site: site, geoJSON: geoJSON)
+        replayTask?.cancel()
+        camera.pause()
+        location.stop()
+        replayLoaded = true
+        replaying = true
+        hideOverlay()
+        status = "REPLAY — camera and location input stopped"
+        replayTask = Task { [weak self] in
+            guard let self else { return }
+            var previous: Double?
+            for record in records.dropFirst() {
+                guard !Task.isCancelled, let time = record.timestamp else { return }
+                if let previous {
+                    do { try await Task.sleep(for: .seconds(max(0, time - previous))) } catch { return }
+                }
+                guard !Task.isCancelled else { return }
+                var shouldRefresh = false
+                switch record {
+                case let .sensor(event):
+                    shouldRefresh = self.accept(event, record: false) == .pose
+                case let .reset(time): self.sessionReset(at: time)
+                case .yaw: self.alignmentSession.apply(record)
+                case .context: break
+                }
+                let deliveryTime = max(previous ?? time, time)
+                if shouldRefresh { self.refresh(time: deliveryTime) }
+                previous = deliveryTime
+            }
+            self.replaying = false
+            self.status = "Replay complete — still offline. Tap Live / restart to resume sensors."
+        }
+    }
+}
+
+enum ImportKind { case site, layer, replay }

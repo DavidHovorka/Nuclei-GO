@@ -1,0 +1,172 @@
+import Foundation
+import HotspotCore
+import HotspotSupport
+import Testing
+
+private let testSite = SitePackage(origin: Projection.utm33(lat: 49, lon: 15), controlPoints: [
+    ControlPoint(id: "ground", utm: Projection.utm33(lat: 49, lon: 15), sigma: 0.2, kind: .ground),
+    ControlPoint(id: "target", utm: Projection.utm33(lat: 49.001, lon: 15), sigma: 1, kind: .distantTarget)
+])
+
+private func normalPose(_ time: Double, east: Double = 0) -> FieldRecord {
+    .sensor(.arPose(t: time, x: east, y: 1.5, z: 0, yaw: 0, tracking: "normal"))
+}
+
+@Test func preResetMeasurementsCannotInitializeNewSession() {
+    var session = FieldAlignmentSession(site: testSite)
+    session.apply(.reset(t: 10))
+    session.apply(normalPose(10.1))
+    #expect(session.apply(.sensor(.gps(t: 9.9, lat: 49, lon: 15, hAcc: 4))) == .ignored)
+    #expect(session.apply(.sensor(.heading(t: 9.9, trueDeg: 0, accDeg: 5))) == .ignored)
+    #expect(!session.filter.isInitialized)
+    #expect(session.compassAccuracyDegrees == nil)
+    #expect(session.apply(.sensor(.gps(t: 10.1, lat: 49, lon: 15, hAcc: 4))) == .gps)
+    #expect(session.apply(.sensor(.heading(t: 10.1, trueDeg: 0, accDeg: 5))) == .heading)
+    #expect(session.filter.isInitialized)
+}
+
+@Test func duplicateHeadingDoesNotArtificiallyReduceUncertainty() {
+    var session = FieldAlignmentSession(site: testSite)
+    session.apply(normalPose(1))
+    let heading = FieldRecord.sensor(.heading(t: 1, trueDeg: 0, accDeg: 5))
+    #expect(session.apply(heading) == .heading)
+    let sigma = session.filter.sigmaTheta
+    #expect(session.apply(heading) == .ignored)
+    #expect(session.filter.sigmaTheta == sigma)
+}
+
+@Test func oldOrDuplicatePoseCannotReplaceLatestPose() {
+    var session = FieldAlignmentSession(site: testSite)
+    session.apply(.reset(t: 10))
+    session.apply(normalPose(10.2, east: 2))
+    for event in [normalPose(9.9, east: 99), normalPose(10.1, east: 99), normalPose(10.2, east: 99)] {
+        #expect(session.apply(event) == .ignored)
+        #expect(session.pose?.position.x == 2)
+        #expect(session.pose?.timestamp == 10.2)
+    }
+}
+
+@Test func calibrationRequiresCurrentNormalPoseAndGroundPoint() {
+    var session = FieldAlignmentSession(site: testSite)
+    session.apply(normalPose(10))
+    #expect(session.apply(.sensor(.controlTap(t: 9, pointId: "ground", x: 0, y: 0, z: 0))) == .ignored)
+    #expect(session.apply(.sensor(.controlTap(t: 10, pointId: "target", x: 0, y: 0, z: 0))) == .ignored)
+    session.apply(.sensor(.arPose(t: 10.1, x: 0, y: 1.5, z: 0, yaw: 0, tracking: "limited")))
+    #expect(session.apply(.sensor(.controlTap(t: 10.1, pointId: "ground", x: 0, y: 0, z: 0))) == .ignored)
+    #expect(session.apply(.yaw(t: 10.1, theta: 1, sigma: 0.1)) == .ignored)
+    #expect(!session.filter.isInitialized)
+}
+
+@Test func resetPreservesMapPositionButRequiresNewPose() {
+    var session = FieldAlignmentSession(site: testSite)
+    session.apply(normalPose(1, east: 7))
+    session.apply(.sensor(.gps(t: 1, lat: 49, lon: 15, hAcc: 4)))
+    session.apply(.sensor(.heading(t: 1, trueDeg: 0, accDeg: 5)))
+    let previous = session.filter.alignment.toMap(session.pose!.planar)
+    let sigmaBefore = session.filter.sigmaPos
+    #expect(session.apply(.reset(t: 2)) == .reset)
+    // One second since the last tracked pose: up to 2 m of unobserved walking.
+    #expect(session.filter.sigmaPos * session.filter.sigmaPos >= sigmaBefore * sigmaBefore + 4 - 1e-9)
+    #expect(session.pose == nil)
+    #expect(session.apply(.sensor(.heading(t: 2, trueDeg: 0, accDeg: 5))) == .ignored)
+    session.apply(normalPose(2.1))
+    let current = session.filter.alignment.toMap(session.pose!.planar)
+    #expect(abs(current.e - previous.e) < 1e-10)
+    #expect(abs(current.n - previous.n) < 1e-10)
+}
+
+@Test func serializedReplayMatchesLiveDeliveryIncludingResetsAndCalibration() throws {
+    let records: [FieldRecord] = [
+        .context(version: 1, site: testSite, geoJSON: Data("{\"type\":\"FeatureCollection\",\"features\":[]}".utf8)),
+        .reset(t: 1), normalPose(1.1, east: 5),
+        .sensor(.gps(t: 1.05, lat: 49, lon: 15, hAcc: 4)),
+        .sensor(.heading(t: 1.11, trueDeg: 0, accDeg: 5)),
+        .sensor(.controlTap(t: 1.15, pointId: "ground", x: 4, y: 0, z: 0)),
+        .yaw(t: 1.2, theta: 0.01, sigma: 0.03), normalPose(1.3, east: 6),
+        .reset(t: 2), .sensor(.gps(t: 1.99, lat: 49.001, lon: 15, hAcc: 4)),
+        normalPose(2.1), .sensor(.heading(t: 1.99, trueDeg: 180, accDeg: 5)),
+        .sensor(.heading(t: 2.1, trueDeg: 0, accDeg: 5)),
+        .sensor(.gps(t: 2.12, lat: 49, lon: 15, hAcc: 4))
+    ]
+    let data = try records.reduce(into: Data()) { $0.append(try FieldRecording.line($1)) }
+    let decoded = try FieldRecording.decode(data)
+    var live = FieldAlignmentSession(site: testSite)
+    var replay = FieldAlignmentSession(site: testSite)
+    for (original, restored) in zip(records, decoded) {
+        #expect(live.apply(original) == replay.apply(restored))
+        #expect(live.filter.alignment.theta == replay.filter.alignment.theta)
+        #expect(live.filter.alignment.t == replay.filter.alignment.t)
+        #expect(live.filter.sigmaPos == replay.filter.sigmaPos)
+        #expect(live.filter.sigmaTheta == replay.filter.sigmaTheta)
+        #expect(live.pose?.timestamp == replay.pose?.timestamp)
+        #expect(live.filter.isInitialized == replay.filter.isInitialized)
+    }
+    #expect(live.filter.isInitialized)
+}
+
+@Test func duplicateGPSCannotCountAsIndependentEvidence() {
+    var session = FieldAlignmentSession(site: testSite)
+    session.apply(normalPose(1))
+    let gps = FieldRecord.sensor(.gps(t: 1, lat: 49, lon: 15, hAcc: 4))
+    #expect(session.apply(gps) == .gps)
+    let sigma = session.filter.sigmaPos
+    #expect(session.apply(gps) == .ignored)
+    #expect(session.filter.sigmaPos == sigma)
+}
+
+@Test func invalidPoseAndResetCannotCorruptSession() {
+    var session = FieldAlignmentSession(site: testSite)
+    session.apply(normalPose(10))
+    for record in [normalPose(.nan), normalPose(11, east: .infinity), normalPose(11, east: 1e100),
+                   .sensor(.arPose(t: 11, x: 0, y: 1.5, z: 0, yaw: .nan, tracking: "normal")),
+                   .sensor(.arPose(t: 11, x: 0, y: 1.5, z: 0, yaw: 0, tracking: "unknown")),
+                   .reset(t: 9), .reset(t: -.infinity)] {
+        #expect(session.apply(record) == .ignored)
+        #expect(session.pose?.timestamp == 10)
+        #expect(session.filter.sigmaPos.isFinite)
+    }
+}
+
+@Test func unreliableCompassDoesNotInitializeButRemainsDiagnosable() {
+    var session = FieldAlignmentSession(site: testSite)
+    session.apply(normalPose(1))
+    session.apply(.sensor(.gps(t: 1, lat: 49, lon: 15, hAcc: 4)))
+    #expect(session.apply(.sensor(.heading(t: 1, trueDeg: 0, accDeg: 35.8))) == .ignored)
+    #expect(session.compassAccuracyDegrees == 35.8)
+    #expect(!session.filter.isInitialized)
+}
+
+@Test func invalidatedPoseCannotReceiveFurtherCorrections() {
+    var session = FieldAlignmentSession(site: testSite)
+    session.apply(normalPose(1))
+    session.invalidatePose()
+    #expect(session.pose == nil)
+    #expect(session.apply(.sensor(.gps(t: 1.1, lat: 49, lon: 15, hAcc: 4))) == .ignored)
+    #expect(session.apply(.sensor(.heading(t: 1.1, trueDeg: 0, accDeg: 5))) == .ignored)
+    #expect(session.apply(.sensor(.controlTap(t: 1.1, pointId: "ground", x: 0, y: 0, z: 0))) == .ignored)
+    #expect(session.apply(normalPose(0.9)) == .ignored)
+    #expect(session.apply(normalPose(1.2)) == .pose)
+}
+
+@Test func relocatedControlPointsUseTheSameFrameAsMap() throws {
+    let origin = testSite.origin
+    let relocation = SitePackage.Relocation(dE: 20, dN: 30, rotationDeg: 90, pivot: origin)
+    let site = SitePackage(origin: origin, controlPoints: [
+        ControlPoint(id: "first", utm: origin, sigma: 0.2, kind: .ground),
+        ControlPoint(id: "second", utm: UTM33(easting: origin.easting + 10, northing: origin.northing), sigma: 0.2, kind: .ground)
+    ], relocation: relocation)
+    var session = FieldAlignmentSession(site: site)
+    session.apply(normalPose(1))
+    for (identifier, east) in [("first", 0.0), ("second", 10.0)] {
+        let result = session.apply(.sensor(.controlTap(t: 1, pointId: identifier, x: east, y: 0, z: 0)))
+        guard case let .controlPoint(_, residual) = result else { Issue.record("Control point was not accepted"); return }
+        #expect(residual < 1e-6)
+    }
+    #expect(session.filter.isInitialized)
+    let aligned = session.filter.alignment.toMap(ARPlanar(x: 10, y: 0))
+    #expect(abs(aligned.e) < 1e-6)
+    #expect(abs(aligned.n - 10) < 1e-6)
+    let restarted = FieldAlignmentSession(site: site)
+    #expect(!restarted.filter.isInitialized)
+    #expect(restarted.pose == nil)
+}

@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "origin": {"easting": 500000, "northing": 5540000},
+  "controlPoints": [
+    {"id": "DEMO-A", "utm": {"easting": 500000, "northing": 5540000}, "sigma": 0.2, "kind": "ground", "note": "Synthetic point. Replace with a surveyed control point before field use."},
+    {"id": "DEMO-B", "utm": {"easting": 500020, "northing": 5540000}, "sigma": 0.2, "kind": "ground", "note": "Synthetic point, 20 m east of DEMO-A."},
+    {"id": "DEMO-TOWER", "utm": {"easting": 500000, "northing": 5540300}, "sigma": 1, "kind": "distantTarget", "note": "Synthetic distant target. No real landmark is identified."}
+  ],
+  "relocation": null
+}
