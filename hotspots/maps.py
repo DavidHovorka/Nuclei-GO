@@ -35,13 +35,19 @@ For each nuclide (whatever its verdict, so a missed detection never means a miss
    local standard deviations). With explicit ``maps.levels_cps`` only the area threshold applies (and
    ``min_polygon_area_m2: 0`` disables island removal completely). Higher levels lie inside lower ones, so they
    disappear together with their island.
-7. Filled contour polygons (``z >= level``) come from :func:`hotspots.isolines.filled_polygons` and are written
+7. **Spectral confirmation** (``maps.confirm_islands``): every remaining island is checked with the spectral test
+   of the verdict (:func:`hotspots.verdicts.spectral_test` at its strongest node): the summed spectrum around it
+   minus the cold background must show the nuclide's photopeaks at ``spectra.detection_z``. An island without
+   them is cross-talk of another nuclide (window maps cannot tell a peak from a curved continuum, e.g. the Co-57
+   window around a Co-60 source ten times stronger than the provided one) and is lowered like a noise island.
+8. Filled contour polygons (``z >= level``) come from :func:`hotspots.isolines.filled_polygons` and are written
    as RFC 7946 GeoJSON in WGS 84 with property ``level_cps``.
 """
 
 from __future__ import annotations
 
 import math
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -213,6 +219,36 @@ def remove_islands(
     return out, int(drop_ids.size)
 
 
+MAX_CONFIRMED_ISLANDS = 50  # islands checked spectrally, strongest first; weaker ones are dropped
+
+
+def confirm_islands(
+    values: np.ndarray, level: float, confirm: Callable[[tuple[int, int]], float], min_z: float
+) -> tuple[np.ndarray, int]:
+    """Lower every island of ``values >= level`` whose strongest node fails the spectral test ``confirm``."""
+    above = np.nan_to_num(values, nan=-np.inf) >= level
+    labels, count = label(above, structure=np.ones((3, 3), dtype=int))
+    if not count:
+        return values, 0
+    filled = np.where(above, values, -np.inf)
+    peaks = []
+    for island in range(1, count + 1):
+        flat = int(np.argmax(np.where(labels == island, filled, -np.inf)))
+        peaks.append((float(filled.flat[flat]), island, np.unravel_index(flat, values.shape)))
+    peaks.sort(key=lambda item: -item[0])
+    drop = [island for rank, (_, island, node) in enumerate(peaks) if rank >= MAX_CONFIRMED_ISLANDS]
+    for _, island, node in peaks[:MAX_CONFIRMED_ISLANDS]:
+        z = confirm((int(node[0]), int(node[1])))
+        if not (math.isfinite(z) and z >= min_z):
+            drop.append(island)
+    if not drop:
+        return values, 0
+    out = values.copy()
+    mask = np.isin(labels, drop)
+    out[mask] = np.minimum(out[mask], level / 2 if level > 0 else level - 1.0)
+    return out, len(drop)
+
+
 def compute_nuclide_map(
     grid: SurveyGrid,
     config: Config,
@@ -220,7 +256,10 @@ def compute_nuclide_map(
     rate: NetRate,
     verdict: NuclideVerdict,
     ramp_index: int = 0,
+    confirm: Callable[[tuple[int, int]], float] | None = None,
 ) -> NuclideMap:
+    """Map of one nuclide (module docstring). ``confirm`` returns the spectral significance of the nuclide at a node;
+    with ``maps.confirm_islands`` every contour island must reach ``spectra.detection_z`` in it."""
     sigma_m = config.map_smoothing_sigma_m(nuclide)
     smoothed = smooth(rate.cps, sigma_m, grid.step_m)
     sd = np.sqrt(smooth_variance(rate.sigma_cps**2, sigma_m, grid.step_m)) * overdispersion(rate)
@@ -243,6 +282,9 @@ def compute_nuclide_map(
         contoured, islands = remove_islands(
             excess, sd, levels[0], config.maps.min_polygon_area_m2, min_sigma, grid.step_m
         )
+    if levels and confirm is not None and config.maps.confirm_islands:
+        contoured, unconfirmed = confirm_islands(contoured, levels[0], confirm, config.spectra.detection_z)
+        islands += unconfirmed
     results = compute_isolines(grid.easting, grid.northing, contoured, tuple(levels))
     return NuclideMap(
         name=nuclide.name,

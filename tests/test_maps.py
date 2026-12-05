@@ -434,3 +434,33 @@ def test_plot_nuclide_maps_handles_non_positive_manual_levels(tmp_path, levels_c
     out = tmp_path / "negative_levels.png"
     plot_nuclide_maps(out, grid, [nmap])
     assert out.read_bytes()[:8] == b"\x89PNG\r\n\x1a\n"
+
+
+def test_confirm_islands_drops_islands_without_spectral_peaks():
+    from hotspots.maps import confirm_islands
+
+    values = np.zeros((20, 30))
+    values[3:6, 3:6] = 10.0  # confirmed island
+    values[12:15, 20:24] = 8.0  # cross-talk island
+    checked = []
+
+    def confirm(node):
+        checked.append(node)
+        return 12.0 if node[0] < 10 else 1.0
+
+    out, dropped = confirm_islands(values, 5.0, confirm, 5.0)
+    assert dropped == 1 and len(checked) == 2
+    assert (out[3:6, 3:6] == 10.0).all() and (out[12:15, 20:24] < 5.0).all()
+    assert confirm_islands(np.zeros((4, 4)), 5.0, confirm, 5.0)[1] == 0
+
+
+def test_map_uses_confirmation_only_when_enabled():
+    grid = _grid()
+    rate = _rate(grid, peak_cps=20.0)
+    verdict = NuclideVerdict("Cs-137", True, "auto", 20.0)
+    rejected = compute_nuclide_map(grid, _config(), NUCLIDE, rate, verdict, confirm=lambda node: 0.0)
+    assert not rejected.levels_reached and rejected.islands_removed >= 1
+    off = compute_nuclide_map(grid, _config(confirm_islands=False), NUCLIDE, rate, verdict, confirm=lambda node: 0.0)
+    assert off.levels_reached
+    plain = compute_nuclide_map(grid, _config(), NUCLIDE, rate, verdict)
+    assert plain.levels_reached == off.levels_reached

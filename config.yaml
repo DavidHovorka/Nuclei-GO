@@ -85,6 +85,15 @@ maps:
   levels_cps: auto         # list of levels in counts per second, or auto
   auto_min_sigma: 5        # auto: the lowest level is at least this many standard deviations of the noise
   min_polygon_area_m2: 5   # drop contour islands smaller than this (noise)
+  confirm_islands: true    # drop contour islands whose summed spectrum does not show the nuclide's photopeaks
+
+# Stripping: the windows above subtract a straight continuum, which leaves part of the curved Compton continuum of
+# strong higher-energy nuclides in lower windows (Cs-137 lowers the Ir-192 window by about 1 cps over its field).
+# The cross-talk is fitted on the survey (linear plus quadratic in the source rate) and subtracted; only nuclides
+# whose map reaches min_source_z standard deviations are used as sources.
+stripping:
+  enabled: true
+  min_source_z: 10
 
 # Rigid move of all layers for the AR demonstration; null shows them at the surveyed site.
 relocation: null
