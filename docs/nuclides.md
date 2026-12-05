@@ -19,8 +19,9 @@ Okna odečítají přímkové kontinuum mezi postranními pásmy. Zakřivené Co
 
 1. Nuklidy se zpracují od nejvyšší energie oken dolů. Zdrojem přeslechu (regresorem) je nuklid, jehož mapa po vlastním strippingu dosáhne `stripping.min_source_z` (10 σ).
 2. Pro každé okno se na všech bodech robustně (Tukeyho biweight, váhy podle nejistoty) nafituje model `konstanta + Σ (k · s + q · s · |s| / max|s|)`, kde `s` je čistá četnost zdroje. Kvadratický člen je nutný, protože podíl rozptýleného záření ve spektru klesá směrem ke zdroji a samotný lineární člen u hotspotů přestripuje.
-3. Druhý fit vynechá okolí (4 m) míst, kde mapa po prvním strippingu ukazuje místní přebytek aspoň 5 σ, aby se skutečný zdroj daného nuklidu blízko silného pole nezapočítal do koeficientů (regresní test `ir_near_cs`).
-4. Nuklid, jehož vlastní mapa dosáhne aspoň 10 % maxima regresoru, se nestripuje: jeho pole se s regresorem překrývá na velké ploše a fit by je neoddělil (u Cs-137 by odečetl 7× četnost Co-60).
+3. **Chráněné zdroje.** Před fitem se maxima nestripované mapy nuklidu s významností aspoň 5 σ otestují stejným spektrálním testem jako verdikt. Potvrzené maximum je skutečný zdroj a jeho okolí (body nad polovinou jeho významnosti a 4 m kolem) se do fitu nezahrne, i když leží přímo na silném zdroji se stejným prostorovým profilem, kde by ho žádná regrese od přeslechu neoddělila. Maximum způsobené přeslechem spektrálním testem neprojde a chráněné není. Když ochrana odebere nejsilnější body regresoru (zbylé body nedosáhnou poloviny jeho maxima), regresor se pro tento nuklid nepoužije vůbec: přeslech v mapě zůstane a falešnému nálezu zabrání spektrální potvrzení, místo aby fit odstranil skutečný zdroj.
+4. Druhý fit vynechá okolí (4 m) míst, kde mapa po prvním strippingu ukazuje místní přebytek aspoň 5 σ, aby se skutečný zdroj daného nuklidu blízko silného pole nezapočítal do koeficientů (regresní test `ir_near_cs`).
+5. Nuklid, jehož vlastní mapa dosáhne aspoň 10 % maxima regresoru, se nestripuje: jeho pole se s regresorem překrývá na velké ploše a fit by je neoddělil (u Cs-137 by odečetl 7× četnost Co-60).
 
 Konstanta (stálý posun okna) v mapě zůstává a odstraní ji pozadí mapy. Koeficienty jsou v `results/nuclides.json` (`details.stripping`). V poskytnutých datech klesne posun okna Ir-192 10 až 25 m od hotspotů Cs-137 z −0,99 na −0,11 cps a okna Co-57 z −0,53 na −0,08 cps.
 
@@ -59,21 +60,21 @@ V buňkách je verdikt (**P** přítomen, − nepřítomen, ✗ chybný), skóre
 | Scénář | Pravda | Cs-137 | Co-60 | Co-57 | Ir-192 | Odchylka píku mapy (m) | Polygony nepřítomných | Nevysvětlené píky |
 | --- | --- | --- | --- | --- | --- | --- | ---: | --- |
 | `provided` | Cs-137, Co-60 | **P** 263,9 (1862,9 / 263,9) | **P** 60,5 (60,5 / 67,6) | − 3,1 (3,1 / 4,1) | − 3,3 (4,1 / 3,3) | Cs-137 0,5, Co-60 0,1 | 0 | 272 keV, 384 keV |
-| `all_four` | Cs-137, Co-60, Co-57, Ir-192 | **P** 256,0 (947,7 / 256,0) | **P** 27,0 (27,0 / 27,2) | **P** 22,2 (23,0 / 22,2) | **P** 30,2 (30,2 / 31,0) | Cs-137 0, Co-60 0, Co-57 0, Ir-192 1 | 0 | 0 |
+| `all_four` | Cs-137, Co-60, Co-57, Ir-192 | **P** 256,0 (947,7 / 256,0) | **P** 27,0 (27,0 / 27,2) | **P** 22,2 (23,2 / 22,2) | **P** 30,2 (30,2 / 31,0) | Cs-137 0, Co-60 0, Co-57 0, Ir-192 1 | 0 | 0 |
 | `background_only` | nic | − 2,1 (3,0 / 2,1) | − 2,9 (3,4 / 2,9) | − 2,9 (2,9 / 2,9) | − 2,9 (2,9 / 2,9) | − | 0 | 0 |
 | `close_pair` | Cs-137, Co-60 | **P** 275,4 (2025,8 / 275,4) | **P** 49,1 (51,4 / 49,1) | − 3,2 (3,3 / 3,2) | − 2,6 (3,5 / 2,6) | Cs-137 0, Co-60 0 | 0 | 0 |
 | `co57_ir_only` | Co-57, Ir-192 | − 2,1 (3,4 / 2,1) | − 2,9 (3,0 / 2,9) | **P** 32,8 (32,8 / 41,4) | **P** 34,3 (34,3 / 35,2) | Co-57 1, Ir-192 1 | 0 | 0 |
 | `co_only` | Co-60 | − 3,6 (3,8 / 3,6) | **P** 51,8 (80,2 / 51,8) | − 2,5 (3,0 / 2,5) | − 3,4 (3,7 / 3,4) | Co-60 0 | 0 | 0 |
 | `cs_only` | Cs-137 | **P** 269,0 (1948,9 / 269,0) | − 3,0 (3,9 / 3,0) | − 2,8 (2,8 / 3,1) | − 2,2 (2,8 / 2,2) | Cs-137 0 | 0 | 0 |
 | `edge_sources` | Cs-137, Co-60 | **P** 260,5 (1877,0 / 260,5) | **P** 29,5 (30,6 / 29,5) | − 3,5 (3,5 / 3,6) | − 3,1 (3,1 / 3,3) | Cs-137 1, Co-60 4 | 0 | 0 |
-| `ir_near_cs` | Cs-137, Co-60, Ir-192 | **P** 264,8 (1940,6 / 264,8) | **P** 43,1 (57,9 / 43,1) | − 3,0 (3,0 / 4,8) | **P** 7,6 (20,4 / 7,6) | Cs-137 0,5, Co-60 0,9, Ir-192 0,8 | 0 | 0 |
+| `ir_near_cs` | Cs-137, Co-60, Ir-192 | **P** 264,8 (1940,6 / 264,8) | **P** 43,1 (57,9 / 43,1) | − 3,0 (3,0 / 4,8) | **P** 7,6 (20,7 / 7,6) | Cs-137 0,5, Co-60 0,9, Ir-192 0,8 | 0 | 0 |
 | `moved` | Cs-137, Co-60 | **P** 278,8 (1117,5 / 278,8) | **P** 46,8 (95,9 / 46,8) | − 3,2 (3,2 / 3,5) | − 3,9 (3,9 / 4,0) | Cs-137 0, Co-60 0 | 0 | 0 |
 | `other_grid` | Cs-137, Co-60 | **P** 267,5 (745,8 / 267,5) | **P** 31,6 (31,6 / 32,3) | − 3,2 (3,5 / 3,2) | − 3,2 (3,7 / 3,2) | Cs-137 0, Co-60 0 | 0 | 0 |
 | `random_shuffled` | Cs-137, Co-60 | **P** 271,3 (1909,2 / 271,3) | **P** 29,3 (29,3 / 45,3) | − 2,3 (2,5 / 2,3) | − 2,9 (3,0 / 2,9) | Cs-137 0,2, Co-60 0,8 | 0 | 0 |
 | `replica` | Cs-137, Co-60 | **P** 258,0 (1910,1 / 258,0) | **P** 41,4 (59,4 / 41,4) | − 2,8 (2,8 / 3,4) | − 3,0 (3,1 / 3,0) | Cs-137 0,4, Co-60 0,1 | 0 | 0 |
 | `weak_sources` | Cs-137, Co-60 | **P** 225,6 (355,5 / 225,6) | **P** 8,4 (8,4 / 10,9) | − 2,3 (3,2 / 2,3) | − 2,8 (2,8 / 3,2) | Cs-137 0, Co-60 1 | 0 | 0 |
 | `cs3` | Cs-137 | **P** 259,7 (3216,1 / 259,7) | − 2,3 (2,8 / 2,3) | − 3,2 (3,2 / 3,4) | − 3,4 (3,4 / 3,4) | Cs-137 0,4 | 0 | 0 |
-| `cs10` | Cs-137 | **P** 271,3 (5624,8 / 271,3) | − 0,9 (3,0 / 0,9) | − 2,7 (3,2 / 2,7) | − 4,1 (4,1 / 4,1) | Cs-137 0,4 | 0 | 0 |
+| `cs10` | Cs-137 | **P** 271,3 (5624,8 / 271,3) | − 0,9 (3,0 / 0,9) | − 2,7 (4,1 / 2,7) | − 4,1 (4,3 / 4,1) | Cs-137 0,4 | 0 | 0 |
 | `cs30` | Cs-137 | **P** 252,4 (9379,9 / 252,4) | − 2,7 (2,7 / 2,7) | − 3,0 (4,5 / 3,0) | − -0,2 (4,8 / -0,2) | Cs-137 0,4 | 0 | 0 |
 | `cs10co` | Cs-137, Co-60 | **P** 271,5 (5760,0 / 271,5) | **P** 9,0 (9,0 / 12,8) | − 3,0 (3,2 / 3,0) | − 0,2 (4,7 / 0,2) | Cs-137 0,5, Co-60 1,1 | 0 | 0 |
 | `co10` | Co-60 | − 2,9 (2,9 / 3,2) | **P** 52,7 (237,0 / 52,7) | − 2,7 (2,7 / 3,1) | − 3,3 (3,3 / 3,4) | Co-60 0,1 | 0 | 0 |
