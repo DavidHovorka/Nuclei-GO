@@ -377,3 +377,13 @@ def test_crs_with_distorted_metres_at_the_site_is_rejected(tmp_path):
     frame, _ = survey_frame()
     frame.to_csv(tmp_path / "data.csv", index=False)
     assert load_survey(_config(tmp_path, crs="EPSG:3045").input).shape == (4, 6)
+
+
+def test_grid_outside_the_crs_domain_is_rejected_at_load(tmp_path):
+    # Coordinates in millimetres: EPSG:3045 maps them to inf. Without this check every step before the export
+    # silently dropped its polygons (an empty isolines GeoJSON with exit code 0 for --steps isolines).
+    frame, _ = survey_frame(origin=(4.58e8, 5.55e9))
+    frame.to_csv(tmp_path / "data.csv", index=False)
+    with pytest.raises(DatasetError, match="outside the valid domain of 'input.crs'") as info:
+        load_survey(_config(tmp_path, crs="EPSG:3045").input)
+    assert "458" not in str(info.value)
