@@ -21,6 +21,7 @@ spectrum:
   fwhm_662_rel: 0.07
 
 dose:
+  # Source for analysis/export and rough.png; the separate GeoTIFF overview is independent of this choice.
   # csv: H10 column at the measurement points; geotiff: the provided raster.
   source: csv
   # Gaussian smoothing in metres before contouring. 0 keeps the raw values,
@@ -31,9 +32,11 @@ isolines:
   # 1, 10 and 100 are required by the assignment; 2 and 5 separate the hotspots.
   levels_uSv_h: [1, 2, 5, 10, 100]
 
-# Level 0: contextily provider for the basemap of rough.png; null draws the raster without a basemap (offline).
+# Level 0: basemap for both overview figures; null renders offline without tiles.
 overview:
   basemap: Esri.WorldImagery
+  # Also render input.geotiff and export an aligned north-up GeoTIFF in µSv/h, even when dose.source is csv.
+  geotiff: true
 
 # Level 4: embedded tabletop viewer. Null URLs disable all map downloads.
 view3d:

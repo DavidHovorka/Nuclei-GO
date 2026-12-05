@@ -86,6 +86,7 @@ class OverviewConfig:
     """Level 0. ``basemap`` is a contextily provider name; ``None`` draws the raster without a basemap (offline)."""
 
     basemap: str | None = "Esri.WorldImagery"
+    geotiff: bool = True
 
 
 @dataclass(frozen=True)
@@ -507,7 +508,7 @@ def parse_config(raw: Any, base_dir: Path) -> Config:
     iso = _section(raw, "isolines", {"levels_uSv_h"})
     isolines = IsolineConfig(levels_usv_h=_levels("isolines.levels_uSv_h", iso.get("levels_uSv_h", [1, 10, 100])))
 
-    ov = _section(raw, "overview", {"basemap"})
+    ov = _section(raw, "overview", {"basemap", "geotiff"})
     basemap = ov.get("basemap", OverviewConfig.basemap)
     if basemap is not None and (not isinstance(basemap, str) or not PROVIDER_NAME.match(basemap)):
         raise ConfigError("'overview.basemap' must be a provider name such as Esri.WorldImagery, or null")
@@ -559,7 +560,7 @@ def parse_config(raw: Any, base_dir: Path) -> Config:
         spectrum=spectrum,
         dose=dose,
         isolines=isolines,
-        overview=OverviewConfig(basemap=basemap),
+        overview=OverviewConfig(basemap=basemap, geotiff=_bool("overview.geotiff", ov.get("geotiff", True))),
         spectra=spectra,
         nuclides=_nuclides(raw.get("nuclides")),
         maps=maps,
