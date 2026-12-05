@@ -124,6 +124,7 @@ public struct SitePackage: Codable, Sendable {
     }
     public init(schemaVersion: Int = 1, origin: UTM33, controlPoints: [ControlPoint] = [], relocation: Relocation? = nil, synthetic: Bool? = nil)
     public static func load(_ data: Data) throws -> SitePackage
+    public func placed(anchor: String, toward: String, at position: UTM33, bearingDeg: Double) throws -> SitePackage
 }
 public enum SensorEvent: Codable, Sendable {
     case arPose(t: Double, x: Double, y: Double, z: Double, yaw: Double?, tracking: String)
