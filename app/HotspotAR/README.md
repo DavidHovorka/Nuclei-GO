@@ -1,5 +1,18 @@
 # HotspotAR – nativní iPad AR prohlížeč
 
+## Instalace přes místní síť
+
+`scripts/ipad_install.sh origin/main` automaticky vybere dostupný spárovaný fyzický iPad (kabel nebo místní síť), ověří Developer Mode a teprve potom spustí build a instalaci. Simulátor nevybere. Při nedostupnosti vypíše správci pokyn vrátit se k Macu a připojit kabel; nic se nesestavuje naslepo a aplikace se nemaže. Není potřeba ručně přepínat režim při každé instalaci.
+
+- `scripts/ipad_install.sh --check`: ověření bez buildu, podpisového týmu a instalace.
+- `scripts/ipad_install.sh --check --network-only`: totéž, ale musí být skutečně dostupné síťové spojení; kabel se nepočítá jako úspěšný bezdrátový test.
+- `scripts/ipad_install.sh origin/<větev> --network-only`: sestavení a instalace jen při dostupném síťovém spojení.
+- Podpisové údaje a volitelné `HOTSPOT_DEVICE`/`HOTSPOT_BUNDLE_ID` patří do ignorovaného `.ipad-install.env`, nikdy do repozitáře. Při více stejně vhodných iPadech nastaví správce jednoznačný identifikátor; skript nesmí náhodně aktualizovat cizí zařízení.
+
+Párování a Developer Mode nelze obejít. Pokud je připojení nedostupné, správce použije kabel a případné potvrzení důvěry na zařízení. Obě zařízení musí zůstat vzhůru a v síti, která dovoluje jejich vzájemnou komunikaci; hostovská Wi-Fi, izolace klientů nebo firewall mohou spojení blokovat. Samotné připojení ke stejné Wi-Fi není důkaz funkčního vývojářského spojení. Hláška z tohoto skriptu je zatím na Macu, nikoli nová vzdálená notifikace do iPadu.
+
+Na skutečném zařízení je nutné zvlášť ověřit kabelový a bezdrátový běh, instalaci zadané větve, zachování dat a spuštění aplikace. Simulovaný JSON v testech dokazuje výběr a fail-fast logiku, ne bezdrátové spojení.
+
 Nativní aplikace pro iPad (minimálně iPadOS 18.0, Swift 6.0) v projektu Xcode `app/HotspotAR/HotspotAR.xcodeproj` se sdíleným schématem `HotspotAR`. Využívá lokální balíčky [`app/HotspotCore`](../HotspotCore/README.md) (projekce EPSG:3045, EKF zarovnání, rigidní fit, bezpečnostní rezerva) a `app/HotspotAR/Support` (triangulace polygonů, záznam a přehrávání senzorových dat).
 
 > [!WARNING]

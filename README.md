@@ -18,6 +18,7 @@ Repozitář obsahuje zadání, poskytnuté datasety, projektovou dokumentaci, ge
 - [Energetická okna radionuklidů](docs/windows.md): volba oken pro čisté četnosti a naměřené posuny, šum a přeslechy.
 - [Automatická detekce radionuklidů](docs/nuclides.md): metoda vyhodnocení úrovně 2, ověření na syntetických scénářích a detekční meze.
 - [Jak přispět](CONTRIBUTING.md): rychlý kontext pro nové přispěvatele, práce podle issues, sestavení do iPadu skriptem `scripts/ipad_install.sh`.
+- [Instalace iPadu přes místní síť](app/HotspotAR/README.md#instalace-přes-místní-síť): automatická kontrola fyzického zařízení a párování před buildem; když síť není dostupná, bezpečný návrat ke kabelu. `scripts/ipad_install.sh --check --network-only` ověří síť bez sestavování.
 - [Informace o akci](INFO.md): harmonogram a pokyny k odevzdání.
 - [Shrnutí úloh](TASKS.md): česká shrnutí s jasně označenými vysvětlujícími doplňky.
 - [Rešerše orientace iPadu v terénu](docs/research/README.md): **hotová**. Jak přesně umístit mapu v AR bez vstupu do nebezpečné plochy, viz [Orientace iPadu v terénu](#orientace-ipadu-v-terénu).

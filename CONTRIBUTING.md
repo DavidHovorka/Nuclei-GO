@@ -26,9 +26,13 @@ Většina práce jde bez iPadu: logiku dávej do `HotspotCore` / `Support` (test
 scripts/ipad_install.sh                         # origin/main
 scripts/ipad_install.sh origin/<větev>          # větev z PR
 scripts/ipad_install.sh origin/main --with-results   # navíc nahraje results/ do Documents/results-<commit>
+scripts/ipad_install.sh --check                # pouze ověří spojení a párování, bez buildu/podpisu
+scripts/ipad_install.sh --check --network-only # ověří skutečně síťové spojení, kabel se nepoužije
 ```
 
 Skript sestaví zadaný commit v čisté kopii, nainstaluje ho, zapíše `Documents/BUILD.txt` s commitem a aplikaci spustí. Podpis vyžaduje vlastní Apple tým v ignorovaném souboru `.ipad-install.env` (`HOTSPOT_TEAM=…`, volitelně `HOTSPOT_DEVICE=<UDID>`). Výsledek testu na iPadu zapiš do PR.
+
+Před buildem se automaticky ověří fyzický iPad, párování, dostupnost a Developer Mode. Skript použije kabel nebo dostupné místní síťové spojení; simulátor nikdy nevybere. Při více stejně vhodných iPadech vyžaduje jednoznačné `HOTSPOT_DEVICE`. Pokud spojení nefunguje, build se nespustí a správce dostane pokyn vrátit iPad k Macu a připojit kabel. Běžící instalace je chráněná zámkem před souběžným buildem. Podrobnosti jsou v [návodu aplikace](app/HotspotAR/README.md#instalace-přes-místní-síť).
 
 ## Soukromí
 
