@@ -122,8 +122,8 @@ final class FieldModel: ObservableObject {
             guard mediaCaptureEnabled != oldValue else { return }
             UserDefaults.standard.set(mediaCaptureEnabled, forKey: FieldMediaCapture.enabledKey)
             FieldDiagnostics.log.record("media_capture_setting", ["enabled": String(mediaCaptureEnabled)])
+            // The camera view shows a recording indicator while this is on (see `FieldView.status`).
             if mediaCaptureEnabled {
-                status = "Snímky a klipy obrazovky se ukládají jen do iPadu (Diagnostics/Media). Mohou zachytit kolemjdoucí."
                 if isActive && !replayLoaded { FieldMediaCapture.shared.start() }
             } else {
                 FieldMediaCapture.shared.stop()
@@ -842,6 +842,8 @@ final class FieldModel: ObservableObject {
         needsReset = false
         location.stop()
         location.start()
+        // Leaving a replay resumes live media capture if it was enabled meanwhile; `start()` ignores repeats.
+        if isActive { FieldMediaCapture.shared.start() }
         status = "New run started. Import this run's layers and calibrate again. Previous recordings are saved."
     }
 
@@ -1278,6 +1280,7 @@ final class FieldModel: ObservableObject {
         replayTask?.cancel()
         camera.pause()
         location.stop()
+        FieldMediaCapture.shared.stop()
         replayLoaded = true
         replaying = true
         hideOverlay()
