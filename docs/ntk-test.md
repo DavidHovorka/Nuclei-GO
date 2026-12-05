@@ -152,7 +152,7 @@ HOTSPOT_SYNTHETIC_RESULTS="$PWD/synthetic/output/ntk-forecourt/ipad/NTK-SYNTHETI
    3. Pak dojděte k bodu 1054 (Check point 1). Postavte se na značku a porovnejte ji se značkou v AR. Bod **nezaměřujte**, jinak přestane být nezávislý.
    4. Když hledání v okolí nabídne `PPBP-729272-1054`, nepřidávejte ho přes **Use for calibration** ze stejného důvodu.
    5. Nepoužívejte **Place site here**. Přesunul by lokalitu i s body ČÚZK pryč z jejich skutečných souřadnic.
-6. **Po restartu** aplikace sama obnoví lokalitu NTK i složku s vrstvami. Kalibrace se neukládá, body je nutné zaměřit znovu. Pokud se složka mezitím přesunula nebo smazala, aplikace to nahlásí a je třeba ji importovat znovu.
+6. **Po restartu** aplikace obnoví pouze lokalitu NTK s referenčními body. Složku s vrstvami importujte znovu a body znovu zaměřte. **New run** vymaže aktuální vzorky, kalibraci a vrstvy; předchozí soubory a senzorové záznamy zůstanou zachované.
 7. **Návrat k jinému datasetu:** import jeho složky (např. `results/`); má-li vlastní `site.json`, nahradí lokalitu NTK sám, jinak nejdřív **Clear all layers**. Soubory NTK zůstanou v Soubory, lze je kdykoli načíst znovu stejným postupem.
 
 ## 7. Ověření a co chybí

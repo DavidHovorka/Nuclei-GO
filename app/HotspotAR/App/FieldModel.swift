@@ -184,16 +184,13 @@ final class FieldModel: ObservableObject {
         if restoreSession() { return true }
         guard let directory = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else { return false }
         let siteURL = directory.appendingPathComponent("site.json")
-        let layerURL = directory.appendingPathComponent("isolines.geojson")
-        guard FileManager.default.fileExists(atPath: siteURL.path), FileManager.default.fileExists(atPath: layerURL.path) else { return false }
+        guard FileManager.default.fileExists(atPath: siteURL.path) else { return false }
         do {
-            for url in [siteURL, layerURL] {
-                guard try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0 <= FieldRecording.maximumBytes else {
-                    throw RecordingError.oversizedRecording
-                }
+            guard try siteURL.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0 <= FieldRecording.maximumBytes else {
+                throw RecordingError.oversizedRecording
             }
-            try configure(site: SitePackage.load(Data(contentsOf: siteURL)), geoJSON: Data(contentsOf: layerURL))
-            status = "Loaded site.json + isolines.geojson from Documents: \(layers.count) layers."
+            try configure(site: SitePackage.load(Data(contentsOf: siteURL)), geoJSON: LayerImport.empty)
+            status = "Site loaded. Import layers for this run and calibrate."
             return true
         } catch {
             self.error = "Cannot load saved site data. Using the bundled synthetic demo."
@@ -201,39 +198,21 @@ final class FieldModel: ObservableObject {
         }
     }
 
-    /// Reloads the last imported site, GeoJSON layers and results folders. Folders that cannot be reopened are
-    /// dropped from the remembered session and reported, so the user can import them again.
+    /// Restores reference points only. Previous scan imports stay on disk for explicit import or replay.
     private func restoreSession() -> Bool {
         guard let url = Self.sessionURL, FileManager.default.fileExists(atPath: url.path) else { return false }
-        let session: FieldSession
         do {
-            session = try FieldSession.decode(Data(contentsOf: url))
+            let session = try FieldSession.decode(Data(contentsOf: url)).newRun
             try configure(site: session.site, geoJSON: session.geoJSON)
             controlPointDetails = [:]
+            preserveSiteOnImport = session.keepSite
+            resultsFolders = session.resultsFolders
+            status = "Site restored. Import layers for this run and calibrate."
+            return true
         } catch {
-            self.error = "Cannot reload the remembered site. Import the site or results folder again."
+            self.error = "Cannot reload the remembered site. Import the site again."
             return false
         }
-        preserveSiteOnImport = session.keepSite
-        var kept: [FieldSession.ResultsFolder] = []
-        var failed = 0
-        for folder in session.resultsFolders {
-            do {
-                let site = self.site
-                let opened = try LayerImport.open(folder) { try LayerImport.results($0, site: site) }
-                try configure(site: opened.value.site, geoJSON: LayerImport.empty, append: true, imported: opened.value.layers)
-                controlPointDetails.merge(opened.value.controlPointDetails) { _, new in new }
-                kept.append(opened.folder)
-            } catch { failed += 1 }
-        }
-        resultsFolders = kept
-        if kept != session.resultsFolders { saveSession() }
-        status = "Restored the last imported site with \(layers.count) layers from \(kept.count) results folder(s). Calibrate before use."
-        if failed > 0 {
-            // Folder names can contain personal data, so the message only counts them.
-            self.error = "Cannot reopen \(failed) remembered results folder(s). Import them again."
-        }
-        return true
     }
 
     /// Remembers the current site, GeoJSON layers and results folders for the next launch.
@@ -312,6 +291,8 @@ final class FieldModel: ObservableObject {
 
     private func resetFilter() {
         alignmentSession = FieldAlignmentSession(site: site ?? SitePackage(origin: frame.origin))
+        lastFix = nil
+        lastSelectionTime = -.infinity
         smoother = RenderSmoother()
         tracking = "unavailable"
         groundHeight = nil
@@ -407,9 +388,10 @@ final class FieldModel: ObservableObject {
     }
 
     @discardableResult
-    private func accept(_ event: SensorEvent, record: Bool = true) -> FieldAlignmentSession.Outcome {
+    private func accept(_ event: SensorEvent, record: Bool = true, worldID: UUID? = nil) -> FieldAlignmentSession.Outcome {
+        guard worldID == nil || worldID == alignmentSession.worldID else { return .ignored }
         if record { append(.sensor(event)) }
-        let result = alignmentSession.apply(.sensor(event))
+        let result = alignmentSession.apply(.sensor(event), worldID: worldID ?? alignmentSession.worldID)
         if result == .pose {
             let nextTracking = alignmentSession.pose?.tracking ?? "unavailable"
             if tracking != nextTracking { tracking = nextTracking }
@@ -549,17 +531,34 @@ final class FieldModel: ObservableObject {
     func resetLive() {
         replayTask?.cancel()
         calibrationTask?.cancel()
-        let leavingReplay = replayLoaded
+        replayTask = nil
+        calibrationTask = nil
+        stopRecording()
+        recordingBytes = 0
+        lastRecordTime = 0
+        exportURL = nil
+        busy = false
         replaying = false
+        let leavingReplay = replayLoaded
         replayLoaded = false
-        // Replay replaced the layers with the recording's; go back to the remembered imports when there are any.
-        let restored = leavingReplay && restoreSession()
+        error = nil
+        if leavingReplay { _ = restoreSession() }
+        // Reference points are reusable. Imported scans, fitted samples and AR anchors belong to one run.
+        if let site {
+            do { try configure(site: site, geoJSON: LayerImport.empty) }
+            catch { self.error = "Cannot start a clean run. Import the site again."; return }
+        }
+        resultsFolders = []
+        controlPointDetails = [:]
         resetFilter()
+        alignmentSession.startNewRun(at: ProcessInfo.processInfo.systemUptime)
+        saveSession()
+        hideOverlay()
         camera.start(reset: true)
+        needsReset = false
+        location.stop()
         location.start()
-        status = restored
-            ? "Live mode restarted with the remembered site and layers. Recalibrate heading and verify control points."
-            : "Live mode restarted. Recalibrate heading and verify control points."
+        status = "New run started. Import this run's layers and calibrate again. Previous recordings are saved."
     }
 
     private func sessionReset(at time: Double) {
@@ -567,6 +566,7 @@ final class FieldModel: ObservableObject {
         lastDiagnosticsTime = -.infinity
         guard alignmentSession.apply(.reset(t: time)) == .reset else { return }
         calibrationTask?.cancel()
+        busy = false
         append(.reset(t: time))
         smoother = RenderSmoother()
         compassIssue = nil
@@ -590,6 +590,7 @@ final class FieldModel: ObservableObject {
             return
         }
         let pointDistance = distance(to: identifier)
+        let worldID = alignmentSession.worldID
         busy = true
         calibrationTask = Task { [weak self] in
             guard let self else { return }
@@ -599,7 +600,7 @@ final class FieldModel: ObservableObject {
             var captureSigma: Double?
             var sources = Set<String>()
             defer {
-                self.busy = false
+                if self.alignmentSession.worldID == worldID { self.busy = false }
                 FieldDiagnostics.log.record("capture_result", ["point_id": identifier, "point_name": self.name(identifier),
                     "outcome": outcome, "reason": reason, "source": sources.sorted().joined(separator: ","),
                     "distance_m": captureRange.map { String($0) } ?? "unknown",
@@ -609,7 +610,7 @@ final class FieldModel: ObservableObject {
             var ranges: [Float] = []
             var farHit: Float?
             for _ in 0..<7 {
-                guard !Task.isCancelled, self.tracking == "normal" else { return }
+                guard !Task.isCancelled, self.tracking == "normal", self.alignmentSession.worldID == worldID else { return }
                 if let hit = self.camera.groundHit(), let pose = self.pose {
                     let range = simd_distance(hit, pose.position)
                     sources.insert(self.camera.lastRaycastSource)
@@ -627,6 +628,7 @@ final class FieldModel: ObservableObject {
                 }
                 do { try await Task.sleep(for: .milliseconds(100)) } catch { return }
             }
+            guard !Task.isCancelled, self.alignmentSession.worldID == worldID else { return }
             guard samples.count >= 5 else {
                 outcome = "miss"
                 reason = "insufficient_ground_hits"
@@ -648,7 +650,7 @@ final class FieldModel: ObservableObject {
             captureRange = range
             captureSigma = self.groundPoints.first { $0.id == identifier }.map { GroundSampling.sigma(pointSigma: $0.sigma, range: range) }
             let result = self.accept(.controlTap(t: ProcessInfo.processInfo.systemUptime, pointId: identifier,
-                                    x: Double(hit.x), y: Double(hit.y), z: Double(hit.z), range: range))
+                                    x: Double(hit.x), y: Double(hit.y), z: Double(hit.z), range: range), worldID: worldID)
             if case .controlPoint = result { outcome = "accepted"; reason = "" }
             else { outcome = "rejected"; reason = "alignment_rejected" }
             if let warning = GroundSampling.rangeWarning(range: range), self.sampledPoints[identifier] != nil {
