@@ -334,7 +334,8 @@ Kontrakt souborů je potřeba definovat dřív, než se analýza a vizualizace z
 
 - Standardní výstupy GeoJSON/GeoTIFF zůstávají vědeckými výstupy.
 - Verzovaný manifest (`results/manifest.json`) popisuje cesty k vrstvám a dokumentům, jednotky, souřadnicové systémy (CRS), geografický rozsah a rohy rastrů ve WGS 84, parametry mřížky, barevné škály RGBA, verdikty radionuklidů a případný přesun `relocation`. Energetická okna a podrobné výsledky detekce jsou uložené v `results/nuclides.json`.
-- Exportovaná složka obsahuje manifest a odkazované soubory; automatické načtení tohoto balíčku v iPad aplikaci je zatím **plán, ne implementovaná funkce**. Současný import vyžaduje zvlášť `site.json` a jeden GeoJSON přes Apple Files, viz [společný postup](docs/workflow.md#5-import-do-ipadu).
+- Exportovaná složka obsahuje manifest a odkazované soubory. iPad aplikace ji načte celou přes **Import → Analysis results folder / manifest** (dávka, vrstvy radionuklidů, PNG rastry). Další GeoJSON vrstvy se ke kolekci přidávají a `site.json` s kontrolními body se importuje zvlášť, viz [import do iPadu](#import-analytických-výsledků-do-ipadu) a [společný postup](docs/workflow.md#5-import-do-ipadu).
+- Verzovaný `results/manifest.json` odkazuje jen na soubory, které jsou v repozitáři; hlídá to test `tests/test_committed_results.py`. Vygenerovaný 3D model `results/view3d/index.html` obsahuje stažené podklady, necommituje se a v uloženém manifestu proto není; vytvoří ho `python -m hotspots --steps view3d`.
 - Ke standardním výstupům mohou být přiloženy soubory specifické pro prohlížeč, ale musí z nich jít reprodukovatelně vygenerovat.
 - Analytické výsledky ponecháme v **původních souřadnicích**. Případný přesun pro demonstraci uložíme zvlášť v konfiguraci a použijeme ho jen při zobrazení.
 
