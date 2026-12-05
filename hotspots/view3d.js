@@ -703,7 +703,7 @@ async function main() {
   $("meta").textContent = `${fmt(sW, 4)} × ${fmt(sD, 4)} m survey · ${measured.toLocaleString("en-US")} points · ${fmt(step[0])} m grid · ${scene.crs || ""}`;
   $("statv").textContent = fmt(doseQ.max);
   $("statl").innerHTML = `${esc(doseQ.unit)}<br>highest measured ${esc(doseQ.name.toLowerCase())}`;
-  const terrainNote = scene.terrain?.flat ? `<span class="warn">Terrain: no DEM available, shown flat.</span>` : `<b>Terrain</b> true scale 1×${relief ? `, ${fmt(relief[0], 4)}–${fmt(relief[1], 4)} m a.s.l.` : ""}`;
+  const terrainNote = scene.terrain?.flat ? `<span class="warn">Terrain: no DEM available, shown flat</span>` : `<b>Terrain</b> true scale 1×${relief ? `, ${fmt(relief[0], 4)}–${fmt(relief[1], 4)} m a.s.l.` : ""}`;
   const textureNote = scene.texture?.fallback ? ` <span class="warn">No orthophoto: the ground shows the dose colours.</span>` : "";
 
   function legendHTML(q, extraNote) {
