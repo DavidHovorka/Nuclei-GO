@@ -99,10 +99,16 @@ final class ControlPointUndoAndRangeTests: XCTestCase {
         try session.removeControlPoint("C")
         XCTAssertTrue(session.excludedPointIDs.isEmpty)
         XCTAssertThrowsError(try session.removeControlPoint("C"))
+        // One remaining point cannot be refitted: the last fit stays frozen instead of falling back to GPS.
+        let lastFit = session.filter.alignment
         try session.removeControlPoint("B")
-        XCTAssertFalse(session.filter.isControlPointCalibrated)
+        XCTAssertTrue(session.filter.isControlPointCalibrated)
+        XCTAssertTrue(session.isAlignmentFrozen)
+        XCTAssertEqual(session.filter.alignment.theta, lastFit.theta)
+        XCTAssertEqual(session.filter.alignment.t, lastFit.t)
         try session.removeControlPoint("A")
         XCTAssertTrue(session.controlPointResiduals.isEmpty)
+        XCTAssertTrue(session.isAlignmentFrozen)
     }
 
     func testFarSampleCountsLessThanCloseSample() throws {
