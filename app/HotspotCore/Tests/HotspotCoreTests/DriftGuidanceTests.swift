@@ -6,9 +6,13 @@ final class DriftGuidanceTests: XCTestCase {
     func testTravelAccumulatesPathRatherThanDisplacementAndResetsOnlySinceControl() {
         var guidance = DriftGuidance()
         guidance.observe(position: ARPlanar(x: 0, y: 0), timestamp: 1, trackingNormal: true)
-        guidance.observe(position: ARPlanar(x: 15, y: 0), timestamp: 2, trackingNormal: true)
+        for step in 1...15 {
+            guidance.observe(position: ARPlanar(x: Double(step), y: 0), timestamp: Double(step + 1), trackingNormal: true)
+        }
         XCTAssertFalse(guidance.shouldRecommendCapture(positionSigma: 0.1, calibrated: true))
-        guidance.observe(position: ARPlanar(x: 0, y: 0), timestamp: 3, trackingNormal: true)
+        for step in 1...15 {
+            guidance.observe(position: ARPlanar(x: Double(15 - step), y: 0), timestamp: Double(step + 16), trackingNormal: true)
+        }
         XCTAssertEqual(guidance.cumulativeDistance, 30)
         XCTAssertEqual(guidance.distanceSinceControl, 30)
         XCTAssertTrue(guidance.shouldRecommendCapture(positionSigma: 0.1, calibrated: true))
@@ -17,8 +21,31 @@ final class DriftGuidanceTests: XCTestCase {
         XCTAssertEqual(guidance.distanceSinceControl, 0)
         XCTAssertEqual(guidance.cumulativeDistance, 30)
         XCTAssertFalse(guidance.shouldRecommendCapture(positionSigma: 0.1, calibrated: true))
-        guidance.observe(position: ARPlanar(x: 3, y: 4), timestamp: 4, trackingNormal: true)
+        guidance.observe(position: ARPlanar(x: 3, y: 4), timestamp: 32, trackingNormal: true)
         XCTAssertEqual(guidance.distanceSinceControl, 5)
+    }
+
+    func testNormalTrackingPoseJumpsAndCallbackGapsDoNotCountAsTravel() {
+        var guidance = DriftGuidance()
+        guidance.observe(position: ARPlanar(x: 0, y: 0), timestamp: 1, trackingNormal: true)
+        guidance.observe(position: ARPlanar(x: 1, y: 0), timestamp: 1.5, trackingNormal: true)
+        guidance.observe(position: ARPlanar(x: 40, y: 0), timestamp: 1.6, trackingNormal: true)
+        XCTAssertEqual(guidance.cumulativeDistance, 1)
+        XCTAssertTrue(guidance.recoveredTracking)
+        XCTAssertTrue(guidance.shouldRecommendCapture(positionSigma: 0.1, calibrated: true))
+        // Returning from a one-frame spike must not count the reverse jump either.
+        guidance.observe(position: ARPlanar(x: 1, y: 0), timestamp: 1.7, trackingNormal: true)
+        guidance.observe(position: ARPlanar(x: 2, y: 0), timestamp: 2.2, trackingNormal: true)
+        XCTAssertEqual(guidance.cumulativeDistance, 2)
+        guidance.acceptControlCapture()
+        // A plausible displacement after a long gap is still unobserved travel.
+        guidance.observe(position: ARPlanar(x: 4, y: 0), timestamp: 4.2, trackingNormal: true)
+        XCTAssertEqual(guidance.cumulativeDistance, 2)
+        XCTAssertEqual(guidance.distanceSinceControl, 0)
+        XCTAssertTrue(guidance.recoveredTracking)
+        guidance.observe(position: ARPlanar(x: 5, y: 0), timestamp: 4.7, trackingNormal: true)
+        XCTAssertEqual(guidance.cumulativeDistance, 3)
+        XCTAssertEqual(guidance.distanceSinceControl, 1)
     }
 
     func testUncertaintyThresholdUsesUserPositionSigma() {
@@ -56,7 +83,7 @@ final class DriftGuidanceTests: XCTestCase {
         guidance.observe(position: ARPlanar(x: 99, y: 0), timestamp: 2, trackingNormal: true)
         guidance.observe(position: ARPlanar(x: .nan, y: 0), timestamp: 3, trackingNormal: true)
         guidance.observe(position: ARPlanar(x: 99, y: 0), timestamp: .infinity, trackingNormal: true)
-        guidance.observe(position: ARPlanar(x: 3, y: 4), timestamp: 4, trackingNormal: true)
+        guidance.observe(position: ARPlanar(x: 3, y: 4), timestamp: 3, trackingNormal: true)
         XCTAssertEqual(guidance.cumulativeDistance, 5)
         XCTAssertFalse(guidance.recoveredTracking)
     }
