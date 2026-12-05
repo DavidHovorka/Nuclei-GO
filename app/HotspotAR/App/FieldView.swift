@@ -176,6 +176,16 @@ struct FieldView: View {
             Text("Experimentální. Jen při zaměření bodu do 5 m; jinak použije roviny. Vyšší spotřeba paměti.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
+            Button("Zkontrolovat geotracking") {
+                model.probeGeoTracking()
+            }
+            .buttonStyle(.bordered)
+            .disabled(model.geoTrackingProbeRunning || model.replayLoaded)
+            if let geoTrackingMessage = model.geoTrackingMessage {
+                Text(geoTrackingMessage)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
             if model.groundPoints.count >= 2 {
                 // Field test away from the surveyed site: move the whole site so the first ground point is here.
                 Button("Přesunout lokalitu sem") {

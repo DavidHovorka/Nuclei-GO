@@ -57,6 +57,7 @@ final class FieldModel: ObservableObject {
     private var lastRecordTime = 0.0
     private var replayTask: Task<Void, Never>?
     private var calibrationTask: Task<Void, Never>?
+    private var geoTrackingProbeTask: Task<Void, Never>?
     private var groundHeight: Float?
     private var groundTime = -Double.infinity
     private var lastPoseTime = -Double.infinity
@@ -66,6 +67,7 @@ final class FieldModel: ObservableObject {
     /// Imported layers before relocation, in the frame of `site.origin`, so the site can be placed elsewhere later.
     private var sourceLayers: [DoseLayer] = []
     private var lastFix: (utm: UTM33, accuracy: Double, time: Double)?
+    private var lastCoordinate: (latitude: Double, longitude: Double, accuracy: Double, time: Double)?
     /// Results folders behind the current analysis layers, remembered for the next launch and for replay rasters.
     private var resultsFolders: [FieldSession.ResultsFolder] = []
     private static var sessionURL: URL? {
@@ -107,6 +109,8 @@ final class FieldModel: ObservableObject {
     @Published var captureDepthEnabled = UserDefaults.standard.bool(forKey: FieldModel.captureDepthKey) {
         didSet { UserDefaults.standard.set(captureDepthEnabled, forKey: Self.captureDepthKey) }
     }
+    @Published private(set) var geoTrackingProbeRunning = false
+    @Published private(set) var geoTrackingMessage: String?
     @Published var opacity = 0.65
     @Published var selectedPoint = "" {
         didSet {
@@ -225,6 +229,7 @@ final class FieldModel: ObservableObject {
             guard let self, self.isActive, !self.replayLoaded else { return }
             if value.horizontalAccuracy > 0 {
                 self.lastFix = (Projection.utm33(lat: value.coordinate.latitude, lon: value.coordinate.longitude), value.horizontalAccuracy, time)
+                self.lastCoordinate = (value.coordinate.latitude, value.coordinate.longitude, value.horizontalAccuracy, time)
             }
             FieldDiagnostics.log.record("gnss", ["latitude": String(value.coordinate.latitude),
                 "longitude": String(value.coordinate.longitude), "horizontal_accuracy_m": String(value.horizontalAccuracy)])
@@ -316,6 +321,10 @@ final class FieldModel: ObservableObject {
         replayTask?.cancel()
         replaying = false
         calibrationTask?.cancel()
+        geoTrackingProbeTask?.cancel()
+        geoTrackingProbeTask = nil
+        geoTrackingProbeRunning = false
+        lastCoordinate = nil
         camera.pause()
         location.stop()
         stopRecording()
@@ -708,8 +717,13 @@ final class FieldModel: ObservableObject {
     func resetLive() {
         replayTask?.cancel()
         calibrationTask?.cancel()
+        geoTrackingProbeTask?.cancel()
         replayTask = nil
         calibrationTask = nil
+        geoTrackingProbeTask = nil
+        geoTrackingProbeRunning = false
+        geoTrackingMessage = nil
+        lastCoordinate = nil
         stopRecording()
         recordingBytes = 0
         lastRecordTime = 0
@@ -1012,6 +1026,76 @@ final class FieldModel: ObservableObject {
         status = "Layers cleared. Import another dataset without rebuilding."
     }
 
+    private struct GeoTrackingQueryResponse: Sendable {
+        let available: Bool
+        let errorDomain: String?
+        let errorCode: Int?
+    }
+
+    /// Checks whether ARKit geotracking is supported on this device and available at the current location.
+    /// Calls only class-level `ARGeoTrackingConfiguration` methods and never touches the active AR session.
+    func probeGeoTracking() {
+        guard !geoTrackingProbeRunning, !replayLoaded else { return }
+        let now: Double = ProcessInfo.processInfo.systemUptime
+        let locationSnapshot: GeoTrackingProbe.LocationSnapshot?
+        if let fix = lastCoordinate {
+            locationSnapshot = GeoTrackingProbe.LocationSnapshot(
+                latitude: fix.latitude,
+                longitude: fix.longitude,
+                horizontalAccuracy: fix.accuracy,
+                age: now - fix.time
+            )
+        } else {
+            locationSnapshot = nil
+        }
+        let supported: Bool = ARGeoTrackingConfiguration.isSupported
+        if let immediate = GeoTrackingProbe.preflight(deviceSupported: supported, location: locationSnapshot) {
+            geoTrackingMessage = immediate.message
+            FieldDiagnostics.log.record(GeoTrackingProbe.diagnosticEvent, immediate.diagnosticFields)
+            return
+        }
+        guard let locationSnapshot else { return }
+        geoTrackingProbeRunning = true
+        geoTrackingMessage = GeoTrackingProbe.checkingMessage
+        let startedAt: Double = ProcessInfo.processInfo.systemUptime
+        let latitude: Double = locationSnapshot.latitude
+        let longitude: Double = locationSnapshot.longitude
+        geoTrackingProbeTask = Task { [weak self] in
+            let response = await Self.queryGeoTrackingAvailability(latitude: latitude, longitude: longitude)
+            guard let self, !Task.isCancelled else { return }
+            let elapsed: Double = ProcessInfo.processInfo.systemUptime - startedAt
+            let result = GeoTrackingProbe.evaluate(
+                available: response.available,
+                errorDomain: response.errorDomain,
+                errorCode: response.errorCode,
+                location: locationSnapshot,
+                durationSeconds: elapsed
+            )
+            self.geoTrackingProbeRunning = false
+            self.geoTrackingProbeTask = nil
+            self.geoTrackingMessage = result.message
+            FieldDiagnostics.log.record(GeoTrackingProbe.diagnosticEvent, result.diagnosticFields)
+        }
+    }
+
+    nonisolated private static func queryGeoTrackingAvailability(
+        latitude: Double,
+        longitude: Double
+    ) async -> GeoTrackingQueryResponse {
+        let coordinate = CLLocationCoordinate2D(latitude: latitude, longitude: longitude)
+        return await withCheckedContinuation { continuation in
+            ARGeoTrackingConfiguration.checkAvailability(at: coordinate) { available, error in
+                let nsError: NSError? = error.map { $0 as NSError }
+                let response = GeoTrackingQueryResponse(
+                    available: available,
+                    errorDomain: nsError?.domain,
+                    errorCode: nsError?.code
+                )
+                continuation.resume(returning: response)
+            }
+        }
+    }
+
     func startRecording() {
         guard !recording, !replayLoaded, !busy, let site, pose != nil, tracking == "normal" else {
             error = "Start live tracking before recording."; return
@@ -1072,6 +1156,10 @@ final class FieldModel: ObservableObject {
         try configure(site: site, geoJSON: geoJSON, imported: restored.layers)
         controlPointDetails = [:]
         replayTask?.cancel()
+        geoTrackingProbeTask?.cancel()
+        geoTrackingProbeTask = nil
+        geoTrackingProbeRunning = false
+        lastCoordinate = nil
         camera.pause()
         location.stop()
         replayLoaded = true
