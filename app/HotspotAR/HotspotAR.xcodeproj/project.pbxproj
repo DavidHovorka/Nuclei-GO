@@ -7,6 +7,9 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		200000000000000000000001 = {isa = PBXBuildFile; fileRef = 200000000000000000000011; };
+		200000000000000000000002 = {isa = PBXBuildFile; fileRef = 200000000000000000000012; };
+		200000000000000000000003 = {isa = PBXBuildFile; fileRef = 200000000000000000000013; };
 		100000000000000000000050 /* HotspotARApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 100000000000000000000040 /* HotspotARApp.swift */; };
 		100000000000000000000051 /* FieldView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 100000000000000000000041 /* FieldView.swift */; };
 		100000000000000000000052 /* FieldModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 100000000000000000000042 /* FieldModel.swift */; };
@@ -19,6 +22,9 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
+		200000000000000000000011 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LayerImport.swift; sourceTree = "<group>"; };
+		200000000000000000000012 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LayerListView.swift; sourceTree = "<group>"; };
+		200000000000000000000013 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GroundTexture.swift; sourceTree = "<group>"; };
 		100000000000000000000040 /* HotspotARApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HotspotARApp.swift; sourceTree = "<group>"; };
 		100000000000000000000041 /* FieldView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FieldView.swift; sourceTree = "<group>"; };
 		100000000000000000000042 /* FieldModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FieldModel.swift; sourceTree = "<group>"; };
@@ -60,6 +66,9 @@
 				100000000000000000000042 /* FieldModel.swift */,
 				100000000000000000000043 /* SensorControllers.swift */,
 				100000000000000000000044 /* OverlayRenderer.swift */,
+				200000000000000000000011,
+				200000000000000000000012,
+				200000000000000000000013,
 				100000000000000000000045 /* Info.plist */,
 			);
 			path = App;
@@ -159,6 +168,9 @@
 				100000000000000000000052 /* FieldModel.swift in Sources */,
 				100000000000000000000053 /* SensorControllers.swift in Sources */,
 				100000000000000000000054 /* OverlayRenderer.swift in Sources */,
+				200000000000000000000001,
+				200000000000000000000002,
+				200000000000000000000003,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
