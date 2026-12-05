@@ -31,7 +31,7 @@ from pyproj.exceptions import CRSError
 
 from .geo import to_lonlat_transformer
 
-DOSE_SOURCES = ("csv", "geotiff")
+DOSE_SOURCES = ("csv", "geotiff", "mean")
 # Element symbol, mass number, optional metastable flag: "Cs-137", "Tc-99m". Names are used in output file
 # names (maps/<name>_cps.tif), so nothing else is allowed.
 NUCLIDE_NAME = re.compile(r"\A[A-Z][a-z]?-[0-9]{1,3}m?\Z")
@@ -451,8 +451,8 @@ def parse_config(raw: Any, base_dir: Path) -> Config:
     source = dose_raw.get("source", "csv")
     if source not in DOSE_SOURCES:
         raise ConfigError(f"'dose.source' must be one of: {', '.join(DOSE_SOURCES)}")
-    if source == "geotiff" and input_cfg.geotiff is None:
-        raise ConfigError("'dose.source' is geotiff but 'input.geotiff' is not set")
+    if source in ("geotiff", "mean") and input_cfg.geotiff is None:
+        raise ConfigError(f"'dose.source' is {source} but 'input.geotiff' is not set")
     dose = DoseConfig(
         source=source,
         smoothing_sigma_m=_positive("dose", "smoothing_sigma_m", dose_raw.get("smoothing_sigma_m", 0), True),

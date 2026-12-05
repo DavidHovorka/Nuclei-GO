@@ -5,8 +5,9 @@ run order and also the choice list of ``--steps``. Adding a step means one funct
 Steps share data only through :class:`Context`, whose properties load or compute everything lazily and cache it:
 
 ``ctx.grid``         survey grid (:class:`~hotspots.dataset.SurveyGrid`), missing nodes marked by ``grid.valid``
-``ctx.raster``       GeoTIFF aligned to the grid, or ``None`` (not configured, or unusable with ``dose.source: csv``)
+``ctx.raster``       GeoTIFF aligned to the grid, or ``None`` (not configured, or unusable unless the source is geotiff)
 ``ctx.dose``         dose rate field of ``dose.source`` in uSv/h, unsmoothed, NaN where missing
+``ctx.dose_source``  the dose source actually used (``mean`` falls back to ``csv`` when the GeoTIFF is unusable)
 ``ctx.net_rate(n)``  net count rate of nuclide ``n`` (:class:`~hotspots.spectra.NetRate`)
 ``ctx.verdicts``     presence verdicts by nuclide name (:mod:`hotspots.verdicts`)
 
@@ -81,8 +82,8 @@ class Context:
 
     @property
     def raster(self) -> DoseRaster | None:
-        """The GeoTIFF on the grid. With ``dose.source: csv`` it is only used for a comparison, so a GeoTIFF that
-        cannot be read or does not line up with the grid gives a warning and ``None`` instead of an error."""
+        """The GeoTIFF on the grid. With ``dose.source`` csv or mean a GeoTIFF that cannot be read or does not line
+        up with the grid gives a warning and ``None`` instead of an error (mean then uses the CSV alone)."""
         if not self._raster_loaded:
             if self.config.input.geotiff is not None:
                 try:
@@ -90,13 +91,33 @@ class Context:
                 except DatasetError as exc:
                     if self.config.dose.source == "geotiff":
                         raise  # not cached: the next access fails the same way instead of returning None
-                    self.log(f"warning: GeoTIFF not used, comparison with the CSV skipped: {exc}")
+                    fallback = ", dose source mean uses the CSV only" if self.config.dose.source == "mean" else ""
+                    self.log(f"warning: GeoTIFF not used, comparison with the CSV skipped{fallback}: {exc}")
             self._raster_loaded = True
         return self._raster
 
     @property
+    def dose_source(self) -> str:
+        """The configured dose source, or ``csv`` when ``mean`` has no usable GeoTIFF."""
+        if self.config.dose.source == "mean" and self.raster is None:
+            return "csv"
+        return self.config.dose.source
+
+    @property
     def dose(self) -> np.ndarray:
-        """Dose rate of the configured source in uSv/h (row 0 south), unsmoothed; NaN at missing nodes."""
+        """Dose rate of the configured source in uSv/h (row 0 south), unsmoothed; NaN at missing nodes.
+
+        ``mean`` is the average of the CSV and the GeoTIFF. Both hold the same field with independent noise
+        (about 3.9 % each on the provided data), so their average halves the noise variance without the peak
+        loss of spatial smoothing. Nodes the GeoTIFF marks as no-data keep the CSV value; nodes missing in the
+        CSV stay missing, as for the other sources.
+        """
+        if self.dose_source == "mean":
+            raster = self.raster
+            assert raster is not None  # dose_source is csv otherwise
+            csv = self.grid.dose_usv_h
+            tif = raster.values_usv_h
+            return np.where(np.isfinite(csv) & np.isfinite(tif), 0.5 * (csv + tif), csv)
         if self.config.dose.source == "geotiff":
             raster = self.raster
             if raster is None:
@@ -159,7 +180,7 @@ def step_isolines(ctx: Context) -> None:
     raster = ctx.raster
 
     results = compute_isolines(grid.easting, grid.northing, dose, cfg.isolines.levels_usv_h)
-    props = {"source": cfg.dose.source, "smoothing_sigma_m": cfg.dose.smoothing_sigma_m}
+    props = {"source": ctx.dose_source, "smoothing_sigma_m": cfg.dose.smoothing_sigma_m}
     out = cfg.output_dir / "isolines_total.geojson"
     write_json(out, isolines_geojson(results, cfg.input.crs, props))
     plot_isolines(cfg.output_dir / "isolines_total.png", grid, dose, results, cfg.input.crs, cfg.dose.smoothing_sigma_m)
@@ -190,14 +211,14 @@ def step_isolines(ctx: Context) -> None:
         state = f"{len(r.polygons)} polygon(s), {r.area_m2:.0f} m2" if r.reached else "not reached"
         ctx.log(f"isolines: {r.level_usv_h:g} uSv/h: {state}")
     top_text = "n/a" if top is None else f"{top:.3g} uSv/h"
-    ctx.log(f"isolines: written {out.name} and isolines_total.png (source {cfg.dose.source}, max {top_text})")
+    ctx.log(f"isolines: written {out.name} and isolines_total.png (source {ctx.dose_source}, max {top_text})")
     ctx.done.add("isolines")
 
 
 def step_overview(ctx: Context) -> None:
     cfg = ctx.config
     out = cfg.output_dir / "rough.png"
-    drawn = plot_overview(out, ctx.grid, ctx.dose, cfg.input.crs, cfg.overview.basemap, ctx.log)
+    drawn = plot_overview(out, ctx.grid, ctx.dose, cfg.input.crs, cfg.overview.basemap, ctx.log, ctx.dose_source)
     ctx.log(f"overview: written {out.name} ({'with' if drawn else 'without'} basemap)")
     ctx.done.add("overview")
 
@@ -282,7 +303,7 @@ def step_export(ctx: Context) -> None:
 
     layers: list = list(
         dose_layers(
-            read_geojson(out / "isolines_total.geojson"), cfg.isolines.levels_usv_h, ctx.dose, png, cfg.dose.source
+            read_geojson(out / "isolines_total.geojson"), cfg.isolines.levels_usv_h, ctx.dose, png, ctx.dose_source
         )
     )
     for nmap in nuclide_maps(ctx):

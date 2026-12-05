@@ -141,6 +141,13 @@ def _north_arrow(ax) -> None:
     )
 
 
+SOURCE_LABELS = {
+    "csv": "raw survey values",
+    "geotiff": "raw GeoTIFF values",
+    "mean": "mean of CSV and GeoTIFF, unsmoothed",
+}
+
+
 def plot_overview(
     path: Path,
     grid: SurveyGrid,
@@ -148,8 +155,9 @@ def plot_overview(
     crs: str,
     basemap: str | None,
     log: Callable[[str], None] = print,
+    source: str = "csv",
 ) -> bool:
-    """Write ``rough.png``; returns whether a basemap was drawn."""
+    """Write ``rough.png``; returns whether a basemap was drawn. ``source`` is the dose source (``dose.source``)."""
     west, east, south, north = grid_extent(grid)
     width, height = east - west, north - south
     pad = PADDING * max(width, height)
@@ -181,7 +189,7 @@ def plot_overview(
     basemap_label = f"basemap {basemap}" if drawn else "no basemap"
     top = float(np.nanmax(dose_usv_h)) if np.isfinite(dose_usv_h).any() else math.nan
     ax.set_title(
-        f"H*(10) dose rate, raw survey values (max {top:.3g} µSv/h)\n"
+        f"H*(10) dose rate, {SOURCE_LABELS.get(source, source)} (max {top:.3g} µSv/h)\n"
         f"centre {abs(lat):.5f}° {ns}, {abs(lon):.5f}° {ew}; {crs}; {basemap_label}",
         fontsize=10,
     )
