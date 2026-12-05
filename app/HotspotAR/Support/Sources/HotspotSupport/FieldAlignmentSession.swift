@@ -40,8 +40,9 @@ public struct FieldAlignmentSession: Sendable {
             let map = frame.local(site.relocation?.apply(point.utm) ?? point.utm)
             let residual = hypot(fitted.e - map.e, fitted.n - map.n)
             let excluded = excludedPointIDs.contains(point.id)
+            let sigma = observationSigmas[point.id] ?? max(0.1, point.sigma)
             results[point.id] = ControlPointResidual(metres: residual, excluded: excluded,
-                suspicious: !excluded && sampledPointCount >= 3 && residual > 3 * point.sigma)
+                suspicious: !excluded && sampledPointCount >= 3 && residual > 3 * sigma)
         }
         return results
     }
