@@ -86,8 +86,13 @@ struct FieldView: View {
                 Label("Syntetická ukázka", systemImage: "exclamationmark.triangle.fill")
                     .foregroundStyle(.orange).font(.subheadline.weight(.semibold))
             }
+            if model.siteFarFromGPS {
+                Text("Načtená lokalita je daleko od vaší polohy.")
+                    .foregroundStyle(.orange).font(.subheadline.weight(.semibold))
+            }
             if let guidance = model.scanGuidance {
                 Text(guidance).font(.subheadline.weight(.semibold))
+                    .lineLimit(1).minimumScaleFactor(0.75)
             }
             Text("Prototyp. Bezpečnost ověř dozimetrem.")
                 .font(.caption)
@@ -192,7 +197,7 @@ struct FieldView: View {
                         origin: model.pointOrigin(point),
                         sampling: model.busy && model.selectedPoint == point.id,
                         sampleDisabled: blocked,
-                        excludeDisabled: blocked || model.recording || model.sampledPoints.count < 3,
+                        excludeDisabled: blocked || model.recording || model.pointResiduals.values.filter { !$0.excluded }.count < 3,
                         undoDisabled: blocked || model.recording,
                         sample: {
                             model.selectedPoint = point.id

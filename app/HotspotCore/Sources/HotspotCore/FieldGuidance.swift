@@ -134,3 +134,23 @@ public struct MapFocusState: Sendable {
         return true
     }
 }
+
+/// A loaded site's effective origin must be near a fresh, reasonably accurate consumer GPS fix.
+public enum SiteGPSProximity {
+    public static let warningDistance = 2_000.0
+    public static let maximumAccuracy = 50.0
+    public static let maximumAge = 3.0
+
+    /// Returns distance rounded to 100 m for diagnostics, or nil when no warning is justified.
+    /// Stale, future-dated, missing or inaccurate fixes must not accuse a site of being misplaced.
+    public static func farDistance(site: SitePackage, fix: UTM33?, accuracy: Double?, age: Double?) -> Double? {
+        guard let fix, let accuracy, let age,
+              accuracy.isFinite, accuracy > 0, accuracy <= maximumAccuracy,
+              age.isFinite, (0...maximumAge).contains(age) else { return nil }
+        let origin = site.relocation?.apply(site.origin) ?? site.origin
+        guard [origin.easting, origin.northing, fix.easting, fix.northing].allSatisfy(\.isFinite) else { return nil }
+        let distance = hypot(fix.easting - origin.easting, fix.northing - origin.northing)
+        guard distance.isFinite, distance > warningDistance else { return nil }
+        return (distance / 100).rounded() * 100
+    }
+}
