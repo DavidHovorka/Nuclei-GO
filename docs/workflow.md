@@ -4,7 +4,7 @@ Návod propojuje pipeline a skutečně implementovaný import v Nuclei GO. Pří
 
 ## 1. Získání a kontrola dat
 
-Naklonujte veřejný repozitář a nainstalujte prostředí podle README. Archiv `assignments/4/Dataset.zip` je verzovaný; pipeline jej otevře sama, bez rozbalování. Obsahuje `Hackathon_data.csv`, `Complete_dose_map.tif` a původní `readme.txt`. Data jsou simulovaná, ne měření bezpečnosti skutečné lokality; licenci a autory uvádí README.
+Naklonujte veřejný repozitář a nainstalujte prostředí podle README. Archiv `assignment/Dataset.zip` je verzovaný; pipeline jej otevře sama, bez rozbalování. Obsahuje `Hackathon_data.csv`, `Complete_dose_map.tif` a původní `readme.txt`. Data jsou simulovaná, ne měření bezpečnosti skutečné lokality; licenci a autory uvádí README.
 
 Pro vlastní dataset připravte CSV se sloupci `X`, `Y` (easting/northing v metrech), `Z` (výška), `H10` (**Sv/h**, nikoli µSv/h), `ch_0` až `ch_N` (celočíselné počty impulzů). Body musí ležet na pravidelné pravoúhlé mřížce, pořadí řádků nerozhoduje a chybějící body jsou přípustné. Vstupní GeoTIFF je jednopásmový rastr rovněž v **Sv/h**, se stejným CRS a body mřížky, bez natočených os. Nesprávné jednotky dávku změní milionkrát; pipeline je z čísel nepozná. Podrobnosti jsou v [průzkumu datasetu](dataset.md).
 
@@ -15,7 +15,7 @@ Pro bezpečnou zkoušku vytvořte kopii konfigurace v ignorované složce `build
 ```bash
 mkdir -p build
 cp config.yaml build/config-new.yaml
-.venv/bin/python -c "from pathlib import Path; import yaml; path = Path('build/config-new.yaml'); cfg = yaml.safe_load(path.read_text()); cfg['input']['archive'] = '../assignments/4/Dataset.zip'; cfg['output_dir'] = 'new-results'; cfg['overview']['basemap'] = None; path.write_text(yaml.safe_dump(cfg, sort_keys=False))"
+.venv/bin/python -c "from pathlib import Path; import yaml; path = Path('build/config-new.yaml'); cfg = yaml.safe_load(path.read_text()); cfg['input']['archive'] = '../assignment/Dataset.zip'; cfg['output_dir'] = 'new-results'; cfg['overview']['basemap'] = None; path.write_text(yaml.safe_dump(cfg, sort_keys=False))"
 ```
 
 Relativní cesty jsou vůči **adresáři konfigurace**, nikoli pracovnímu adresáři shellu. Pro samostatné soubory nastavte `input.archive: null`, `input.csv` a `input.geotiff` na jejich cesty; pokud GeoTIFF nemáte, nastavte `input.geotiff: null` a ponechte `dose.source: csv`. U ZIPu jsou `csv` a `geotiff` názvy členů archivu, nikoli cesty vedle ZIPu.

@@ -24,7 +24,20 @@ def test_notebook_is_clean():
             assert cell["execution_count"] is None
 
 
-@pytest.mark.skipif(not (ROOT / "assignments/4/Dataset.zip").is_file(), reason="Provided dataset is not available")
+@pytest.mark.parametrize("folder", ["assignment", "assignment/nested", "results", "results/nested"])
+def test_notebook_rejects_output_in_protected_directories(tmp_path, folder):
+    notebook = json.loads(NOTEBOOK.read_text(encoding="utf-8"))
+    cell = next(cell for cell in notebook["cells"] if cell["id"] == "walkthrough-02")
+    output = tmp_path / folder
+    namespace = {"ROOT": tmp_path, "CONFIG_PATH": ROOT / "config.yaml", "OUTPUT_DIR": output}
+
+    with pytest.raises(ValueError, match="Choose an output directory outside"):
+        exec(compile("".join(cell["source"]), NOTEBOOK.name, "exec"), namespace)
+
+    assert not output.exists()
+
+
+@pytest.mark.skipif(not (ROOT / "assignment/Dataset.zip").is_file(), reason="Provided dataset is not available")
 def test_notebook_runs_offline(tmp_path, monkeypatch):
     import matplotlib.pyplot as plt
     from matplotlib.figure import Figure
