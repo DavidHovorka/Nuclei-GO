@@ -1,6 +1,6 @@
 # Metody analýzy (úrovně 0 až 3)
 
-Krok `overview` vykreslí nevyhlazené hodnoty H*(10) (zdroj podle `dose.source`, viz úroveň 1) v původním projekčním systému (`input.crs`) nad podkladové dlaždice `contextily` (výchozí `CUZK.Ortofoto`, Ortofoto ČR od ČÚZK pod licencí CC BY 4.0). Barevná škála je pevná a navázaná na bezpečnostní prahy (0,2 / 1 / 2 / 5 / 10 / 100 µSv/h), takže stejná barva znamená stejný příkon v každém datasetu a nulová dávka nezpůsobí chybu logaritmické škály. Při `overview.basemap: null` nebo při selhání stahování (offline režim) se obrázek zapíše bez podkladové mapy a pipeline vypíše informaci o vypnutí podkladu nebo varování při chybě.
+Krok `overview` vykreslí nevyhlazené hodnoty H*(10) (zdroj podle `dose.source`, viz úroveň 1) v původním projekčním systému (`input.crs`) nad podkladové dlaždice `contextily`. Výchozí podklad `CUZK.Ortofoto` je Ortofoto ČR ze služby ČÚZK `ORTOFOTO_WM`, otevřená data pod licencí CC BY 4.0; atribuce je přímo v obrázku. Jiný podklad lze zadat názvem poskytovatele `contextily`/`xyzservices`. Barevná škála je pevná a navázaná na bezpečnostní prahy (0,2 / 1 / 2 / 5 / 10 / 100 µSv/h), takže stejná barva znamená stejný příkon v každém datasetu a nulová dávka nezpůsobí chybu logaritmické škály. Při `overview.basemap: null` nebo při selhání stahování (offline režim) se obrázek zapíše bez podkladové mapy a pipeline vypíše informaci o vypnutí podkladu nebo varování při chybě.
 
 ![Přehled dávkového příkonu nad podkladovou mapou](../results/rough.png)
 

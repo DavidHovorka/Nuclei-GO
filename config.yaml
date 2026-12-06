@@ -35,6 +35,7 @@ isolines:
   levels_uSv_h: [1, 2, 5, 10, 100]
 
 # Level 0: basemap for both overview figures; null renders offline without tiles.
+# CUZK.Ortofoto: Ortofoto ČR, © ČÚZK, open data under CC BY 4.0.
 overview:
   basemap: CUZK.Ortofoto
   # Also render input.geotiff and export an aligned north-up GeoTIFF in µSv/h, even when dose.source is csv.
