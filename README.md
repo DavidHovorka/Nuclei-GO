@@ -96,6 +96,10 @@ Snímek vznikl z aktuálního `results/view3d/index.html`
 4. Najděte fyzické značky podle místopisu ČÚZK. Na alespoň dvou vzdálených bodech namiřte křížek na značku a použijte **Zaměřit**. LiDAR pomáhá zachytit její blízký povrch. GPS a kompas dávají hrubý výchozí odhad, zemní kalibrace určí posun a natočení.
 5. Třetí bod s předponou `CHECK-` použijte jen přes **Ověřit**. Nezapočítá se do fitu. Kontrolu opakujte po chůzi. Při driftu znovu zaměřte kalibrační body, při omezeném sledování se řiďte výzvami aplikace a nehodnoťte překryv jako přesný.
 
+![iPad při denní AR ukázce se syntetickými stěnami radionuklidů, izoliniemi a panelem bodů](docs/img/field/ipad-ar-walls-daylight.jpg)
+
+*Denní ukázka na iPadu: barevné stěny radionuklidů a žluté izolinie v reálném okolí. Radiační vrstvy jsou syntetické. Fotografie zachycuje starší sestavení aplikace před přejmenováním na Nuclei GO.*
+
 Terénní ukázky se syntetickými daty a postup najdete v [popisu terénního testu](docs/ntk-test.md#snímky-z-terénního-testu).
 
 Po novém běhu či restartu vrstvy znovu importujte a kalibrujte. [Podrobný návod aplikace](app/HotspotAR/README.md) popisuje import, mapu, stěny, práci s driftem a lokální záznamy. [Instalace](docs/instalace.md) zahrnuje také build frontu a stažení diagnostiky.
@@ -110,13 +114,7 @@ Při terénním testu tým naměřil na nezávislém bodu **CHECK-1054** (`CHECK
 
 Jde o výsledek konkrétního ověření na fyzickém zařízení, nikoli o zaručenou přesnost celé plochy nebo dlouhé procházky. Kontrolní bod nebyl součástí fitu, takže údaj není reziduem kalibrace. Syntetický balíček používá skutečné souřadnice ČÚZK a vymyšlené radiační vrstvy. [Balíček a postup nezávislé kontroly](docs/ntk-test.md).
 
-![AR značka nezávislého kontrolního bodu vedle fyzické značky ve zdi](docs/img/field/check-point-marker.jpg)
-
-*Oranžová značka „Check point 1“ je vykreslena podle kalibrace vedle skutečné značky ve zdi. Nejlepší ověření mělo chybu 0,40 m; snímek ukazuje umístění bodu, číselná chyba na něm zobrazena není.*
-
-![Zaměření kontrolního bodu CHECK-1054 při posledním měření](docs/img/field/check-point-capture-latest.jpg)
-
-*Poslední měření 5. 12. 2026 večer: šroub kontrolního bodu CHECK-1054 ve zdi nasvícený baterkou při zaměření LiDARem, vlevo oranžová AR značka bodu podle kalibrace.*
+Snímek skutečné kontrolní značky, mapu a denní ukázku ovládání najdete v [dokumentaci terénního testu](docs/ntk-test.md#snímky-z-terénního-testu).
 
 ### Test v terénu mimo skutečnou lokalitu
 
