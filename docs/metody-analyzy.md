@@ -1,6 +1,6 @@
 # Metody analýzy (úrovně 0 až 3)
 
-Krok `overview` vykreslí nevyhlazené hodnoty H*(10) v původním projekčním systému `input.crs`. Zdroj určuje `dose.source`, viz úroveň 1. Podkladové dlaždice poskytuje `contextily`; výchozí je `CUZK.Ortofoto`, Ortofoto ČR od ČÚZK pod licencí CC BY 4.0.
+Krok `overview` vykreslí nevyhlazené hodnoty H*(10) v původním projekčním systému `input.crs`. Zdroj určuje `dose.source`, viz úroveň 1. Podkladové dlaždice poskytuje `contextily`; výchozí je `CUZK.Ortofoto`, Ortofoto ČR ze služby ČÚZK `ORTOFOTO_WM`. Jde o otevřená data pod licencí CC BY 4.0 a atribuce je přímo v obrázku. Jiný podklad lze zadat názvem poskytovatele `contextily`/`xyzservices`.
 
 Barevná škála používá pevné bezpečnostní prahy 0,2 / 1 / 2 / 5 / 10 / 100 µSv/h. Stejná barva tak znamená stejný příkon v každém datasetu a nulová dávka nezpůsobí chybu logaritmické škály. Při `overview.basemap: null` se obrázek zapíše bez mapy a pipeline oznámí vypnutí podkladu. Při selhání stahování (offline režim) také zapíše obrázek bez mapy, ale vypíše varování.
 
