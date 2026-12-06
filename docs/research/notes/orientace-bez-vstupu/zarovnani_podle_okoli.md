@@ -1,15 +1,15 @@
 # Zarovnání AR scény podle okolních objektů (bez vstupu do plochy)
 
-*Výzkum 4. 12. 2026. Kontext: iPad Pro Cellular (GPS + LiDAR, bez RTK), ARKit + RealityKit, mapa záření 100 × 100 m v Praze. Cíl: azimut ≤ ~0,5°, poloha ≤ 0,5 m. Do plochy nesmíme vstoupit ani tam dávat značky.*
+*Výzkum z 4. 12. 2026. Kontextem je mapa záření 100 × 100 m v Praze a iPad Pro Cellular s GPS a LiDARem, bez RTK, v aplikaci ARKit + RealityKit. Cíl je azimut ≤ ~0,5° a poloha ≤ 0,5 m. Do plochy se nesmí vstoupit ani v ní umístit značky.*
 
 ---
 
 ## 0. Shrnutí (TL;DR)
 
-1. **Azimut se musí brát z dlouhé základny.** Chyba azimutu ≈ √2 · σ_bodu / délka_základny. Ani ten nejlepší volně dostupný podklad (katastrální body s kódem kvality 3, σ = 0,14 m) nedá 0,5° na krátké fasádě: 10 m → 1,1°, 20 m → 0,57°, 30 m → 0,38°, 60 m → 0,19°. **Jedna rovná fasáda o délce 10–30 m na azimut ≤ 0,5° nestačí.** Potřebujeme **2+ bodů vzdálených od sebe ≥ 40–60 m** podél bezpečného okraje.
-2. **Páka:** azimutová chyba 0,5° posune bod vzdálený 100 m o 0,87 m a roh plochy (141 m) o 1,23 m. Pokud chceme 0,5 m v celé ploše 100 × 100 m při kalibraci z rohu, potřebujeme přibližně **0,25–0,3°**. Pokud kalibrujeme ze středu delší strany, stačí asi 0,4°.
-3. **Doporučení na 1 den:** použít **bodové (2–4 body) lícování 2D Helmertem**, tedy rotací + posunem, metodou nejmenších čtverců. Uživatel z okraje zaměří LiDARem / raycastem body se známými souřadnicemi: rohy budov z katastru (KK3), body bodového pole ČÚZK nebo rohy plotu ověřené na ortofotu. ARKit VIO mezi nimi měří vzdálenosti s chybou zhruba 1 %. K tomu přidat **ruční doladění**: průhledný obrys budov/plotu přes kameru, posuvník pro azimut ±2° v krocích 0,05° a táhnutí pro posun. Tím se zkontroluje a doladí výsledek. Automatický ICP / model-based tracking za 1 den spolehlivě nepostavíme.
-4. **Hotová řešení v Praze nepomohou.** Apple ARGeoTracking podle všeho Prahu nepodporuje (ověřit runtime voláním `checkAvailability`). Google ARCore Geospatial / Streetscape na iOS funguje a Praha má Street View, ale garantuje řádově metry a stupně, ne 0,5°. VisionLib / Vuforia jsou placené a geo-reference by se stejně musela dělat ručně.
+1. **Azimut vyžaduje dlouhou základnu.** Jeho chyba je přibližně √2 · σ_bodu / délka_základny. Ani nejlepší volně dostupný podklad (katastrální body s kódem kvality 3, σ = 0,14 m) nedá na krátké fasádě 0,5°: při délce 10 m vychází 1,1°, při 20 m 0,57°, při 30 m 0,38° a při 60 m 0,19°. **Rovná fasáda dlouhá 10–30 m tedy nestačí pro azimut ≤ 0,5°.** Podél bezpečného okraje potřebujeme **alespoň 2 body vzdálené ≥ 40–60 m**.
+2. **Dopad chyby:** azimutová chyba 0,5° posune bod ve vzdálenosti 100 m o 0,87 m a roh plochy (141 m) o 1,23 m. Pro přesnost 0,5 m v celé ploše 100 × 100 m potřebujeme při kalibraci z rohu přibližně **0,25–0,3°**. Při kalibraci ze středu delší strany stačí asi 0,4°.
+3. **Doporučení pro jeden den:** Seřídit **2–4 body 2D Helmertovou transformací** (rotace a posun) metodou nejmenších čtverců. Uživatel z okraje zaměří LiDARem nebo raycastem body se známými souřadnicemi: rohy budov z katastru (KK3), body bodového pole ČÚZK nebo rohy plotů ověřené na ortofotu. Vzdálenosti mezi nimi změří ARKit VIO s chybou zhruba 1 %. Přidat **ruční doladění** průhledného obrysu budov či plotu: posuvník azimutu ±2° po 0,05° a tažení pro posun. Tím se výsledek zkontroluje a zpřesní. Automatický ICP nebo model-based tracking nelze za jeden den spolehlivě postavit.
+4. **Hotové služby cílovou přesnost nezajistí.** Apple ARGeoTracking podle dostupných informací Prahu nepodporuje (ověřit za běhu voláním `checkAvailability`). Google ARCore Geospatial / Streetscape funguje na iOS a Praha má Street View, ale přesnost je řádově v metrech a stupních, nikoli 0,5°. VisionLib / Vuforia jsou placené a georeferenci by bylo třeba stejně doplnit ručně.
 
 ---
 
@@ -40,13 +40,13 @@ Body jsou na koncích základny délky L a každý má polohovou chybu σ (na os
 
 (Výpočet: vlastní, z uvedeného vzorce.)
 
-**Co z toho plyne:** rovná fasáda o délce 10–30 m dá v nejlepším případě (KK3 podklad + přesné změření) 0,4–1,1°. Rozhoduje kvalita podkladu, ne LiDAR. Na 0,25–0,5° potřebujeme **základnu ≥ 40–60 m** nebo **více bodů** (chyba klesá zhruba s 1/√n).
+**Závěr:** Rovná fasáda dlouhá 10–30 m dává i v nejlepším případě (podklad KK3 a přesné měření) chybu 0,4–1,1°. Rozhoduje kvalita podkladu, nikoli LiDAR. Pro 0,25–0,5° potřebujeme **základnu ≥ 40–60 m** nebo **více bodů** (chyba klesá přibližně s 1/√n).
 
 ### 1.3 Chyba měření na straně iPadu
 
-- **LiDAR / plocha zdi:** ve statickém testu iPad Pro dosáhl přesnosti až 1 mm vůči referenční rovině (stativ, rovná zeď). Při dynamickém použití jsou odchylky větší ([přehled studií, ISPRS 2022](https://isprs-archives.copernicus.org/articles/XLIII-B4-2022/303/2022/isprs-archives-XLIII-B4-2022-303-2022.pdf), [DOAJ – Applied System Innovation 2022](https://doaj.org/article/713bedcb1a8149668a92c4e4703c42d4)). Do 5 m vychází přesnost na decimetry a systematická chyba roste se vzdáleností. Normálu zdi ze skenu o ploše ~5 × 3 m odhaduji na zhruba 0,3–1°. Číslo pro úhel normály ARKit roviny jsem v literatuře nenašel, takže je to **odhad, potřebuje test**.
+- **LiDAR a plocha zdi:** Ve statickém testu dosáhl iPad Pro vůči referenční rovině přesnosti až 1 mm (stativ, rovná zeď). V dynamickém použití jsou odchylky větší ([přehled studií, ISPRS 2022](https://isprs-archives.copernicus.org/articles/XLIII-B4-2022/303/2022/isprs-archives-XLIII-B4-2022-303-2022.pdf), [DOAJ – Applied System Innovation 2022](https://doaj.org/article/713bedcb1a8149668a92c4e4703c42d4)). Do 5 m je přesnost v řádu decimetrů a systematická chyba roste se vzdáleností. Normálu zdi ve skenu o ploše ~5 × 3 m odhaduji na 0,3–1°. Přesnost úhlu normály roviny ARKit jsem v literatuře nenašel, proto jde o **odhad vyžadující test**.
 - **VIO drift ARKitu** při chůzi podél okraje je typicky zhruba 0,5–2 % uražené dráhy. Na 50 m je to tedy 0,25–1 m, ale hlavně jde o pomalé stáčení. Proto chceme body měřit v jedné souvislé session a krátce za sebou. Taky je dobré se vrátit na první bod a uzavřít smyčku (kontrola).
-- **Závěr:** ze dvou bodů ve vzdálenosti 50 m dá iPad azimut přesnější než ze směru jedné krátké zdi. Body na koncích základny měříme LiDAR raycastem z blízka (≤ 3–5 m), takže každý bod má chybu ~2–5 cm.
+- **Závěr:** Dva body vzdálené 50 m umožní určit azimut přesněji než směr jedné krátké zdi. Každý bod lze změřit LiDAR raycastem zblízka (≤ 3–5 m), s chybou ~2–5 cm.
 
 ---
 
@@ -58,15 +58,15 @@ Body jsou na koncích základny délky L a každý má polohovou chybu σ (na os
 - **Akademicky:** ruční (user-aided) registrace venku přes existující 3D modely ([BADW – DGK](https://publikationen.badw.de/de/048987277/048987277.pdf)), uživatelem řízené zarovnání překryvu hradu ([EuroVR 2018 Castlegate](https://eprints.whiterose.ac.uk/136412/1/EuroVR_Castlegate_SUBMITTED_02_07_2018.pdf)), měření chyby ruční registrace jako 2D vzdálenosti hran budovy a modelu na screenshotu ([BIMxAR](https://arxiv.org/pdf/2204.03207)), GeoAR kalibrace (TU Wien 2024, [PDF](https://repositum.tuwien.at/bitstream/20.500.12708/197990/1/Galvao%20Marcelo%20L%20-%202024%20-%20GeoAR%20a%20calibration%20method%20for%20geographic-aware...pdf)). Každý stupeň chyby trackingu měřitelně zvyšuje chybu uživatele a snižuje jeho důvěru v systém ([UCF ARTrust 2024](https://sreal.ucf.edu/wp-content/uploads/2024/08/C_G____ARTrust____Accuracy___Precision.pdf)). Konkrétní studii, která by v stupních uváděla přesnost ručního zarovnání obrysu budovy venku, jsem nenašel.
 
 ### Jak přesné to může být (vlastní odhad)
-- **Rozlišení displeje není limit.** Zorné pole iPadu je ~60° na ~2000 px, tedy ~0,03°/px. Uživatel srovná hranu na ±3–5 px, což je **~0,1–0,15°**.
-- **Limitem je podklad a paralaxa.** Obrys z katastru je půdorys u terénu, ale v kameře vidíme fasádu se zateplením, římsami a střechou. Odchylky 0,1–0,5 m na hraně vzdálené 20 m dávají 0,3–1,4°. Ruční zarovnání podle jedné blízké budovy tedy dá zhruba **0,5–1,5°**. Podle vzdálených, dobře definovaných hran (roh budovy 80 m za plochou) je to lepší, zhruba **0,2–0,5°**.
+- **Rozlišení displeje není limit:** Zorné pole iPadu je ~60° na ~2000 px, tedy ~0,03°/px. Uživatel zarovná hranu s přesností ±3–5 px, tedy **~0,1–0,15°**.
+- **Přesnost omezují podklad a paralaxa.** Katastr zobrazuje půdorys budovy u země, zatímco kamera snímá fasádu se zateplením, římsami a střechou. Odchylka 0,1–0,5 m na hraně vzdálené 20 m odpovídá 0,3–1,4°. Ruční zarovnání podle jedné blízké budovy proto dosáhne zhruba **0,5–1,5°**. U vzdálených, jasně definovaných hran (roh budovy 80 m za plochou) je odhad lepší: **0,2–0,5°**.
 - **Výška:** obrys musí ležet na skutečném terénu. Použít plochu podlahy / země z ARKitu, ne GPS výšku.
 
 ### UX doporučení
 - Překryv: obrysy budov a plotů jako **svislé průhledné stěny výšky 2–3 m** (ne jen čáry na zemi, ty se v perspektivě špatně srovnávají). K tomu volitelně ortofoto jako poloprůhledná deska na zemi.
 - Ovládání: **dvouprstá rotace = azimut** (jemný režim 0,05°/krok + tlačítka ±0,1°), **tah = posun E/N**. Zobrazovat aktuální korekci (Δaz, ΔE, ΔN).
 - Prvky, které je dobré zobrazit pro kontrolu: rohy budov na **opačné straně plochy** (dlouhá páka, nejcitlivější na azimut), sloupy plotu, obrubníky.
-- **Dvoufázově:** nejdřív automatika z bodů (kap. 3), ruční doladění až potom, aby uživatel neladil od chyby 15° kompasu.
+- **Postup ve dvou fázích:** Nejprve automaticky zarovnat body (kap. 3), teprve pak výsledek ručně doladit. Uživatel tak nezačne s chybou kompasu 15°.
 
 ---
 
@@ -80,7 +80,7 @@ Body jsou na koncích základny délky L a každý má polohovou chybu σ (na os
 | C. Rovná fasáda 10–30 m (fit přímky) | azimut + posun kolmo na fasádu (podél ne) | 0,4–1,1° (limit podkladu) | střední |
 | D. 2D ICP: horizontální řez LiDAR mesh vs. polygony budov/plotů | plný 2D pose | ≈ jako C/A, podle délky a rozložení hran; riziko lokálního minima | vysoká |
 
-- **ICP 2D** potřebuje počáteční odhad (GPS ±5 m, kompas ±15°) a půdorysy s výraznými rohy. Jednu rovnou zeď ICP podél jejího směru neurčí. Reálně by šlo vzít `ARMeshAnchor` → vertexy ve výšce 0,5–2 m nad podlahou → 2D body → point-to-line ICP proti hranám polygonů z katastru. Za 1 den je to riskantní (ladění v terénu, vegetace, auta).
+- **ICP 2D** vyžaduje počáteční odhad (GPS ±5 m, kompas ±15°) a půdorysy s výraznými rohy. Podél jedné rovné zdi ICP neurčí posun. Možný postup: převést `ARMeshAnchor` na vrcholy ve výšce 0,5–2 m nad podlahou, z nich získat 2D body a spustit point-to-line ICP proti hranám katastrálních polygonů. Za jeden den je to riskantní kvůli ladění v terénu, vegetaci a autům.
 - **Roh budovy** je dobrý na polohu (průsečík dvou rovin, ~5 cm). Azimut z krátkých stěn ovlivňují zateplení (ETICS +10–20 cm), parapety a soklíky, takže sám o sobě ≤ 0,5° spolehlivě nedá.
 
 ### 3.2 Doporučená metoda (A) – detailně
@@ -105,7 +105,7 @@ Body jsou na koncích základny délky L a každý má polohovou chybu σ (na os
 | **Vuforia Model / Area Targets** | ano | Area Target se musí předem naskenovat (tj. chodit v ploše) | cm | komerční | ne |
 | **Immersal** (VPS z vlastního skenu) | ano | mapu je potřeba naskenovat. Šlo by jen z okraje, pak georeferencovat | ~cm–dm relativně | free tier | ne (stejný problém s georeferencí) |
 
-**Závěr:** nic hotového nedá zdarma v Praze garantovaných 0,5°. ARCore Geospatial je nejlepší „levný počáteční odhad“, kterým jde nahradit kompas. Finální přesnost musí dát vlastní body.
+**Závěr:** Žádné hotové řešení neposkytne v Praze garantovaných 0,5° zdarma. ARCore Geospatial je nejlepší levný počáteční odhad a může nahradit kompas. Konečnou přesnost musí zajistit vlastní body.
 
 ---
 

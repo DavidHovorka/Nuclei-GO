@@ -1,8 +1,8 @@
 # Kalibrace orientace iPadu z okraje plochy (bez vstupu do lokality)
 
-*Výzkumná poznámka, 4. 12. 2026. Úloha 4 „Ukažte mi hotspoty!“, iPad AR (ARKit + RealityKit, iPad Pro Cellular, GPS + LiDAR, bez RTK). Cíl: azimut ≤ ~0,5°, poloha ≤ 0,5 m. Do plochy 100 × 100 m nesmíme vstoupit, dokud aplikace neukáže bezpečnou trasu. Lokalita je v Praze, plocha může sousedit s ulicí.*
+*Výzkumná poznámka z 4. 12. 2026 k úloze 4 „Ukažte mi hotspoty!“. Cílové zařízení je iPad Pro Cellular s ARKit, RealityKit, GPS a LiDARem, bez RTK. Cíl je azimut ≤ ~0,5° a poloha ≤ 0,5 m. Do plochy 100 × 100 m se nesmí vstoupit, dokud aplikace neukáže bezpečnou trasu. Lokalita v Praze může sousedit s ulicí.*
 
-> Pozn.: Text vznikl s pomocí AI (výzkumný subagent Claude). Výpočty chyb jsou vlastní odhady z jednoduché geometrie a čísla jsou vždy uvedena s předpoklady. Co se nepodařilo ověřit ze zdroje, je výslovně označeno.
+> Pozn.: Text vznikl s pomocí AI (výzkumný subagent Claude). Odhady chyb vycházejí z jednoduché geometrie a uvádějí své předpoklady. Neověřené údaje jsou označené.
 
 ---
 
@@ -19,7 +19,7 @@
 | ARCore Geospatial (VPS ze Street View), iOS SDK | Google Cloud API klíč, síť, ulice s budovami | hlásí `yawAccuracy` (68 %). Typicky jednotky stupňů, ověřené číslo nemáme | asi ne jako finální krok, dobrý jako 2. hrubý krok |
 | Apple ARGeoTracking (Look Around) | Praha pravděpodobně pokryta, ověřit `checkAvailability(at:)` | Apple nepublikuje čísla, jen `low/medium/high` | neznámé, vyzkoušet |
 
-**Doporučení:** Postupovat iterativně: hrubě → přesně z okraje → kontrola. Finální přesnost nedají GPS ani VPS, ale **geodetické body z map ČÚZK** (roh plotu, sloup, poklop, roh budovy) a **zaměření na vzdálený orientační bod**. Do plochy se kvůli kalibraci vstupovat nemusí vůbec.
+**Doporučení:** Začít hrubým odhadem, zpřesnit ho z okraje a výsledek zkontrolovat. GPS ani VPS samy neposkytnou potřebnou konečnou přesnost. Tu zajistí **geodetické body z map ČÚZK** (roh plotu, sloup, poklop či roh budovy) a **zaměření vzdáleného orientačního bodu**. Kalibrace nevyžaduje vstup do plochy.
 
 ---
 
@@ -27,8 +27,8 @@
 
 ### 1.1 Odkud vzít souřadnice bodů
 
-- **Katastrální mapa (ČÚZK), body s kódem kvality 3:** střední souřadnicová chyba **0,14 m**, mezní chyba 0,39 m ([ČÚZK – Přesnost geometrického a polohového určení pozemku](https://cuzk.gov.cz/getattachment/7de610c0-8550-47ad-b340-0c18cdf41599/Presnost-geometrickeho-a-polohoveho-urceni-pozemku.aspx)). Starší body mají kódy 4–8, kód 8 má chybu až 1,0 m (střední) a 2,83 m (mezní) ([ČÚZK – Tolerance hraničních bodů](https://cuzk.gov.cz/getattachment/df8a3618-7d3f-46b6-94c3-5d10702b77a0/Tolerance-hranicnich-bodu-a-vymery-parcely-po-slouceni.aspx)). **U každého bodu je nutné zkontrolovat kód kvality.** Lomové body plotů a hranic parcel podél ulice bývají v Praze zaměřené přímo v terénu.
-- **Ortofoto ČR:** od roku 2021 má rozlišení **12,5 cm/pixel** ([ČÚZK výroční zpráva 2021](https://cuzk.gov.cz/getattachment/8364269b-962a-4abe-8305-f7cfbc31c1c5/Vyrocni-zprava-dle-zakona-c-106-1999-Sb.za-rok-2021.aspx)). Starší údaj ČÚZK uvádí RMSE 0,25 m vodorovně ([prezentace Šíma](https://cuzk.gov.cz/O-resortu/Nemoforum/Akce-Nemofora/Seminare/Digitalni-mapa-verejne-s/12-Sima.aspx)). Aktuální čísla jsou v [technické zprávě Ortofoto ČR](https://geoportal.cuzk.gov.cz/Dokumenty/TZ_Ortofoto_CR.pdf) (str. 16, přílohy); nepodařilo se je vytáhnout. Pracovní odhad včetně chyby identifikace bodu na snímku je **σ ≈ 0,3 m**. Body brát **na zemi** (poklop, roh obrubníku, patka sloupu). Střechy a vršky sloupů jsou na ortofotu posunuté.
+- **Katastrální mapa (ČÚZK), body s kódem kvality 3:** střední souřadnicová chyba je **0,14 m**, mezní chyba 0,39 m ([ČÚZK – Přesnost geometrického a polohového určení pozemku](https://cuzk.gov.cz/getattachment/7de610c0-8550-47ad-b340-0c18cdf41599/Presnost-geometrickeho-a-polohoveho-urceni-pozemku.aspx)). Starší body mají kód 4–8. U kódu 8 je střední chyba až 1,0 m a mezní 2,83 m ([ČÚZK – Tolerance hraničních bodů](https://cuzk.gov.cz/getattachment/df8a3618-7d3f-46b6-94c3-5d10702b77a0/Tolerance-hranicnich-bodu-a-vymery-parcely-po-slouceni.aspx)). **Kód kvality je nutné ověřit u každého bodu.** V Praze bývají lomové body plotů a hranic parcel podél ulic zaměřené přímo v terénu.
+- **Ortofoto ČR:** od roku 2021 má rozlišení **12,5 cm/pixel** ([ČÚZK výroční zpráva 2021](https://cuzk.gov.cz/getattachment/8364269b-962a-4abe-8305-f7cfbc31c1c5/Vyrocni-zprava-dle-zakona-c-106-1999-Sb.za-rok-2021.aspx)). Starší údaj ČÚZK uvádí vodorovné RMSE 0,25 m ([prezentace Šíma](https://cuzk.gov.cz/O-resortu/Nemoforum/Akce-Nemofora/Seminare/Digitalni-mapa-verejne-s/12-Sima.aspx)). Aktuální čísla jsou v [technické zprávě Ortofoto ČR](https://geoportal.cuzk.gov.cz/Dokumenty/TZ_Ortofoto_CR.pdf) (str. 16 a přílohy), ale nepodařilo se je získat. Pracovní odhad σ včetně chyby při označení bodu na snímku je **≈ 0,3 m**. Vybírat body **na zemi**, například poklop, roh obrubníku či patku sloupu. Střechy a vrcholy sloupů jsou na ortofotu posunuté.
 - **Pozor na souřadnicové systémy:** ČÚZK publikuje data v S-JTSK (EPSG:5514), iPad a GPS pracují ve WGS84. Převod na úrovni desítek cm je potřeba dělat správně (např. pyproj s gridem, nebo vše počítat lokálně v S-JTSK či UTM 33N). Chyba převodu může sama způsobit ~1 m.
 - **GPS průměrování:** 5–10 min na bodě dá u spotřebitelského GPS typicky jen ~1–2 m. Multipath u budov je korelovaný a průměrováním nezmizí. Na azimut to nestačí (viz tabulka níže).
 
@@ -44,14 +44,14 @@ Pro základnu délky L a nezávislou chybu σ každého bodu (kolmo k základně
 | 0,3 m (ortofoto) | 0,49° | **0,24°** |
 | 1,5 m (GPS průměr) | 2,4° | 1,2° |
 
-**Navíc** se přičítá chyba ARKitu mezi oběma body. Uživatel přejde 100 m a VIO (visual-inertial odometrie) mezitím driftuje. Pro ARKit outdoor nemáme spolehlivé % na vzdálenost. Benchmark iPhone 12 Pro uvádí relativní chybu ~0,02 m/s a ARKit byl nejstabilnější z testovaných systémů ([Sensors 2022, PMC9785098](https://pmc.ncbi.nlm.nih.gov/articles/PMC9785098); [arXiv 2207.06780](https://arxiv.org/pdf/2207.06780)). Běžný praktický odhad je 0,5–1 % ujeté vzdálenosti. **1 % na 100 m = 1 m bočně ≈ 0,57°**, což je stejný řád jako cílová přesnost. Jak to zmírnit:
+**Připočítat je třeba i drift ARKitu mezi body.** Při chůzi 100 m VIO (visual-inertial odometrie) driftuje. Pro venkovní ARKit nemáme spolehlivý údaj o chybě na vzdálenost. Benchmark iPhone 12 Pro uvádí relativní chybu ~0,02 m/s a označuje ARKit za nejstabilnější z testovaných systémů ([Sensors 2022, PMC9785098](https://pmc.ncbi.nlm.nih.gov/articles/PMC9785098); [arXiv 2207.06780](https://arxiv.org/pdf/2207.06780)). Praktický odhad je 0,5–1 % uražené vzdálenosti. **Při 1 % driftu na 100 m vznikne boční chyba 1 m, tedy asi 0,57°**, srovnatelná s cílovou přesností. Drift lze zmírnit takto:
 - Vrátit se k bodu 1 a změřit, kam ho ARKit „posunul“ (uzávěr smyčky). Je-li uzávěr > 0,3 m, kalibraci zopakovat nebo chybu rozdělit lineárně.
 - Chodit pomalu, kamerou mířit na texturované okolí (fasády, ne prázdnou silnici), nezakrývat LiDAR.
 - Pozn.: na fóru Apple se objevily hlášky o regresi driftu na LiDAR zařízeních v iOS 26.4+, údajně později opravené ([Apple Dev Forums 827240](https://developer.apple.com/forums/thread/827240)). Je potřeba otestovat na naší verzi iOS.
 
 ### 1.3 Extrapolace do vzdáleného rohu
 
-Bod ve vzdálenosti d od kalibračního počátku má boční chybu d·σ_θ:
+Boční chyba bodu ve vzdálenosti d od kalibračního počátku je d·σ_θ:
 
 | σ_θ | d = 50 m | d = 100 m | d = 141 m (protější roh) |
 |---|---|---|---|
@@ -63,9 +63,9 @@ Bod ve vzdálenosti d od kalibračního počátku má boční chybu d·σ_θ:
 
 Celková chyba ≈ √(σ_počátku² + (d·σ_θ)² + drift(d)²).
 
-- **Body na jedné straně (podél ulice):** u protějšího rohu jde o *extrapolaci* a chyba roste s d. S ortofotem (0,24°) vychází v rohu ~0,6 m + σ počátku → **~0,7 m**. Pro cíl 0,5 m je to hraniční.
-- **Body na dvou stranách (obejít plochu zvenku), ideálně po úhlopříčce:** základna ~141 m a plocha leží *mezi* body, takže jde o *interpolaci*. Nejvzdálenější místo je od nejbližšího bodu ~70 m a chyba se zhruba **půlí**. Navíc je základna delší.
-- **3–4 body (rohy plochy zvenku):** vyrovnání metodou nejmenších čtverců (2D rigidní transformace: posun x, y, rotace, případně měřítko). Vyrovnání dává **reziduum**, tedy kontrolu chyby. Hrubá chyba (špatně identifikovaný bod, špatný převod souřadnic) se bez nadbytečného bodu nepozná. **Minimálně 3 body, i kdyby jen na dvou stranách.**
+- **Body na jedné straně (podél ulice):** Protější roh vyžaduje *extrapolaci*, takže chyba roste s d. Při ortofoto chybě 0,24° vychází chyba v rohu asi 0,6 m plus σ počátku, celkem **~0,7 m**. Cíl 0,5 m je tedy hraniční.
+- **Body na dvou stranách (obejití plochy zvenku), ideálně po úhlopříčce:** Základna je ~141 m a plocha leží *mezi* body, takže jde o *interpolaci*. Nejvzdálenější místo je asi 70 m od nejbližšího bodu, proto se chyba přibližně **půlí**. Základna je také delší.
+- **3–4 body (rohy plochy zvenku):** Metodou nejmenších čtverců se vyrovná 2D rigidní transformace (posun x, y a rotace, případně měřítko). **Reziduum** ukáže chybu vyrovnání. Bez nadbytečného bodu nelze odhalit hrubou chybu, například špatně určený bod nebo převod souřadnic. Použít **alespoň 3 body, i kdyby byly jen na dvou stranách.**
 
 ### 1.4 Nejsilnější varianta: zaměření na vzdálený bod („orientace na cíl“)
 
@@ -75,9 +75,9 @@ Klasický geodetický postup: stojím na známém bodě S a zaměřím známý v
 
 - σ = 0,3 m na obou bodech a D = 500 m → **0,05°**.
 - Cíl je potřeba ostrý a svislý: hrana budovy, kostelní věž, komín, stožár. V Praze z většiny míst vidíme např. Žižkovský vysílač, věže kostelů nebo komíny. Souřadnice vezmeme z ortofota (pata objektu) nebo ze ZABAGED.
-- Zamíření kamerou iPadu: zhruba 1920 px na ~60–70° zorného pole ≈ 0,03–0,04°/px. Při zoomu v UI (výřez s nitkovým křížem) je chyba zamíření pod 0,1°.
-- **Nevyžaduje chůzi**, takže odpadá drift VIO na 100 m. ARKit drží yaw stabilně řádově minuty.
-- Implementace: v AR režimu zobrazit kříž ve středu obrazu → uživatel namíří na cíl → uložit směr paprsku kamery v souřadnicích ARKitu (yaw) a porovnat ho s geografickým azimutem S→T → rotační offset. Zopakovat na 2–3 cíle v různých směrech a výsledky zprůměrovat. Rozptyl mezi cíli je současně kontrolou kvality.
+- **Zaměření kamerou iPadu:** Přibližně 1920 px pokrývá zorné pole ~60–70°, tedy 0,03–0,04°/px. Při přiblížení v UI a použití výřezu s nitkovým křížem může být chyba pod 0,1°.
+- **Není třeba chodit**, takže nevzniká drift VIO při chůzi 100 m. ARKit udržuje yaw stabilní po dobu řádově minut.
+- **Implementace:** V režimu AR zobrazit kříž ve středu obrazu. Uživatel zamíří na cíl, aplikace uloží směr paprsku kamery v souřadnicích ARKitu (yaw) a porovná jej s geografickým azimutem S→T. Rozdíl je rotační offset. Postup zopakovat pro 2–3 cíle v různých směrech a výsledky zprůměrovat. Jejich rozptyl zároveň slouží jako kontrola kvality.
 - Je potřeba počítat s **meridiánovou konvergencí** S-JTSK (v Praze ~ −7° vůči zeměpisnému severu) a s tím, že ARKit (`.gravityAndHeading`) pracuje se zeměpisným severem. Nejbezpečnější je počítat vše v jednom systému: azimut S→T rovnou v S-JTSK, nebo převést oba body do WGS84 a počítat geodetický azimut.
 
 ---
@@ -118,7 +118,7 @@ Obejít celý obvod pomáhá, protože každá strana má jiné multipath chyby 
 - **Kolik stupňů:** oficiální typické číslo jsme nenašli. Quickstart používá jako práh „lokalizováno“ **15°** ([Google – Geospatial quickstart](https://developers.google.com/ar/develop/java/geospatial/quickstart)). Studie srovnávající senzorový heading s VPS uvádí průměrný rozdíl 7,6° ([GPS World](https://www.gpsworld.com/?p=112780)), což ale měří spíš chybu senzorů. Z praxe v dobře pokrytých ulicích se uvádějí jednotky stupňů, ale **ani to není ověřené číslo**. Pro cíl 0,5° na to nelze spoléhat. Hodnotu je potřeba změřit na místě (vypisovat `yawAccuracy`).
 - Nevýhody: nutný Google Cloud projekt a API klíč, síť, další SDK, ARCore session obaluje ARKit (komplikace s RealityKit `ARView`).
 
-**Závěr k VPS:** užitečné jako **2. hrubý krok** (z 15° na ~několik °, poloha ~1–3 m) bez jakékoli přípravy map. Finální 0,5° má dát kalibrace na body (sekce 1). Pokud by Apple geotracking v ulici hlásil `high`, je to zadarmo, ale zarovnání na kontrolní body by mělo zůstat jako kontrola.
+**Závěr k VPS:** Služby se hodí jako **2. hrubý krok**: bez přípravy map mohou snížit chybu z 15° na několik stupňů a polohu určit na ~1–3 m. Cílových 0,5° má zajistit kalibrace podle bodů (sekce 1). Pokud Apple geotracking v ulici hlásí `high`, lze ho využít zdarma, zarovnání na kontrolní body by ale mělo zůstat jako kontrola.
 
 ---
 
@@ -130,7 +130,7 @@ Obejít celý obvod pomáhá, protože každá strana má jiné multipath chyby 
 - **Geofencing dronů:** kolem zakázané zóny se generují vrstvy „warning“ a „override“, jejichž šířka vychází z nejistoty a dynamiky ([NSF PAR – UAS geofencing](https://par.nsf.gov/servlets/purl/10165605)).
 - **Letecká navigace:** analogický koncept je *protection level* (garantovaná hranice chyby polohy, jinak se navigace nesmí použít). Pro nás: zobrazovat hotspot zvětšený o aktuální nejistotu. (Obecně známý koncept, konkrétní zdroj jsme nedohledávali.)
 
-Přímý zdroj „geofence + rozpočet nejistoty polohy + radiační zóna“ v jednom jsme nenašli. Níže je proto vlastní návrh postaveného na výše uvedených principech.
+Přímý zdroj spojující geofence, rozpočet polohové nejistoty a radiační zónu jsme nenašli. Následuje vlastní návrh podle uvedených principů.
 
 ### Návrh pro aplikaci
 Bezpečnostní rezerva kolem každého hotspotu:
@@ -146,23 +146,23 @@ d = vzdálenost hotspotu od kalibračního počátku, s = ušlá vzdálenost od 
 | 2 | 3+ body z katastru/ortofota + zaměření na vzdálený cíl, **vše z chodníku** | 0,1–0,25° | 0,2–0,3 m | **~0,6–1 m** | zobrazit bezpečnou trasu, povolit vstup |
 | 3 | uvnitř: průběžná kontrola | drift roste | | rezerva roste s ušlou vzdáleností | po ~50–100 m nebo při uzávěru > 0,3 m vyzvat k rekalibraci (vrátit se k bodu / zamířit na cíl) |
 
-Fáze 0 ukazuje, že s kompasem na 100 m vychází rezerva desítky metrů. Na ploše 100×100 by tak „bezpečná trasa“ prakticky neexistovala. **Iterace „hrubě → vstoupit → zpřesnit“ proto nedává smysl. Smysl má iterace „hrubě → zpřesnit z okraje → vstoupit“**, a k tomu fáze 2 vstup do plochy nepotřebuje.
+Ve fázi 0 dává kompas na vzdálenost 100 m rezervu v desítkách metrů. Na ploše 100 × 100 m by pak bezpečná trasa prakticky nezbyla. **Postup „hrubě odhadnout → vstoupit → zpřesnit“ proto nefunguje. Je třeba odhad zpřesnit z okraje a teprve pak vstoupit.** Fáze 2 vstup do plochy nevyžaduje.
 
 Další doporučení:
-- Aplikace má vždy zobrazit **aktuální nejistotu** (např. „±0,6 m“ a šířku halo kolem hotspotů) a vstup do plochy povolit (zelená trasa) až pod prahem, např. rezerva < 1 m.
-- **Dozimetr v ruce zůstává primární ochranou.** AR mapa je navigační pomůcka, ne bezpečnostní systém. Podobně postupuje IAEA: hranice zóny se řídí *měřením*, ne mapou.
+- Aplikace má vždy zobrazit **aktuální nejistotu** (například „±0,6 m“) a šířku halo kolem hotspotů. Vstup do plochy povolit zelenou trasou až po dosažení nastaveného prahu, například rezervy < 1 m.
+- **Primární ochranou zůstává dozimetr.** AR mapa slouží k navigaci, nikoli jako bezpečnostní systém. IAEA podobně určuje hranici zóny podle *měření*, nikoli podle mapy.
 - Kontrolní bod uvnitř: pokud datová sada průzkumu obsahuje fyzicky viditelné značky (kolíky, mřížku), zobrazit je v AR a vizuálně porovnat jako sanity check.
 
 ---
 
 ## 5. Konkrétní doporučený postup (pro implementaci)
 
-1. **Příprava (v kanceláři):** v Nahlížení do KN nebo na Geoportálu ČÚZK vybrat 3–4 body *mimo plochu* (lomy plotu s KK3, rohy obrubníků, poklopy) a 2–3 vzdálené ostré cíle (věž, komín, hrana budovy 300–1000 m). Souřadnice převést do jednoho systému (lokálně ENU, nebo vše v S-JTSK/UTM) a uložit do JSONu aplikace.
+1. **Příprava (v kanceláři):** V Nahlížení do KN nebo Geoportálu ČÚZK vybrat 3–4 body *mimo plochu* (lomy plotů s KK3, rohy obrubníků či poklopy) a 2–3 vzdálené ostré cíle (věž, komín nebo hrana budovy ve vzdálenosti 300–1000 m). Převést jejich souřadnice do jednoho systému (lokálně ENU nebo S-JTSK/UTM) a uložit je do JSONu aplikace.
 2. **Na místě, fáze 0:** spustit ARKit `.gravityAndHeading` (hrubý sever z kompasu) a ukázat mapu s velkou rezervou.
 3. **Fáze 2a, stanovisko:** postavit iPad (ideálně na stativ/tyč) na kontrolní bod A a ťuknout „Jsem na bodě A“. Uloží se pozice ARKitu.
 4. **Fáze 2b, orientace:** zamířit nitkovým křížem na cíl T1, T2, T3 → offset yaw = průměr. Rozptyl > 0,3° = varování.
 5. **Fáze 2c, kontrola:** dojít k bodu B (a C) a ťuknout. Aplikace spočítá reziduum (předpověď vs. skutečnost). Reziduum < 0,3–0,5 m = OK. Volitelně vyrovnat A, B, C + cíle dohromady (Umeyama/LSQ).
-6. **Na pozadí:** VIO ↔ GPS fit z chůze jako hlídač hrubé chyby (> 2° = alarm).
+6. **Na pozadí:** Porovnávat VIO a GPS trajektorie při chůzi a hlásit hrubou chybu (> 2°).
 7. **Fáze 3:** vstup s rezervou, rekalibrace při návratu k okraji.
 
 Volitelné: na začátku zkusit `ARGeoTrackingConfiguration.checkAvailability(at:)` a ARCore `checkVpsAvailability`. Pokud je k dispozici, použít jako fázi 1 (rychlejší hrubá orientace, lepší vizualizace pro porotu). Na finální přesnost na ně nespoléhat.
