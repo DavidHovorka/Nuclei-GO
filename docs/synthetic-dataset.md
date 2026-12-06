@@ -1,6 +1,6 @@
 # Syntetické datasety pro testování
 
-Porota spustí analýzu na neznámém datasetu. Formát a kandidátní radionuklidy zůstanou stejné, zdroje, polohy a aktivity se mohou lišit. Vlastní „druhý dataset“ doporučuje i zadání: ověříte na něm, že pipeline funguje i s jinými daty. V repozitáři ho vytváří generátor `synthgen`.
+Porota spustí analýzu na neznámém datasetu. Formát a kandidátní radionuklidy zůstanou stejné, zdroje, polohy a aktivity budou jiné. Vlastní „druhý dataset“ doporučuje i zadání: ověříte na něm, že pipeline funguje i s jinými daty. V repozitáři ho vytváří generátor `synthgen`.
 
 > Generátor je implementovaný a otestovaný. Umí všechny čtyři kandidátní radionuklidy a přírodní pozadí: Cs-137 a Co-60 s jádry naučenými z poskytnutých dat, Co-57 a Ir-192 s analytickými jádry (viz [Analytická jádra pro Co-57 a Ir-192](#analytická-jádra-pro-co-57-a-ir-192)).
 

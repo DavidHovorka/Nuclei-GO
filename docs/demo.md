@@ -49,7 +49,6 @@ open results/view3d/index.html
 
 Neotvírejte zdrojovou šablonu `hotspots/view3d.html`. Výstup sestavují `hotspots/view3d.py`, `hotspots/view3d.js` a šablona; při `view3d.library: inline` má HTML data i Three.js uvnitř a nepotřebuje server ani internet při přehrávání. Po změně vstupů jej vygenerujte znovu. [Podrobný návod](../README.md#3d-stolní-prohlížeč-úroveň-4) vysvětluje i omezení.
 
-
 #### S1, 10 s: otevření
 
 Otevřete připravené HTML. Celá lokalita, ortofoto, měřicí plocha, názvy vrstev a uvedení zdrojů.
@@ -57,7 +56,6 @@ Otevřete připravené HTML. Celá lokalita, ortofoto, měřicí plocha, názvy 
 > „Toto je stolní 3D model výsledků poskytnutého simulovaného průzkumu na Letné. Otevíráme jeden přenositelný HTML soubor.“
 
 **Při potížích:** Když soubor chybí, vygenerujte jej před natáčením. Při chybě WebGL použijte aktuální desktopový prohlížeč s hardwarovou akcelerací. Screenshot nenahrazuje video.
-
 
 #### S2, 15 s: terén a poloha
 
@@ -67,7 +65,6 @@ Ve **Volném prohlížení** zapněte **Ortofoto**, **Terén → Reliéf**, taž
 
 **Při potížích:** Při trhání zkuste `?mode=explore&lite=1`, zavřete jiné aplikace. Bez skutečného DEM či ortofota přiznejte chybějící podklad a před finálním záznamem jej opravte; rovina sama nesplní ukázku nad terénem a ortofotem.
 
-
 #### S3, 20 s: dávka a izolinie
 
 Zvolte **Dávkový příkon**, zapněte **3D plocha**, **Izolinie**, **Hotspoty**. Ukažte legendu v µSv/h a kliknutím přibližte jeden hotspot.
@@ -75,7 +72,6 @@ Zvolte **Dávkový příkon**, zapněte **3D plocha**, **Izolinie**, **Hotspoty*
 > „Barevná plocha ukazuje dávkový příkon, její výška je v logaritmickém měřítku. Izolinie na zemi vymezují dosažené úrovně; hodnoty čteme z legendy a popisků.“
 
 **Při potížích:** Při zakrytém popisku oddalte kameru nebo vraťte pohled `R`. Když některá úroveň chybí, ukažte skutečný stav, nevymýšlejte dosažení 100 µSv/h.
-
 
 #### S4, 25 s: zásobník nuklidových vrstev
 
@@ -85,7 +81,6 @@ Ve stejném pohledu postupně přepněte vrstvy jednotlivých nuklidů. U každ�
 
 **Při potížích:** Prohlížeč ukazuje veličiny jednotlivě, nevytvářejte slib současně naskládaných ploch. Pokud jsou panely skryté, vraťte je `H`; vrstvy lze zvolit i klávesami `1–9`.
 
-
 #### S5, 20 s: přepnutí terénu
 
 Při stejné veličině přepněte **Terén → Rovina → Reliéf**. Samostatně vypněte a zapněte **3D plocha**. Legenda musí zůstat v záběru.
@@ -94,7 +89,6 @@ Při stejné veličině přepněte **Terén → Rovina → Reliéf**. Samostatn�
 
 **Při potížích:** Je-li Reliéf zakázaný, chybí platný DEM. Použijte předem ověřené HTML s DEM; nevydávejte radiační špičky za převýšení terénu.
 
-
 #### S6, 30 s: komentovaná prohlídka
 
 Přepněte **Komentovaná prohlídka**. Ukažte postupně kapitoly Lokalita, Dávka, Izolinie, Nuklidy, Shrnutí, šipkou nebo `1–5` lze přejít dál. Ponechte viditelné titulky.
@@ -102,7 +96,6 @@ Přepněte **Komentovaná prohlídka**. Ukažte postupně kapitoly Lokalita, Dá
 > „Automatická prohlídka shrnuje lokalitu, dávku, izolinie a přiřazení nuklidů k hotspotům. Stejný prohlížeč čte nová exportovaná data bez změny svého kódu.“
 
 **Při potížích:** Mezerník pozastaví prohlídku. Při problému použijte `?mode=story` bez parametru `t`; `t` zafixuje okamžik a není běžné přehrávání. Případný střih kapitol označte.
-
 
 Celkem **120 sekund**. Panely skrývejte pomocí `H` jen pro krátký čistý pohled, nikoli při dokazování legendy a přepínačů. Stolní prohlížeč je samostatná webová ukázka, nikoli tabletop režim iPad aplikace.
 
@@ -124,7 +117,6 @@ Chcete-li předvést poskytnutá data jinde, použijte [zdokumentovaný rigidní
 
 ### Seznam záběrů
 
-
 #### A1, 10 s: místo a verze
 
 Široký pohled na prázdný předprostor, krátký bezpečný údaj verze/build/commit ověřený v diagnostice, pak živá kamera aplikace.
@@ -132,7 +124,6 @@ Chcete-li předvést poskytnutá data jinde, použijte [zdokumentovaný rigidní
 > „Jsme před NTK a používáme Nuclei GO na iPadu Pro s LiDARem. Záření je syntetické; body ČÚZK jsou skutečné. Toto je sestavení použité v testu.“
 
 **Při potížích:** Celou diagnostiku neotvírejte ve videu. Použijte titulek obsahující pouze ověřenou verzi, build a commit. Chybí-li nové funkce, nejdřív ověřte instalaci.
-
 
 #### A2, 20 s: import
 
@@ -142,7 +133,6 @@ Chcete-li předvést poskytnutá data jinde, použijte [zdokumentovaný rigidní
 
 **Při potížích:** Při problému s oprávněním vyberte složku místo samotného manifestu. Rozbalte ZIP a ověřte PNG i `maps/`. Změna lokality vyžaduje novou kalibraci; nechte ji až po importu.
 
-
 #### A3, 15 s: GPS, kompas a LiDAR
 
 **Mapa** ukáže veřejnou lokalitu a polohu iPadu, **Close** vrátí kameru. V **Body** ukažte zapnuté **LiDAR při zaměření (do 5 m)** a normální živý obraz.
@@ -150,7 +140,6 @@ Chcete-li předvést poskytnutá data jinde, použijte [zdokumentovaný rigidní
 > „GPS a kompas dávají počáteční orientaci. Pro přesné umístění použijeme známé body a kamerové zaměření s LiDARem zblízka.“
 
 **Při potížích:** Při slabé GPS ukažte pokyn aplikace a pokračujte známými body. Při omezeném sledování posviťte na dlažbu a pomalu ji prohlédněte. Zapnutý přepínač sám nedokazuje, že každý pokus použil hloubku; zdroj ověřte lokálně v diagnostice.
-
 
 #### A4, 25 s: první bod 1055
 
@@ -160,7 +149,6 @@ Podle místopisu identifikujte `PPBP-729272-1055` (Survey mark A). Ze vzdálenos
 
 **Při potížích:** Při odmítnutí přistupte blíž, miřte více dolů, osvětlete okolí značky a opakujte. LiDAR může přejít na roviny; přiznejte zdroj podle diagnostiky. Chybnou značku vraťte šipkou, neskrývejte neúspěch falešným titulkem.
 
-
 #### A5, 25 s: druhý bod 539 a geometrie
 
 Přesun označte střihem. Stejně zaměřte `PPBP-729272-539` (Survey mark B), ukažte oba přijaté body, jejich značky a údaj **Geometrie dobrá/slabá/nedostatečná** v sekci **Body**.
@@ -168,7 +156,6 @@ Přesun označte střihem. Stejně zaměřte `PPBP-729272-539` (Survey mark B), 
 > „Druhý oddělený bod 539 určí natočení a základnu. Ukazatel geometrie hodnotí rozložení bodů; samotné malé reziduum ještě není přesnost vůči terénu.“
 
 **Při potížích:** Slabou geometrii ukažte pravdivě a opravte zaměření či zvolte další vhodný kalibrační bod mimo řadu. Bod CHECK-1054 pro zlepšení fitu nikdy nepoužijte, ani přes hledání bodů v okolí.
-
 
 #### A6, 30 s: nezávislá kontrola 1054
 
@@ -178,7 +165,6 @@ U `CHECK-PPBP-729272-1054` (Check point 1) zblízka namiřte na skutečnou znač
 
 **Při potížích:** Bez dvoubodové kalibrace se vraťte k A4 a A5. Při neúspěšném záchytu dojděte blíž a opakujte. Týmem hlášený terénní výsledek **0,40 m** lze uvést jako výsledek konkrétního dřívějšího měření s jeho záznamem; nevkládejte jej místo jiné právě naměřené hodnoty.
 
-
 #### A7, 30 s: chůze a dávkové vrstvy
 
 Skryjte ovládání a souvisle pomalu jděte podél pevné hrany dlažby. Pak otevřete **Vrstvy**, ukažte zvlášť dávkový rastr a izolinie, jejich přepínače a úrovně v µSv/h.
@@ -186,7 +172,6 @@ Skryjte ovládání a souvisle pomalu jděte podél pevné hrany dlažby. Pak ot
 > „Při chůzi zůstávají data svázaná s lokalitou. Přepínáme dávkový rastr a izolinie. Geografický GeoTIFF analýza převedla na georeferencovaný PNG překryv pro iPad.“
 
 **Při potížích:** Když překryv zmizí kvůli sledování nebo nejistotě, zastavte a ukažte důvod i obnovu. Nezaměňujte neviditelnou vypnutou vrstvu za poruchu. Rastry jsou na rovině země, neslibujte model svahů.
-
 
 #### A8, 30 s: nuklidy, legenda a stěny
 
@@ -196,7 +181,6 @@ V **Radionuklidy** přepněte alespoň dva přítomné nuklidy; ukažte barevný
 
 **Při potížích:** Není-li nuklid detekovaný, ukažte označení nenalezeno a zvolte detekovaný. Stěny mají samostatný přepínač a mohou být vidět i při vypnuté vrstvě na zemi. Bez načtených obrysů je nelze předvést; opravte balíček.
 
-
 #### A9, 15 s: výstraha uvnitř
 
 Jen na bezpečné ploše se syntetickými daty přejděte přes zvolenou virtuální stěnu, ukažte červené **Jsi uvnitř oblasti …**, potom vyjděte alespoň 0,5 m za hranici.
@@ -204,7 +188,6 @@ Jen na bezpečné ploše se syntetickými daty přejděte přes zvolenou virtuá
 > „Při vstupu do synteticky vymezené oblasti aplikace varuje. Není to skutečné měření záření ani náhrada dozimetru.“
 
 **Při potížích:** Nechoďte do skutečně rizikového či nepřístupného místa kvůli záběru. Pokud hláška chybí, ověřte zapnutou stěnu, skutečnou polohu vůči polygonu a normální tracking; při neúspěchu zapište omezení.
-
 
 #### A10, 35 s: návrat, drift a nové zaměření
 
@@ -214,7 +197,6 @@ Vraťte se k CHECK-1054 bez mezilehlé korekce a zopakujte **Ověřit**. Ukažte
 
 **Při potížích:** Výzva se jmenuje **Zaměř znovu blízký bod.**, tlačítko na kartě zůstává **Zaměřit**; nehledejte jiné tlačítko Zaměřit znovu. Pokud výzva nepřišla, ukažte opakované zaměření ručně a nevydávejte to za automatický poplach. Kontrolní měření proveďte před korekcí.
 
-
 #### A11, 30 s: přesné Zamiř směr
 
 Ze stálého stanoviště vyberte jiný, přesně známý vzdálený bod podle místopisu. **Zamiř směr** otevře zastavený snímek; dvěma prsty přibližte, posuňte, klepněte na přesný detail, ukažte žlutý kroužek a **Uložit směr**.
@@ -223,7 +205,6 @@ Ze stálého stanoviště vyberte jiný, přesně známý vzdálený bod podle m
 
 **Při potížích:** CHECK-1054 k tomu nepoužívejte a nerušte zaměření 1055 či 539 jen kvůli ukázce. Není-li další ověřený cíl, natočte oddělenou ukázku na vhodném kalibračním bodu v novém běhu a označte ji. Rozmazaný obraz opakujte přes **Nový snímek**, po zoomu klepněte znovu. **Zrušit** nic nezmění; špatný uložený směr odstraní **Vrátit směr**.
 
-
 #### A12, 35 s: přerušení a obnova
 
 Ve stoje krátce zakryjte kameru, odkryjte ji a ukažte reakci i návrat sledování. Pokud zakrytí jen omezí tracking, pro skutečné přerušení přepněte aplikaci krátce do pozadí. Po návratu pomalu prohlédněte stejnou dlažbu a doložte nové zarovnání kontrolou.
@@ -231,7 +212,6 @@ Ve stoje krátce zakryjte kameru, odkryjte ji a ukažte reakci i návrat sledov�
 > „Při ztrátě sledování překryvu nedůvěřujeme. Po návratu obnovíme sledování a ověříme kontrolní bod; při resetu znovu kalibrujeme.“
 
 **Při potížích:** Zakrytí nemusí vyvolat reset. Když se rámec resetuje, zaměřte opět dva body a použijte **Ověřit**. **Reset** v Body vymaže kalibraci a nechá vrstvy; **Nový běh** nebo restart vyžaduje i nový import vrstev. Obnovu po střihu označte a neslibujte uchování kalibrace.
-
 
 Celkem **300 sekund**. Volitelný import Letné přidá přibližně 15 sekund před A2. Pokud A11 vyžaduje nový běh, natočte ho až po A12 a ve střihu jej označte jako samostatnou ukázku. Zachovejte hlavní souvislou posloupnost: kalibrace → Ověřit → chůze → Ověřit → korekce.
 

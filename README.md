@@ -76,6 +76,8 @@ cmp AGENTS.md CLAUDE.md
 
 Závislosti jsou připnuté. Volitelné notebookové a prohlížečové testy mají samostatné soubory požadavků, viz [instalace](docs/instalace.md).
 
+<a id="3d-stolní-prohlížeč-úroveň-4"></a>
+
 ## 3D prohlížeč analyzovaných dat (úroveň 4)
 
 Pro libovolný dataset ve formátu zadání nastavte `input.archive` v konfiguraci a spusťte `python -m hotspots --config <config>`. Skutečný terén a ortofoto vyžadují při generování internetové připojení ke službám ČÚZK a lokalitu v pokrytí České republiky. Bez dostupného DEM vznikne rovina s viditelným upozorněním; nedostupné ortofoto nahradí barvy dávky s vlastním upozorněním.

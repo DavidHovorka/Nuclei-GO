@@ -2,7 +2,7 @@
 
 Poznámky z první prohlídky archivu [`assignment/Dataset.zip`](../assignment/Dataset.zip): struktura dat, ověřené vlastnosti a anomálie, ze kterých vychází návrh analytické pipeline.
 
-> Průzkum je uzavřený. Níže zůstávají původní ruční rozbory s uvedenými pozdějšími zpřesněními. Finální verdikty počítá pipeline automaticky v kroku `spectra`: [`results/nuclides.md`](../results/nuclides.md), [metoda a ověření v `nuclides.md`](nuclides.md). Kontrola v InterSpecu ani odpovědi mentorů na otevřené otázky zatím nejsou k dispozici.
+> Průzkum je uzavřený. Níže zůstávají původní ruční rozbory s uvedenými pozdějšími zpřesněními. Finální verdikty počítá pipeline automaticky v kroku `spectra`: [`results/nuclides.md`](../results/nuclides.md), [metoda a ověření v `nuclides.md`](nuclides.md). Kontrola v InterSpecu ani odpovědi mentorů na otevřené otázky zatím neproběhly.
 
 ## Obsah archivu
 
@@ -131,7 +131,7 @@ Diagonální pás dlouhý asi 30 až 40 m vede přibližně z bodu (E 458130, N 
 
 V oknech Ir-192 (280 až 340 keV a 468 keV) ani Co-57 přebytek není a na H10 se útvar měřitelně neprojevuje. Neodpovídá žádné kandidátní linii a **zatím není vysvětlený**.
 
-Pipeline ho nachází automaticky modulem `hotspots/anomalies.py`: fotopík kolem 384 keV, 7 σ, kolem bodu E 458150, N 5549558. Ve stejném běhu našla také kompaktní pík kolem 272 keV v bodě E 458150, N 5549521 (asi 15 m západně od jihozápadního hotspotu Cs-137, 12 σ), který ruční prohlídka přehlédla. Oba nálezy jsou v [`results/nuclides.md`](../results/nuclides.md). Identifikaci by potvrdil pouze ruční spektrometr nebo odpověď organizátorů.
+Pipeline ho nachází automaticky modulem `hotspots/anomalies.py`: lineární útvar s fotopíkem kolem 384 keV, 7 σ, kolem bodu E 458150, N 5549558. Ve stejném běhu našla také kompaktní pík kolem 272 keV v bodě E 458150, N 5549521 (asi 15 m západně od jihozápadního hotspotu Cs-137, 12 σ), který ruční prohlídka přehlédla. Oba nálezy jsou v [`results/nuclides.md`](../results/nuclides.md). Identifikaci by potvrdil pouze ruční spektrometr nebo odpověď organizátorů.
 
 ### 3. Který zdroj dávky je referenční
 
