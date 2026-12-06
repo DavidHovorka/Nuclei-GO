@@ -1,6 +1,6 @@
 # Veřejné API HotspotCore
 
-Deklarace bez těl metod; automaticky syntetizované metody `Codable` a `Equatable` plynou z uvedených konformit. Všechny podpisy integračního kontraktu jsou zachované. Konstruktory, parametry `FilterConfig`, `ARPlanar(x:y:)`, `CoreError` a `Relocation.apply(_:)` jsou navíc. Význam jednotek, směrů a časů je v [README](README.md).
+Dokument uvádí deklarace bez těl metod. Metody `Codable` a `Equatable` se syntetizují z uvedených konformit. Všechny podpisy integračního kontraktu zůstávají zachované; konstruktory, parametry `FilterConfig`, `ARPlanar(x:y:)`, `CoreError` a `Relocation.apply(_:)` jsou doplněné. Jednotky, směry a časy vysvětluje [README](README.md).
 
 ```swift
 import Foundation
@@ -157,4 +157,4 @@ public struct SensorLog {
 
 ## Volitelná data kontrolních bodů
 
-`AnalysisManifest.load(_:site:adjacentSite:read:)` přijímá volitelná data sourozeneckého `site.json`. Manifest může odkazovat na lokalitu klíčem `site` a na metadata a PNG pomocí `control_points.geojson` a `control_points.images` (mapa identifikátoru na relativní cestu). Dosavadní volání bez těchto parametrů funguje stejně. `AnalysisPackage.controlPointDetails` vrací slovník `ControlPointDetail` s `note`, `source`, `descriptionURL` a `png`; číselná data bodů zůstávají v lokalitě. `AnalysisResultsFolder.load(_:site:)` načte balíček ze složky nebo manifestu, automaticky vyhledá sousední lokalitu a ověří, že skutečné cesty zůstávají uvnitř složky. Volající drží oprávnění k celé složce po dobu synchronního volání. [Kontrakt souborů](../HotspotAR/README.md#karty-kontrolních-bodů-a-volitelné-soubory).
+`AnalysisManifest.load(_:site:adjacentSite:read:)` může přijmout data sourozeneckého `site.json`. Manifest může odkazovat na lokalitu klíčem `site` a na metadata a PNG klíči `control_points.geojson` a `control_points.images` (mapa identifikátoru na relativní cestu). Volání bez těchto parametrů fungují jako dosud. `AnalysisPackage.controlPointDetails` vrací slovník `ControlPointDetail` s poli `note`, `source`, `descriptionURL` a `png`; číselná data bodů zůstávají v lokalitě. `AnalysisResultsFolder.load(_:site:)` načte balíček ze složky nebo manifestu, automaticky vyhledá sousední lokalitu a ověří, že výsledné cesty zůstávají uvnitř složky. Volající musí po dobu synchronního volání držet oprávnění k celé složce. [Kontrakt souborů](../HotspotAR/README.md#karty-kontrolních-bodů-a-volitelné-soubory).
