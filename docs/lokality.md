@@ -40,7 +40,9 @@ Nebo vytvořte jednorázový balíček bez úpravy seznamu:
   --out synthetic/output/moje-lokalita
 ```
 
-`--scenario synthetic/scenarios/ntk_forecourt.json` umožní vlastní šablonu ve formátu `synthgen`. Generátor rovnoměrně změní velikost mřížky i relativní polohy zdrojů, zachová síly, seed a pozadí a přesune střed na zadané místo. Bez přepínače používá scénář NTK. Počet bodů odpovídá přibližně původnímu kroku mřížky; velikost musí být 1 až 500 m a rozměry musí umožňovat pravidelnou mřížku. Kontrola pokrytí odmítá zahraniční středy podle zmraženého kartografického obrysu Česka z Natural Earth (public domain), s malou tolerancí na hranici. Není to geodetická definice státní hranice.
+`--scenario synthetic/scenarios/ntk_forecourt.json` umožní vlastní šablonu ve formátu `synthgen`. Generátor rovnoměrně změní velikost mřížky i relativní polohy zdrojů, zachová síly, seed a pozadí a přesune střed na zadané místo. Bez přepínače používá scénář NTK. Počet bodů odpovídá přibližně původnímu kroku mřížky; velikost musí být 1 až 500 m a rozměry musí umožňovat pravidelnou mřížku.
+
+Kontrola pokrytí odmítá zahraniční středy podle zmraženého kartografického obrysu Česka z Natural Earth (public domain), s malou tolerancí na hranici. Není to geodetická definice státní hranice.
 
 Výstup je vždy pod ignorovaným `synthetic/output/`. Datasety, modely, stažené výřezy ani balíčky necommitujte.
 
@@ -62,11 +64,13 @@ Pro opakované sestavení se stejnými body lze do položky seznamu přidat `con
 
 ## Kontrolní body a síť
 
-Nová lokalita vyžaduje internet pro geodetické body **ČÚZK BodovaPole**, při nedostatku bodů také RÚIAN a VFK. Přesná transformace potřebuje opravnou tabulku PROJ z `cdn.proj.org`; bez ní se do nejistoty bodů započítá přibližná transformace. Pokud se nenajde použitelná dvojice ČÚZK, zkusí se **OpenStreetMap / Overpass**. Body OSM jsou výslovně označené `OSM FALLBACK`, mají σ 3 m a slouží jen k hrubší orientaci. Původ a dostupnost služeb zůstávají ve zmraženém souboru. Prázdná nebo geometricky nepoužitelná kalibrace skončí chybou, nevznikne zdánlivě hotový prázdný balíček.
+Nová lokalita vyžaduje internet pro geodetické body **ČÚZK BodovaPole**, při nedostatku bodů také RÚIAN a VFK. Přesná transformace potřebuje opravnou tabulku PROJ z `cdn.proj.org`; bez ní se do nejistoty bodů započítá přibližná transformace.
+
+Pokud se nenajde použitelná dvojice ČÚZK, zkusí se **OpenStreetMap / Overpass**. Body OSM jsou výslovně označené `OSM FALLBACK`, mají σ 3 m a slouží jen k hrubší orientaci. Původ a dostupnost služeb zůstávají ve zmraženém souboru. Prázdná nebo geometricky nepoužitelná kalibrace skončí chybou, nevznikne zdánlivě hotový prázdný balíček.
 
 Generátor hledá do 150 m od středu. Upřednostní body ČÚZK a dvojici s dobrou základnou vzhledem k nejistotě, oddělenou alespoň 20 m. Další oddělený bod rezervuje jako `CHECK-…`, který **nezaměřujte**. Pokud kontrolní bod nenajde, vypíše varování. Skutečnou značku, přístupnost i rozložení bodů ověřte na místě; seznam není důkazem vhodnosti pro přesnou kalibraci.
 
-ČÚZK ortofoto a DMR5G/DMP se stahují také pro výřezy a 3D podklad. Výpadek výřezů neblokuje export; chybějící terén nebo ortofoto prohlížeč výslovně nahradí rovinou nebo barevným podkladem. Samotný generátor nepoužívá Nominatim, střed zadává tým. Po sestavení jsou AR složka i vložený HTML prohlížeč použitelné offline.
+ČÚZK ortofoto a DMR5G/DMP se stahují také pro výřezy a 3D podklad. Výpadek výřezů neblokuje export; chybějící terén nebo ortofoto prohlížeč výslovně nahradí rovinou nebo barevným podkladem. Samotný generátor nepoužívá Nominatim, střed zadává tým. Hotová AR složka i HTML prohlížeč s vloženými daty fungují offline.
 
 ## Přenos na iPad
 
@@ -84,7 +88,9 @@ xcrun devicectl device copy to \
   --destination Documents/KARLOVO-NAMESTI-SYNTHETIC-DATA
 ```
 
-Používáte-li vlastní bundle identifier, nahraďte `cz.hackfjfi.hotspotar`. V Nuclei GO zvolte **Import → Analysis results folder / manifest** a vyberte celou složku. Zkontrolujte oranžové označení syntetických dat, vrstvy `SYNTHETIC - …`, body kalibrace a samostatný marker `TEST` ve středu. Marker TEST není kalibrační bod. Nepoužívejte **Place site here**, posunulo by i skutečné body mimo jejich polohy. Podrobný postup kalibrace je v [návodu NTK](ntk-test.md).
+Používáte-li vlastní bundle identifier, nahraďte `cz.hackfjfi.hotspotar`.
+
+V Nuclei GO zvolte **Import → Analysis results folder / manifest** a vyberte celou složku. Zkontrolujte oranžové označení syntetických dat, vrstvy `SYNTHETIC - …`, body kalibrace a samostatný marker `TEST` ve středu. Marker TEST není kalibrační bod. Nepoužívejte **Place site here**, posunulo by i skutečné body mimo jejich polohy. Podrobný postup kalibrace je v [návodu NTK](ntk-test.md).
 
 ## Stolní 3D a ověření
 

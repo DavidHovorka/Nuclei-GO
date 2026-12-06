@@ -2,9 +2,9 @@
 
 Čtyřiatřicetisekundový sestřih pro prezentaci projektu Strážci měsíčního svitu
 na HackFJFI 2026. Vznikl ze záznamu 3D prohlížeče a ze tří snímků z iPadu.
-Zdrojové záznamy, fotografie, střih, vizuální styl a hudba zůstávají stejné.
-Prezentace používá název **Nuclei GO**, v průběžné značce verzálkami.
-Tato změna neupravuje aplikaci.
+Při přejmenování na **Nuclei GO** zůstaly zdrojové záznamy, fotografie, střih,
+vizuální styl i hudba stejné. Průběžná značka používá verzálky. Přejmenování
+videa nezasáhlo aplikaci.
 
 Na žádost týmu v [PR #137](https://github.com/DavidHovorka/strazci-mesicniho-svitu/pull/137)
 video neobsahuje vodorovné radiační plochy: ani plošný rastr dávky,

@@ -1,8 +1,8 @@
 # Terénní test před NTK se syntetickými daty
 
-Návod a podklady k [issue #17](https://github.com/HackFJFI-2026/strazci-mesicniho-svitu/issues/17): test aplikace Nuclei GO před Národní technickou knihovnou (NTK, Technická 2710/6, Praha 6 – Dejvice) na generovaných datech.
+Test aplikace Nuclei GO na generovaných datech před Národní technickou knihovnou (NTK, Technická 2710/6, Praha 6 – Dejvice). Návod a podklady k [issue #17](https://github.com/HackFJFI-2026/strazci-mesicniho-svitu/issues/17).
 
-> **Radiace v tomto testu je vymyšlená.** Dávkový příkon, izolinie a mapy nuklidů vytvořil generátor `synthgen`, nikdo je u NTK nenaměřil. Na místě nejsou žádné radioaktivní zdroje a hodnoty nic neříkají o skutečném záření u NTK. Skutečné jsou jen kontrolní body pro kalibraci: body bodového pole ČÚZK na svých skutečných souřadnicích.
+> **Radiace je vymyšlená.** Dávkový příkon, izolinie a mapy nuklidů vytvořil generátor `synthgen`; nejde o měření u NTK. Na místě nejsou radioaktivní zdroje a hodnoty nevypovídají o skutečném záření. Skutečné jsou pouze kalibrační body bodového pole ČÚZK a jejich souřadnice.
 
 ## Jak aplikace funguje (stručně)
 
@@ -88,13 +88,15 @@ Body ČÚZK (σ 0,14 m) mají vždy přednost před OSM (σ 3 m). **Vyhrála str
 - Strana k univerzitám má sice o jeden bod ČÚZK víc, ale žádný do 50 m. Nejbližší je 63 m daleko a dva ze čtyř bodů (1054, 1055) jsou stejné jako u parku. Pro kalibraci by se chodilo dál a přes silnici Studentská.
 - Lamp z OSM je u parku do 50 m 11, u univerzit 5. U parku mají čísla `ref` 618124–618133 a lemují samotný předprostor. Pro přesnost 0,5 m to s σ 3 m nestačí, hodí se jen jako hrubá kontrola.
 
-**Terénní ověření:** tým následně použil značky 1055 a 539 pro kalibraci a 1054 pro nezávislou kontrolu s chybou 0,40 m, viz následující souhrn. Před každým dalším testem značky znovu dohledejte podle místopisu. Záznam v databázi sám nezaručuje aktuální přístupnost ani správný výběr fyzické značky.
+**Terénní ověření:** výsledek kalibrace a nezávislé kontroly shrnuje následující oddíl. Před dalším testem značky znovu dohledejte podle místopisu. Záznam v databázi nezaručuje jejich aktuální přístupnost ani správný výběr fyzické značky.
 
 ### Naměřený výsledek na fyzickém iPadu
 
 Při terénním ověření 5. 12. 2026 tým naměřil na **CHECK-1054** (`CHECK-PPBP-729272-1054`) vodorovnou chybu **0,40 m**. Kalibrace použila značky ČÚZK **1055 a 539**, základnu **79,8 m**, a záchyt LiDARem. Bod 1054 do fitu nevstoupil. Jeho fyzická značka je **šroub ve zdi asi 0,5 m nad zemí**, nikoli bod na dlažbě. Chyba se počítá ve vodorovné rovině, výška se do ní nezahrnuje.
 
-To je výsledek konkrétní kontroly, nikoli garance přesnosti během celé procházky. Po delší chůzi se projevil drift VIO, za soumraku byl kompas nepoužitelný a tma zhoršovala sledování. Lampy OSM se σ 3 m lze brát jen jako hrubé vodítko. Pro vyčíslení driftu opakujte ověření po chůzi bez nové kalibrace a uveďte obě chyby i délku chůze. Surové senzorové záznamy ani údaje o zařízení do veřejného repozitáře nepatří.
+Výsledek platí pro tuto kontrolu, ne pro celou procházku. Po delší chůzi se projevil drift VIO; za soumraku byl kompas nepoužitelný a tma zhoršovala sledování. Lampy OSM se σ 3 m slouží jen jako hrubé vodítko.
+
+Drift vyčíslete opakováním kontroly po chůzi bez nové kalibrace. Uveďte obě chyby a délku chůze. Surové senzorové záznamy ani údaje o zařízení do veřejného repozitáře nepatří.
 
 ### Snímky z terénního testu
 
@@ -126,7 +128,11 @@ Střed mřížky je ve výchozím stavu **testovací bod týmu** E 456 379,61; N
 
 Výstup musí být neexistující nebo prázdný podadresář ignorovaného `synthetic/output/`. Generovaná data se necommitují. Postup:
 
-1. **Scénář** [`synthetic/scenarios/ntk_forecourt.json`](../synthetic/scenarios/ntk_forecourt.json) vygeneruje `synthgen` v měřítku 1:1 na skutečném místě. Mřížka 36 × 36 m má krok 1 m (37 × 37 bodů) a EPSG:3045. Ve scénáři má jihozápadní roh v bodě E 456 366,335, N 5 550 301,806, takže její střed je střed plochy u parku. Skript celou scénu jen posune (bez otočení a bez změny měřítka) tak, aby střed mřížky ležel přesně na `--center`. Pro výchozí testovací bod je to posun o 4,73 m na západ a 2,24 m na jih (celkem 5,2 m), jihozápadní roh je pak v bodě E 456 361,61, N 5 550 299,57. Zdroje se posunou s mřížkou a jejich poloha v mřížce zůstane stejná. Rastry i izolinie sedí na místo. Scéna obsahuje 4 syntetické zdroje, které leží na dlažbě:
+1. **Scénář** [`synthetic/scenarios/ntk_forecourt.json`](../synthetic/scenarios/ntk_forecourt.json) vygeneruje `synthgen` v měřítku 1:1 na skutečném místě. Mřížka 36 × 36 m má krok 1 m (37 × 37 bodů) a EPSG:3045.
+
+   Ve scénáři má jihozápadní roh v bodě E 456 366,335, N 5 550 301,806, takže její střed je střed plochy u parku. Skript celou scénu jen posune (bez otočení a bez změny měřítka) tak, aby střed mřížky ležel přesně na `--center`. Pro výchozí testovací bod je to posun o 4,73 m na západ a 2,24 m na jih (celkem 5,2 m), jihozápadní roh je pak v bodě E 456 361,61, N 5 550 299,57.
+
+   Zdroje se posunou s mřížkou a jejich poloha v mřížce zůstane stejná. Rastry i izolinie sedí na místo. Scéna obsahuje 4 syntetické zdroje, které leží na dlažbě:
 
    | Nuklid | Síla | Poloha v mřížce (x, y) |
    | --- | ---: | --- |
@@ -220,11 +226,17 @@ HOTSPOT_SYNTHETIC_RESULTS="$PWD/synthetic/output/ntk-forecourt/ipad/NTK-SYNTHETI
 
 Po zahřátí GPS a kompasu a při normálním sledování můžete zůstat na místě. Namiřte křížek na skutečnou patku známé lampy a na její kartě klepněte na **Zamiř směr**. Opakujte pro další dvě nebo více značek v různých směrech. Nepoužívejte přibližné AR značky jako cíl. U bodů nad 15 m (vhodných už nad 8 m) karta směr doporučí krátkým textem; po selhání blízkého raycastu zůstává **Zaměřit** pro nový pokus. Špatný směr vrátí **Vrátit směr** bez resetu kalibrace.
 
-Lampy OSM mají σ 3 m. Směr přijímáme až od vzdálenosti asi 11,2 m (`atan(3 / vzdálenost) ≤ 15°`), s dalším 1° nejistoty míření. Při 20 m je celková úhlová nejistota asi 8,6°, tedy jen hrubá orientace. ČÚZK s σ 0,144 m dává mnohem přesnější směry. Tři dobře rozložené směry mohou vedle natočení zpřesnit i polohu v EKF, nejsou zárukou přesné resekce při špatné geometrii nebo chybném výchozím odhadu. Kontrolní bod 1054 měřte pouze přes **Ověřit** po zemní kalibraci; směrové zaměření ani inicializace z něj nejsou dovoleny.
+Lampy OSM mají σ 3 m. Směr přijímáme až od vzdálenosti asi 11,2 m (`atan(3 / vzdálenost) ≤ 15°`), s dalším 1° nejistoty míření. Při 20 m je celková úhlová nejistota asi 8,6°, tedy jen hrubá orientace. ČÚZK s σ 0,144 m dává mnohem přesnější směry.
+
+Tři dobře rozložené směry mohou vedle natočení zpřesnit i polohu v EKF, nejsou zárukou přesné resekce při špatné geometrii nebo chybném výchozím odhadu. Kontrolní bod 1054 měřte pouze přes **Ověřit** po zemní kalibraci; směrové zaměření ani inicializace z něj nejsou dovoleny.
 
 Ve tmě může ARKit hůře detekovat roviny i sledovat polohu. **Zamiř směr** rovinu nepotřebuje, ale při omezeném sledování je blokováno stejně jako měření země. Aplikace ukáže hlášku podle důvodu, za tmy obvykle **Málo detailů. Posviť na zem a pomalu pohni iPadem.**, a skryje překryv. Pomalu prohlédněte osvětlenou texturovanou dlažbu.
 
-Na fyzickém iPadu je třeba ověřit: tři různé směry z jednoho místa, odmítnutí příliš blízké OSM lampy, blízký raycast, nabídku směru po jeho selhání, blokování při ztrátě trackingu, shodu značek a vrstev po korekci a nezávislý kontrolní bod. Události `bearing_sighting` v `Documents/Diagnostics` obsahují id, vzdálenost, úhlovou σ a přijetí či důvod odmítnutí, bez souřadnic. Přijatý směr nelze opakovaně přidat do stejného odhadu. Reset nebo nový zemní fit uložené směry zruší. Při odmítnuté zemní kalibraci nejprve vraťte chybný vzorek nebo resetujte; bod s uloženým zemním vzorkem nelze zároveň přidat směrem. Toto chování dosud nebylo ověřeno na zařízení.
+Na fyzickém iPadu je třeba ověřit: tři různé směry z jednoho místa, odmítnutí příliš blízké OSM lampy, blízký raycast, nabídku směru po jeho selhání, blokování při ztrátě trackingu, shodu značek a vrstev po korekci a nezávislý kontrolní bod.
+
+Události `bearing_sighting` v `Documents/Diagnostics` obsahují id, vzdálenost, úhlovou σ a přijetí či důvod odmítnutí, bez souřadnic.
+
+Přijatý směr nelze opakovaně přidat do stejného odhadu. Reset nebo nový zemní fit uložené směry zruší. Při odmítnuté zemní kalibraci nejprve vraťte chybný vzorek nebo resetujte; bod s uloženým zemním vzorkem nelze zároveň přidat směrem. Toto chování dosud nebylo ověřeno na zařízení.
 
 ## 9. Nezávislá chyba pro porotu
 
