@@ -4,7 +4,7 @@ Návod pro nové přispěvatele, lidi i AI agenty. Závazná pravidla práce s r
 
 ## Za 5 minut
 
-- **Úloha:** HackFJFI 2026, úloha 4 „Ukažte mi hotspoty!“ ([zadání](assignment/ASSIGNMENT.md), [shrnutí](TASKS.md)). Z gama-spektrometrického průzkumu udělat mapy dávky a radionuklidů a ukázat je ve 3D a v AR na iPadu.
+- **Úloha:** HackFJFI 2026, úloha 4 „Ukažte mi hotspoty!“ ([zadání](assignment/ASSIGNMENT.md)). Z gama-spektrometrického průzkumu udělat mapy dávky a radionuklidů a ukázat je ve 3D a v AR na iPadu.
 - **Python pipeline** [`hotspots/`](hotspots/) vyrábí `results/` (izolinie, mapy nuklidů, 3D, `manifest.json`). Postup: [`docs/workflow.md`](docs/workflow.md).
 - **iPad aplikace** [`app/HotspotAR`](app/HotspotAR/README.md) (SwiftUI + ARKit/RealityKit) načte `results/` a zobrazí je v AR. Výpočty bez UI jsou v [`app/HotspotCore`](app/HotspotCore/README.md) (EKF zarovnání GPS + kompas + kontrolní body, projekce UTM 33N / EPSG:3045, načítání dat) a [`app/HotspotAR/Support`](app/HotspotAR/Support) (záznam a přehrávání senzorů).
 - **Přesnost AR** nedá GPS (metry) ani kompas (10–20°). Rozhoduje kalibrace na bodech se známými souřadnicemi: uživatel zamíří 2+ body na zemi (LiDAR raycast) a filtr spočítá posun a natočení. Rešerše zdrojů bodů a postupu: [`docs/research/`](docs/research/README.md), hlavně [body dostupné všude](docs/research/notes/orientace-bez-vstupu/body-dostupne-vsude.md).

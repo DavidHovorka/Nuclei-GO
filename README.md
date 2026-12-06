@@ -15,8 +15,6 @@ Repozitář obsahuje:
   </a>
 </p>
 
-<sub><a href="https://davidhovorka.github.io/strazci-mesicniho-svitu/video/">Přehrát video v prohlížeči (34 s)</a> · Záložní odkaz: <a href="https://github.com/DavidHovorka/strazci-mesicniho-svitu/releases/tag/hotspot-ar-video-pr137">GitHub Release</a>.</sub>
-
 ## Co předkládáme porotě
 
 | Úroveň | Řešení a stav | Hlavní výstupy |
@@ -135,6 +133,6 @@ Pro opakovatelnou demonstraci použijte [balíček NTK](docs/ntk-test.md) vytvo�
 - [Instalace a provoz](docs/instalace.md), [data → analýza → iPad](docs/workflow.md), [průzkum dat](docs/dataset.md).
 - [Metody analýzy](docs/metody-analyzy.md), [energetická okna](docs/windows.md), [detekce a validace](docs/nuclides.md), [syntetické datasety](docs/synthetic-dataset.md).
 - [Nuclei GO](app/HotspotAR/README.md), [HotspotCore](app/HotspotCore/README.md), [rešerše orientace](docs/research/README.md), [model fúze GPS a ARKitu](docs/research/fuze-polohy-gps-arkit.md).
-- [Jak přispět](CONTRIBUTING.md), [pokyny akce a odevzdání](INFO.md), [prohlášení o použití AI](AI_USE.md).
+- [Jak přispět](CONTRIBUTING.md), [prohlášení o použití AI](AI_USE.md).
 
 Kód má licenci [MIT](LICENSE). Zadání, poskytnutá data a odvozená dokumentace a výsledky mají [CC BY-SA 4.0](docs/LICENSE), viz také [licence výsledků](results/LICENSE). Geodetické body a ortofoto: **© ČÚZK, CC BY 4.0**; data OSM: **© přispěvatelé OpenStreetMap, ODbL 1.0**. Three.js 0.160.1 je přiložený pod [MIT](hotspots/vendor/three/LICENSE). Autoři dat úlohy 4: Václav Štěpán a Martin Kaschner, FJFI ČVUT.
