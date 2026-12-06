@@ -38,7 +38,8 @@ DOSE_SOURCES = ("csv", "geotiff", "mean")
 # Element symbol, mass number, optional metastable flag: "Cs-137", "Tc-99m". Names are used in output file
 # names (maps/<name>_cps.tif), so nothing else is allowed.
 NUCLIDE_NAME = re.compile(r"\A[A-Z][a-z]?-[0-9]{1,3}m?\Z")
-# Dotted contextily/xyzservices provider name such as "CUZK.Ortofoto" or "OpenStreetMap.Mapnik".
+# Dotted basemap provider name: the built-in "CUZK.Ortofoto" or a contextily/xyzservices name such as
+# "OpenStreetMap.Mapnik".
 PROVIDER_NAME = re.compile(r"\A[A-Za-z0-9_]+(\.[A-Za-z0-9_]+)*\Z")
 
 
@@ -85,7 +86,7 @@ class IsolineConfig:
 
 @dataclass(frozen=True)
 class OverviewConfig:
-    """Level 0. ``basemap`` is a contextily provider name; ``None`` draws the raster without a basemap (offline)."""
+    """Level 0. ``basemap`` is a provider name (default: ČÚZK orthophoto); ``None`` draws no basemap (offline)."""
 
     basemap: str | None = "CUZK.Ortofoto"
     geotiff: bool = True

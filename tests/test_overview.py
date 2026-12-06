@@ -20,7 +20,7 @@ PNG = b"\x89PNG\r\n\x1a\n"
 
 def test_source_and_cartographic_annotations(tmp_path, monkeypatch):
     figures = []
-    monkeypatch.setattr(overview, "save_figure", lambda figure, *_args: figures.append(figure))
+    monkeypatch.setattr(overview, "save_figure", lambda figure, *_args, **_kwargs: figures.append(figure))
     grid = _grid()
     plot_overview(tmp_path / "map.png", grid, grid.dose_usv_h, "EPSG:3045", None, source_label="GeoTIFF")
     axis = figures[0].axes[0]
@@ -138,9 +138,7 @@ def test_failed_download_falls_back_with_a_warning(tmp_path, monkeypatch):
     monkeypatch.setattr(contextily, "add_basemap", offline)
     grid = _grid()
     messages = []
-    drawn = plot_overview(
-        tmp_path / "rough.png", grid, grid.dose_usv_h, "EPSG:3045", "CUZK.Ortofoto", messages.append
-    )
+    drawn = plot_overview(tmp_path / "rough.png", grid, grid.dose_usv_h, "EPSG:3045", "CUZK.Ortofoto", messages.append)
     assert not drawn
     assert (tmp_path / "rough.png").read_bytes()[:8] == PNG
     assert any(m.startswith("warning: overview: basemap download failed (ConnectionError)") for m in messages)
@@ -175,7 +173,7 @@ def test_centre_coordinates_use_hemisphere_letters(tmp_path, monkeypatch):
     titles = []
     original_save = overview.save_figure
 
-    def capture(fig, path, dpi):
+    def capture(fig, path, dpi, **_kwargs):
         titles.append(fig.axes[0].get_title())
         original_save(fig, path, dpi)
 

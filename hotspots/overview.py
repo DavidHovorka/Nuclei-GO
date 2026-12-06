@@ -1,8 +1,8 @@
 """Level 0: selected-source ``rough.png`` and independent ``overview_geotiff.png`` dose maps.
 
 The figure is drawn in the projected CRS of the survey (``input.crs``), so the raster needs no resampling; basemap
-tiles (``overview.basemap``, a contextily/xyzservices provider such as ``CUZK.Ortofoto``) are warped into
-that CRS by contextily. Colours follow the fixed dose scale of :mod:`hotspots.colors`, so zero or negative dose
+tiles (``overview.basemap``: the built-in ``CUZK.Ortofoto`` or a contextily/xyzservices provider name) are warped
+into that CRS by contextily. Colours follow the fixed dose scale of :mod:`hotspots.colors`, so zero or negative dose
 values need no special handling (a logarithmic norm would fail on them).
 
 The basemap needs network access. When ``overview.basemap`` is ``null``, the provider is unknown or needs an API
@@ -27,6 +27,19 @@ from .geo import to_lonlat_transformer
 PADDING = 0.35  # fraction of the survey size shown around it for context
 TILE_TIMEOUT_S = 20.0
 DPI = 120
+
+# Ortofoto ČR of ČÚZK in Web Mercator: open data under CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/).
+# The figure reprojects the tiles and draws the dose raster over them, so the attribution names that change.
+CUZK_ORTOFOTO = "CUZK.Ortofoto"
+BUILTIN_PROVIDERS = {
+    CUZK_ORTOFOTO: {
+        "name": CUZK_ORTOFOTO,
+        "url": "https://ags.cuzk.gov.cz/arcgis1/rest/services/ORTOFOTO_WM/MapServer/tile/{z}/{y}/{x}",
+        "max_zoom": 20,
+        "attribution": "Ortofoto © ČÚZK, CC BY 4.0 (reprojected, dose overlay added)",
+        "html_attribution": "Ortofoto &copy; ČÚZK, CC BY 4.0",
+    },
+}
 
 
 def _axis_step(coords: np.ndarray) -> float | None:
@@ -68,8 +81,12 @@ def add_basemap(ax, provider_name: str, crs: str, log: Callable[[str], None]) ->
     """Draw basemap tiles under the axes; ``False`` (and a warning) when that is not possible."""
     try:
         import contextily
+        import xyzservices
 
-        provider = contextily.providers.query_name(provider_name)
+        if provider_name in BUILTIN_PROVIDERS:
+            provider = xyzservices.TileProvider(BUILTIN_PROVIDERS[provider_name])
+        else:
+            provider = contextily.providers.query_name(provider_name)
     except Exception:  # unknown provider or missing optional dependency
         log("warning: overview: basemap provider not found; overview is drawn without a basemap")
         return False
@@ -198,18 +215,23 @@ def plot_overview(
     ax.set_ylabel(f"Northing [m] ({crs})")
     ax.ticklabel_format(useOffset=False, style="plain")
     ax.tick_params(labelsize=7)
-    save_figure(fig, path, DPI)
+    save_figure(fig, path, DPI, photo=True)
     return drawn
 
 
-def save_figure(fig: Figure, path: Path, dpi: int) -> None:
-    """Save as an 8-bit palette PNG: about a quarter of the size of a true-colour PNG of a photo basemap."""
+def save_figure(fig: Figure, path: Path, dpi: int, *, photo: bool = False) -> None:
+    """Save as an 8-bit palette PNG: about a quarter of the size of a true-colour PNG of a photo basemap.
+
+    ``photo`` selects maximum-coverage quantization for figures over an aerial photo: median cut spends the palette
+    on the large flat areas and maps thin light features (paths) under the dose raster to saturated dose colours.
+    """
     from PIL import Image
 
+    method = Image.Quantize.MAXCOVERAGE if photo else Image.Quantize.MEDIANCUT
     buffer = io.BytesIO()
     fig.savefig(buffer, format="png", dpi=dpi)
     buffer.seek(0)
     with Image.open(buffer) as image:
-        quantized = image.convert("RGB").quantize(colors=256, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE)
+        quantized = image.convert("RGB").quantize(colors=256, method=method, dither=Image.Dither.NONE)
     path.parent.mkdir(parents=True, exist_ok=True)
     quantized.save(path, format="png", optimize=True)
