@@ -1,10 +1,18 @@
 # Metody analýzy (úrovně 0 až 3)
 
-Krok `overview` vykreslí nevyhlazené hodnoty H*(10) (zdroj podle `dose.source`, viz úroveň 1) v původním projekčním systému (`input.crs`) nad podkladové dlaždice `contextily` (výchozí `CUZK.Ortofoto`, Ortofoto ČR od ČÚZK pod licencí CC BY 4.0). Barevná škála je pevná a navázaná na bezpečnostní prahy (0,2 / 1 / 2 / 5 / 10 / 100 µSv/h), takže stejná barva znamená stejný příkon v každém datasetu a nulová dávka nezpůsobí chybu logaritmické škály. Při `overview.basemap: null` nebo při selhání stahování (offline režim) se obrázek zapíše bez podkladové mapy a pipeline vypíše informaci o vypnutí podkladu nebo varování při chybě.
+Krok `overview` vykreslí nevyhlazené hodnoty H*(10) v původním projekčním systému `input.crs`. Zdroj určuje `dose.source`, viz úroveň 1. Podkladové dlaždice poskytuje `contextily`; výchozí je `CUZK.Ortofoto`, Ortofoto ČR od ČÚZK pod licencí CC BY 4.0.
+
+Barevná škála používá pevné bezpečnostní prahy 0,2 / 1 / 2 / 5 / 10 / 100 µSv/h. Stejná barva tak znamená stejný příkon v každém datasetu a nulová dávka nezpůsobí chybu logaritmické škály. Při `overview.basemap: null` se obrázek zapíše bez mapy a pipeline oznámí vypnutí podkladu. Při selhání stahování (offline režim) také zapíše obrázek bez mapy, ale vypíše varování.
 
 ![Přehled dávkového příkonu nad podkladovou mapou](../results/rough.png)
 
-Při `overview.geotiff: true` (výchozí) a dostupném `input.geotiff` navíc vzniká **`overview_geotiff.png` přímo z hodnot `Complete_dose_map.tif` uvnitř poskytnutého ZIPu**, nikoli z CSV. `rough.png` nadále používá `dose.source` (v `config.yaml` výchozí `mean`, tj. průměr CSV a GeoTIFFu). GeoTIFF se validuje proti CRS a mřížce CSV, převede ze Sv/h do µSv/h a zobrazí se vlastní legendou, měřítkem v metrech, šipkou mřížkového severu a CRS a zdrojem v titulku. Oba přehledy mají stejnou pevnou barevnou škálu a podporují `overview.basemap: null`. `overview_geotiff_uSv_h.tif` je geografický export pro GIS (není původní soubor byte-for-byte; zachovává hodnoty v nových jednotkách a správně orientuje pixely). Chybějící pixely zůstávají průhledné / `NaN`. Při nepoužitelném GeoTIFFu a zdroji CSV se samostatný přehled vynechá s varováním; při zdroji GeoTIFF je chyba fatální. `overview.geotiff: false` doplňkový výstup vypne. Manifest odkazuje tyto dva soubory jen tehdy, když skutečně vznikly v aktuálním běhu, nikoli na zbytky předchozího běhu. KMZ nadále obsahuje analytický zdroj z `dose.source`, ne druhou kopii GeoTIFFu.
+Při výchozím `overview.geotiff: true` a dostupném `input.geotiff` vzniká navíc **`overview_geotiff.png` přímo z hodnot `Complete_dose_map.tif` uvnitř poskytnutého ZIPu**. `rough.png` používá `dose.source` (v `config.yaml` výchozí `mean`, tedy průměr CSV a GeoTIFFu).
+
+GeoTIFF se ověří proti CRS a mřížce CSV a převede ze Sv/h do µSv/h. Jeho přehled má vlastní legendu, metrické měřítko, šipku mřížkového severu a CRS i zdroj v titulku. Oba přehledy používají stejnou pevnou barevnou škálu a podporují `overview.basemap: null`.
+
+Export `overview_geotiff_uSv_h.tif` pro GIS zachovává hodnoty v nových jednotkách a správně orientuje pixely; není bajtovou kopií původního souboru. Chybějící pixely zůstávají průhledné / `NaN`.
+
+Při nepoužitelném GeoTIFFu a zdroji CSV se samostatný přehled vynechá s varováním. Při zdroji GeoTIFF je chyba fatální. Volba `overview.geotiff: false` doplňkový výstup vypne. Manifest odkazuje oba soubory jen tehdy, když vznikly v aktuálním běhu, ne na zbytky předchozího běhu. KMZ obsahuje analytický zdroj z `dose.source`, nikoli druhou kopii GeoTIFFu.
 
 ![Poskytnutý GeoTIFF nad podkladovou mapou](../results/overview_geotiff.png)
 

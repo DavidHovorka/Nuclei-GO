@@ -1,8 +1,8 @@
 # Syntetické datasety pro testování
 
-Porota spustí naši analýzu na druhém, neznámém datasetu se stejným formátem a stejnými kandidátními radionuklidy, ale s jinými zdroji, polohami a aktivitami. Zadání proto doporučuje vyrobit si vlastní „druhý dataset“ a ověřit, že se pipeline nerozbije. K tomu slouží generátor `synthgen` v tomto repozitáři.
+Porota spustí analýzu na neznámém datasetu. Formát a kandidátní radionuklidy zůstanou stejné, zdroje, polohy a aktivity se mohou lišit. Vlastní „druhý dataset“ doporučuje i zadání: ověříte na něm, že pipeline funguje i s jinými daty. V repozitáři ho vytváří generátor `synthgen`.
 
-> **Stav:** generátor je implementovaný a otestovaný. Umí všechny čtyři kandidátní radionuklidy a přírodní pozadí: Cs-137 a Co-60 s jádry naučenými z poskytnutých dat, Co-57 a Ir-192 s analytickými jádry (viz [Analytická jádra pro Co-57 a Ir-192](#analytická-jádra-pro-co-57-a-ir-192)).
+> Generátor je implementovaný a otestovaný. Umí všechny čtyři kandidátní radionuklidy a přírodní pozadí: Cs-137 a Co-60 s jádry naučenými z poskytnutých dat, Co-57 a Ir-192 s analytickými jádry (viz [Analytická jádra pro Co-57 a Ir-192](#analytická-jádra-pro-co-57-a-ir-192)).
 
 Vlastnosti poskytnutých dat, ze kterých generátor vychází, shrnuje kapitola [Jak data pravděpodobně vznikla](dataset.md#jak-data-pravděpodobně-vznikla).
 
@@ -88,7 +88,9 @@ Scéna je soubor JSON. Příklad:
 | `allow_large` | ne | nutné pro mřížky nad 5 milionů bodů |
 | `description` | ne | volný popis |
 
-Zdroj má `nuclide` (`Cs-137`, `Co-60`, `Co-57` nebo `Ir-192`; název musí mít tvar jako `Cs-137`), volitelně `strength` (1 = síla zdroje v poskytnutých datech, u Co-57 a Ir-192 stejný počet rozpadů jako u zdroje Co-60 v poskytnutých datech) a polohu právě jedním ze tří způsobů: `x_m`/`y_m` (offset od počátku mřížky v metrech), `e`/`n` (EPSG:3045) nebo `lat`/`lon` (WGS 84). Zdroj může ležet i mimo mřížku. Neznámé klíče, neplatné hodnoty, souřadnice mimo rozsah a nepodporované radionuklidy se odmítnou s chybou ještě před zápisem jakéhokoli souboru. Odmítne se i mřížka, jejíž souřadnice by formát `%.15g` v CSV nedokázal zachovat s přesností na milimetr (to nastane až u souřadnic řádově od 10^12 m). Pro místa mimo rozsah platnosti EPSG:3045 (12° až 18° v. d.) se vypíše varování.
+Zdroj má `nuclide` (`Cs-137`, `Co-60`, `Co-57` nebo `Ir-192`; název musí mít tvar jako `Cs-137`), volitelně `strength` (1 = síla zdroje v poskytnutých datech, u Co-57 a Ir-192 stejný počet rozpadů jako u zdroje Co-60 v poskytnutých datech) a polohu právě jedním ze tří způsobů: `x_m`/`y_m` (offset od počátku mřížky v metrech), `e`/`n` (EPSG:3045) nebo `lat`/`lon` (WGS 84). Zdroj může ležet i mimo mřížku.
+
+Neznámé klíče, neplatné hodnoty, souřadnice mimo rozsah a nepodporované radionuklidy se odmítnou s chybou ještě před zápisem jakéhokoli souboru. Odmítne se i mřížka, jejíž souřadnice by formát `%.15g` v CSV nedokázal zachovat s přesností na milimetr (to nastane až u souřadnic řádově od 10^12 m). Pro místa mimo rozsah platnosti EPSG:3045 (12° až 18° v. d.) se vypíše varování.
 
 Chybová hlášení nikdy neobsahují zadané hodnoty, souřadnice, názvy ani obsah souborů. Místo názvu souboru uvádějí jeho pořadí, například `scene file 2 of 10`. Při generování více scén se před zápisem ověří, že se výstupní adresáře nepřekrývají a že jsou prázdné (pokud není zadáno `--overwrite`).
 
@@ -124,7 +126,9 @@ dávka(bod) = pozadí_dávky + Σ síla_k · D_nuklid(vzdálenost_k)
 
 1. **Učení:** jádra `K` (střední spektrum) a `D` (dávka) pro Co-60 a Cs-137 a konstantní pozadí se odhadnou z poskytnutého datasetu lineární metodou nejmenších čtverců. Polohy referenčních zdrojů jsou v `synthetic/reference.json`; byly zpřesněny minimalizací χ² fitu. Do 20 m je jádro po částech lineární v uzlech 0, 0,5, 1, … 20 m. Dál klesá podle pevného průběhu `exp(−μr) / (r² + h²)` (μ = 0,009 m⁻¹, h = 2 m), bez něhož by se konstantní posun přeléval mezi pozadím a jádry.
 2. **Uzly bez dat:** spektrální uzel, na který připadá méně než zhruba dvě spektra (typicky do 1 m od středu zdroje), se ve fitu sváže s nejbližším dobře podloženým uzlem, takže oba sdílí jeden koeficient a jeho měření se ve fitu dál uplatní. Dávka je hladká, proto se odhaduje ve všech uzlech.
-3. **Monotonie a nezápornost:** od 1 m dál nesmí jádro se vzdáleností růst. Vynucuje se zvlášť v pásmech po 48 keV izotonickou regresí (pool adjacent violators), která šum průměruje, místo aby ho ořezávala. Záporné kanály způsobené šumem se vynulují a součet pásma se rozdělí mezi kladné kanály, takže výsledné spektrum se nikdy neořezává a pravda v `truth/` přesně odpovídá vzorkovaným středním hodnotám. Po úpravě každého jádra se pozadí a ostatní jádra jednou přepočítají, aby převzala, co upravené jádro dřív vysvětlovalo. Bez tohoto kroku vznikaly kolem přesunutých zdrojů falešné prstence ve vzdálenosti asi 20 m.
+3. **Monotonie a nezápornost:** od 1 m dál nesmí jádro se vzdáleností růst. Vynucuje se zvlášť v pásmech po 48 keV izotonickou regresí (pool adjacent violators), která šum průměruje, místo aby ho ořezávala. Záporné kanály způsobené šumem se vynulují a součet pásma se rozdělí mezi kladné kanály, takže výsledné spektrum se nikdy neořezává a pravda v `truth/` přesně odpovídá vzorkovaným středním hodnotám.
+
+   Po úpravě každého jádra se pozadí a ostatní jádra jednou přepočítají, aby převzala, co upravené jádro dřív vysvětlovalo. Bez tohoto kroku vznikaly kolem přesunutých zdrojů falešné prstence ve vzdálenosti asi 20 m.
 4. **Šum jako u originálu:** `počty = 6 · Poisson(μ / 6)` a dávka s multiplikativním Gaussovým šumem. Faktor 6 i úroveň šumu dávky (3,92 %) se měří z dat, ne zadávají napevno. GeoTIFF dostane vlastní nezávislou realizaci šumu dávky.
 
 ## Ověření
@@ -155,7 +159,11 @@ dávka(bod) = pozadí_dávky + Σ síla_k · D_nuklid(vzdálenost_k)
 
 **Nezávislá kontrola GeoTIFFu přes GDAL 3.12** (rasterio): syntetické rastry mají stejný souřadnicový systém, stejnou orientaci jihem nahoru, stejné hranice a nejteplejší pixel na stejném místě jako originál.
 
-**Automatické testy:** 207 testů (`pytest`) pokrývá jádra, monotonii a nezápornost, fit se svázanými uzly, validaci scén, formát souborů, determinismus a nezávislost na velikosti bloků, GeoTIFF, `truth.json`, CLI, poškozené vstupy, chybová hlášení a diagnostiku bez zadaných hodnot, věrnost vůči poskytnutým datům a vykreslení obrázků. Kód prošel třemi koly nezávislých revizí (původní kód, opravy a opravy oprav spolu s obrázky) a každá nalezená chyba má regresní test, který na původním kódu selže. Testy a `ruff` běží v GitHub Actions ([`.github/workflows/tests.yml`](../.github/workflows/tests.yml)) a lokálně prošly na Pythonu 3.12 i 3.14, včetně čisté instalace z archivu repozitáře.
+**Automatické testy:** 207 testů (`pytest`) pokrývá jádra, monotonii a nezápornost, fit se svázanými uzly, validaci scén, formát souborů, determinismus a nezávislost na velikosti bloků, GeoTIFF, `truth.json`, CLI, poškozené vstupy, chybová hlášení a diagnostiku bez zadaných hodnot, věrnost vůči poskytnutým datům a vykreslení obrázků.
+
+Nezávislé revize proběhly ve třech kolech: původní kód, opravy a opravy oprav včetně obrázků. Každá nalezená chyba má regresní test, který na původním kódu selže.
+
+Testy a `ruff` běží v GitHub Actions ([`.github/workflows/tests.yml`](../.github/workflows/tests.yml)) a lokálně prošly na Pythonu 3.12 i 3.14, včetně čisté instalace z archivu repozitáře.
 
 ## Porovnání s poskytnutými daty v obrázcích
 

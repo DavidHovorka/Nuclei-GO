@@ -1,6 +1,8 @@
 # Energetická okna radionuklidů
 
-Okna jsou v [`config.yaml`](../config.yaml) v sekci `nuclides`. Každé okno má rozsah píku `peak` a dvě postranní pásma `left` a `right` (vše v keV). Čistý počet impulzů je součet kanálů v píku minus kontinuum, které se lineárně interpoluje mezi středy postranních pásem a přepočte na počet kanálů píku. Použijí se jen kanály, které leží v rozsahu celé. Okna jednoho radionuklidu se sčítají. Výpočet je v [`hotspots/spectra.py`](../hotspots/spectra.py).
+Okna jsou v [`config.yaml`](../config.yaml) v sekci `nuclides`. Každé okno má rozsah píku `peak` a dvě postranní pásma `left` a `right` (vše v keV). Čistý počet impulzů je součet kanálů v píku minus kontinuum, které se lineárně interpoluje mezi středy postranních pásem a přepočte na počet kanálů píku. Použijí se jen kanály, které leží v rozsahu celé.
+
+Okna jednoho radionuklidu se sčítají. Výpočet je v [`hotspots/spectra.py`](../hotspots/spectra.py).
 
 ## Nejistota
 
@@ -19,7 +21,9 @@ Kandidátní okna jsme porovnávali na poskytnutých datech a na syntetických d
 - **přeslech:** čistá četnost v okně jednoho radionuklidu u zdroje jiného radionuklidu (radionuklid tam není),
 - **účinnost:** pro Co-57 a Ir-192, které generátor neumí, podíl impulzů vložené gaussovské linie (FWHM podle `spectrum.fwhm_662_rel`), který okno zachytí.
 
-Postranní pásma jsme se snažili umístit mimo linie přírodního pozadí (Tl-208 583 keV, Bi-214 609, 1120 a 1238 keV, Pb-214 295 a 352 keV, K-40 1461 keV) a mimo Comptonovu hranu a kontinuum samotného radionuklidu. V simulovaném pozadí je výrazná jen linie K-40 (čistá četnost 1,5 cps na bod); linie Tl-208 583 keV a Bi-214 609 keV mají jen 0,12 a 0,24 cps a Pb-214 352 keV 0,34 cps. Na skutečné lokalitě s více thoriem nebo radonem mohou být silnější, proto se jim okna vyhýbají, i když to na těchto datech skoro nic nemění.
+Při volbě postranních pásem jsme se vyhýbali liniím přírodního pozadí (Tl-208 583 keV, Bi-214 609, 1120 a 1238 keV, Pb-214 295 a 352 keV, K-40 1461 keV), Comptonově hraně a kontinuu samotného radionuklidu.
+
+V simulovaném pozadí je výrazná jen linie K-40 (čistá četnost 1,5 cps na bod). Tl-208 583 keV a Bi-214 609 keV mají jen 0,12 a 0,24 cps, Pb-214 352 keV 0,34 cps. Při větším obsahu thoria nebo radonu mohou být silnější. Okna se jim proto vyhýbají, přestože to na těchto datech skoro nic nemění.
 
 Všechny četnosti jsou v cps na jeden bod mřížky (180 s).
 
@@ -45,7 +49,9 @@ Zvolená okna: 1173 keV s píkem 1110–1236 a pásmy 1059–1110 a 1239–1269,
 | pík 615–711, pásma 564–600 a 723–759 | +0,02 | 0,61 | 4110 | −0,8 |
 | **pík 615–711, pásma 510–546 a 729–765 (zvoleno)** | **+0,12** | **0,60** | **4084** | **−1,1** |
 
-Pík Cs-137 je v datech posunutý na 667 keV (fit rozdílového spektra), proto je okno 615–711 keV (±1 FWHM) mírně asymetrické kolem 661,7 keV. Původní levé pásmo 564–600 keV leží přímo na Tl-208 583 keV a na náběhu Bi-214 609 keV. Zvolené pásmo 510–546 keV je nad rozmazanou Comptonovou hranou Cs-137 (477 keV) a pod oběma liniemi. Na těchto datech jsou obě varianty prakticky rovnocenné, protože linie pozadí jsou slabé. Pravé pásmo se linii Bi-212 727 keV a Bi-214 768 keV vyhnout nedá, 729–765 keV leží mezi nimi.
+Pík Cs-137 je v datech posunutý na 667 keV (fit rozdílového spektra), proto je okno 615–711 keV (±1 FWHM) mírně asymetrické kolem 661,7 keV. Původní levé pásmo 564–600 keV leží přímo na Tl-208 583 keV a na náběhu Bi-214 609 keV. Zvolené pásmo 510–546 keV je nad rozmazanou Comptonovou hranou Cs-137 (477 keV) a pod oběma liniemi. Na těchto datech jsou obě varianty prakticky rovnocenné, protože linie pozadí jsou slabé.
+
+Pravé pásmo se linii Bi-212 727 keV a Bi-214 768 keV vyhnout nedá, 729–765 keV leží mezi nimi.
 
 ## Ir-192
 
@@ -67,7 +73,9 @@ Pík Cs-137 je v datech posunutý na 667 keV (fit rozdílového spektra), proto 
 | pík 105–150, pásma 84–102 a 153–171 | +0,44 | 2,02 | 0,96 | +32 | +11 |
 | **pík 108–147, pásma 93–105 a 159–177 (zvoleno)** | **+0,07** | **2,05** | **0,91** | **−0,1** | **−1,4** |
 
-Rozptýlené záření Cs-137 tvoří pod 200 keV zakřivené kontinuum (zpětný rozptyl kolem 184 keV, rentgenové záření olova 75–87 keV). S původními pásmy dávalo okno Co-57 u hotspotu Cs-137 +32 cps, což by se dalo zaměnit za nález. Se zvolenými pásmy se zakřivení vyruší a přeslech je prakticky nulový, za cenu 7% ztráty poměru signálu a šumu (0,44 místo 0,47 na 1 cps linie). Levé pásmo končí nad rentgenovými liniemi olova a pravé před zpětným rozptylem.
+Rozptýlené záření Cs-137 tvoří pod 200 keV zakřivené kontinuum (zpětný rozptyl kolem 184 keV, rentgenové záření olova 75–87 keV).
+
+S původními pásmy dávalo okno Co-57 u hotspotu Cs-137 +32 cps, což by se dalo zaměnit za nález. Se zvolenými pásmy se zakřivení vyruší a přeslech je prakticky nulový, za cenu 7% ztráty poměru signálu a šumu (0,44 místo 0,47 na 1 cps linie). Levé pásmo končí nad rentgenovými liniemi olova a pravé před zpětným rozptylem.
 
 ## Omezení
 

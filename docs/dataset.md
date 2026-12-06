@@ -1,8 +1,8 @@
 # Průzkum datasetu úlohy 4
 
-Pracovní poznámky z první prohlídky poskytnutého archivu [`assignment/Dataset.zip`](../assignment/Dataset.zip). Popisují strukturu dat, ověřené vlastnosti a nalezené anomálie, které ovlivní návrh analytické pipeline.
+Poznámky z první prohlídky archivu [`assignment/Dataset.zip`](../assignment/Dataset.zip): struktura dat, ověřené vlastnosti a anomálie, ze kterých vychází návrh analytické pipeline.
 
-> **Stav:** uzavřený průzkum z první prohlídky dat, ze kterého vychází analytická pipeline. Finální verdikty radionuklidů počítá pipeline automaticky (krok `spectra`, [`results/nuclides.md`](../results/nuclides.md), metoda a ověření v [`nuclides.md`](nuclides.md)). Pozorování níže jsou původní ruční rozbory; kde je pipeline mezitím zpřesnila, je to u nich uvedeno. Kontrola v InterSpecu ani odpověď mentorů na otevřené otázky zatím neproběhly.
+> Průzkum je uzavřený. Níže zůstávají původní ruční rozbory s uvedenými pozdějšími zpřesněními. Finální verdikty počítá pipeline automaticky v kroku `spectra`: [`results/nuclides.md`](../results/nuclides.md), [metoda a ověření v `nuclides.md`](nuclides.md). Kontrola v InterSpecu ani odpovědi mentorů na otevřené otázky zatím nejsou k dispozici.
 
 ## Obsah archivu
 
@@ -127,7 +127,11 @@ Dávka s rostoucí vzdáleností strmě klesá, četnost je téměř konstantní
 
 ### 2. Lineární útvar kolem 375 keV v severozápadním rohu
 
-Diagonální pás dlouhý asi 30 až 40 m vede přibližně z bodu (E 458130, N 5549580) do bodu (E 458155, N 5549555) v EPSG:3045 (body mřížky se součtem indexů sloupce a řádku 97 až 99). Oproti okolí má přebytek asi 6 % v pásmu 340 až 440 keV (zhruba 9σ při nejistotě √(6N)). Fit dává jednu linii s těžištěm 375 keV a FWHM 39 keV. V oknech Ir-192 (280 až 340 keV a 468 keV) ani Co-57 žádný přebytek není a na H10 se útvar měřitelně neprojevuje. Neodpovídá žádné kandidátní linii. **Zatím nevysvětleno.** Pipeline útvar nachází automaticky (modul `hotspots/anomalies.py`): lineární útvar s fotopíkem kolem 384 keV, 7 σ, kolem bodu E 458150, N 5549558. Ve stejném běhu našla ještě kompaktní pík kolem 272 keV v bodě E 458150, N 5549521 (asi 15 m západně od jihozápadního hotspotu Cs-137, 12 σ), který ruční prohlídka přehlédla. Oba jsou v [`results/nuclides.md`](../results/nuclides.md); identifikaci by potvrdil jen ruční spektrometr nebo odpověď organizátorů.
+Diagonální pás dlouhý asi 30 až 40 m vede přibližně z bodu (E 458130, N 5549580) do bodu (E 458155, N 5549555) v EPSG:3045. Jde o body mřížky se součtem indexů sloupce a řádku 97 až 99. Oproti okolí má přebytek asi 6 % v pásmu 340 až 440 keV (zhruba 9σ při nejistotě √(6N)). Fit dává jednu linii s těžištěm 375 keV a FWHM 39 keV.
+
+V oknech Ir-192 (280 až 340 keV a 468 keV) ani Co-57 přebytek není a na H10 se útvar měřitelně neprojevuje. Neodpovídá žádné kandidátní linii a **zatím není vysvětlený**.
+
+Pipeline ho nachází automaticky modulem `hotspots/anomalies.py`: fotopík kolem 384 keV, 7 σ, kolem bodu E 458150, N 5549558. Ve stejném běhu našla také kompaktní pík kolem 272 keV v bodě E 458150, N 5549521 (asi 15 m západně od jihozápadního hotspotu Cs-137, 12 σ), který ruční prohlídka přehlédla. Oba nálezy jsou v [`results/nuclides.md`](../results/nuclides.md). Identifikaci by potvrdil pouze ruční spektrometr nebo odpověď organizátorů.
 
 ### 3. Který zdroj dávky je referenční
 
@@ -139,7 +143,7 @@ Viz `PixelIsArea` výše. Posun 0,5 m je malý, ale u izolinií hodnocených pom
 
 ## Jak data pravděpodobně vznikla
 
-Zadání uvádí, že data jsou simulovaná a že při jejich přípravě byly použity nástroje projektu POSTŘEH (výcvikové středisko pro týmy radiační havarijní připravenosti). Konkrétní postup organizátoři nepopisují. Z dat samotných lze odvodit následující. Jde o **odhady**, ne o potvrzená fakta:
+Data jsou podle zadání simulovaná s použitím nástrojů projektu POSTŘEH (výcvikové středisko pro týmy radiační havarijní připravenosti). Organizátoři konkrétní postup nepopisují. Následující závěry jsou **odhady z dat, nikoli potvrzená fakta**:
 
 - **Spektra jsou složená z předpočítaných šablon odezvy detektoru.** Stejných 189 kanálů nad 1,6 MeV je nulových ve všech spektrech a sumární spektrum je tam „zubaté“. To odpovídá šablonám z Monte Carlo simulace s omezenou statistikou, které se pro každý bod škálují podle geometrie.
 - **Šum počtů byl přidán zvlášť.** Počty jsou násobky 6 a rozptyl odpovídá 6násobku střední hodnoty, tedy Poissonovu vzorkování za kratší dobu (asi 30 s) a vynásobení šesti. Model `6 · Poisson(μ / 6)` sedí na nezávislých kontrolních bodech v oknech Co-60 i K-40 se směrodatnou odchylkou z-skóre 1,00.
