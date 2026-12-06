@@ -1,37 +1,37 @@
 # Rešerše: jak přesně zorientovat iPad v terénu bez vstupu do nebezpečné plochy
 
-*Shrnutí pro neodborníky, 4. 12. 2026. Podrobnosti, zdroje a výpočty jsou v [odkazovaných reportech](#podrobné-reporty-a-poznámky). Rešerše vznikla s pomocí AI, viz [`AI_USE.md`](../../AI_USE.md).*
+*Shrnutí pro neodborníky, 4. 12. 2026. Podrobnosti, zdroje a výpočty najdete v [odkazovaných reportech](#podrobné-reporty-a-poznámky). Rešerše vznikla s pomocí AI; podrobnosti uvádí [`AI_USE.md`](../../AI_USE.md).*
 
 **Značení:** ✔ = **ověřený fakt** (zdroj nebo náš přepočet v Pythonu), ≈ = **odhad** (geometrie nebo úsudek, nikdo z nás to zatím venku nezměřil).
 
 ## 1. Problém
 
-Aplikace má venku v AR ukázat mapu záření 100 × 100 m ve skutečném měřítku a hlavně ukázat, **kam se smí**. Tím vzniká kruh: abychom mapu přesně umístili, potřebujeme v terénu body se známou polohou. Kolíky v ploše ale zatlouct nesmíme, protože nevíme, kde jsou hotspoty. To nám řekne až ta aplikace. Kalibrace se proto musí udělat **zvenku, z okraje plochy**.
+Aplikace má venku v AR zobrazit mapu záření 100 × 100 m ve skutečném měřítku a hlavně určit, **kam se smí**. Přesné umístění mapy vyžaduje body se známou polohou, kolíky však nesmíme zatlouct přímo do plochy, kde neznáme polohu hotspotů. Kalibraci proto provedeme **zvenku, z okraje plochy**.
 
 ## 2. Proč kompas a GPS nestačí
 
-- ✔ Kompas iPadu se plete o **10–20°** (Snap, ARKit-CoreLocation), v praxi i víc. Magnety v obalu iPadu ho stáčejí.
-- ✔ GPS v tabletu se plete o **3–5 m** a ve městě i víc. Delší průměrování skoro nepomáhá, protože chybu způsobují hlavně odrazy od budov.
-- ✔ Rozhoduje **natočení**, ne poloha: chyba 15° posune roh mapy vzdálený 141 m o **38 m**, chyba 1° o 2,5 m.
+- ✔ Kompas iPadu se plete o **10–20°** (Snap, ARKit-CoreLocation), v praxi i více. Magnety v obalu iPadu jej stáčejí.
+- ✔ GPS v tabletu se plete o **3–5 m**, ve městě i více. Delší průměrování téměř nepomáhá, protože chybu způsobují hlavně odrazy od budov.
+- ✔ O výsledné chybě rozhoduje hlavně **natočení**: chyba 15° posune roh mapy vzdálený 141 m o **38 m**, chyba 1° o 2,5 m.
 - ✔ Aby roh mapy (141 m od středu) seděl na **0,5 m**, musí být natočení přesné asi na **0,2°**. Zadání i část poznámek uváděly 0,3–0,5°, to je příliš benevolentní.
 
 ## 3. Co dělají jiní
 
 - **Komerční GIS AR** (Trimble SiteVision, Esri, Leica, vGIS) dosahuje centimetrů jen s **externím RTK přijímačem** za tisíce eur. Bez něj „několik metrů“ a ruční opravy. Bez RTK používají **kalibraci na 2+ známých bodech**, což je i náš postup.
 - **Spotřebitelské aplikace** (Google Live View, Apple Maps AR) se orientují podle snímků ulic (VPS). Typicky asi 5° a 5 m, ve Street View ulicích lepší. Pro 0,2° to nestačí, hodí se nanejvýš na hrubý start.
-- **Radiační AR** běží skoro vždy **uvnitř na brýlích HoloLens** a chybu umístění neuvádí. Venkovní mapu záření na tabletu 1:1 s měřenou přesností jsme nenašli. **Nikdo nedělá přesně tohle.**
+- **Radiační AR** se téměř vždy používá **uvnitř s brýlemi HoloLens** a její chyba umístění se neuvádí. Nenašli jsme venkovní mapu záření na tabletu v měřítku 1:1 s doloženou přesností. **Přesně takový projekt jsme nenašli.**
 
 ## 4. Zvolený postup krok za krokem
 
-1. **Doma (Python):** z katastru a ortofota ČÚZK vybrat 3–5 kontrolních bodů **mimo plochu** (rohy plotů, obrubníky, poklopy), aspoň 50 m od sebe, nejlépe na dvou stranách. K tomu 1–3 vzdálené cíle (věž, komín, 300–1500 m). Převést je do souřadnic mapy záření (EPSG:3045) s lokálním počátkem.
-2. **Hrubě (GPS + kompas):** mapa se ukáže přibližně. Nejistota je desítky metrů, takže jen pro nalezení bodů, **žádná trasa dovnitř**.
-3. **Kalibrace z okraje:** z chodníku zamířit křížkem na body na okraji, **LiDAR** změří jejich polohu (5 ťuknutí, medián). Aplikace spočítá natočení a posun (2D Helmert) a ukáže chyby jednotlivých bodů.
-4. **Vzdálená věž:** zamířit na věž nebo komín. Dlouhé rameno dá přesný azimut nezávisle na bodech.
-5. **Kontrola na nezávislém bodě**, který nebyl ve výpočtu: chyba ≤ 0,3 m, azimut z bodů a z věže se liší ≤ 0,3°, poměr délek 1 ± 0,01. Bez kontroly se nevstupuje.
+1. **Doma (Python):** z katastru a ortofota ČÚZK vybrat 3–5 kontrolních bodů **mimo plochu** (rohy plotů, obrubníky, poklopy), alespoň 50 m od sebe, nejlépe na dvou stranách. Přidat 1–3 vzdálené cíle (věž či komín ve vzdálenosti 300–1500 m) a převést je do souřadnic mapy záření (EPSG:3045) s lokálním počátkem.
+2. **Hrubě (GPS + kompas):** zobrazit přibližnou polohu mapy. Nejistota dosahuje desítek metrů, proto ji použít jen k nalezení bodů a **nevést podle ní trasu dovnitř**.
+3. **Kalibrace z okraje:** z chodníku zaměřit křížkem body na okraji; **LiDAR** změří jejich polohu (5 zaměření, medián). Aplikace vypočítá natočení a posun (2D Helmert) a zobrazí chybu každého bodu.
+4. **Vzdálená věž:** zaměřit věž nebo komín. Dlouhá vzdálenost poskytne přesný azimut nezávislý na bodech.
+5. **Kontrola na nezávislém bodě**, který nebyl zahrnut do výpočtu: chyba ≤ 0,3 m, rozdíl azimutu z bodů a z věže ≤ 0,3°, poměr délek 1 ± 0,01. Bez úspěšné kontroly se nevstupuje.
 6. **Bezpečnostní rezerva:** každé nebezpečné místo se zvětší o
    **r = k · √( σ₀² + (d · σθ)² + (c · s)² )**, k = 2 (asi 95 %).
    σ₀ je chyba polohy (m), σθ chyba azimutu (rad), d vzdálenost od kalibračních bodů, s ušlá vzdálenost, c drift ARKitu (zatím 0,01–0,02).
-7. **Vstup** jen tam, kde je rezerva malá (r < ~1 m). Po ~50 m chůze znovu zamířit na věž (jde i zevnitř). **Dozimetr v ruce zůstává hlavní ochranou**, AR je navigační pomůcka.
+7. **Vstoupit** jen tam, kde je rezerva malá (r < ~1 m). Po ~50 m chůze znovu zamířit na věž, případně i zevnitř. **Dozimetr v ruce zůstává hlavní ochranou**; AR slouží k navigaci.
 
 ## 5. Klíčová čísla
 
@@ -136,4 +136,4 @@ Na 99 % se s iPadem bez dalšího přijímače nedostaneme. Ve zbylých případ
 - [`orientace-ipadu-bez-vstupu.md`](orientace-ipadu-bez-vstupu.md): **hlavní report** (ověřený kontrolním agentem): tabulka metod, postup, MVP aplikace, testy, ověřovací výpočty a rozpory mezi zdroji.
 - [`geolokovane-ar-presnost.md`](geolokovane-ar-presnost.md): starší obecná rešerše geolokovaného AR (podobné projekty, chyby senzorů, kalibrace na kolících). Počítá ještě se vstupem do plochy, v tom ji nahrazuje hlavní report.
 - [`notes/orientace-bez-vstupu/`](notes/orientace-bez-vstupu/): dílčí poznámky (akademické metody, kalibrace z okraje, spotřebitelské aplikace, vzdálené body a Slunce, zarovnání podle okolí, [zdroje bodů dostupné v ČR](notes/orientace-bez-vstupu/body-dostupne-vsude.md)).
-- [`notes/geolokovane-ar/`](notes/geolokovane-ar/): dílčí poznámky ke starší rešerši (ARKit na iPadu, kalibrační metody, komerční GIS AR, radiační AR projekty). Tyto poznámky jsou v angličtině, ostatní dokumentace je česky.
+- [`notes/geolokovane-ar/`](notes/geolokovane-ar/): dílčí poznámky ke starší rešerši (ARKit na iPadu, kalibrační metody, komerční GIS AR, radiační AR projekty). Poznámky i ostatní dokumentace jsou v češtině.

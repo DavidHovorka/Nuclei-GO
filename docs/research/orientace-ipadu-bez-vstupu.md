@@ -1,6 +1,6 @@
 # Orientace iPadu bez vstupu do lokality
 
-*Finální report mastera (kontrolora), 4. 12. 2026. Shrnuje a kontroluje pět poznámek ve složce [`notes/orientace-bez-vstupu/`](notes/orientace-bez-vstupu/) a starší report [`geolokovane-ar-presnost.md`](geolokovane-ar-presnost.md). Čísla v sekci „Ověření mastera“ jsou přepočítaná pomocným skriptem v Pythonu (pyproj, pygeomag), který zůstal mimo repozitář. Text vznikl s pomocí AI (Claude), viz [`AI_USE.md`](../../AI_USE.md). Srozumitelné shrnutí je v [`README.md`](README.md) v této složce.*
+*Finální report kontrolora, 4. 12. 2026. Kontroluje pět poznámek ve složce [`notes/orientace-bez-vstupu/`](notes/orientace-bez-vstupu/) a starší report [`geolokovane-ar-presnost.md`](geolokovane-ar-presnost.md). Čísla v části „Ověření mastera“ přepočítal pomocný skript Pythonu (pyproj, pygeomag), který není v repozitáři. Text vznikl s pomocí AI (Claude); podrobnosti uvádí [`AI_USE.md`](../../AI_USE.md). Srozumitelné shrnutí je v místním [`README.md`](README.md).*
 
 *Pozn. ke kopii v repozitáři: cesty k souborům byly upraveny na relativní odkazy v repozitáři.*
 
@@ -8,7 +8,7 @@
 
 ## 1. Shrnutí pro neodborníka
 
-Kompas v iPadu se plete o 10–20°, a to je pro mapu 100 × 100 m katastrofa: roh mapy by ležel o 25–38 m jinde. GPS se plete o 3–5 m. Ani jedno proto nepoužijeme pro konečné umístění mapy. Kompas slouží jen k hrubému prvnímu náhledu. Přesnou polohu i natočení mapy aplikace spočítá z věcí, jejichž souřadnice známe z map ČÚZK: z několika bodů na okraji plochy (rohy plotů, poklopy, rohy budov) a ideálně i z jedné vzdálené věže nebo komínu. Body na okraji „ťukneme“ LiDARem z chodníku, na věž zamíříme křížkem. Do plochy přitom vůbec nevstoupíme. Přepočet ukazuje, že na 0,5 m v nejvzdálenějším rohu potřebujeme natočení přesné asi na **0,2°**, ne na 0,5°, jak se v zadání a části poznámek píše. Proto aplikace vždy ukáže **nejistotu** a o ni nafoukne nebezpečná místa (bezpečnostní rezerva). Do plochy se smí, až když je rezerva malá. Dozimetr v ruce zůstává hlavní ochranou, AR je navigační pomůcka.
+Kompas iPadu má chybu 10–20°, což u mapy 100 × 100 m posune roh o 25–38 m. GPS má chybu 3–5 m. Ani jedno nepoužijeme k finálnímu umístění mapy; kompas poslouží jen pro hrubý náhled. Aplikace vypočítá polohu a natočení podle souřadnic z map ČÚZK: zaměří několik bodů na okraji plochy (rohy plotů, poklopy, rohy budov) a ideálně také vzdálenou věž či komín. Okrajové body zaměříme LiDARem z chodníku, na věž zamíříme křížkem. Do plochy nevstoupíme. Přepočet ukazuje, že pro chybu do 0,5 m v nejvzdálenějším rohu musí být natočení přesné přibližně na **0,2°**, ne na 0,5°, jak uvádí zadání a část poznámek. Aplikace proto zobrazí **nejistotu** a o její hodnotu rozšíří nebezpečná místa (bezpečnostní rezerva). Vstup je možný, až když je rezerva malá. Hlavní ochranou zůstává dozimetr; AR slouží k navigaci.
 
 ---
 
@@ -37,12 +37,12 @@ Legenda posledního sloupce: **Z** = číslo ze zdroje, **V** = vlastní výpoč
 
 ## 3. Doporučený postup v terénu (krok za krokem)
 
-**Rozhodnutí předem:** všechno počítáme v **jednom** rovinném systému, a to v systému mapy záření, tj. **EPSG:3045 (ETRS89 / UTM 33N)**, posunutém do lokálního počátku (např. SW roh mapy). Body z ČÚZK (S-JTSK) se do něj převedou předem v Pythonu. Azimuty k cílům se počítají jako **směrníky v této mřížce**, ne jako zeměpisné azimuty. Tím se meridiánová konvergence vyřeší sama. Pozor jen u Slunce a kompasu (viz bod 7).
+**Nejprve sjednotit souřadnice:** vše počítat v rovinném systému mapy záření, **EPSG:3045 (ETRS89 / UTM 33N)**, posunutém do lokálního počátku (například jihozápadního rohu mapy). Body ČÚZK v S-JTSK předem převést v Pythonu. Azimuty cílů počítat jako **směrníky v této mřížce**, nikoli jako zeměpisné azimuty; meridiánová konvergence se tím zohlední automaticky. Výjimkou jsou Slunce a kompas (viz bod 7).
 
-1. **Doma (Python):** vybrat 3–5 kontrolních bodů **mimo plochu a mimo hotspoty**, aspoň 50 m od sebe, nejlépe na **dvou stranách** plochy (rohy plotu a obrubníky s kódem kvality 3 z KN, body bodového pole, body na zemi z ortofota). K tomu 2–3 vzdálené cíle (věže, komíny, 300–1500 m), u každého fotka a popis. Převést do lokálních souřadnic, uložit JSON.
-2. **Fáze 0, hrubě (u plochy):** spustit aplikaci, mapa se ukáže podle GPS + kompasu. Rezerva je obrovská (desítky metrů), proto **jen prohlížení, žádná trasa dovnitř**. Slouží jen k tomu, abychom našli kontrolní body a cíle.
-3. **Fáze 1, body na okraji:** dojít k bodu A (na chodníku), zaměřit ho křížkem z ≤ 3 m, LiDAR raycast, 5 ťuknutí → medián. Pomalu dojít k bodu B, C (kamera na fasády, ne na prázdnou silnici). Aplikace spočítá 2D Helmert (natočení + posun) a ukáže rezidua bodů a poměr délek AR/mapa.
-4. **Fáze 2, vzdálený cíl:** z bodu se známou polohou zamířit na 1–3 vzdálené cíle. Každý cíl dá nezávislý azimut. Vyrovnat společně s body (váhy 1/σ²).
+1. **Doma (Python):** vybrat 3–5 kontrolních bodů **mimo plochu a hotspoty**, nejméně 50 m od sebe a nejlépe na **dvou stranách** plochy. Vhodné jsou rohy plotů, obrubníky s kódem kvality 3 z KN, body bodového pole nebo zemní body v ortofotu. Přidat 2–3 vzdálené cíle ve vzdálenosti 300–1500 m (věže či komíny), každý doplnit fotografií a popisem. Souřadnice převést na lokální a uložit do JSON.
+2. **Fáze 0, hrubá (u plochy):** spustit aplikaci a zobrazit mapu podle GPS + kompasu. Rezerva dosahuje desítek metrů, proto jde jen o **náhled, nikoli trasu dovnitř**. Fáze pomáhá najít kontrolní body a cíle.
+3. **Fáze 1, body na okraji:** dojít k bodu A na chodníku a zaměřit jej křížkem ze vzdálenosti ≤ 3 m. Použít LiDAR raycast a medián z 5 zaměření. Pak pomalu dojít k bodům B a C; kameru mířit na fasády, ne na prázdnou silnici. Aplikace vypočítá 2D Helmertovu transformaci (natočení + posun) a zobrazí rezidua bodů i poměr délek AR/mapy.
+4. **Fáze 2, vzdálený cíl:** ze známého bodu zamířit na 1–3 vzdálené cíle. Každý poskytne nezávislý azimut. Body a cíle společně vyrovnat s vahami 1/σ².
 5. **Kontrola (bez ní se nevstupuje):**
    - reziduum **kontrolního bodu, který nebyl ve výpočtu**, ≤ 0,3 m,
    - azimut z bodů a azimut z cíle se liší ≤ 0,3°,

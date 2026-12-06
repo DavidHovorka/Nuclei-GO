@@ -1,224 +1,249 @@
-# Existing AR projects visualizing radiation and other invisible hazard fields
+<a id="existing-ar-projects-visualizing-radiation-and-other-invisible-hazard-fields"></a>
+# Existující projekty AR pro zobrazení záření a dalších neviditelných polí nebezpečí
 
-Context: HackFJFI 2026 team building a Swift + ARKit + RealityKit app on iPad Pro (GNSS + LiDAR) to show a simulated 100 x 100 m outdoor gamma survey (dose-rate GeoTIFF, isolines, per-nuclide maps) at 1:1 scale, locked to GPS + compass. Research done 2026-12-04, about 20 search and fetch calls.
+Kontext: tým HackFJFI 2026 vytváří aplikaci ve Swiftu, ARKit a RealityKit pro iPad Pro (GNSS + LiDAR). Má zobrazovat simulovaný venkovní gama průzkum 100 × 100 m (GeoTIFF příkonu dávky, izolinie, mapy jednotlivých nuklidů) v měřítku 1:1 a ukotvit jej podle GPS + kompasu. Rešerše z 4. 12. 2026, přibližně 20 hledání a načtení zdrojů.
 
-## 1. Which projects exist (institution, year, device, data, indoor vs outdoor)?
+<a id="1-which-projects-exist-institution-year-device-data-indoor-vs-outdoor"></a>
+## 1. Jaké projekty existují (instituce, rok, zařízení, data, uvnitř/venku)?
 
-### Takeaway
-Almost all published radiation-AR work is **indoor and headset-based (HoloLens / HoloLens 2)**. It relies on the headset's spatial mesh or indoor tracking rather than GPS. I found **no published, peer-reviewed project that shows an outdoor gamma survey map on a phone or tablet at 1:1 scale using GNSS + compass**. Outdoor radiation mapping (JAEA at Fukushima, LBNL/Gamma Reality, drones) is shown in **3D models or VR, not on-site AR**. The one exception is a commercial "AR overlay on camera feed" feature in the Gamma Reality LAMP-Mapper. Our use case is therefore genuinely underexplored.
+<a id="takeaway"></a>
+### Shrnutí
 
-### Cited Findings
+Téměř všechny publikované projekty radiační AR probíhají **uvnitř a na náhlavní soupravě (HoloLens / HoloLens 2)**. Využívají prostorovou síť náhlavní soupravy nebo vnitřní sledování, nikoli GPS. **Nenašel jsem recenzovaný publikovaný projekt, který by venku zobrazoval mapu gama průzkumu v telefonu či tabletu v měřítku 1:1 pomocí GNSS + kompasu.** Venkovní radiační mapování (JAEA ve Fukušimě, LBNL/Gamma Reality, drony) se zobrazuje v **3D modelech nebo VR, nikoli jako AR přímo na místě**. Jedinou výjimkou je komerční funkce Gamma Reality LAMP-Mapper „AR overlay on camera feed“. Náš případ tedy zůstává málo prozkoumaný.
 
-**Detector-driven AR (real measured data)**
-- **University of Michigan, DNNG, Pakari et al., Scientific Reports 2023:** "Real-time mixed reality display of dual particle radiation detector data". It pairs a handheld dual-particle imager (H2DPI: 12 organic glass scintillator bars + 8 CeBr3, SiPM readout) with a **HoloLens 2** Unity app and shows gamma and fast-neutron images as an overlay on the real scene. Indoor lab. — [PMC9825402](https://pmc.ncbi.nlm.nih.gov/articles/PMC9825402/); [Nature PDF](https://www.nature.com/articles/s41598-023-27632-1.pdf)
-- **Follow-up work by the same group:**
-  - INMM 2024 abstract "Dual-Particle Visualization with HoloLens 2 in an Inspection Scenario". — [INMM](https://resources.inmm.org/node/73746)
-  - MTV 2024 talk reporting that neutron mode localized a Cf-252 source in a barrel and gamma mode localized Cs-137. No numeric error is given. — [Lopez MTV 2024](https://mtv.engin.umich.edu/wp-content/uploads/sites/431/2024/03/03-27-24_1450_Lopez.pdf)
-- **Gamma Reality Inc. (LBNL spin-off), LAMP / LAMP-Mapper:** a commercial real-time 3D gamma and neutron mapping system, on a UAV or handheld.
-  - A DHS market survey lists an "augmented reality radiation data view overlay on camera feed", GPS-tagged data pushed to a map server, and GPS from an integrated tablet or smartphone. Listed at about $98,000 with vehicle-borne detectors. — [DHS Mobile Radiation Detection Systems MSR 2023](https://www.dhs.gov/sites/default/files/2023-08/23_0816_st_mobile_radiation_detection_systems_msr.pdf)
-  - In the 2019 LBNL paper the 3D map is computed onboard and streamed to a **tablet** in real time. It is a 3D map view, not described as AR. — [ADS 2019arXiv190105038P](https://ui.adsabs.harvard.edu/abs/2019arXiv190105038P/abstract); [MTEC company page](https://mtec-sc.org/life-sciences/gamma-reality-inc)
-- **University of Ottawa + Canadian Nuclear Laboratories, Namvar, Ivan, McDonald, CSME 2025 (Montréal):** "AR-Based Radiation Visualization for Nuclear-Facility Decommissioning".
-  - **Device:** HoloLens 2 with MRTK 3.
-  - **Pipeline:** LiDAR point cloud of the facility, then a CAD model, then precomputed radiation field refined by new measurements, then AR.
-  - **Back end:** a remote Python server using VTK for the radiation rendering and Open3D to align AR-generated point clouds with the precomputed model.
-  - **Indoor** (a facility). — [ETS espace2 PDF](https://espace2.etsmtl.ca/31972/1/497%20-%20Augmented%20reality-based%20radiation%20.pdf) (text extracted from the PDF)
-- **UT Austin Nuclear & Applied Robotics Group, "Digital Twin Augmented Reality" (AugRE platform), 2026 poster:**
-  - Shows **simulated** alpha, beta and gamma radiation as particle effects plus a mesh that changes with intensity.
-  - Placement uses "spatial mapping". Integration of real sensors (Compton camera, alpha "flashlight") is ongoing.
-  - A related AugRE project ties a HoloLens 2 app to a fixed-wing drone via QGroundControl. — [UT NRG page](https://sites.utexas.edu/nrg/digital-twin-ar-radiation/); [AugRE category](https://sites.utexas.edu/nrg/category/research/augre/)
+<a id="cited-findings"></a>
+### Doložená zjištění
 
-**Training and CBRN (simulated sources, which is closest to our "simulated survey" setting)**
-- **Luxembourg Institute of Science and Technology (LIST), ERCIM News 116, January 2019:** a HoloLens radiological-incident trainer, trialled in Bratislava.
-  - Two-person teams detect, find, classify and isolate virtual sources, each with an isotope and an activity in Bq.
-  - Contamination is a Unity particle system.
-  - Trainees carry a 3D-printed Identifinder replica (Raspberry Pi screen + Pozyx UWB tag). Indoor. — [ERCIM News](https://ercim-news.ercim.eu/en116/r-i/using-augmented-reality-for-radiological-incident-training)
-- **LIST, McGee, McCall, Baixauli, CHI 2024:** compared AR visualizations of simulated radiation on HoloLens 2 (25 participants, indoor room 4.5 x 8.5 m, 3 virtual sources). — [arXiv 2403.05403](https://arxiv.org/html/2403.05403v1)
-- **LLNL "TARANTULA":** an AR platform for NEST training. Cameras track a simulated detector. Runs on smartphones, tablets and AR/VR headsets, and simulates neutrons as well as gamma. — [LLNL S&TR 2022-07](https://str.llnl.gov/content/pages/2022-07/pdf/2022.07.5.pdf)
-- **MRIGlobal + ForgeFX:** a multi-user HoloLens 2 trainer for CBRN handheld devices. — [NDIA CBRN 2022 poster](https://ndia.dtic.mil/wp-content/uploads/2022/cbrn/Poster_Augmented_Reality.pdf)
-- **NNSS:** the VIRTUS system simulates gamma sources and fallout zones, and an AR/VR CBRN responder solution is in development. — [NNSS](https://nnss.gov/?p=14213); [NNSS](https://nnss.gov/?p=6332)
-- **Noblis:** an XR CBRN training prototype (Unity, networked, dynamic simulated radiation fields, contamination model). — [Noblis poster 2024](https://noblis.org/wp-content/uploads/2025/05/CBRNTraining-Poster_DTRACBD-Dec2024.pdf)
-- **US Army Research Lab, ARES:** CBRN plume simulation on the Augmented REality Sandtable (a tabletop, not on-site). — [DTIC AD1062185](https://apps.dtic.mil/sti/pdfs/AD1062185.pdf)
-- A World Nuclear News item reports AR used for radiation protection training. — [WNN](https://wnn.world-nuclear.org/articles/augmented-reality-enhances-radiation-protection-tr)
+**AR řízená detektorem (skutečně naměřená data)**
 
-**Medical (indoor dose awareness, transferable UX ideas)**
-- **HoloLens app for the catheterization lab (2017):** shows each staff member's dose as a colour- and size-coded avatar, plus a dose map on the patient. — [ACM 3102163.3102248](https://dl.acm.org/doi/pdf/10.1145/3102163.3102248)
-- **Mixed-reality dose visualisation for interventional radiology:** HoloLens + Monte Carlo running on an external PC (the headset is too weak). Skin dose is estimated in about 3 s and shown with about 4 s latency. — [ResearchGate 349378232](https://www.researchgate.net/publication/349378232_Mixed_Reality_Visualization_of_Radiation_Dose_for_Health_Professionals_and_Patients_in_Interventional_Radiology); [Interventional News](https://interventionalnews.com/mixed-reality-dose-visualisation-radiation-exposure/)
+- **University of Michigan, DNNG, Pakari et al., Scientific Reports 2023:** „Real-time mixed reality display of dual particle radiation detector data“. Ruční dvoučásticový zobrazovač (H2DPI: 12 scintilačních tyčí z organického skla a 8 CeBr3, čtení SiPM) je propojen s aplikací Unity pro **HoloLens 2** gama a rychlé neutrony se zobrazují přes skutečnou scénu. Vnitřní laboratoř. [PMC9825402](https://pmc.ncbi.nlm.nih.gov/articles/PMC9825402/); [Nature PDF](https://www.nature.com/articles/s41598-023-27632-1.pdf)
+- **Navazující práce stejné skupiny:**
+  - Abstrakt INMM 2024 „Dual-Particle Visualization with HoloLens 2 in an Inspection Scenario“. [INMM](https://resources.inmm.org/node/73746)
+  - Prezentace MTV 2024 uvádí, že neutronový režim lokalizoval zdroj Cf-252 v sudu a gama režim Cs-137. Číselná chyba uvedena není. [Lopez MTV 2024](https://mtv.engin.umich.edu/wp-content/uploads/sites/431/2024/03/03-27-24_1450_Lopez.pdf)
+- **Gamma Reality Inc. (spin-off LBNL), LAMP / LAMP-Mapper:** komerční systém pro 3D mapování gama a neutronů v reálném čase, na dronu či v ruce.
+  - Tržní přehled DHS uvádí „augmented reality radiation data view overlay on camera feed“, data se značkou GPS odesílaná na mapový server a GPS z integrovaného tabletu nebo smartphonu. Cena přibližně 98 000 USD včetně detektorů na vozidle. [DHS Mobile Radiation Detection Systems MSR 2023](https://www.dhs.gov/sites/default/files/2023-08/23_0816_st_mobile_radiation_detection_systems_msr.pdf)
+  - Článek LBNL z roku 2019 uvádí, že 3D mapa vzniká přímo v zařízení a v reálném čase se streamuje na **tablet**. Popisuje 3D mapový pohled, nikoli AR. [ADS 2019arXiv190105038P](https://ui.adsabs.harvard.edu/abs/2019arXiv190105038P/abstract); [MTEC company page](https://mtec-sc.org/life-sciences/gamma-reality-inc)
+- **University of Ottawa + Canadian Nuclear Laboratories, Namvar, Ivan, McDonald, CSME 2025 (Montréal):** „AR-Based Radiation Visualization for Nuclear-Facility Decommissioning“.
+  - **Zařízení:** HoloLens 2 s MRTK 3.
+  - **Postup:** LiDARové mračno bodů zařízení, následně CAD model, předpočítané radiační pole zpřesněné novými měřeními a poté AR.
+  - **Backend:** vzdálený server Python používá VTK pro vykreslování záření a Open3D pro zarovnání mračen bodů vytvořených AR s předpočítaným modelem.
+  - **Vnitřní prostředí**, jaderné zařízení. [ETS espace2 PDF](https://espace2.etsmtl.ca/31972/1/497%20-%20Augmented%20reality-based%20radiation%20.pdf) (text extrahován z PDF)
+- **UT Austin Nuclear & Applied Robotics Group, „Digital Twin Augmented Reality“ (platforma AugRE), poster 2026:** zobrazuje **simulované** záření alfa, beta a gama jako částicové efekty a síť, která mění vzhled podle intenzity. Umístění využívá „spatial mapping“. Integrace skutečných senzorů (Comptonova kamera, alfa „svítilna“) pokračuje. Související projekt AugRE propojuje aplikaci HoloLens 2 s dronem s pevnými křídly přes QGroundControl. [UT NRG page](https://sites.utexas.edu/nrg/digital-twin-ar-radiation/); [AugRE category](https://sites.utexas.edu/nrg/category/research/augre/)
 
-**Outdoor and nuclear-industry work (visualized in 3D or VR, not on-site AR)**
-- **JAEA (Fukushima), Y. Sato et al.:**
-  - Lightweight Compton camera (about 680 g).
-  - **iRIS** combines a Compton camera, a survey meter and a SLAM mapper (Kaarta Stencil 2). It maps the area near the Unit 1/2 exhaust stack in under 5 minutes, and hot spots are shown in colour on the SLAM 3D model.
-  - **COMRIS** software (2023) fuses Compton events with the 3D model and SLAM poses.
-  - The results are viewed in **VR goggles** for worker pre-training.
-  - A drone Compton camera with 3D LiDAR maps outdoor areas.
-  - — [JAEA topics 082e](https://fukushima.jaea.go.jp/en/pamphlet/topics/pdf/topics-fukushima082e.pdf); [JAEA press 2019](https://www.jaea.go.jp/english/news/press/2019/050901/); [Kaarta](https://www.kaarta.com/jaea-contaminated-3d-map/); [ScienceDirect VR + SLAM 2020](https://www.sciencedirect.com/science/article/abs/pii/S0168900220306823); [EBSCO COMRIS](https://www.ebsco.com/articles/science/d067e56a-3a78-5b92-934a-606f09202482/visualization-software-for-radioactive-contamination-based-on-compton-camera-comris); [CLADS remote imaging](https://clads.jaea.go.jp/en/rd/radi_01.html)
-- **Older (2018) JAEA-related work:** a "3D radiation image display on a simple VR system created using a game development platform". The search snippet says it used a smartphone in a cardboard goggle to view outdoor environments with 137Cs sources. I did not read the full text. — [ResearchGate 327273900](https://www.researchgate.net/publication/327273900_A_3D_radiation_image_display_on_a_simple_virtual_reality_system_created_using_a_game_development_platform)
-- **Berkeley / LBNL, Dayani et al., IEEE NSS/MIC 2020 (arXiv 2021):** immersive **VR** interface for a semi-autonomous drone. Radiation is reconstructed on 3D surfaces in real time, so one operator can both fly and monitor. — [arXiv 2103.10057](https://arxiv.org/abs/2103.10057v1)
-- **LBNL "rad maps with robot dogs" (2023):** 3D radiation mapping on a quadruped. — [LBNL news](https://newscenter.lbl.gov/2023/10/11/making-rad-maps-with-robot-dogs/)
-- **Visuo-haptic AR interface for UAV teleoperation to detect nuclear sources (2017).** This is AR for the operator's remote view, not on-site. — [PMC5677116](https://www.ncbi.nlm.nih.gov/pmc/articles/PMC5677116/)
+**Výcvik a CBRN (simulované zdroje, nejbližší našemu simulovanému průzkumu)**
+
+- **Luxembourg Institute of Science and Technology (LIST), ERCIM News 116, leden 2019:** výcvikový systém HoloLens pro radiologické události, testovaný v Bratislavě.
+  - Dvoučlenné týmy hledají, identifikují, klasifikují a izolují virtuální zdroje; každý má izotop a aktivitu v Bq.
+  - Kontaminaci zobrazuje částicový systém Unity.
+  - Účastníci nesou repliku Identifinderu vytištěnou na 3D tiskárně (displej Raspberry Pi + značka Pozyx UWB). Vnitřní prostředí. [ERCIM News](https://ercim-news.ercim.eu/en116/r-i/using-augmented-reality-for-radiological-incident-training)
+- **LIST, McGee, McCall, Baixauli, CHI 2024:** porovnání vizualizací simulovaného záření na HoloLens 2 (25 účastníků, vnitřní místnost 4,5 × 8,5 m, 3 virtuální zdroje). [arXiv 2403.05403](https://arxiv.org/html/2403.05403v1)
+- **LLNL „TARANTULA“:** platforma AR pro výcvik NEST. Kamery sledují simulovaný detektor. Funguje na telefonech, tabletech a AR/VR soupravách; simuluje neutrony i gama záření. [LLNL S&TR 2022-07](https://str.llnl.gov/content/pages/2022-07/pdf/2022.07.5.pdf)
+- **MRIGlobal + ForgeFX:** víceuživatelský výcvikový systém CBRN na HoloLens 2 pro ruční zařízení. [NDIA CBRN 2022 poster](https://ndia.dtic.mil/wp-content/uploads/2022/cbrn/Poster_Augmented_Reality.pdf)
+- **NNSS:** systém VIRTUS simuluje zdroje gama a oblasti spadu; připravuje se řešení AR/VR pro zasahující týmy CBRN. [NNSS](https://nnss.gov/?p=14213); [NNSS](https://nnss.gov/?p=6332)
+- **Noblis:** prototyp výcviku XR CBRN v Unity, síťový, s dynamickým simulovaným radiačním polem a modelem kontaminace. [Noblis poster 2024](https://noblis.org/wp-content/uploads/2025/05/CBRNTraining-Poster_DTRACBD-Dec2024.pdf)
+- **US Army Research Lab, ARES:** simulace oblaku CBRN na Augmented REality Sandtable (stolní zařízení, nikoli práce přímo na místě). [DTIC AD1062185](https://apps.dtic.mil/sti/pdfs/AD1062185.pdf)
+- World Nuclear News informuje o využití AR při výcviku radiační ochrany. [WNN](https://wnn.world-nuclear.org/articles/augmented-reality-enhances-radiation-protection-tr)
+
+**Lékařství (vnitřní povědomí o dávce, přenositelné podněty pro UX)**
+
+- **Aplikace HoloLens pro katetrizační laboratoř (2017):** dávka každého pracovníka se zobrazuje avatarem s barvou a velikostí; mapa dávky je na pacientovi. [ACM 3102163.3102248](https://dl.acm.org/doi/pdf/10.1145/3102163.3102248)
+- **Vizualizace dávky ve smíšené realitě pro intervenční radiologii:** HoloLens a Monte Carlo běžící na externím PC (náhlavní souprava nemá dost výkonu). Dávka na kůži se odhaduje asi za 3 s a zobrazuje se se zpožděním asi 4 s. [ResearchGate 349378232](https://www.researchgate.net/publication/349378232_Mixed_Reality_Visualization_of_Radiation_Dose_for_Health_Professionals_and_Patients_in_Interventional_Radiology); [Interventional News](https://interventionalnews.com/mixed-reality-dose-visualisation-radiation-exposure/)
+
+**Venkovní práce v jaderném průmyslu (výsledky ve 3D či VR, ne jako AR přímo na místě)**
+
+- **JAEA (Fukušima), Y. Sato et al.:**
+  - Lehká Comptonova kamera (asi 680 g).
+  - **iRIS** spojuje Comptonovu kameru, průzkumový radiometr a mapovací SLAM systém (Kaarta Stencil 2). Mapuje prostor u výfukového komína bloků 1/2 za méně než 5 minut; hotspoty zobrazuje barevně na 3D modelu SLAM.
+  - Software **COMRIS** (2023) slučuje Comptonovy události s 3D modelem a pózami SLAM.
+  - Výsledky se prohlížejí v **brýlích VR** pro předběžný výcvik pracovníků.
+  - Dron s Comptonovou kamerou a 3D LiDARem mapuje venkovní prostory.
+  - Zdroje: [JAEA topics 082e](https://fukushima.jaea.go.jp/en/pamphlet/topics/pdf/topics-fukushima082e.pdf); [JAEA press 2019](https://www.jaea.go.jp/english/news/press/2019/050901/); [Kaarta](https://www.kaarta.com/jaea-contaminated-3d-map/); [ScienceDirect VR + SLAM 2020](https://www.sciencedirect.com/science/article/abs/pii/S0168900220306823); [EBSCO COMRIS](https://www.ebsco.com/articles/science/d067e56a-3a78-5b92-934a-606f09202482/visualization-software-for-radioactive-contamination-based-on-compton-camera-comris); [CLADS remote imaging](https://clads.jaea.go.jp/en/rd/radi_01.html)
+- **Starší práce související s JAEA (2018):** „3D radiation image display on a simple VR system created using a game development platform“. Výňatek z vyhledávání uvádí smartphone v kartonových brýlích pro zobrazení venkovního prostředí se zdroji 137Cs. Plný text jsem nečetl. [ResearchGate 327273900](https://www.researchgate.net/publication/327273900_A_3D_radiation_image_display_on_a_simple_virtual_reality_system_created_using_a_game_development_platform)
+- **Berkeley / LBNL, Dayani et al., IEEE NSS/MIC 2020 (arXiv 2021):** imerzivní rozhraní **VR** pro částečně autonomní dron. Záření se v reálném čase rekonstruuje na 3D plochách, takže jeden operátor může dron řídit i sledovat. [arXiv 2103.10057](https://arxiv.org/abs/2103.10057v1)
+- **LBNL „rad maps with robot dogs“ (2023):** 3D mapování záření na čtyřnohém robotu. [LBNL news](https://newscenter.lbl.gov/2023/10/11/making-rad-maps-with-robot-dogs/)
+- **Vizuálně-haptické rozhraní AR pro dálkové řízení UAV při hledání jaderných zdrojů (2017):** AR se používá v dálkovém pohledu operátora, nikoli přímo na místě. [PMC5677116](https://www.ncbi.nlm.nih.gov/pmc/articles/PMC5677116/)
 - **Sellafield / UK:**
-  - I found no Sellafield on-site AR hotspot tool.
-  - What exists is an immersive 360° facility (AtkinsRéalis + Sellafield + Igloo Vision at RAICo1).
-  - Babcock, Cavendish and OC Robotics plan VR with radiation maps to program robot cutting sequences.
-  - A UK government Technology Radar lists AR visualisation only as a future use case.
-  - — [WNN](https://www.world-nuclear-news.org/articles/immersive-environment-to-accelerate-uk-nuclear-decommissioning); [IMechE](https://www.imeche.org/news/news-article/robotics-and-vr-combine-to-tackle-one-of-the-world's-most-hazardous-nuclear-sites); [Tech Radar PDF](https://assets.publishing.service.gov.uk/media/6a6c9488bf4a7aca8f897798/Technology_Radar_-_Technology_Integration.pdf)
-- **Patents:**
-  - US 9,947,138, "System and method for AR display of dynamic environment information". The ARRView patent names a tablet, smartphone or heads-up display as viewers for the extent, intensity and movement of radiation.
-  - US 11,123,031, "AR for radiation dose monitoring".
-  - US 12,354,501 B2 (2025), "Using AR for interacting with radiation data".
-  - — [USPTO 9947138](https://image-ppubs.uspto.gov/dirsearch-public/print/downloadPdf/9947138); [USPTO 11123031](https://image-ppubs.uspto.gov/dirsearch-public/print/downloadPdf/11123031); [USPTO 12354501](https://image-ppubs.uspto.gov/dirsearch-public/print/downloadPdf/12354501)
-- **Educational outdoor gamma surveys (no AR):**
-  - Students used the GammaTOUCH app, recording each point with GPS, ground cover and an ID, with planned points loaded into Google Maps. — [arXiv 1901.10796](https://arxiv.org/pdf/1901.10796)
-  - Separately, an AR teaching concept for school radioactivity experiments. — [PMC10208746](https://www.ncbi.nlm.nih.gov/pmc/articles/PMC10208746/)
+  - Nenašel jsem nástroj AR pro hotspoty používaný přímo v Sellafieldu.
+  - Existuje imerzivní 360° model zařízení (AtkinsRéalis + Sellafield + Igloo Vision v RAICo1).
+  - Babcock, Cavendish a OC Robotics plánují VR s mapami záření pro programování řezání roboty.
+  - Vládní Technology Radar uvádí vizualizaci AR jen jako budoucí případ použití.
+  - Zdroje: [WNN](https://www.world-nuclear-news.org/articles/immersive-environment-to-accelerate-uk-nuclear-decommissioning); [IMechE](https://www.imeche.org/news/news-article/robotics-and-vr-combine-to-tackle-one-of-the-world's-most-hazardous-nuclear-sites); [Tech Radar PDF](https://assets.publishing.service.gov.uk/media/6a6c9488bf4a7aca8f897798/Technology_Radar_-_Technology_Integration.pdf)
+- **Patenty:**
+  - US 9,947,138, „System and method for AR display of dynamic environment information“. Patent ARRView uvádí jako zobrazovací zařízení tablet, smartphone či head-up displej pro rozsah, intenzitu a pohyb záření.
+  - US 11,123,031, „AR for radiation dose monitoring“.
+  - US 12,354,501 B2 (2025), „Using AR for interacting with radiation data“.
+  - Zdroje: [USPTO 9947138](https://image-ppubs.uspto.gov/dirsearch-public/print/downloadPdf/9947138); [USPTO 11123031](https://image-ppubs.uspto.gov/dirsearch-public/print/downloadPdf/11123031); [USPTO 12354501](https://image-ppubs.uspto.gov/dirsearch-public/print/downloadPdf/12354501)
+- **Výuka venkovního gama průzkumu (bez AR):**
+  - Studenti používali aplikaci GammaTOUCH, která zaznamenává každý bod spolu s GPS, pokryvem země a ID; plánované body byly načteny do Google Maps. [arXiv 1901.10796](https://arxiv.org/pdf/1901.10796)
+  - Samostatně existuje koncept výuky radioaktivity na školních pokusech s AR. [PMC10208746](https://www.ncbi.nlm.nih.gov/pmc/articles/PMC10208746/)
 
-### Inferences
-- No direct precedent exists for "outdoor survey GeoTIFF/isolines draped 1:1 on terrain via tablet GNSS + compass". Our nearest analogues are the training projects that use simulated sources, and **subsurface-utility AR** (also invisible, georeferenced data on terrain; see section 2).
-- Headset projects use spatial-mesh colouring because they work indoors at room scale. On a 100 m outdoor field the equivalent is ARKit scene-reconstruction or plane detection near the user, plus a georeferenced ground plane further away.
+<a id="inferences"></a>
+### Odvození
 
-### Gaps
-- I did not find any CEA, EDF, Fraunhofer or CTBTO/IAEA project specifically doing on-site AR of radiation. Searches returned VR, 3D mapping or training items only. These may exist in non-English or paywalled sources.
-- The Gamma Reality AR camera-overlay feature is documented only as a line in a DHS market survey. I found no technical detail on how it registers.
+- Nenašel jsem přímý precedent pro „venkovní průzkumnou mapu GeoTIFF/izolinií položenou v měřítku 1:1 na terén přes GNSS + kompas tabletu“. Nejbližší analogie jsou výcvikové projekty se simulovanými zdroji a **AR pro podzemní sítě** (také neviditelná data s georeferencí zobrazená na terénu; viz oddíl 2).
+- Projekty s náhlavní soupravou barví prostorovou síť, protože pracují uvnitř a v měřítku místnosti. Na venkovním poli dlouhém 100 m tomu odpovídá rekonstrukce scény či detekce roviny ARKitu poblíž uživatele a georeferencovaná rovina dál od něj.
 
-## 2. How did they localize or orient the overlay, and what accuracy did they report?
+<a id="gaps"></a>
+### Mezery
 
-### Takeaway
-Indoor radiation-AR projects registered data using **headset SLAM / spatial mesh plus a fiducial (QR code)**, **UWB indoor positioning (Pozyx)**, or **point-cloud alignment (ICP-style, Open3D) to a prior LiDAR scan**. None of the radiation papers I read reported a **numeric registration error**. Outdoor georeferenced AR (the utilities literature) says plain smartphone GPS is insufficient and uses external RTK GNSS + IMU fusion.
+- Nenašel jsem projekt CEA, EDF, Fraunhofer ani CTBTO/IAEA zaměřený konkrétně na radiační AR přímo v terénu. Hledání našlo jen VR, 3D mapování a výcvik. Takové projekty mohou existovat v jiném jazyce nebo za paywallem.
+- Funkce překryvu obrazu kamery Gamma Reality je doložena pouze jednou položkou v tržním přehledu DHS. Způsob registrace není popsán.
 
-### Cited Findings
+<a id="2-how-did-they-localize-or-orient-the-overlay-and-what-accuracy-did-they-report"></a>
+## 2. Jak projekty lokalizovaly či orientovaly překryv a jakou přesnost uváděly?
+
+<a id="takeaway-1"></a>
+### Shrnutí
+
+Vnitřní projekty radiační AR registrovaly data pomocí **SLAM/prostorové sítě náhlavní soupravy a fiducial značky (QR)**, **vnitřního určování polohy UWB (Pozyx)** nebo **zarovnání mračna bodů (typ ICP, Open3D) k dřívějšímu LiDAR skenu**. Žádný z prostudovaných článků o radiační AR neuváděl **číselnou chybu registrace**. Venkovní georeferencované AR (literatura o sítích) uvádí, že běžná GPS smartphonu nestačí a používá externí GNSS RTK spolu s fúzí IMU.
+
+<a id="cited-findings-1"></a>
+### Doložená zjištění
+
 - **UMich H2DPI + HoloLens 2:**
-  - Registration uses the HoloLens spatial mesh plus a **QR code on the detector at a known offset** from its centre. Scanning it gives a reference pose.
-  - A shader maps each mesh pixel into detector spherical coordinates and samples the radiation image.
-  - **No registration error is reported.**
-  - Processing takes under 1 s and data batches arrive about every 2 s. — [PMC9825402](https://pmc.ncbi.nlm.nih.gov/articles/PMC9825402/)
-- **LIST CHI 2024:**
-  - Virtual sources are anchored in room coordinates, and the visualization is computed on the HoloLens 2 spatial mesh, which is "registered automatically".
-  - Intensity follows a 1/r² falloff.
-  - Tri-planar texture mapping is used because the mesh has no UVs. — [arXiv 2403.05403](https://arxiv.org/html/2403.05403v1)
-- **LIST 2019 trainer:** uses the **Pozyx UWB** indoor localisation system to track trainees and objects. Virtual colliders detect contact with contaminated objects. — [ERCIM](https://ercim-news.ercim.eu/en116/r-i/using-augmented-reality-for-radiological-incident-training)
-- **uOttawa/CNL 2025:** uses **Open3D to align the AR-generated point cloud with the precomputed (LiDAR + CAD) model**, on a remote server. — [ETS PDF](https://espace2.etsmtl.ca/31972/1/497%20-%20Augmented%20reality-based%20radiation%20.pdf)
-- **LLNL TARANTULA:** cameras track a simulated detector. — [LLNL S&TR](https://str.llnl.gov/content/pages/2022-07/pdf/2022.07.5.pdf)
-- **JAEA iRIS:** positions come from the SLAM mapping device (Kaarta Stencil 2). The output is a 3D model, not live AR. — [Kaarta](https://www.kaarta.com/jaea-contaminated-3d-map/)
-- **Outdoor georeferenced AR (subsurface utilities, the closest analogue):**
-  - Hansen et al. (Aalborg, IEEE TVCG 2021) call outdoor localization "one of the most critical issues in outdoor AR". They built a dedicated lightweight hardware platform for high-accuracy position and orientation. — [AAU manuscript](https://vbn.aau.dk/ws/files/465322216/Augmented_Reality_for_Subsurface_Utility_Engineering_Revisited_manuscript.pdf); [AAU record](https://vbn.aau.dk/en/publications/augmented-reality-for-subsurface-utility-engineering-revisited)
-  - The LARA project (Stylianidis et al.) notes that RTK-GNSS AR rigs are bulky with limited sensor fusion, and proposes RTK + IMU fusion. — [DFKI 2020](https://www.dfki.de/fileadmin/user_upload/import/10864_Stylianidis2020.pdf); [DFKI 2016](https://www.dfki.de/fileadmin/user_upload/import/9173_Stylianidis2016_VSMM.pdf)
-  - Another underground-utility AR study used **external GPS because of the limited accuracy of smartphones**. — [Assessing the Accuracy of an Outdoor AR Solution](https://bvbvf1.bib-bvb.de/vufind/PrimoRecord/cdi_proquest_journals_2407765435)
-  - A trade guide claims 2–5 cm with survey-grade GNSS, dependent on GIS data quality and on-site calibration. This is **unverified** and not peer-reviewed. — [The Constructor](https://theconstructor.org/practical-guide/visualize-underground-utilities-ar-mapping/578672)
-  - A review (Muthalif et al.) names GNSS loss in urban canyons and outdated GIS data as recurring problems. — [Unimelb](https://minerva-access.unimelb.edu.au/server/api/core/bitstreams/40db48fc-fbf3-4fc9-953c-5fbc128840d5/content)
+  - Registrace využívá prostorovou síť HoloLensu a **QR kód na detektoru se známým posunem vůči jeho středu**. Skenování poskytne referenční pózu.
+  - Shader promítá každý pixel sítě do kulových souřadnic detektoru a vzorkuje obraz záření.
+  - **Chyba registrace není uvedena.**
+  - Zpracování trvá méně než 1 s a dávky dat přicházejí asi každé 2 s. [PMC9825402](https://pmc.ncbi.nlm.nih.gov/articles/PMC9825402/)
+- **LIST CHI 2024:** virtuální zdroje jsou ukotvené v souřadnicích místnosti a vizualizace se počítá na prostorové síti HoloLens 2, která se „zaregistruje automaticky“. Intenzita klesá podle 1/r². Protože síť nemá UV souřadnice, používá se tri-planární mapování textury. [arXiv 2403.05403](https://arxiv.org/html/2403.05403v1)
+- **Výcvik LIST 2019:** systém Pozyx UWB sleduje polohu účastníků i objektů. Virtuální kolizní objemy rozpoznají kontakt s kontaminovanými předměty. [ERCIM](https://ercim-news.ercim.eu/en116/r-i/using-augmented-reality-for-radiological-incident-training)
+- **uOttawa/CNL 2025:** Open3D na vzdáleném serveru zarovnává mračno bodů vytvořené AR s předpočítaným modelem (LiDAR + CAD). [ETS PDF](https://espace2.etsmtl.ca/31972/1/497%20-%20Augmented%20reality-based%20radiation%20.pdf)
+- **LLNL TARANTULA:** kamery sledují simulovaný detektor. [LLNL S&TR](https://str.llnl.gov/content/pages/2022-07/pdf/2022.07.5.pdf)
+- **JAEA iRIS:** polohy vycházejí z mapovacího SLAM zařízení Kaarta Stencil 2. Výstupem je 3D model, nikoli živé AR. [Kaarta](https://www.kaarta.com/jaea-contaminated-3d-map/)
+- **Venkovní georeferencované AR (podzemní sítě, nejbližší analogie):**
+  - Hansen et al. (Aalborg, IEEE TVCG 2021) označují venkovní lokalizaci za „jeden z nejkritičtějších problémů venkovního AR“. Vytvořili vlastní lehkou hardwarovou platformu pro přesnou polohu a orientaci. [AAU manuscript](https://vbn.aau.dk/ws/files/465322216/Augmented_Reality_for_Subsurface_Utility_Engineering_Revisited_manuscript.pdf); [AAU record](https://vbn.aau.dk/en/publications/augmented-reality-for-subsurface-utility-engineering-revisited)
+  - Projekt LARA (Stylianidis et al.) uvádí, že soupravy RTK-GNSS pro AR jsou objemné a mají omezenou fúzi senzorů; navrhuje spojit RTK s IMU. [DFKI 2020](https://www.dfki.de/fileadmin/user_upload/import/10864_Stylianidis2020.pdf); [DFKI 2016](https://www.dfki.de/fileadmin/user_upload/import/9173_Stylianidis2016_VSMM.pdf)
+  - Jiná studie AR pro podzemní sítě použila **externí GPS, protože přesnost smartphonů byla nedostatečná**. [Assessing the Accuracy of an Outdoor AR Solution](https://bvbvf1.bib-bvb.de/vufind/PrimoRecord/cdi_proquest_journals_2407765435)
+  - Oborový průvodce uvádí chybu 2–5 cm s geodetickým GNSS v závislosti na kvalitě GIS dat a kalibraci na místě. Tento údaj **není ověřený** ani recenzovaný. [The Constructor](https://theconstructor.org/practical-guide/visualize-underground-utilities-ar-mapping/578672)
+  - Přehled (Muthalif et al.) označuje za opakující se problémy ztrátu GNSS v městských kaňonech a zastaralá GIS data. [Unimelb](https://minerva-access.unimelb.edu.au/server/api/core/bitstreams/40db48fc-fbf3-4fc9-953c-5fbc128840d5/content)
 
-### Inferences
-- **For us:** iPad GNSS alone (metre-level) and magnetometer heading (several degrees of error) will not reach sub-metre registration, which is consistent with the utilities literature. Two approaches are transferable:
-  - **The fiducial idea from UMich:** a known physical reference with a known offset. For us that means placing a printed marker or two surveyed stakes at known survey coordinates and doing a 2-point calibration.
-  - **The point-cloud or plane alignment idea from uOttawa:** for us, ARKit plane detection to fix the ground height.
-- After calibration, ARKit world tracking (VIO) holds the overlay. Drift over 100 m walks should be re-checked against the reference points.
+<a id="inferences-1"></a>
+### Odvození
 
-### Gaps
-- None of the radiation-AR papers report numeric registration or drift errors.
-- I could not extract the numeric accuracy from the Hansen TVCG 2021 PDF (binary stream). Read DOI 10.1109/TVCG.2021.3106479 directly for its position and orientation numbers.
+- **Pro nás:** samotné GNSS iPadu (chyba v metrech) a směr magnetometru (chyba několika stupňů) nedosáhnou submetrové registrace, což odpovídá literatuře o sítích. Přenositelné jsou dvě myšlenky:
+  - **Fiducial od UMich:** fyzická reference se známým posunem. U nás by šlo o vytištěnou značku nebo dva zaměřené kolíky se známými geodetickými souřadnicemi a kalibraci dvěma body.
+  - **Zarovnání mračna/roviny od uOttawa:** u nás může rovinu země určit detekce roviny ARKitu.
+- Po kalibraci drží překryv world tracking ARKitu (VIO). Drift během 100 m chůze znovu ověřovat podle referenčních bodů.
 
-## 3. Which visualization choices worked for non-experts?
+<a id="gaps-1"></a>
+### Mezery
 
-### Takeaway
-The best evidence is the LIST CHI 2024 user study. It **rejected volumetric and isosurface rendering as clutter** and coloured the real surfaces instead, but found **no statistically significant differences** between six colouring variants. **Banded (discrete) colour and directional arrows ranked best by preference.** Common practice across projects: perceptually uniform colormaps (viridis/cividis), discrete zones (red critical / yellow danger), threshold alarms, a cumulative dose bar, and toggleable layers or slicing.
+- Žádný článek o radiační AR neuvádí číselnou chybu registrace ani driftu.
+- Číselnou přesnost studie Hansen TVCG 2021 se z binárního PDF nepodařilo vytěžit. V článku s DOI 10.1109/TVCG.2021.3106479 je třeba dohledat přesnost polohy a orientace.
 
-### Cited Findings
+<a id="3-which-visualization-choices-worked-for-non-experts"></a>
+## 3. Které vizualizace vyhovovaly laikům?
+
+<a id="takeaway-2"></a>
+### Shrnutí
+
+Nejlepší důkazy přináší uživatelská studie LIST CHI 2024. **Objemové vykreslení a izoplochy odmítla jako nepřehledné** a barvila skutečné povrchy, mezi šesti variantami barvení však **nezjistila statisticky významný rozdíl**. Uživatelé nejlépe hodnotili **pásmové (diskrétní) barvy a směrové šipky**. Mezi běžnými prvky dalších projektů jsou percepčně rovnoměrné barevné mapy (viridis/cividis), diskrétní zóny (červená kritická, žlutá nebezpečná), alarmy prahových hodnot, ukazatel kumulativní dávky a přepínání vrstev či řezů.
+
+<a id="cited-findings-2"></a>
+### Doložená zjištění
+
 - **LIST CHI 2024 (HoloLens 2, n=25):**
-  - **Six designs compared:**
-    - continuous viridis on surfaces
-    - **banded viridis (8 bands)**
-    - 33% transparent
-    - circle stencil
-    - hex stencil
-    - arrow (pointing away from sources)
-  - **Rejected:** volumetric and 3D isocontours "because they clutter the scene". A billboarded plane for distant or ground-level sources was implemented but not evaluated.
-  - **Results:**
-    - No significant differences between designs.
-    - **Arrow** had the lowest mean dose (2.97 µSv) and time (12.84 s).
-    - **Arrow and Banded** tied for the highest ranking.
-    - Users still took the higher-dose path in 71 of 576 trials.
-    - Performance correlated with self-rated visual spatial imagery ability.
-  - **Lessons:**
-    - More encoded information does not equal better performance.
-    - Customization (arrow size, transparency) may help.
-    - Include a no-visualization baseline.
-  - — [arXiv 2403.05403](https://arxiv.org/html/2403.05403v1)
-- **UMich:**
-  - Selectable Matplotlib perceptually uniform maps (viridis, inferno, magma, plasma, **cividis for colour-vision deficiency**).
-  - Rays drawn from the detector to mesh regions above a threshold.
-  - A yellow arrow for the NN-predicted azimuth.
-  - A wrist menu to switch gamma/neutron layers and modes. — [PMC9825402](https://pmc.ncbi.nlm.nih.gov/articles/PMC9825402/)
-- **LIST 2019 trainer:**
-  - Two discrete zones: **red particles = critical zone, yellow = outer danger zone**, with size scaled by dose.
-  - Contamination shown as a transparent green sphere with a contact sound.
-  - **Cumulative dose bar turns red** at a dangerous level.
-  - Decontamination shown as zones turning green.
-  - The instructor can toggle cues. — [ERCIM](https://ercim-news.ercim.eu/en116/r-i/using-augmented-reality-for-radiological-incident-training)
-- **uOttawa/CNL 2025:**
-  - Radiation field shown as a **transparent 3D "heat map" overlaid on facility surfaces**.
-  - User-adjustable **intensity thresholds** to filter critical zones.
-  - A **slicing plane** to reveal hidden hot spots.
-  - **Isosurfaces** of constant intensity to locate sources. — [ETS PDF](https://espace2.etsmtl.ca/31972/1/497%20-%20Augmented%20reality-based%20radiation%20.pdf)
-- **Training system for radiologists:** a visual + audible alarm when dose rate exceeds a threshold, plus dose rate and cumulative dose shown while moving. — [arXiv 2001.04839](https://arxiv.org/pdf/2001.04839)
-- **Cath-lab AR:** per-person dose encoded by avatar colour + size. — [ACM](https://dl.acm.org/doi/pdf/10.1145/3102163.3102248)
-- **Utilities AR:**
-  - The usual visualizations convey basic location but fail to match established marking schemes or look plausibly realistic.
-  - **Depth perception** is a central issue for subsurface AR. — [AAU](https://vbn.aau.dk/en/publications/augmented-reality-for-subsurface-utility-engineering-revisited); [Unimelb review](https://minerva-access.unimelb.edu.au/server/api/core/bitstreams/40db48fc-fbf3-4fc9-953c-5fbc128840d5/content)
+  - Porovnáno šest návrhů:
+    - souvislá viridis na površích;
+    - **viridis v 8 pásmech**;
+    - průhlednost 33 %;
+    - kruhová maska;
+    - šestiúhelníková maska;
+    - šipka (směřující od zdroje).
+  - **Vyřazeny:** objemové zobrazení a 3D izokontury, protože „zahlcují scénu“. Billboardová rovina pro vzdálené zdroje nebo zdroje u země byla implementována, ale nehodnotila se.
+  - **Výsledky:**
+    - mezi návrhy nebyly statisticky významné rozdíly;
+    - **šipka** měla nejnižší průměrnou dávku (2,97 µSv) a čas (12,84 s);
+    - **šipka a pásmová varianta** měly shodně nejvyšší pořadí podle hodnocení;
+    - v 71 z 576 pokusů si účastníci přesto zvolili cestu s vyšší dávkou;
+    - výkon souvisel se sebehodnocenou schopností vizuálně-prostorové představivosti.
+  - **Poučení:** více zakódovaných informací samo o sobě výkon nezlepší; může pomoci nastavení velikosti šipky a průhlednosti; zahrnout výchozí test bez vizualizace.
+  - Zdroje: [arXiv 2403.05403](https://arxiv.org/html/2403.05403v1)
+- **UMich:** uživatel vybírá percepčně rovnoměrné mapy Matplotlib (viridis, inferno, magma, plasma, **cividis pro poruchy barvocitu**). Paprsky vedou od detektoru k oblastem sítě nad prahem. Žlutá šipka označuje azimut předpovězený neuronovou sítí. Menu na zápěstí přepíná vrstvy a režimy gama/neutronů. [PMC9825402](https://pmc.ncbi.nlm.nih.gov/articles/PMC9825402/)
+- **Výcvik LIST 2019:** dvě diskrétní zóny: **červené částice = kritická zóna, žluté = vnější nebezpečná zóna**, velikost odpovídá dávce. Kontaminace je průhledná zelená koule se zvukem při dotyku. **Ukazatel kumulativní dávky zčervená** při nebezpečné úrovni. Při dekontaminaci se zóny mění na zelené. Instruktor může vodítka zapínat a vypínat. [ERCIM](https://ercim-news.ercim.eu/en116/r-i/using-augmented-reality-for-radiological-incident-training)
+- **uOttawa/CNL 2025:** radiační pole zobrazuje **průhledná 3D barevná mapa intenzity („heat map“) na površích zařízení**. Uživatel mění **prahové hodnoty intenzity** pro filtrování kritických oblastí. **Rovinu řezu** lze použít k odhalení skrytých hotspotů. **Izoplochy** znázorňují stejnou intenzitu a pomáhají určit zdroje. [ETS PDF](https://espace2.etsmtl.ca/31972/1/497%20-%20Augmented%20reality-based%20radiation%20.pdf)
+- **Výcvikový systém pro radiology:** vizuální a zvukový alarm při překročení prahu příkonu dávky; při pohybu se zobrazuje příkon i kumulativní dávka. [arXiv 2001.04839](https://arxiv.org/pdf/2001.04839)
+- **AR v katetrizační laboratoři:** dávka jednotlivých osob se kóduje barvou a velikostí avataru. [ACM](https://dl.acm.org/doi/pdf/10.1145/3102163.3102248)
+- **AR pro sítě:** obvyklé vizualizace ukazují základní polohu, ale neodpovídají zavedeným značkovacím schématům ani nepůsobí realisticky. Zásadním problémem podzemního AR je **vnímání hloubky**. [AAU](https://vbn.aau.dk/en/publications/augmented-reality-for-subsurface-utility-engineering-revisited); [Unimelb review](https://minerva-access.unimelb.edu.au/server/api/core/bitstreams/40db48fc-fbf3-4fc9-953c-5fbc128840d5/content)
 
-### Inferences (transferable to our iPad app)
-- **Default to a ground-draped, semi-transparent, banded colour map** with a discrete viridis-like or traffic-light scale, using our isoline levels as band edges.
-- **Avoid floating volumes and isosurfaces outdoors.** Offer isolines as thin coloured lines on the ground, since they are the "banded" analogue.
-- Add a legend, a live readout of the "dose rate at my position" (sampled from the GeoTIFF at the device's position), and an optional arrow toward the nearest hotspot. Arrow and banded were the preferred designs.
-- Let the user toggle layers (total dose vs per nuclide) and adjust opacity, to reduce occlusion of the real ground.
+<a id="inferences-transferable-to-our-ipad-app"></a>
+### Odvození (přenos do naší aplikace pro iPad)
 
-### Gaps
-- I found no user study of outdoor, large-area (about 100 m) radiation AR, and no study comparing ground-draped vs floating overlays outdoors.
+- Výchozí volbou má být **poloprůhledná pásmová barevná mapa položená na zem** s diskrétní škálou podobnou viridis nebo semaforu; hranice pásem definují naše izolinie.
+- **Venku se vyhnout plovoucím objemům a izoplochám.** Izolinie lze zobrazit jako tenké barevné čáry na zemi, analogicky k pásmové vizualizaci.
+- Přidat legendu, živý údaj „příkon dávky v místě“ (vzorkovaný z GeoTIFF na poloze zařízení) a volitelnou šipku k nejbližšímu hotspotu. Šipka a pásmová varianta byly hodnoceny nejlépe.
+- Umožnit přepínat vrstvy (celková dávka a jednotlivé nuklidy) a měnit neprůhlednost, aby se omezilo zakrývání skutečné země.
 
-## 4. Reported problems and lessons learned
+<a id="gaps-2"></a>
+### Mezery
 
-### Takeaway
-Reported problems are **occlusion of the real scene, clutter and unclear boundaries, see-through display contrast limits, small field of view, compute limits on the device (offloading to a PC or server), slow data convergence, and novelty bias in user feedback**. For outdoor georeferenced AR, **localization accuracy (GNSS/heading)** is the dominant problem.
+- Nenašla se uživatelská studie venkovní radiační AR na velké ploše (asi 100 m) ani srovnání překryvu položeného na zemi a plovoucího překryvu venku.
 
-### Cited Findings
+<a id="4-reported-problems-and-lessons-learned"></a>
+## 4. Hlášené problémy a poučení
+
+<a id="takeaway-3"></a>
+### Shrnutí
+
+Mezi hlášenými problémy jsou **zakrývání skutečné scény, přeplněné zobrazení a nejasné hranice, omezený kontrast průhledového displeje, malé zorné pole, výpočetní limity zařízení (výpočty se přesouvají na PC či server), pomalé ustalování dat a zkreslení hodnocení novostí**. U venkovního georeferencovaného AR je hlavním problémem **přesnost lokalizace (GNSS/směr)**.
+
+<a id="cited-findings-3"></a>
+### Doložená zjištění
+
 - **LIST CHI 2024:**
-  - The continuous overlay **occluded** the task objects.
-  - "Circle" got the most negative comments.
-  - "Arrow" was called "too much information", with "difficult to find the boundary".
-  - Optical see-through **contrast** limits (it cannot render black).
-  - The **52° FOV** let users see around the overlay.
-  - Short trials gave small effect sizes. — [arXiv 2403.05403](https://arxiv.org/html/2403.05403v1)
+  - Souvislý překryv **zakrýval** objekty úlohy.
+  - „Kruh“ získal nejvíc negativních komentářů.
+  - O „šipce“ účastníci řekli, že jde o „příliš mnoho informací“ a „obtížně se hledá hranice“.
+  - Kontrast optického průhledového displeje je omezený (černou nelze vykreslit).
+  - **Zorné pole 52°** umožňovalo vidět kolem překryvu.
+  - Krátké pokusy měly malé velikosti efektu. [arXiv 2403.05403](https://arxiv.org/html/2403.05403v1)
 - **UMich:**
-  - Weak sources mean rare double-scatter events, so slow image convergence: tens of seconds to minutes, and over an hour for sub-1 m convergence.
-  - The NN was trained only on simulated data, has no uncertainty estimate, and covers azimuth only.
-  - Users underestimated angular uncertainty when reading 2D images.
-  - Positive feedback may reflect novelty. — [PMC9825402](https://pmc.ncbi.nlm.nih.gov/articles/PMC9825402/)
-- **Compute offloading:**
-  - The IR dose system ran Monte Carlo on an external PC because the HoloLens lacks the power, with about 4 s latency. — [ResearchGate](https://www.researchgate.net/publication/349378232_Mixed_Reality_Visualization_of_Radiation_Dose_for_Health_Professionals_and_Patients_in_Interventional_Radiology)
-  - uOttawa/CNL uses a two-tier client/server design. — [ETS PDF](https://espace2.etsmtl.ca/31972/1/497%20-%20Augmented%20reality-based%20radiation%20.pdf)
-- **Outdoor localization:**
-  - It is "one of the most critical issues in outdoor AR". — [AAU](https://vbn.aau.dk/ws/files/465322216/Augmented_Reality_for_Subsurface_Utility_Engineering_Revisited_manuscript.pdf)
-  - Smartphone GPS was insufficient, so external GPS was used. — [bib-bvb](https://bvbvf1.bib-bvb.de/vufind/PrimoRecord/cdi_proquest_journals_2407765435)
-  - Urban-canyon GNSS loss and stale GIS data. — [Unimelb](https://minerva-access.unimelb.edu.au/server/api/core/bitstreams/40db48fc-fbf3-4fc9-953c-5fbc128840d5/content)
-- **Benefit of simulated sources for training:** no exposure risk, while trainees still act in the real environment. — [ERCIM](https://ercim-news.ercim.eu/en116/r-i/using-augmented-reality-for-radiological-incident-training); [arXiv 2403.05403](https://arxiv.org/html/2403.05403v1)
-- **Smartphone camera-as-dosimeter apps** (e.g. GammaPixel) were generally inaccurate against the true dose-rate field in Brookhaven tests. This is relevant if anyone suggests measuring with the iPad itself. — [OSTI 1633327](https://www.osti.gov/servlets/purl/1633327)
+  - U slabých zdrojů nastávají dvojité rozptylové události zřídka, proto se obraz ustaluje desítky sekund až minuty; při konvergenci pod 1 m to trvá přes hodinu.
+  - Neuronová síť byla trénována pouze na simulovaných datech, nemá odhad nejistoty a pokrývá jen azimut.
+  - Uživatelé při čtení 2D obrazů podhodnocovali úhlovou nejistotu.
+  - Kladná zpětná vazba může být důsledkem novosti. [PMC9825402](https://pmc.ncbi.nlm.nih.gov/articles/PMC9825402/)
+- **Přesunutí výpočtů:**
+  - Systém pro dávky v intervenční radiologii počítá Monte Carlo na externím PC, protože HoloLens nemá dost výkonu; zpoždění je asi 4 s. [ResearchGate](https://www.researchgate.net/publication/349378232_Mixed_Reality_Visualization_of_Radiation_Dose_for_Health_Professionals_and_Patients_in_Interventional_Radiology)
+  - uOttawa/CNL používá dvouvrstvou architekturu klient/server. [ETS PDF](https://espace2.etsmtl.ca/31972/1/497%20-%20Augmented%20reality-based%20radiation%20.pdf)
+- **Venkovní lokalizace:**
+  - Je „jedním z nejkritičtějších problémů venkovního AR“. [AAU](https://vbn.aau.dk/ws/files/465322216/Augmented_Reality_for_Subsurface_Utility_Engineering_Revisited_manuscript.pdf)
+  - GPS smartphonu nestačila, proto se použila externí GPS. [bib-bvb](https://bvbvf1.bib-bvb.de/vufind/PrimoRecord/cdi_proquest_journals_2407765435)
+  - Ztráta GNSS v městských kaňonech a zastaralá GIS data. [Unimelb](https://minerva-access.unimelb.edu.au/server/api/core/bitstreams/40db48fc-fbf3-4fc9-953c-5fbc128840d5/content)
+- **Výhoda simulovaných zdrojů při výcviku:** bez rizika ozáření lze trénovat v reálném prostředí. [ERCIM](https://ercim-news.ercim.eu/en116/r-i/using-augmented-reality-for-radiological-incident-training); [arXiv 2403.05403](https://arxiv.org/html/2403.05403v1)
+- **Aplikace z kamery smartphonu jako dozimetru** (např. GammaPixel) byly při brookhavenských testech obecně nepřesné ve srovnání se skutečným polem příkonu dávky. Je to relevantní, pokud někdo navrhne měřit přímo iPadem. [OSTI 1633327](https://www.osti.gov/servlets/purl/1633327)
 
-### Inferences
-- The iPad is a video see-through display, so it avoids the HoloLens contrast and black-rendering problem. **Sunlight glare on the screen** is the outdoor equivalent. I found no source on this, but expect it.
-- Because our data is precomputed (GeoTIFF), we avoid the convergence and latency problems. The remaining risk is almost entirely **registration**: GNSS and compass, then VIO drift. Showing the calibration state, and the estimated error, honestly in the UI addresses the "user trust" issue.
+<a id="inferences-2"></a>
+### Odvození
 
-### Gaps
-- No radiation-AR source discusses outdoor sunlight readability, drift over tens of metres, or user trust in georegistered overlays specifically.
+- iPad používá displej s průhledem přes video, a vyhýbá se tak problému kontrastu a nemožnosti vykreslit černou, který má HoloLens. **Venku jeho obdobou budou odlesky slunce na displeji.** Zdrojem to ověřeno není, ale je to pravděpodobné.
+- Předpočítaná data (GeoTIFF) odstraňují problémy s konvergencí dat a latencí. Zbývá hlavně **registrace**: GNSS a kompas, následně drift VIO. Poctivé zobrazení stavu kalibrace a odhadované chyby může podpořit důvěru uživatele.
 
-## 5. Open-source code and datasets
+<a id="gaps-3"></a>
+### Mezery
 
-### Takeaway
-The only clearly open radiation-AR codebase I found is **UMich DNNG's HoloLens 2 Unity visualization** (GitLab). The others are closed, patented or not stated.
+Žádný zdroj o radiační AR neřeší čitelnost venku na slunci, drift na desítkách metrů ani důvěru uživatele v georeferencovaný překryv.
 
-### Cited Findings
-- UMich DNNG HoloLens visualization, public GitLab (Unity + Python/Rust acquisition). Data available on request. — [GitLab](https://gitlab.eecs.umich.edu/umich-dnng/dnng-hololens-visualization); [PMC9825402](https://pmc.ncbi.nlm.nih.gov/articles/PMC9825402/)
-- UT Austin NRG has a public GitHub org (UTNuclearRoboticsPublic), but the AR radiation digital twin is not stated as open. — [UT NRG](https://sites.utexas.edu/nrg/digital-twin-ar-radiation/)
-- uOttawa/CNL code: availability not stated. It uses open libraries (MRTK 3, VTK, Open3D). — [ETS PDF](https://espace2.etsmtl.ca/31972/1/497%20-%20Augmented%20reality-based%20radiation%20.pdf)
+<a id="5-open-source-code-and-datasets"></a>
+## 5. Open-source kód a datasety
 
-### Inferences
-- The UMich shader approach (sampling a radiation image per mesh fragment) maps directly onto a RealityKit custom material or ShaderGraph. Sampling our GeoTIFF texture by the world XZ coordinate of the ARKit mesh or ground plane is the analogue.
+<a id="takeaway-4"></a>
+### Shrnutí
 
-### Gaps
-- I found no public ARKit/Swift radiation-AR project and no public outdoor AR radiation dataset. JAEA airborne/3D maps exist, but I did not verify whether downloadable formats are available.
+Jedinou jasně otevřenou kódovou základnou pro radiační AR, kterou jsem našel, je **vizualizace HoloLens 2 Unity od UMich DNNG** (GitLab). Ostatní projekty jsou uzavřené, patentované nebo jejich stav není uveden.
+
+<a id="cited-findings-4"></a>
+### Doložená zjištění
+
+- Veřejný GitLab UMich DNNG pro vizualizaci HoloLens 2; Unity a příjem dat v Pythonu/Rustu. Data jsou dostupná na vyžádání. [GitLab](https://gitlab.eecs.umich.edu/umich-dnng/dnng-hololens-visualization); [PMC9825402](https://pmc.ncbi.nlm.nih.gov/articles/PMC9825402/)
+- UT Austin NRG má veřejnou organizaci GitHub (UTNuclearRoboticsPublic), ale není uvedeno, že digitální dvojče AR záření je otevřené. [UT NRG](https://sites.utexas.edu/nrg/digital-twin-ar-radiation/)
+- Kód uOttawa/CNL není uveden jako dostupný. Projekt používá otevřené knihovny MRTK 3, VTK a Open3D. [ETS PDF](https://espace2.etsmtl.ca/31972/1/497%20-%20Augmented%20reality-based%20radiation%20.pdf)
+
+<a id="inferences-3"></a>
+### Odvození
+
+Přístup shaderu UMich (vzorkovat obraz záření pro každý fragment sítě) lze přenést na vlastní materiál RealityKit nebo ShaderGraph. Analogicky lze vzorkovat texturu GeoTIFF podle světových souřadnic XZ sítě ARKitu nebo roviny terénu.
+
+<a id="gaps-4"></a>
+### Mezery
+
+Nenašel jsem veřejný projekt radiační AR pro ARKit/Swift ani veřejný venkovní dataset radiační AR. Letecké a 3D mapy JAEA existují, ale dostupnost souborů ke stažení jsem neověřoval.

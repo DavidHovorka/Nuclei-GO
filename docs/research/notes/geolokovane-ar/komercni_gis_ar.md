@@ -1,154 +1,209 @@
-# Commercial / industrial geolocated outdoor AR (GIS, utilities, construction): placement and heading accuracy
+<a id="commercial--industrial-geolocated-outdoor-ar-gis-utilities-construction-placement-and-heading-accuracy"></a>
+# Komerční a průmyslové geolokované AR v terénu (GIS, sítě, stavby): umístění a přesnost směru
 
-Scope note: research done 2026-12-04, about 17 search/fetch calls. Vendor docs dominate the sources. Several sources (Esri Community threads, Augview pages, the AAU SUE paper PDF) could not be read in full (403, empty page, or binary PDF without a text extractor). Those are listed under Gaps. Hackathon context throughout: iPad Pro Cellular with built-in GNSS and LiDAR, no RTK, a 100 x 100 m map in EPSG:3045, target of 0.5 m or better after calibration.
+Rozsah: rešerše z 4. 12. 2026, přibližně 17 hledání a načtení zdrojů. Převažují dokumenty výrobců. Některé zdroje (vlákna Esri Community, stránky Augview a PDF studie AAU SUE) nebylo možné přečíst celé (403, prázdná stránka nebo binární PDF bez extrakce textu); jsou uvedeny v části Mezery. Kontext hackathonu: iPad Pro Cellular s vestavěným GNSS a LiDARem, bez RTK; mapa 100 × 100 m v EPSG:3045, cíl přesnosti 0,5 m nebo lepší po kalibraci.
 
-## 1. Claimed positional and heading accuracy: phone/tablet GNSS alone vs. RTK receivers
+<a id="1-claimed-positional-and-heading-accuracy-phonetablet-gnss-alone-vs-rtk-receivers"></a>
+## 1. Deklarovaná přesnost polohy a směru: samotné GNSS telefonu/tabletu versus RTK přijímače
 
-### Takeaway
-Every vendor that publishes a cm-level number ties it to an external RTK GNSS receiver: Trimble DA2/Catalyst gives "1-2 cm" with VRS Now, Leica FLX100 gives "0-2 cm", vGIS requires RTK of 0.05 m or better, and Pix4Dcatch RTK Fixed gives "a few cm". With the device's built-in GPS, vendors and field tests report errors of "several metres", unstable placement and constant manual corrections. Phone-only heading is called the weak point, and no vendor publishes a number for it.
+<a id="takeaway"></a>
+### Shrnutí
 
-### Cited Findings
-- Trimble SiteVision FAQ: with GNSS and good VRS Now coverage, positions and models can be "as accurate as 1-2 cm (0.4-0.8 in)". GNSS accuracy depends on the hardware (DA2 or HPS2) and the correction source. Model placement accuracy depends on the placement method, the initial calibration and, indoors, on drift. — [Trimble SiteVision FAQ](https://geospatial.trimble.com/en/products/trimble-sitevision/faqs)
-- SiteVision Pro includes a "Catalyst for SiteVision" subscription that gives cm accuracy with the DA2/HPS2 receiver. Offline, it falls back to satellite RTX or SBAS, which "may be less accurate". — [Trimble SiteVision FAQ](https://geospatial.trimble.com/en/products/trimble-sitevision/faqs)
-- Trimble's own SiteVision blog says the low accuracy of phone GNSS and compass makes it hard to make things line up in the real world. Trimble's fix is to derive heading from a GNSS vector built from several points while moving. — [Trimble SiteVision blog, "Part 2: ... Centimeter Accuracy"](https://sitevision.trimble.com/?p=2033) (search snippet; the URL now redirects to the product page)
-- SiteVision IMU orientation status is green when the estimated Heading Accuracy is under 2°. Above 2° it turns yellow and asks you to re-initialize. — [SiteVision user guide: Orientation Status](https://sitevision.trimble.com/user-guide-for-windows/OrientationStatus.html) (search snippet)
-- Leica Zeno FLX100 smart antenna with a tablet (vGIS-type AR, Esri Suisse field test, 2021, vendor blog): 0-2 cm deviation, a real hydrant aligned "nearly identically" with its digital twin, and no manual adjustments needed. The same tablet on internal GPS only showed a deviation of "several metres". Positioning was "difficult and unstable" and needed "frequent manual adjustments to position, altitude, and direction". **Older (2021)**. — [Hexagon blog](https://blog.hexagongeosystems.com/leica-zeno-flx100-augmented-reality-for-construction/)
-- vGIS GNSS setup guide: RTK corrections must give 0.05 m (0.2 ft) or better. GGA must be set to 5 or 10 Hz (10 Hz for Zeno Connect). Tilt compensation ON is recommended. — [vGIS GNSS configuration guide (Adobe Express page)](https://new.express.adobe.com/webpage/8RZWEOPTbNGl2)
-- Leica's partner page markets vGIS as offering "centimeter-level positioning accuracy" when paired with Leica GNSS. Bad Elf markets vGIS as aiming at "survey-grade" accuracy on consumer devices, with calibration methods "with or without external hardware". Both are marketing; no measured number is given for phone-only use. — [Leica vGIS partner page](https://leica-geosystems.com/products/gis-collectors/gis-partners/vgis); [Bad Elf vGIS page](https://www.bad-elf.com/pages/vgis)
-- Pix4Dcatch signal indicator: RTK Fixed gives "a few centimeters" and RTK Float gives about 1 m (3 ft). With GCPs, absolute accuracy is about the GCP error. — [Pix4D signal quality indicator](https://support.pix4d.com/hc/en-us/articles/5056167521949-How-to-interpret-the-Signal-quality-indicator-dialog-PIX4Dcatch); [Pix4Dcatch FAQ](https://support.pix4d.com/hc/en-us/articles/360043331092)
-- Esri ArcGIS Maps SDK, "World" tracking mode: "Tracking accuracy depends on the accuracy of the GPS signal". Manual calibration of camera heading and elevation "may be required". — [Esri Kotlin toolkit WorldScaleTrackingMode](https://developers.arcgis.com/kotlin/toolkit-api-reference/arcgis-maps-kotlin-toolkit/com.arcgismaps.toolkit.ar/-world-scale-tracking-mode/index.html)
-- Esri samples: "on-device compasses have limitations", so calibration is often necessary, and small heading errors can noticeably misplace scene content. — [Esri Swift sample: Augment reality to navigate route](https://developers.arcgis.com/swift/sample-code/augment-reality-to-navigate-route)
-- Augview (older vendor material) says consumer tablets and phones lack a GNSS sensor able to give cm accuracy. Augview offers a software-defined GNSS receiver as an alternative. — [Utility Magazine: Centimetre accuracy with AR](https://utilitymagazine.com.au/centimetre-accuracy-with-augmented-reality/) (search snippet; the page itself returned 403)
-- Regulatory context for utilities: France requires 40 cm for surveying new underground networks, and Germany recommends 20 cm. — from a search summary of AR-for-utilities literature; primary source not verified (see Gaps)
+Každý výrobce, který uvádí přesnost v centimetrech, ji spojuje s externím přijímačem GNSS RTK: Trimble DA2/Catalyst uvádí „1–2 cm“ s VRS Now, Leica FLX100 „0–2 cm“, vGIS vyžaduje RTK s přesností 0,05 m nebo lepší a Pix4Dcatch v režimu RTK Fixed „několik cm“. Při použití vestavěné GPS výrobci i terénní testy uvádějí chybu několika metrů, nestabilní umístění a časté ruční opravy. Směr telefonu označují za slabé místo a žádný výrobce neuvádí jeho číselnou přesnost.
 
-### Inferences
-- With the iPad's built-in GNSS (typically several metres of error), ≤0.5 m **cannot come from GNSS**. It must come from local calibration against known points, with GNSS used only as a coarse initial guess. This matches what every commercial product does when no RTK is available (SiteVision "Manual/Marker/Measured", Esri "local mode", vGIS "walk calibration").
-- Heading error is the dominant term for a 100 x 100 m overlay. At 1°, the lateral error is about 1.7 m at 100 m and about 0.87 m at 50 m. To stay ≤0.5 m across the whole map, heading must be good to roughly 0.3-0.5°. A compass (typically several degrees) cannot do this. A two-point calibration with points ~50-100 m apart can: at a 70 m baseline, 0.3 m of point error gives about 0.25° of heading error.
+<a id="cited-findings"></a>
+### Doložená zjištění
 
-### Gaps
-- No vendor publishes a heading (azimuth) accuracy figure for phone/tablet-only operation. The only numeric heading spec found is Trimble's IMU "<2°" green threshold, which applies to the DA2/IMU hardware and not to a phone compass.
-- No independent measured accuracy for vGIS walk calibration with internal GPS was found.
-- Emlid Reach and Bad Elf Flex accuracy specs were not looked up directly. They are listed only as vGIS-supported receivers.
+- FAQ Trimble SiteVision uvádí přesnost polohy a modelu „až 1–2 cm (0,4–0,8 in)“ při GNSS a dobrém pokrytí VRS Now. Přesnost GNSS závisí na přijímači (DA2 nebo HPS2) a zdroji korekcí. Přesnost umístění modelu závisí na metodě, počáteční kalibraci a uvnitř na driftu. [Trimble SiteVision FAQ](https://geospatial.trimble.com/en/products/trimble-sitevision/faqs)
+- SiteVision Pro nabízí předplatné „Catalyst for SiteVision“ s centimetrovou přesností při použití přijímače DA2/HPS2. Bez připojení přechází na satelitní RTX nebo SBAS, které „mohou být méně přesné“. [Trimble SiteVision FAQ](https://geospatial.trimble.com/en/products/trimble-sitevision/faqs)
+- Blog Trimble SiteVision uvádí, že nízká přesnost GPS a kompasu telefonu ztěžuje zarovnání objektů se skutečností. Řešením je určit směr z vektoru GNSS sestaveného z více bodů při pohybu. [Trimble SiteVision blog, „Part 2: ... Centimeter Accuracy“](https://sitevision.trimble.com/?p=2033) (výňatek z vyhledávání; URL nyní přesměrovává na stránku produktu)
+- Ikona orientace IMU v SiteVision je zelená při odhadované přesnosti směru pod 2°. Nad 2° zežloutne a vyzve k nové inicializaci. [SiteVision user guide: Orientation Status](https://sitevision.trimble.com/user-guide-for-windows/OrientationStatus.html) (výňatek z vyhledávání)
+- Terénní test Leica Zeno FLX100 s tabletem (AR typu vGIS, Esri Suisse, 2021, blog výrobce): odchylka 0–2 cm a virtuální hydrant téměř přesně překrýval skutečný; ruční opravy nebyly potřeba. Stejný tablet pouze s interní GPS měl odchylku „několik metrů“, poloha byla „obtížná a nestabilní“ a vyžadovala „časté ruční opravy polohy, výšky a směru“. **Zdroj je starší (2021).** [Hexagon blog](https://blog.hexagongeosystems.com/leica-zeno-flx100-augmented-reality-for-construction/)
+- Průvodce nastavením GNSS ve vGIS požaduje RTK korekce s přesností 0,05 m (0,2 ft) nebo lepší. GGA má být nastaveno na 5 nebo 10 Hz (10 Hz pro Zeno Connect). Doporučeno je zapnout kompenzaci náklonu. [vGIS GNSS configuration guide (Adobe Express page)](https://new.express.adobe.com/webpage/8RZWEOPTbNGl2)
+- Partnerská stránka Leica propaguje vGIS s „centimetrovou přesností polohy“ při spojení s GNSS Leica. Bad Elf uvádí, že vGIS míří na „geodetickou“ přesnost na spotřebitelských zařízeních, kalibrací „s externím hardwarem i bez něj“. Jde o marketing; naměřená hodnota pro samotný telefon uvedena není. [Leica vGIS partner page](https://leica-geosystems.com/products/gis-collectors/gis-partners/vgis); [Bad Elf vGIS page](https://www.bad-elf.com/pages/vgis)
+- Indikátor kvality signálu Pix4Dcatch: RTK Fixed dává „několik centimetrů“, RTK Float přibližně 1 m (3 ft). Při použití GCP je absolutní přesnost přibližně taková jako chyba GCP. [Pix4D signal quality indicator](https://support.pix4d.com/hc/en-us/articles/5056167521949-How-to-interpret-the-Signal-quality-indicator-dialog-PIX4Dcatch); [Pix4Dcatch FAQ](https://support.pix4d.com/hc/en-us/articles/360043331092)
+- Režim sledování „World“ v Esri ArcGIS Maps SDK: „přesnost sledování závisí na přesnosti signálu GPS“. Může být nutná ruční kalibrace směru a sklonu kamery. [Esri Kotlin toolkit WorldScaleTrackingMode](https://developers.arcgis.com/kotlin/toolkit-api-reference/arcgis-maps-kotlin-toolkit/com.arcgismaps.toolkit.ar/-world-scale-tracking-mode/index.html)
+- Ukázky Esri upozorňují, že „kompasy v zařízeních mají omezení“, proto je kalibrace často nutná a i malá chyba směru může obsah viditelně posunout. [Esri Swift sample: Augment reality to navigate route](https://developers.arcgis.com/swift/sample-code/augment-reality-to-navigate-route)
+- Starší materiál výrobce Augview tvrdí, že spotřebitelské tablety a telefony nemají GNSS schopný centimetrové přesnosti. Augview nabízí softwarový GNSS přijímač jako alternativu. [Utility Magazine: Centimetre accuracy with AR](https://utilitymagazine.com.au/centimetre-accuracy-with-augmented-reality/) (výňatek z vyhledávání; stránka vracela 403)
+- Pravidla pro sítě: Francie vyžaduje při zaměření nových podzemních sítí přesnost 40 cm a Německo doporučuje 20 cm. souhrn vyhledávání odborných textů o AR pro sítě; primární zdroj nebyl ověřen, viz Mezery.
 
-## 2. How they solve heading
+<a id="inferences"></a>
+### Odvození
 
-### Takeaway
-There are four patterns: (a) **GNSS vector while moving** (Trimble SiteVision IMU initialization; vGIS "walk calibration" along an AR line), (b) **two or more known control points**, giving both position and orientation (SiteVision Measured Placement; Trimble site calibration recommends ≥3 points), (c) **manual heading slider/joystick** on top of compass or GPS (Esri CalibrationView), (d) **VPS** (Esri Geospatial mode via Google ARCore Geospatial; needs Street View coverage). QR/printed markers (SiteVision Marker placement) are used when there is no GNSS.
+- S vestavěným GNSS iPadu, jehož chyba bývá několik metrů, nelze dosáhnout ≤ 0,5 m **pomocí samotného GNSS**. Je třeba lokální kalibrace podle známých bodů; GNSS poslouží jen k hrubému počátečnímu umístění. Odpovídá to postupům komerčních produktů bez RTK: SiteVision „Manual/Marker/Measured“, Esri „local mode“ a vGIS „walk calibration“.
+- U překryvu 100 × 100 m dominuje chyba směru. Při 1° vznikne boční chyba asi 1,7 m ve vzdálenosti 100 m a 0,87 m v 50 m. Pro ≤ 0,5 m na celé mapě je potřeba směr přibližně 0,3–0,5°. Kompas s chybou několika stupňů to nezajistí. Kalibrace dvěma body vzdálenými asi 50–100 m může: základna 70 m a chyba bodu 0,3 m dávají chybu směru přibližně 0,25°.
 
-### Cited Findings
-- SiteVision Measured Placement: you measure two known positions (e.g. control points) and associate them with the same positions in the model. This gives position and orientation. It requires high-accuracy GNSS (green status). After confirming, "walk 10 meters (10 yards) to align the model to the line between the two points". — [SiteVision: Placing a model, Measured placement](https://sitevision.trimble.com/user-guide-for-windows/PlacingAModel_Measured.html); [SiteVision Pro help](https://help.fieldsystems.trimble.com/sitevision-pro/placing-a-model-measured.htm) (search snippets)
-- SiteVision placement methods listed in the FAQ:
-  - **Automatic**: high-accuracy GNSS plus a defined CRS or site calibration file.
-  - **Measured**: a two-point calibration, saved for later sessions.
-  - **Manual**: screen gestures, no GNSS, "drift can occur", lasts for the session only.
-  - **Marker**: a printed QR code linked to a model location.
-  - **Component**: a QR code, or picking 3 matching points in model and world.
+<a id="gaps"></a>
+### Mezery
 
-  — [Trimble SiteVision FAQ](https://geospatial.trimble.com/en/products/trimble-sitevision/faqs)
-- SiteVision heading comes from a GNSS vector built from multiple points while moving (IMU initialization), and the Heading Accuracy is shown. The camera alignment compensates for the camera bracket not being perpendicular to the pole mount. Trimble recommends doing it every session, and it depends on a good IMU init. — [SiteVision: Aligning the camera](https://sitevision.trimble.com/user-guide-for-windows/AlignCamera.html); [Orientation Status](https://sitevision.trimble.com/user-guide-for-windows/OrientationStatus.html) (search snippets)
-- Trimble site calibration (SiteWorks/Access, survey practice): use a multi-point calibration of at least 3 points where possible. Use 2 points only when only a baseline of two is available. "Widespread control that covers the entire site is good; narrow-based control around a corridor is not as good". Trimble Access recommends at least 4 points (maximum 200). — [Trimble SiteWorks: Calibrating the site](https://help.fieldsystems.trimble.com/siteworks/en/measuring-gnss-calibrating-the-site.htm); [Trimble Access: Site calibration](https://help.fieldsystems.trimble.com/trimble-access/latest/en/site-calibration.htm) (search snippets)
-- vGIS calibration with GNSS has 3 steps: wait for the green light in the accuracy bubble, walk along the AR line drawn on the ground (walk calibration), and keep the antenna fixed relative to the device for the whole session. Heading is only addressed through the walk calibration; there is no separate compass calibration. — [vGIS GNSS configuration guide](https://new.express.adobe.com/webpage/8RZWEOPTbNGl2)
-- Esri WorldScaleSceneView CalibrationView: sliders for heading and elevation. The heading slider works like a joystick (the further from centre, the faster it rotates). The calibration UI should stay reachable while walking, because heading errors become more noticeable as you walk. While calibrating, the ground surface is shown at 0.6 opacity (0 otherwise) to help alignment. — [Esri Swift sample: navigate route](https://developers.arcgis.com/swift/sample-code/augment-reality-to-navigate-route)
-- Esri hidden-infrastructure sample: in **roaming mode** only heading can be adjusted, because position and elevation update automatically from the location source (about every second). In **local mode** the user fine-tunes location, elevation and heading. — [Esri Swift sample: view hidden infrastructure in AR](https://developers.arcgis.com/ios/swift/sample-code/view-hidden-infrastructure-in-ar); [Esri Qt CalibrationView](https://developers.arcgis.com/qt/toolkit/api-reference/qml-calibrationview.html) (search snippets)
-- Esri "Geospatial" tracking mode uses Google's ARCore Geospatial API (VPS + GPS) for position **and orientation**. It needs to be outdoors in an area with VPS availability. — [Esri Kotlin WorldScaleTrackingMode](https://developers.arcgis.com/kotlin/toolkit-api-reference/arcgis-maps-kotlin-toolkit/com.arcgismaps.toolkit.ar/-world-scale-tracking-mode/index.html); [Esri Kotlin sample: collect data in AR](https://developers.arcgis.com/kotlin/sample-code/augment-reality-to-collect-data/)
-- ARUtility patent (utility AR): the user aligns virtual crosshairs with a point, then uses a second position plus a rotation angle to align the asset container to real-world coordinates. This is effectively a two-point/point-plus-rotation calibration. — [US11640679B2](https://patents.google.com/patent/US11640679B2)
+- Žádný výrobce neuvádí přesnost směru/azimutu při použití pouze telefonu či tabletu. Jediným nalezeným číselným údajem je zelený práh IMU Trimble „<2°“, který platí pro hardware DA2/IMU, nikoli kompas telefonu.
+- Nezávislé měření přesnosti kalibrace vGIS při použití interní GPS se nenašlo.
+- Přímé specifikace přesnosti Emlid Reach a Bad Elf Flex nebyly prověřeny; jsou uvedeny pouze jako podporované přijímače vGIS.
 
-### Inferences
-- The transferable pattern for the hackathon is SiteVision "Measured Placement" without RTK. Mark 2 (better 3) known points on site, stand on or tap each in AR (LiDAR raycast to ground), and solve a 2D similarity transform (rotation + translation, scale fixed to 1) from EPSG:3045 to the ARKit world frame. Points should be as far apart as possible (corners of the 100 m square). Add a manual heading/offset "joystick" à la Esri as a fine-tune fallback.
-- Use the ARKit `.gravityAndHeading` world alignment only for the initial guess. Do not rely on it for the final azimuth.
+<a id="2-how-they-solve-heading"></a>
+## 2. Jak určují směr
 
-### Gaps
-- vGIS's exact phone-only calibration options (known point, two-point, marker) are not documented in sources I could reach.
-- Augview's heading method was not found beyond "onboard sensors".
+<a id="takeaway-1"></a>
+### Shrnutí
 
-## 3. Handling ARKit/ARCore drift, GPS jumps, tracking loss, re-alignment
+Používají čtyři postupy: (a) **vektor GNSS při pohybu** (inicializace IMU v Trimble SiteVision; „walk calibration“ vGIS podél linie AR), (b) **dva nebo více známých kontrolních bodů** pro polohu i směr (SiteVision Measured Placement; Trimble doporučuje kalibraci místa alespoň třemi body), (c) **ruční posuvník či joystick směru** nad kompasem nebo GPS (Esri CalibrationView), (d) **VPS** (Esri Geospatial přes Google ARCore Geospatial, potřebuje pokrytí Street View). Když není GNSS, SiteVision používá QR/tiskové značky.
 
-### Takeaway
-Products with RTK keep updating position from GNSS, at 5-10 Hz for vGIS and with periodic origin resets in Esri. Without RTK, they use one-time ("local") calibration and then trust VIO; drift is accepted and handled by recalibration. Esri explicitly trades update frequency for "jumpiness". Manual/marker placements drift as you move away from the placement point.
+<a id="cited-findings-1"></a>
+### Doložená zjištění
 
-### Cited Findings
-- Esri: the location data source supplies location and heading updates, which **reset the camera origin once device movement accumulates beyond a threshold**. In navigation scenarios, users cannot usefully pan or adjust altitude because the source keeps resetting the origin. — [Esri Swift sample: navigate route](https://developers.arcgis.com/swift/sample-code/augment-reality-to-navigate-route)
-- Esri Community (Swift Maps SDK): setting a smaller time and distance threshold for world tracking may improve location accuracy, but graphics may appear more "jumpy". For areas without recognizable street imagery, specify `worldTracking` mode. Another thread reports rendering problems after switching to `.preferGeoTracking`/`.geoTracking`, with no stated resolution. User reports include "Symbols slide and glitch in 3D AR scene as I walk" and "Graphics smaller than real-world property boundary". — [Esri Community thread 1626334](https://community.esri.com/t5/swift-maps-sdk-questions/symbols-slide-and-glitch-in-3d-ar-scene-as-i-walk/td-p/1626334); [Esri Community thread 1699524](https://community.esri.com/t5/swift-maps-sdk-questions/worldscalesceneview-graphics-smaller-than-real/m-p/1699524) (content via search summary only; the page bodies could not be fetched)
-- SiteVision: manual and marker placements "can drift" as you move away from the initial placement point, and manual placement lasts only for the session. — [Trimble SiteVision FAQ](https://geospatial.trimble.com/en/products/trimble-sitevision/faqs)
-- vGIS: the antenna offset relative to the device must be set and must not change during the session. Tilt compensation is recommended. — [vGIS GNSS configuration guide](https://new.express.adobe.com/webpage/8RZWEOPTbNGl2)
-- Hexagon test (2021): internal GPS needed "frequent manual adjustments to position, altitude, and direction". — [Hexagon blog](https://blog.hexagongeosystems.com/leica-zeno-flx100-augmented-reality-for-construction/)
+- SiteVision Measured Placement: zaměřit dvě známé polohy (například kontrolní body) a přiřadit je ke stejným bodům modelu. Získá se poloha a orientace. Je vyžadováno vysoce přesné GNSS (zelený stav). Po potvrzení má uživatel „ujít 10 metrů (10 yardů)“, aby se model zarovnal podle linie mezi body. [SiteVision: Placing a model, Measured placement](https://sitevision.trimble.com/user-guide-for-windows/PlacingAModel_Measured.html); [SiteVision Pro help](https://help.fieldsystems.trimble.com/sitevision-pro/placing-a-model-measured.htm) (výňatky z vyhledávání)
+- FAQ SiteVision uvádí metody umístění:
+  - **Automatic:** vysoce přesné GNSS a definovaný CRS nebo soubor kalibrace místa.
+  - **Measured:** kalibrace dvěma body, kterou lze uložit pro další relace.
+  - **Manual:** gesta na obrazovce bez GNSS; „může vzniknout drift“ a nastavení platí jen pro relaci.
+  - **Marker:** vytištěný QR kód svázaný s polohou modelu.
+  - **Component:** QR kód nebo výběr tří odpovídajících bodů v modelu a terénu.
 
-### Inferences
-- With an iPad-only GNSS (metre-level noise), feeding GNSS continuously into the anchor would make the 0.5 m overlay jump by metres. The better design is to **freeze** GNSS after calibration: compute the EPSG:3045→ARKit transform once from the control points, then let ARKit VIO (with LiDAR) carry it. Show a "recalibrate" button and a check: when standing on a known point, show the residual.
-- Persist the alignment with ARWorldMap or re-tap the points after a tracking loss. A 100 m walk with VIO typically accumulates some drift; the sources give no numeric VIO drift figure, so verify in the field.
+  Zdroj: [Trimble SiteVision FAQ](https://geospatial.trimble.com/en/products/trimble-sitevision/faqs)
+- SiteVision získává směr z vektoru GNSS vytvořeného z několika bodů při pohybu (inicializace IMU) a zobrazuje jeho přesnost. Zarovnání kamery kompenzuje držák kamery, který není kolmý k upevnění na tyči. Trimble doporučuje postup opakovat každou relaci; závisí na správné inicializaci IMU. [SiteVision: Aligning the camera](https://sitevision.trimble.com/user-guide-for-windows/AlignCamera.html); [Orientation Status](https://sitevision.trimble.com/user-guide-for-windows/OrientationStatus.html) (výňatky z vyhledávání)
+- Geodetická kalibrace místa SiteWorks/Access doporučuje pokud možno nejméně 3 body; 2 body se mají použít jen tehdy, když je k dispozici pouze základna mezi dvěma body. „Rozptýlené kontrolní body pokrývající celé místo jsou vhodné; body v úzkém koridoru jsou horší.“ Trimble Access doporučuje nejméně 4 body (maximum 200). [Trimble SiteWorks: Calibrating the site](https://help.fieldsystems.trimble.com/siteworks/en/measuring-gnss-calibrating-the-site.htm); [Trimble Access: Site calibration](https://help.fieldsystems.trimble.com/trimble-access/latest/en/site-calibration.htm) (výňatky z vyhledávání)
+- Kalibrace vGIS s GNSS má tři kroky: čekat na zelený signál v bublině přesnosti, jít podél čáry AR zobrazené na zemi („walk calibration“) a držet anténu vůči zařízení ve stejné poloze po celou relaci. Směr řeší jen kalibrace chůzí, samostatná kalibrace kompasu není. [vGIS GNSS configuration guide](https://new.express.adobe.com/webpage/8RZWEOPTbNGl2)
+- Esri WorldScaleSceneView CalibrationView má posuvníky směru a výšky. Posuvník směru funguje jako joystick; čím dál od středu, tím rychlejší otáčení. Rozhraní kalibrace má být dostupné i za chůze, protože chyby směru jsou při chůzi patrnější. Při kalibraci se zem zobrazuje s neprůhledností 0,6 (jinak 0), aby šla srovnat. [Esri Swift sample: navigate route](https://developers.arcgis.com/swift/sample-code/augment-reality-to-navigate-route)
+- V ukázce Esri pro skrytou infrastrukturu lze v **roaming mode** upravovat pouze směr, protože poloha a výška se automaticky aktualizují ze zdroje polohy přibližně každou sekundu. V **local mode** uživatel dolaďuje polohu, výšku i směr. [Esri Swift sample: view hidden infrastructure in AR](https://developers.arcgis.com/ios/swift/sample-code/view-hidden-infrastructure-in-ar); [Esri Qt CalibrationView](https://developers.arcgis.com/qt/toolkit/api-reference/qml-calibrationview.html) (výňatky z vyhledávání)
+- Režim sledování Esri „Geospatial“ využívá Google ARCore Geospatial API (VPS + GPS) pro polohu **i orientaci**. Vyžaduje venkovní prostředí s dostupným VPS. [Esri Kotlin WorldScaleTrackingMode](https://developers.arcgis.com/kotlin/toolkit-api-reference/arcgis-maps-kotlin-toolkit/com.arcgismaps.toolkit.ar/-world-scale-tracking-mode/index.html); [Esri Kotlin sample: collect data in AR](https://developers.arcgis.com/kotlin/sample-code/augment-reality-to-collect-data/)
+- Patent ARUtility pro AR sítí: uživatel zarovná virtuální zaměřovací kříž s bodem, pak použije druhou polohu a úhel otočení k zarovnání kontejneru objektů se skutečnými souřadnicemi. Jde fakticky o kalibraci dvěma body nebo bodem a rotací. [US11640679B2](https://patents.google.com/patent/US11640679B2)
 
-### Gaps
-- None of the vendor sources gives numeric VIO drift per distance walked.
-- I could not read the Esri Community thread bodies, so staff answers there are not verified in detail.
-- Whether any product fuses GNSS with a Kalman filter rather than resetting at thresholds is not documented in the sources reached.
+<a id="inferences-1"></a>
+### Odvození
 
-## 4. Elevation / terrain (ground plane, DEM, geoid vs ellipsoid)
+- Pro hackathon lze převzít SiteVision „Measured Placement“ bez RTK. Vytyčit 2 (lépe 3) známé body, na každém se v AR postavit nebo jej zaměřit (LiDAR raycast na zem) a vypočítat 2D podobnostní transformaci (rotace + posun, měřítko pevně 1) z EPSG:3045 do rámce ARKit. Body rozmístit co nejdál od sebe (rohy čtverce 100 m). Jako zálohu pro jemné doladění přidat ruční „joystick“ směru/posunu po vzoru Esri.
+- Zarovnání světa ARKit `.gravityAndHeading` použít jen pro počáteční odhad, ne pro konečný azimut.
 
-### Takeaway
-Esri uses a DEM/elevation surface (Esri World Elevation) to place content relative to terrain, plus a manual elevation slider. vGIS has a "Use GNSS Elevation" toggle for RTK receivers. Trimble transforms ITRF GNSS output to the project CRS datum. No source found documents geoid handling for phone-only use.
+<a id="gaps-1"></a>
+### Mezery
 
-### Cited Findings
-- Esri: a DEM positions the route relative to terrain. The route is densified and each point raised 3 m above ground for visibility. The scene's base surface is hidden (opacity 0) because the camera feed provides context; a semi-transparent surface helps alignment. — [Esri Swift sample: navigate route](https://developers.arcgis.com/swift/sample-code/augment-reality-to-navigate-route); [Esri Qt: display scenes in AR](https://developers.arcgis.com/qt/scenes-3d/display-scenes-in-augmented-reality)
-- Esri hidden infrastructure: elevation can be adjusted manually only in local mode. In roaming mode it comes from the location source. — [Esri Swift sample: view hidden infrastructure in AR](https://developers.arcgis.com/ios/swift/sample-code/view-hidden-infrastructure-in-ar) (search snippet)
-- vGIS: Options > GNSS > "Use GNSS Elevation" ON with RTK receivers. — [vGIS GNSS configuration guide](https://new.express.adobe.com/webpage/8RZWEOPTbNGl2)
-- Trimble: GNSS positions are output in ITRF and transformed to the CRS datum. Without a CRS, SiteVision picks a local default reference frame. Geoid is not described in the FAQ. — [Trimble SiteVision FAQ](https://geospatial.trimble.com/en/products/trimble-sitevision/faqs)
+- Z dosažitelných zdrojů nelze určit přesné možnosti kalibrace vGIS pouze s telefonem (známý bod, dva body, značka).
+- Metodu určování směru Augview kromě „vestavěných senzorů“ se nepodařilo zjistit.
 
-### Inferences
-- For a 100 x 100 m roughly flat field, the simplest robust approach is to ignore absolute heights. Anchor the map to the **ARKit-detected ground plane / LiDAR raycast** at each control point (relative height = 0 m or a small offset), exactly as Esri hides the ground and lifts content. The iPad's GNSS altitude (ellipsoidal vs. geoidal, ~45 m geoid undulation in CZ) is too noisy to be useful.
-- If terrain varies, drape each map cell onto the LiDAR mesh, or interpolate heights from the control points' tapped ground heights.
+<a id="3-handling-arkitarcore-drift-gps-jumps-tracking-loss-re-alignment"></a>
+## 3. Drift ARKit/ARCore, skoky GPS, ztráta sledování a nové zarovnání
 
-### Gaps
-- No source found on how these apps handle ellipsoid vs. geoid heights from phone GNSS (CoreLocation reports altitude above mean sea level; the `ellipsoidalAltitude` property exists, but this is not from the sources reached).
+<a id="takeaway-2"></a>
+### Shrnutí
 
-## 5. User-facing calibration workflows and accuracy indicators
+Produkty s RTK průběžně aktualizují polohu z GNSS (vGIS 5–10 Hz) a Esri občas resetuje počátek. Bez RTK používají jednorázovou „místní“ kalibraci a pak spoléhají na VIO; drift přijímají a řeší novou kalibrací. Esri výslovně vyvažuje četnost aktualizací a „poskakování“. Ruční umístění a značky driftují s rostoucí vzdáleností od počátečního místa.
 
-### Takeaway
-Common UI elements are a traffic-light accuracy indicator (vGIS "accuracy bubble" turns green, SiteVision GNSS/Orientation status green under 2°, Pix4D RTK Fixed/Float), a guided walk along an on-ground AR line, step-by-step control-point measurement, a heading/elevation slider, and a semi-transparent ground surface while calibrating.
+<a id="cited-findings-2"></a>
+### Doložená zjištění
 
-### Cited Findings
-- vGIS: green light, then a walk along the AR line on the ground. — [vGIS guide](https://new.express.adobe.com/webpage/8RZWEOPTbNGl2)
-- SiteVision: the Orientation Status icon is green under 2° heading accuracy and yellow above 2° with a prompt to re-init. Measured Placement is step-by-step: measure point 1, measure point 2, confirm, walk 10 m. — [Orientation Status](https://sitevision.trimble.com/user-guide-for-windows/OrientationStatus.html); [Measured placement](https://sitevision.trimble.com/user-guide-for-windows/PlacingAModel_Measured.html)
-- Pix4Dcatch: a signal quality dialog distinguishes RTK Fixed (cm), Float (~1 m) and others. — [Pix4D support](https://support.pix4d.com/hc/en-us/articles/5056167521949-How-to-interpret-the-Signal-quality-indicator-dialog-PIX4Dcatch)
-- Esri: CalibrationView with joystick-like heading and elevation sliders. The ground is semi-transparent while calibrating. The Geospatial mode sample shows VPS availability. — [Esri Swift sample](https://developers.arcgis.com/swift/sample-code/augment-reality-to-navigate-route); [Esri Kotlin sample](https://developers.arcgis.com/kotlin/sample-code/augment-reality-to-collect-data/)
-- Field Maps can report accuracy at 95% confidence instead of the default RMS (a conversion factor is applied). — [Esri Field Maps: high accuracy data collection](https://doc.esri.com/en/arcgis-field-maps/latest/prepare-maps/high-accuracy-data-collection.html)
+- Esri: zdroj polohy dodává polohu a směr a **resetuje počátek kamery, když se nahromaděný pohyb zařízení dostane přes práh**. Při navigaci pak uživatel nemůže smysluplně posouvat scénu či měnit výšku, protože zdroj počátek stále resetuje. [Esri Swift sample: navigate route](https://developers.arcgis.com/swift/sample-code/augment-reality-to-navigate-route)
+- Esri Community (Swift Maps SDK): nižší časový a vzdálenostní práh world trackingu může zpřesnit polohu, ale grafika může více „poskakovat“. V místech bez rozpoznatelného obrazu ulic se doporučuje režim `worldTracking`. Další vlákno popisuje vykreslovací problémy po přepnutí na `.preferGeoTracking`/`.geoTracking`, bez uvedeného řešení. Uživatelé hlásí „symboly kloužou a trhají se v 3D AR scéně při chůzi“ a „grafika je menší než hranice skutečné parcely“. [Esri Community thread 1626334](https://community.esri.com/t5/swift-maps-sdk-questions/symbols-slide-and-glitch-in-3d-ar-scene-as-i-walk/td-p/1626334); [Esri Community thread 1699524](https://community.esri.com/t5/swift-maps-sdk-questions/worldscalesceneview-graphics-smaller-than-real/m-p/1699524) (obsah jen ze souhrnu vyhledávání; text stránek nešel načíst)
+- Ruční a značkové umístění SiteVision „může driftovat“ při odchodu od počátečního bodu; ruční nastavení platí jen pro aktuální relaci. [Trimble SiteVision FAQ](https://geospatial.trimble.com/en/products/trimble-sitevision/faqs)
+- vGIS vyžaduje nastavit posun antény vůči zařízení a během relace jej neměnit. Doporučuje kompenzaci náklonu. [vGIS GNSS configuration guide](https://new.express.adobe.com/webpage/8RZWEOPTbNGl2)
+- V testu Hexagon (2021) vyžadovala interní GPS „časté ruční opravy polohy, výšky a směru“. [Hexagon blog](https://blog.hexagongeosystems.com/leica-zeno-flx100-augmented-reality-for-construction/)
 
-### Inferences
-- A minimal hackathon UI could include:
-  - a status chip for GNSS horizontal accuracy (`CLLocation.horizontalAccuracy`) and the ARKit tracking state;
-  - a "Calibrate: stand on point A, tap; stand on point B, tap" wizard;
-  - the computed residual or heading error shown after calibration, as a green/yellow/red chip;
-  - a fine-tune heading/offset slider;
-  - a semi-transparent grid over the ground during calibration.
+<a id="inferences-2"></a>
+### Odvození
 
-  This mirrors SiteVision, vGIS and Esri.
+- Při GNSS iPadu s metrovým šumem by průběžné posílání polohy do kotvy rozkmitalo překryv o metry, tedy mimo cíl 0,5 m. Lepší je GNSS po kalibraci **zmrazit**: transformaci EPSG:3045→ARKit vypočítat jednou z kontrolních bodů a dál ji nést pomocí VIO ARKitu (a LiDARu). Přidat tlačítko „překalibrovat“ a při stání na známém bodu zobrazit reziduum.
+- Zarovnání uložit v ARWorldMap, nebo po ztrátě sledování znovu zaměřit body. Při 100m chůzi VIO obvykle nahromadí určitý drift; zdroje jeho velikost nečíslují, proto jej ověřit v terénu.
 
-### Gaps
-- The Esri Field Maps app's own AR UI documentation was not found. Field Maps AR may be limited or not public; only SDK samples were reviewed.
+<a id="gaps-2"></a>
+### Mezery
 
-## 6. Documented failure modes, complaints, lessons learned
+- Zdroje výrobců neuvádějí číselný drift VIO podle uražené vzdálenosti.
+- Texty vláken Esri Community nebylo možné přečíst, odpovědi zaměstnanců tedy nejsou podrobně ověřené.
+- Z dostupných zdrojů nelze zjistit, zda některý produkt slučuje GNSS Kalmanovým filtrem, místo aby resetoval polohu při překročení prahu.
 
-### Takeaway
-The recurring lessons are: phone GNSS and compass alone are not good enough for alignment (Trimble, Esri, Hexagon). Heading errors grow with distance and walking, so recalibration must stay accessible. Manual/marker placements drift away from the placement point. More frequent GNSS updates mean more jumpiness. VPS/geo-tracking needs coverage and can cause rendering issues. Hardware geometry (antenna offset, camera bracket) must be fixed and calibrated each session. Control points should span the whole site.
+<a id="4-elevation--terrain-ground-plane-dem-geoid-vs-ellipsoid"></a>
+## 4. Výška a terén (rovina země, DEM, geoid versus elipsoid)
 
-### Cited Findings
-- Trimble: low phone GNSS/compass accuracy makes alignment hard. — [SiteVision blog](https://sitevision.trimble.com/?p=2033) (snippet)
-- Esri: small heading errors grow more noticeable as the user walks, so recalibration must stay accessible. — [Esri Swift sample](https://developers.arcgis.com/swift/sample-code/augment-reality-to-navigate-route)
-- Esri Community: smaller thresholds give a more "jumpy" display; geo-tracking modes caused rendering problems; users report symbols sliding while walking and graphics appearing smaller than real boundaries. — [Esri Community](https://community.esri.com/t5/swift-maps-sdk-questions/symbols-slide-and-glitch-in-3d-ar-scene-as-i-walk/td-p/1626334) (summary only)
-- Hexagon/Esri Suisse (2021): internal GPS gave several metres of error and was unstable. — [Hexagon blog](https://blog.hexagongeosystems.com/leica-zeno-flx100-augmented-reality-for-construction/)
-- Trimble: drift in manual/marker placement; redo camera alignment every session; narrow-corridor control is worse than control covering the whole site. — [SiteVision FAQ](https://geospatial.trimble.com/en/products/trimble-sitevision/faqs); [SiteWorks calibration](https://help.fieldsystems.trimble.com/siteworks/en/measuring-gnss-calibrating-the-site.htm)
-- A 2024 AHFE paper states that vGIS and Trimble approaches need additional receivers for GPS and/or RTK data. — [AHFE 2024 paper](https://openaccess-api.cms-conferences.org/articles/download/978-1-964867-34-2_17) (search summary)
+<a id="takeaway-3"></a>
+### Shrnutí
 
-### Inferences
-- Transferable checklist for the iPad app:
-  1. Do not trust the compass or GNSS for the final pose.
-  2. Use two or three widely spaced control points (ideally the corners of the 100 m square) with coordinates in EPSG:3045 taken from the dataset, a cadastral map or ČÚZK ortophoto.
-  3. Freeze GNSS updates after calibration.
-  4. Keep recalibration and a manual heading nudge one tap away.
-  5. Show the residual on a third check point as an honest accuracy indicator.
-  6. Re-check alignment after walking far or after any tracking loss.
+Esri umisťuje obsah vůči terénu pomocí DEM/výškového povrchu Esri World Elevation a nabízí ruční posuvník výšky. vGIS má přepínač „Use GNSS Elevation“ pro přijímače RTK. Trimble převádí výstup GNSS v ITRF do geodetického data projektového CRS. Nenašel se zdroj popisující zpracování geoidu při použití pouze telefonu.
 
-### Gaps
-- The full text of "Augmented Reality for Subsurface Utility Engineering Revisited" (IEEE TVCG 2021, DOI 10.1109/TVCG.2021.3106479) could not be extracted (binary PDF). It likely contains measured registration errors and lessons.
-- The newer ISPRS Annals 2026 paper on AR/PIX4Dcatch georeferencing ([link](https://isprs-annals.copernicus.org/articles/XI-1-2026/455/2026/)) was not read.
-- The Augview and Unearth product docs were not reachable. Bentley SYNCHRO AR, Topcon and Arvizio were not covered within the budget.
-- Apple ARKit ARGeoTrackingConfiguration (Apple's VPS) availability in the Czech Republic was not verified in this research. It is likely unavailable, but this needs checking.
+<a id="cited-findings-3"></a>
+### Doložená zjištění
+
+- Esri používá DEM pro umístění trasy vůči terénu. Trasu zahustí a každý bod zvedne 3 m nad zem kvůli viditelnosti. Základní povrch scény skryje (opacity 0), protože kontext poskytuje obraz kamery; poloprůhledný povrch pomáhá zarovnání. [Esri Swift sample: navigate route](https://developers.arcgis.com/swift/sample-code/augment-reality-to-navigate-route); [Esri Qt: display scenes in AR](https://developers.arcgis.com/qt/scenes-3d/display-scenes-in-augmented-reality)
+- U skryté infrastruktury Esri lze výšku ručně měnit jen v local mode; v roaming mode ji dodává zdroj polohy. [Esri Swift sample: view hidden infrastructure in AR](https://developers.arcgis.com/ios/swift/sample-code/view-hidden-infrastructure-in-ar) (výňatek z vyhledávání)
+- vGIS: pro přijímače RTK se zapíná Options > GNSS > „Use GNSS Elevation“. [vGIS GNSS configuration guide](https://new.express.adobe.com/webpage/8RZWEOPTbNGl2)
+- Trimble vydává polohy GNSS v ITRF a převádí je do geodetického data CRS. Bez CRS zvolí SiteVision místní výchozí referenční rámec. FAQ geoid nepopisuje. [Trimble SiteVision FAQ](https://geospatial.trimble.com/en/products/trimble-sitevision/faqs)
+
+<a id="inferences-3"></a>
+### Odvození
+
+- Pro přibližně rovné pole 100 × 100 m je nejjednodušší a nejspolehlivější ignorovat absolutní výšky. Mapu ukotvit k **rovině země detekované ARKitem / LiDAR raycastem** u každého kontrolního bodu (relativní výška 0 m nebo malý posun), podobně jako Esri skryje zemní plochu a zvedne obsah. Výška GNSS iPadu (elipsoidická či geoidální, v ČR geoidní undulace asi 45 m) je příliš zašuměná.
+- Pokud se terén mění, promítnout buňky mapy na síť LiDARu nebo interpolovat výšku z bodů s měřenou výškou země.
+
+<a id="gaps-3"></a>
+### Mezery
+
+- Nenašel se zdroj vysvětlující, jak tyto aplikace zpracovávají výšku z GNSS telefonu vůči elipsoidu a geoidu (CoreLocation hlásí výšku nad střední hladinou moře; existuje `ellipsoidalAltitude`, ale není v dosažených zdrojích).
+
+<a id="5-user-facing-calibration-workflows-and-accuracy-indicators"></a>
+## 5. Uživatelské postupy kalibrace a indikátory přesnosti
+
+<a id="takeaway-4"></a>
+### Shrnutí
+
+Běžné prvky rozhraní: semafor přesnosti (bublina přesnosti vGIS se rozsvítí zeleně, stav GNSS/orientace SiteVision je zelený pod 2°, Pix4D rozlišuje RTK Fixed/Float), průvodce chůzí podél čáry AR na zemi, měření kontrolních bodů krok za krokem, posuvník směru/výšky a poloprůhledná zem při kalibraci.
+
+<a id="cited-findings-4"></a>
+### Doložená zjištění
+
+- vGIS: zelená kontrolka a následná chůze podél čáry AR na zemi. [vGIS guide](https://new.express.adobe.com/webpage/8RZWEOPTbNGl2)
+- SiteVision: ikona Orientation Status je zelená pod 2° přesnosti směru; nad 2° žlutá a doporučuje novou inicializaci. Measured Placement provede uživatele kroky: zaměřit první bod, druhý bod, potvrdit, ujít 10 m. [Orientation Status](https://sitevision.trimble.com/user-guide-for-windows/OrientationStatus.html); [Measured placement](https://sitevision.trimble.com/user-guide-for-windows/PlacingAModel_Measured.html)
+- Pix4Dcatch má dialog kvality signálu a rozlišuje RTK Fixed (cm), Float (~1 m) a další stavy. [Pix4D support](https://support.pix4d.com/hc/en-us/articles/5056167521949-How-to-interpret-the-Signal-quality-indicator-dialog-PIX4Dcatch)
+- Esri: CalibrationView s posuvníky směru a výšky podobnými joysticku. Zem je během kalibrace poloprůhledná. Ukázka režimu Geospatial zobrazuje dostupnost VPS. [Esri Swift sample](https://developers.arcgis.com/swift/sample-code/augment-reality-to-navigate-route); [Esri Kotlin sample](https://developers.arcgis.com/kotlin/sample-code/augment-reality-to-collect-data/)
+- Field Maps umí zobrazit přesnost sběru dat při 95% spolehlivosti místo výchozí RMS; používá přepočítávací faktor. [Esri Field Maps: high accuracy data collection](https://doc.esri.com/en/arcgis-field-maps/latest/prepare-maps/high-accuracy-data-collection.html)
+
+<a id="inferences-4"></a>
+### Odvození
+
+- Minimální rozhraní hackathonové aplikace může obsahovat:
+  - stavový štítek vodorovné přesnosti GNSS (`CLLocation.horizontalAccuracy`) a stavu sledování ARKit;
+  - průvodce „Kalibrace: stoupněte si na bod A a zaměřte ho, potom totéž u bodu B“;
+  - vypočtené reziduum nebo chybu směru po kalibraci ve zeleném/žlutém/červeném štítku;
+  - posuvník pro jemnou korekci směru a posunu;
+  - poloprůhlednou mřížku nad zemí během kalibrace.
+
+  Vychází to z rozhraní SiteVision, vGIS a Esri.
+
+<a id="gaps-4"></a>
+### Mezery
+
+- Dokumentaci rozšířené reality v aplikaci Esri Field Maps se nepodařilo najít. Funkce AR může být omezená nebo neveřejná; prohlédnuty byly pouze ukázky SDK.
+
+<a id="6-documented-failure-modes-complaints-lessons-learned"></a>
+## 6. Zdokumentovaná selhání, stížnosti a poučení
+
+<a id="takeaway-5"></a>
+### Shrnutí
+
+Opakující se závěry: samotný GNSS a kompas telefonu nestačí k zarovnání (Trimble, Esri, Hexagon). Chyba směru roste se vzdáleností a chůzí, proto musí být nové kalibrace snadno dostupné. Ruční a značkové umístění driftuje dál od bodu vložení. Častější aktualizace GNSS zvyšují poskakování. VPS/geotracking vyžaduje pokrytí a může přinést problémy s vykreslením. Geometrie hardwaru (posun antény, držák kamery) musí být pevná a kalibrovaná každou relaci. Kontrolní body mají pokrývat celé místo.
+
+<a id="cited-findings-5"></a>
+### Doložená zjištění
+
+- Trimble: nízká přesnost GPS a kompasu telefonu ztěžuje zarovnání. [SiteVision blog](https://sitevision.trimble.com/?p=2033) (výňatek)
+- Esri: drobné chyby směru jsou při chůzi viditelnější, proto má být nová kalibrace snadno dostupná. [Esri Swift sample](https://developers.arcgis.com/swift/sample-code/augment-reality-to-navigate-route)
+- Esri Community: nižší prahy znamenají „poskakující“ obraz; geotracking způsobil problémy s vykreslením; uživatelé hlásí klouzající symboly při chůzi a grafiku menší než skutečné hranice. [Esri Community](https://community.esri.com/t5/swift-maps-sdk-questions/symbols-slide-and-glitch-in-3d-ar-scene-as-i-walk/td-p/1626334) (pouze souhrn)
+- Test Hexagon/Esri Suisse (2021): interní GPS měla chybu několika metrů a byla nestabilní. [Hexagon blog](https://blog.hexagongeosystems.com/leica-zeno-flx100-augmented-reality-for-construction/)
+- Trimble: ruční/značkové umístění driftuje; zarovnání kamery se má opakovat každou relaci; kontrola v úzkém koridoru je horší než pokrytí celého místa. [SiteVision FAQ](https://geospatial.trimble.com/en/products/trimble-sitevision/faqs); [SiteWorks calibration](https://help.fieldsystems.trimble.com/siteworks/en/measuring-gnss-calibrating-the-site.htm)
+- Článek AHFE 2024 uvádí, že přístupy vGIS a Trimble potřebují pro GPS a/nebo RTK další přijímače. [AHFE 2024 paper](https://openaccess-api.cms-conferences.org/articles/download/978-1-964867-34-2_17) (souhrn z vyhledávání)
+
+<a id="inferences-5"></a>
+### Odvození
+
+- Použitelný seznam pro aplikaci na iPadu:
+  1. Nespoléhat na kompas ani GNSS pro konečnou polohu a orientaci.
+  2. Použít dva nebo tři široce rozestoupené kontrolní body (ideálně rohy čtverce 100 m) se souřadnicemi EPSG:3045 z datasetu, katastru nebo ortofota ČÚZK.
+  3. Po kalibraci zmrazit aktualizace GNSS.
+  4. Nechat novou kalibraci a ruční korekci směru dostupnou jedním klepnutím.
+  5. Ukázat reziduum na třetím kontrolním bodu jako poctivý ukazatel přesnosti.
+  6. Znovu ověřit zarovnání po delší chůzi nebo ztrátě sledování.
+
+<a id="gaps-5"></a>
+### Mezery
+
+- Nepodařilo se vytěžit celý text „Augmented Reality for Subsurface Utility Engineering Revisited“ (IEEE TVCG 2021, DOI 10.1109/TVCG.2021.3106479) z binárního PDF. Pravděpodobně obsahuje naměřené chyby registrace a další poučení.
+- Novější článek ISPRS Annals 2026 o georeferencování AR/PIX4Dcatch ([odkaz](https://isprs-annals.copernicus.org/articles/XI-1-2026/455/2026/)) nebyl přečten.
+- Dokumentace Augview a Unearth nebyla dostupná. Bentley SYNCHRO AR, Topcon a Arvizio nebyly v časovém rámci prozkoumány.
+- Dostupnost Apple ARKit ARGeoTrackingConfiguration v Česku nebyla ověřena. Pravděpodobně není dostupná, je však třeba to prověřit.

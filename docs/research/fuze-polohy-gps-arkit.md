@@ -1,8 +1,8 @@
 # Průběžné zpřesňování polohy: GPS, ARKit, kompas a kontrolní body
 
-Tento dokument přebírá návrh a experimenty z větve `docs/gps-fusion-strategy` a porovnává je s implementací [`HotspotCore`](../../app/HotspotCore/README.md) a [Nuclei GO](../../app/HotspotAR/README.md). Doplňuje [rešerši kalibrace z okraje](README.md). Přesná API, znaménka a výchozí konstanty popisuje dokumentace jádra.
+Dokument navazuje na návrh a experimenty z větve `docs/gps-fusion-strategy` a porovnává je s implementací [`HotspotCore`](../../app/HotspotCore/README.md) a [Nuclei GO](../../app/HotspotAR/README.md). Doplňuje [rešerši kalibrace z okraje](README.md); přesná API, znaménka a výchozí konstanty jsou v dokumentaci jádra.
 
-**Simulace není měření iPadu.** Její parametry GPS, kompasu, driftu a dostupnosti zdí jsou předpoklady. Skripty mají vlastní Python filtr, který se liší od Swift implementace. Jejich výsledky neověřují přesnost aplikace, pořadí metod na skutečném zařízení ani spolehlivost zobrazené rezervy. Původní tabulky s odhady přesnosti sem nejsou přeneseny jako výsledky aktuální aplikace.
+**Simulace není měřením iPadu.** Parametry GPS, kompasu, driftu a dostupnosti zdí jsou předpoklady. Skripty používají vlastní Python filtr, který se liší od implementace ve Swiftu. Výsledky proto neověřují přesnost aplikace, pořadí metod na skutečném zařízení ani spolehlivost zobrazené rezervy. Původní tabulky s odhady přesnosti nejsou výsledky aktuální aplikace.
 
 ## Co je implementované a co je návrh
 
@@ -19,11 +19,11 @@ Tento dokument přebírá návrh a experimenty z větve `docs/gps-fusion-strateg
 
 ## Proč fúze pomáhá a kde má mez
 
-GPS dává hrubou absolutní polohu, kompas hrubý směr a ARKit relativní pohyb v lokálním světě. Kontrolní bod propojí tento svět s mapou. Samotný LiDAR globální souřadnice neurčuje. Samostatně neintegrujeme akcelerometr: ARKit už jeho data využívá ve vizuálně-inerciálním odhadu.
+GPS poskytuje hrubou absolutní polohu, kompas hrubý směr a ARKit relativní pohyb v lokálním světě. Kontrolní bod propojuje lokální svět s mapou. LiDAR sám globální souřadnice neurčí. Akcelerometr samostatně neintegrujeme, protože jeho data už využívá vizuálně-inerciální odhad ARKitu.
 
-Pomalá chyba GPS se nesmí považovat za nezávislý šum každého vzorku. Pokud zařízení několik minut hlásí souřadnice posunuté stejným směrem, více měření tuto chybu samo neodhalí. Geometrie trasy může pomoci s natočením, ale bez nezávislé reference nezaručuje přesný absolutní posun. Dlouhé stání ani delší průměrování proto nejsou náhradou známých bodů.
+Pomalá chyba GPS není nezávislý šum jednotlivých vzorků. Pokud zařízení několik minut hlásí souřadnice posunuté stejným směrem, další měření tuto chybu sama neodhalí. Geometrie trasy může zpřesnit natočení, ale bez nezávislé reference nezaručí přesný absolutní posun. Dlouhé stání ani průměrování proto nenahrazují známé body.
 
-Vzdálený cíl zpřesňuje hlavně azimut. Kvalita výsledku závisí také na nejistotě stanoviště a zaměření. Oprava azimutu sama neodstraní chybu posunu. Krátký rozestup kalibračních bodů může mít malá rezidua a přitom velkou chybu na vzdáleném okraji mapy.
+Vzdálený cíl zpřesňuje hlavně azimut, ale výsledek závisí také na nejistotě stanoviště a zaměření. Oprava azimutu sama neodstraní chybu posunu. I při malých reziduích může krátká základna mezi kalibračními body způsobit velkou chybu na vzdáleném okraji mapy.
 
 ## Model filtru a skutečné vstupy
 
@@ -34,13 +34,13 @@ Swift `GeoAlignFilter` drží stav `[theta, cE, cN, bE, bN, beta]`:
 - `bE`, `bN`: pomalá chyba GPS;
 - `beta`: systematická chyba převedeného úhlu kompasu.
 
-Poloha je parametrizovaná kolem uživatele, aby korekce natočení zbytečně neposouvala mapu pod jeho nohama. Predikce otáčí relativní posun ARKitu do mapy. GPS měří `c+b`; kompas měří `theta+beta`. Bias GPS je Gauss-Markovův proces, standardně `sigB=4 m`, `tauB=300 s`. Nejde o hodnoty změřené na našem hardwaru.
+Poloha je parametrizovaná vzhledem k uživateli, aby oprava natočení zbytečně neposouvala mapu pod jeho nohama. Predikce otáčí relativní posun ARKitu do mapy. GPS měří `c+b`; kompas měří `theta+beta`. Bias GPS modeluje Gauss-Markovův proces s výchozími hodnotami `sigB=4 m` a `tauB=300 s`. Na našem hardwaru změřené nejsou.
 
-`horizontalAccuracy` není doložená směrodatná odchylka na každou osu. Jádro ji používá jako efektivní odhad šumu, jehož vhodnost se musí ověřit venku. GPS a kompas mají inovační brány; osm platných odlehlých měření se odmítne a deváté projde bez brány. Dlouhá magnetická anomálie může tedy ovlivnit i kalibrovaný filtr. Kompas není po kalibraci doslova vypnutý.
+`horizontalAccuracy` není doložená směrodatná odchylka pro každou osu. Jádro ji používá jako efektivní odhad šumu, který je třeba ověřit venku. GPS i kompas mají inovační brány: osm platných odlehlých měření se odmítne, deváté projde bez inovační brány. Dlouhá magnetická anomálie tak může ovlivnit i kalibrovaný filtr. Kompas se po kalibraci doslova nevypíná.
 
-ARKit používá `.gravity`, nikoli průběžné přetáčení světa pomocí `.gravityAndHeading`. Souřadnice jádra jsou `q=(AR.x,-AR.z)`, sever mřížky UTM se liší od zeměpisného severu. Znaménka azimutu a konvergence jsou v [dokumentaci os](../../app/HotspotCore/README.md#osy-úhly-a-kompas). Milimetrová shoda projekce s PROJ neznamená milimetrovou přesnost GPS; rozdíl realizací WGS84/ITRF a ETRS89 aplikace neřeší.
+ARKit používá `.gravity`, ne průběžné přetáčení světa přes `.gravityAndHeading`. Souřadnice jádra jsou `q=(AR.x,-AR.z)` a sever mřížky UTM se liší od zeměpisného severu. Znaménka azimutu a konvergence vysvětluje [dokumentace os](../../app/HotspotCore/README.md#osy-úhly-a-kompas). Milimetrová shoda projekce s PROJ neznamená milimetrovou přesnost GPS. Aplikace neřeší rozdíl mezi realizacemi WGS84/ITRF a ETRS89.
 
-`CLHeading` musí odpovídat stejnému fyzickému směru jako yaw kamery. Aktuální `LocationController` nastavuje `.portrait`; správnost v landscape, při otáčení displeje a velkém náklonu je nutné výslovně ověřit. Směr kamery není spolehlivě vodorovný při velkém náklonu a záznam pak může mít `arPose.yaw=null`.
+`CLHeading` musí odpovídat stejnému fyzickému směru jako yaw kamery. Aktuální `LocationController` nastavuje `.portrait`. Ještě je třeba ověřit správnost v landscape, při otáčení displeje a při velkém náklonu. Při výrazném náklonu nemusí směr kamery odpovídat vodorovnému směru; záznam pak může obsahovat `arPose.yaw=null`.
 
 ## Čas, ztráta sledování a reset
 
