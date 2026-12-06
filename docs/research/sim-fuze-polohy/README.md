@@ -4,7 +4,7 @@ Výzkumné nástroje převzaté a upravené z větve `docs/gps-fusion-strategy`,
 
 **Nejde o test přesnosti Nuclei GO.** Python EKF je samostatný model. Liší se od Swift jádra inicializací, procesním šumem, převodem `horizontalAccuracy`, obnovou po resetu, zpracováním bodů i výpočtem reportované nejistoty. Například Python standardně používá `tau_b=120 s` a šum GPS `clip(0.5*hacc,1,15)`, zatímco Swift standardně používá `tauB=300 s` a `max(0.05,horizontalAccuracy)`. Python `sigma_pos=sqrt(P_EE+P_NN)` také není Swift `sigmaPos`, který vychází z největšího vlastního čísla pozičního bloku. Python neověřuje jejich shodu.
 
-Model vytváří 20minutovou trasu na ploše přibližně 100 × 100 m, GPS a kompas při 1 Hz a AR trajektorii při 10 Hz. Základní scénář porovnává běžný šum, těžší scénář přidává pomalou chybu GPS, magnetické anomálie a reset AR sezení. Všechna data jsou syntetická, semínka pevná. Žádný skript nečte skutečnou polohu, dataset z `assignments/` ani síť.
+Model vytváří 20minutovou trasu na ploše přibližně 100 × 100 m, GPS a kompas při 1 Hz a AR trajektorii při 10 Hz. Základní scénář porovnává běžný šum, těžší scénář přidává pomalou chybu GPS, magnetické anomálie a reset AR sezení. Všechna data jsou syntetická, semínka pevná. Žádný skript nečte skutečnou polohu, dataset z `assignment/` ani síť.
 
 ## Spuštění
 

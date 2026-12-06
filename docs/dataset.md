@@ -1,6 +1,6 @@
 # Průzkum datasetu úlohy 4
 
-Pracovní poznámky z první prohlídky poskytnutého archivu [`assignments/4/Dataset.zip`](../assignments/4/Dataset.zip). Popisují strukturu dat, ověřené vlastnosti a nalezené anomálie, které ovlivní návrh analytické pipeline.
+Pracovní poznámky z první prohlídky poskytnutého archivu [`assignment/Dataset.zip`](../assignment/Dataset.zip). Popisují strukturu dat, ověřené vlastnosti a nalezené anomálie, které ovlivní návrh analytické pipeline.
 
 > **Stav:** uzavřený průzkum z první prohlídky dat, ze kterého vychází analytická pipeline. Finální verdikty radionuklidů počítá pipeline automaticky (krok `spectra`, [`results/nuclides.md`](../results/nuclides.md), metoda a ověření v [`nuclides.md`](nuclides.md)). Pozorování níže jsou původní ruční rozbory; kde je pipeline mezitím zpřesnila, je to u nich uvedeno. Kontrola v InterSpecu ani odpověď mentorů na otevřené otázky zatím neproběhly.
 
