@@ -1,13 +1,13 @@
 # Nuclei GO
 
-**Od gama spekter k mapě hotspotů a jejich zobrazení v terénu na iPadu — pro přehlednou a bezpečnější orientaci v radiačně zatíženém prostředí.**
+Nuclei GO převádí gama spektra na mapy hotspotů a zobrazuje je v terénu na iPadu. Pomáhá s přehlednou a bezpečnější orientací v radiačně zatíženém prostředí.
 
 Open-source řešení úlohy 4 (*„Show me the hotspots!“*) pro **HackFJFI 2026**.
 
 Repozitář obsahuje:
-* **Analytickou pipeline v Pythonu** — konfigurovatelné zpracování dat z měření - výpočet izolinií a identifikace radionuklidů.
-* **3D prohlížeč analyzovaných dat** — samostatná webová vizualizace dávkového pole a terénu (DMR5G + ortofoto ČÚZK).
-* **Nativní aplikaci Nuclei GO** — rozšířená realita pro iPad Pro Cellular s LiDARem (iPadOS 18+) určená k prostorové vizualizaci hotspotů přímo v terénu.
+* **Analytickou pipeline v Pythonu:** konfigurovatelné zpracování měření, výpočet izolinií a identifikace radionuklidů.
+* **3D prohlížeč analyzovaných dat:** samostatnou webovou vizualizaci dávkového pole a terénu (DMR5G + ortofoto ČÚZK).
+* **Nativní aplikaci Nuclei GO:** zobrazení hotspotů v rozšířené realitě přímo v terénu na iPadu Pro Cellular s LiDARem (iPadOS 18+).
 
 <p align="center">
   <a href="https://davidhovorka.github.io/strazci-mesicniho-svitu/video/">
@@ -45,7 +45,7 @@ Repozitář obsahuje:
 | Co-57 | **nepřítomen** | 3,1 |
 | Ir-192 | **nepřítomen** | 3,3 |
 
-* **Princip detekce:** Přítomnost nuklidu se potvrzuje kombinací prostorového přebytku v mapě a analýzy píku ve spektru (po odečtení pozadí a vlivu ostatních zdrojů), což brání falešným obrysům. Parametry jsou v [config.yaml](config.yaml), postup v [metodách analýzy](docs/metody-analyzy.md), [energetických oknech](docs/windows.md) a [detekci nuklidů](docs/nuclides.md).
+* **Princip detekce:** Nuklid musí mít prostorový přebytek v mapě i pík ve spektru po odečtení pozadí a vlivu ostatních zdrojů. Tato dvojí kontrola brání falešným obrysům. Parametry jsou v [config.yaml](config.yaml), postup v [metodách analýzy](docs/metody-analyzy.md), [energetických oknech](docs/windows.md) a [detekci nuklidů](docs/nuclides.md).
 * **Validace:** Ověřeno bez chybného verdiktu na **19 testovacích scénářích a 100 syntetických mřížkách** (včetně slabých zdrojů a překryvů). Podrobnosti a detekční meze jsou v [dokumentaci ověření](docs/nuclides.md#ověření-na-datech-a-syntetických-scénářích).
 
 ![Sumární spektrum poskytnutých dat](results/summary_spectrum.png)
@@ -63,7 +63,9 @@ python -m pip install -r requirements-dev.txt
 python -m hotspots --config config.yaml
 ```
 
-Jeden příkaz provede analýzu a exporty včetně 3D a přípravy kontrolních bodů. Archiv se nemusí rozbalovat. Výchozí konfigurace stahuje mapové podklady a veřejné kontrolní body, samotná analýza umí běžet offline. Pro vlastní data upravte **konfiguraci, nikoli kód**, a zvolte jiný `output_dir`, aby zůstaly odevzdané výsledky zachované. [Instalace, offline režim a iPad](docs/instalace.md), [postup pro druhý dataset](docs/workflow.md) a [notebook s analýzou](notebooks/analysis_walkthrough.ipynb) obsahují podrobnosti.
+Příkaz provede analýzu a exporty včetně 3D a přípravy kontrolních bodů. Archiv čte bez rozbalování. Výchozí konfigurace stahuje mapové podklady a veřejné kontrolní body; samotná analýza běží i offline.
+
+Pro vlastní data upravte **konfiguraci, nikoli kód**. Zvolte jiný `output_dir`, abyste nepřepsali odevzdané výsledky. Podrobnosti: [instalace, offline režim a iPad](docs/instalace.md), [postup pro druhý dataset](docs/workflow.md), [notebook s analýzou](notebooks/analysis_walkthrough.ipynb).
 
 ```bash
 ruff check .
@@ -82,7 +84,9 @@ Pro libovolný dataset ve formátu zadání nastavte `input.archive` v konfigura
 python -m hotspots --config config.yaml --steps view3d export
 ```
 
-Vygenerované `results/view3d/index.html` otevřete přímo v prohlížeči. Obsahuje data, ortofoto i Three.js, po vytvoření tedy funguje offline a bez serveru. HTML není verzované, v klonu jsou [metadata scény](results/view3d/scene.json) a tento náhled. Prohlížeč ukazuje skutečný reliéf, izolinie, logaritmickou plochu hodnot a komentovanou prohlídku. Výška radiační plochy vyjadřuje hodnotu, nikoli skutečnou výšku radiace. [Ovládání, zdroje a omezení](docs/prohlizec-3d.md).
+Vygenerované `results/view3d/index.html` otevřete přímo v prohlížeči. Má vložená data, ortofoto i Three.js, takže po vytvoření funguje offline a bez serveru. HTML není verzované; v klonu jsou [metadata scény](results/view3d/scene.json) a tento náhled.
+
+Prohlížeč ukazuje skutečný reliéf, izolinie a logaritmickou plochu hodnot. Nabízí i komentovanou prohlídku. Výška radiační plochy vyjadřuje hodnotu, nikoli skutečnou výšku radiace. [Ovládání, zdroje a omezení](docs/prohlizec-3d.md).
 
 ![Stolní 3D model průzkumu: reliéf s ortofotem, dávkové pole na terénu, izolinie a hotspoty se svislými popisky; vodorovná 3D plocha je vypnutá](docs/img/tabletop-3d.png)
 

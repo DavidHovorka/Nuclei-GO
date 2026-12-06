@@ -1,6 +1,6 @@
 # Vybrané snímky terénních ukázek
 
-Písmena odpovídají společnému výběru fotografií. Sbírka obsahuje čtyři terénní snímky C, H, I a J; snímek stolního 3D modelu B je v nadřazené složce. Sloupec „Použití“ uvádí, kde je obrázek vložený do dokumentace.
+Sbírka obsahuje terénní snímky C, H, I a J. Snímek stolního 3D modelu B je v nadřazené složce. Písmena zachovávají označení ze společného výběru; sloupec „Použití“ odkazuje na dokumenty, které snímek zobrazují.
 
 Obrázky mají delší stranu nejvýše 1600 px a neobsahují EXIF ani GPS metadata.
 

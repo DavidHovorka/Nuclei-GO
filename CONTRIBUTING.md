@@ -1,6 +1,6 @@
 # Jak přispět
 
-Návod pro každého, kdo se k projektu připojí bez předchozího kontextu (člověk i AI agent). Pravidla práce s repozitářem jsou závazně v [`CLAUDE.md`](CLAUDE.md) (= [`AGENTS.md`](AGENTS.md)).
+Návod pro nové přispěvatele, lidi i AI agenty. Závazná pravidla práce s repozitářem jsou v totožných souborech [`CLAUDE.md`](CLAUDE.md) a [`AGENTS.md`](AGENTS.md).
 
 ## Za 5 minut
 
@@ -18,7 +18,7 @@ Návod pro každého, kdo se k projektu připojí bez předchozího kontextu (č
 
 ## Bez iPadu
 
-Většina práce jde bez iPadu: logiku dávej do `HotspotCore` / `Support` (testovatelné na Macu i v CI), UI drž tenké. Senzorové chování ověř přehráním záznamu (`FieldRecording`, testy v `app/HotspotAR/Support`). Do PR do sekce **Test na iPadu** napiš přesný postup, co vyzkoušet.
+Většinu práce zvládneš bez iPadu. Logiku dávej do `HotspotCore` / `Support`, kde ji lze testovat na Macu i v CI; v UI nech jen obsluhu rozhraní. Senzorové chování ověř přehráním záznamu (`FieldRecording`, testy v `app/HotspotAR/Support`). Do sekce PR **Test na iPadu** napiš přesný postup pro testera.
 
 ## Sestavení do iPadu (správce s iPadem)
 
@@ -44,9 +44,16 @@ scripts/ipad_pull_diagnostics.sh
 
 Skript načte stejné `.ipad-install.env` jako instalátor. Použije `HOTSPOT_DEVICE`, nebo vybere první dostupný iPad; Apple podpisový tým nepotřebuje. Výchozí bundle je `cz.hackfjfi.hotspotar`, jiný lze nastavit přes `HOTSPOT_BUNDLE_ID`. Přenos přes `devicectl` funguje po kabelu i místní síti, pokud je iPad spárovaný a dosažitelný. Při chybě připoj kabel, odemkni iPad a potvrď důvěru Macu.
 
-Každé spuštění vytvoří úplný snímek v ignorované `.cache/ipad-diagnostics/<UTC timestamp>/`: `Documents/Diagnostics/` (JSONL log pro každý běh), `Documents/sensors-*.jsonl` (senzorové záznamy), `Documents/BUILD.txt`, seznam souborů v `Documents` a informace o zařízení včetně modelu, systému a údajů o úložišti, které dané Xcode poskytne. Chybějící diagnostická složka nebo `BUILD.txt` nebrání stažení ostatních dat. Přerušené přenosy zůstanou v `incomplete/`; skript skončí chybou a vypíše pokyn k opakování. Při práci s aktivním záznamem může poslední JSONL řádek zůstat nedokončený; pro konzistentní kopii nejprve zastav záznam v aplikaci.
+Každé spuštění vytvoří úplný snímek v ignorované `.cache/ipad-diagnostics/<UTC timestamp>/`. Obsahuje:
 
-Terminál vypíše počty běhů a záznamů, celkovou velikost a verzi/commit, pokud je `BUILD.txt` obsahuje. Soubor `summary.json` obsahuje velikost každého souboru a nejnovější diagnostický soubor podle času změny. Starší instalátor zapisuje pouze commit, takže údaj o verzi může chybět. Opakované spuštění nic nepřeskakuje: přibývající záznam se tak vždy stáhne znovu.
+- `Documents/Diagnostics/`: JSONL log pro každý běh;
+- `Documents/sensors-*.jsonl`: senzorové záznamy;
+- `Documents/BUILD.txt` a seznam souborů v `Documents`;
+- informace o zařízení: model, systém a údaje o úložišti dostupné v dané verzi Xcode.
+
+Chybějící diagnostická složka nebo `BUILD.txt` nebrání stažení ostatních dat. Přerušené přenosy zůstanou v `incomplete/`; skript skončí chybou a vyzve k opakování. Před kopírováním zastav záznam v aplikaci, jinak může být poslední JSONL řádek nedokončený.
+
+Terminál vypíše počty běhů a záznamů, celkovou velikost a dostupnou verzi/commit z `BUILD.txt`. Starší instalátor zapisuje jen commit, takže verze může chybět. Soubor `summary.json` uvádí velikost každého souboru a nejnovější diagnostický soubor podle času změny. Při opakování se vše stáhne znovu, včetně záznamů, do kterých přibyly řádky.
 
 **Stažená data obsahují přesnou polohu a identifikátory zařízení. Nikdy je necommituj ani nepřikládej k issues nebo PR. Sdílej je pouze na vlastních počítačích týmu.** Do terminálu se syrový výstup zařízení nevypisuje; zůstává v lokálním snímku s přístupem omezeným na uživatele.
 
