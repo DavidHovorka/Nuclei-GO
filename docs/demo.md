@@ -1,6 +1,6 @@
 # Dvě videa pro porotu: scénář a seznam záběrů
 
-Pracovní scénář pro [issue #7](https://github.com/DavidHovorka/strazci-mesicniho-svitu/issues/7). Tým musí videa skutečně natočit; tento dokument není důkaz terénního ověření. Podle [zadání úlohy 4](../assignments/4/ASSIGNMENT.md#jak-hodnotíme) je úroveň 4 za **5 bodů** a úroveň 5 za **25 bodů**. První video má prokázat 3D výsledky nad terénem a ortofotem na správném místě. Druhé má ukázat umístění a orientaci v terénu, stabilitu při chůzi, dostupnost vrstev a použitelnost.
+Pracovní scénář pro [issue #7](https://github.com/DavidHovorka/strazci-mesicniho-svitu/issues/7). Tým musí videa skutečně natočit; tento dokument není důkaz terénního ověření. Podle [zadání úlohy 4](../assignment/ASSIGNMENT.md#jak-hodnotíme) je úroveň 4 za **5 bodů** a úroveň 5 za **25 bodů**. První video má prokázat 3D výsledky nad terénem a ortofotem na správném místě. Druhé má ukázat umístění a orientaci v terénu, stabilitu při chůzi, dostupnost vrstev a použitelnost.
 
 Natočte dvě samostatná videa na šířku, ideálně 1080p při 30 fps: **stolní model asi 2 minuty**, **AR v terénu asi 5 minut**. Časy níže jsou délky použitých záběrů, nikoli času potřebného na přesuny. Každý výsledek nechte několik sekund čitelný. Záznam kalibrace, nezávislé kontroly a úseku chůze ponechte souvislý; střih mezi stanovišti označte. Druhá kamera může přidat detail fyzické značky a celkový pohled na operátora, ale hlavním důkazem je čitelná obrazovka iPadu.
 

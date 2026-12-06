@@ -18,7 +18,7 @@ Použijte Python **3.12 nebo novější**; pokud `python3` ukazuje starší verz
 
 Ve Windows vytvořte prostředí přes `py -3.12 -m venv .venv` a v PowerShellu používejte přímo `.venv\Scripts\python.exe` místo `python`; aktivace není nutná. Ruff lze obdobně spouštět přes `.venv\Scripts\ruff.exe`.
 
-Archiv `assignments/4/Dataset.zip` se čte přímo. Výsledky vzniknou v `results/`; jejich popis je v [README](../README.md#co-předkládáme-porotě). Výchozí běh zahrnuje kroky `overview`, `isolines`, `spectra`, `maps`, `view3d`, `controlpoints`, `export`. **Podkladové mapy, terén a veřejné kontrolní body vyžadují síť** a dostupnost služeb třetích stran. Prohlédněte varování a `view3d/scene.json`, aby rovina po výpadku DEM nebyla zaměněna za skutečný terén.
+Archiv `assignment/Dataset.zip` se čte přímo. Výsledky vzniknou v `results/`; jejich popis je v [README](../README.md#co-předkládáme-porotě). Výchozí běh zahrnuje kroky `overview`, `isolines`, `spectra`, `maps`, `view3d`, `controlpoints`, `export`. **Podkladové mapy, terén a veřejné kontrolní body vyžadují síť** a dostupnost služeb třetích stran. Prohlédněte varování a `view3d/scene.json`, aby rovina po výpadku DEM nebyla zaměněna za skutečný terén.
 
 ### Offline běh a vlastní data
 
