@@ -1,6 +1,6 @@
 {
   "description": "Reference dataset for learning kernels. Source centres were refined by minimising the kernel fit chi2 (EPSG:3045 metres).",
-  "dataset": "../assignments/4/Dataset.zip",
+  "dataset": "../assignment/Dataset.zip",
   "sources": [
     {"nuclide": "Co-60", "e": 458178.02, "n": 5549533.56},
     {"nuclide": "Cs-137", "e": 458164.26, "n": 5549514.25},

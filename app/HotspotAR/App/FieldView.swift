@@ -27,7 +27,7 @@ struct FieldView: View {
                 .allowsHitTesting(false)
             VStack {
                 HStack {
-                    Label(model.replayLoaded ? "Přehrávání" : "Hotspot AR", systemImage: model.replayLoaded ? "play.rectangle" : "viewfinder")
+                    Label(model.replayLoaded ? "Přehrávání" : "Nuclei GO", systemImage: model.replayLoaded ? "play.rectangle" : "viewfinder")
                         .font(.headline)
                     Spacer()
                     if model.recording {

@@ -1,6 +1,6 @@
 # Dvě videa pro porotu: scénář a seznam záběrů
 
-Pracovní scénář pro [issue #7](https://github.com/DavidHovorka/strazci-mesicniho-svitu/issues/7). Tým musí videa skutečně natočit; tento dokument není důkaz terénního ověření. Podle [zadání úlohy 4](../assignments/4/ASSIGNMENT.md#jak-hodnotíme) je úroveň 4 za **5 bodů** a úroveň 5 za **25 bodů**. První video má prokázat 3D výsledky nad terénem a ortofotem na správném místě. Druhé má ukázat umístění a orientaci v terénu, stabilitu při chůzi, dostupnost vrstev a použitelnost.
+Pracovní scénář pro [issue #7](https://github.com/DavidHovorka/strazci-mesicniho-svitu/issues/7). Tým musí videa skutečně natočit; tento dokument není důkaz terénního ověření. Podle [zadání úlohy 4](../assignment/ASSIGNMENT.md#jak-hodnotíme) je úroveň 4 za **5 bodů** a úroveň 5 za **25 bodů**. První video má prokázat 3D výsledky nad terénem a ortofotem na správném místě. Druhé má ukázat umístění a orientaci v terénu, stabilitu při chůzi, dostupnost vrstev a použitelnost.
 
 Natočte dvě samostatná videa na šířku, ideálně 1080p při 30 fps: **stolní model asi 2 minuty**, **AR v terénu asi 5 minut**. Časy níže jsou délky použitých záběrů, nikoli času potřebného na přesuny. Každý výsledek nechte několik sekund čitelný. Záznam kalibrace, nezávislé kontroly a úseku chůze ponechte souvislý; střih mezi stanovišti označte. Druhá kamera může přidat detail fyzické značky a celkový pohled na operátora, ale hlavním důkazem je čitelná obrazovka iPadu.
 
@@ -56,7 +56,7 @@ Neotvírejte zdrojovou šablonu `hotspots/view3d.html`. Výstup sestavují `hots
 
 Celkem **120 sekund**. Panely skrývejte pomocí `H` jen pro krátký čistý pohled, nikoli při dokazování legendy a přepínačů. Stolní prohlížeč je samostatná webová ukázka, nikoli tabletop režim iPad aplikace.
 
-## Video 2: HotspotAR v terénu, úroveň 5
+## Video 2: Nuclei GO v terénu, úroveň 5
 
 ### Volba dat a místa
 
@@ -76,7 +76,7 @@ Chcete-li předvést poskytnutá data jinde, použijte [zdokumentovaný rigidní
 
 | Záběr a délka | Akce a co musí být vidět | Krátký komentář k přečtení | Záloha při potížích |
 | --- | --- | --- | --- |
-| **A1, 10 s: místo a verze** | Široký pohled na prázdný předprostor, krátký bezpečný údaj verze/build/commit ověřený v diagnostice, pak živá kamera aplikace. | „Jsme před NTK a používáme HotspotAR na iPadu Pro s LiDARem. Záření je syntetické; body ČÚZK jsou skutečné. Toto je sestavení použité v testu.“ | Celou diagnostiku neotvírejte ve videu. Použijte titulek obsahující pouze ověřenou verzi, build a commit. Chybí-li nové funkce, nejdřív ověřte instalaci. |
+| **A1, 10 s: místo a verze** | Široký pohled na prázdný předprostor, krátký bezpečný údaj verze/build/commit ověřený v diagnostice, pak živá kamera aplikace. | „Jsme před NTK a používáme Nuclei GO na iPadu Pro s LiDARem. Záření je syntetické; body ČÚZK jsou skutečné. Toto je sestavení použité v testu.“ | Celou diagnostiku neotvírejte ve videu. Použijte titulek obsahující pouze ověřenou verzi, build a commit. Chybí-li nové funkce, nejdřív ověřte instalaci. |
 | **A2, 20 s: import** | **Ovládání → Data a nastavení → Import → Analysis results folder / manifest**; vyberte celou složku `NTK-SYNTHETIC-DATA`. Ukažte syntetické označení, seznam vrstev a karty Survey mark A, Survey mark B, Check point 1. | „Načítáme výsledky jako obyčejné soubory bez překompilování aplikace. Balíček obsahuje lokalitu, dávkovou mapu, izolinie a radionuklidy.“ | Při problému s oprávněním vyberte složku místo samotného manifestu. Rozbalte ZIP a ověřte PNG i `maps/`. Změna lokality vyžaduje novou kalibraci; nechte ji až po importu. |
 | **A3, 15 s: GPS, kompas a LiDAR** | **Mapa** ukáže veřejnou lokalitu a polohu iPadu, **Close** vrátí kameru. V **Body** ukažte zapnuté **LiDAR při zaměření (do 5 m)** a normální živý obraz. | „GPS a kompas dávají počáteční orientaci. Pro přesné umístění použijeme známé body a kamerové zaměření s LiDARem zblízka.“ | Při slabé GPS ukažte pokyn aplikace a pokračujte známými body. Při omezeném sledování posviťte na dlažbu a pomalu ji prohlédněte. Zapnutý přepínač sám nedokazuje, že každý pokus použil hloubku; zdroj ověřte lokálně v diagnostice. |
 | **A4, 25 s: první bod 1055** | Podle místopisu identifikujte `PPBP-729272-1055` (Survey mark A). Ze vzdálenosti ideálně 1 až 5 m namiřte křížek na fyzickou značku, stiskněte **Zaměřit**, vyčkejte na **Zaměřeno (poloha)**. | „První bod je ČÚZK 1055. Míříme na skutečnou značku, nikoli na její přibližný obraz v AR. Aplikace přijme stabilní sadu vzorků.“ | Při odmítnutí přistupte blíž, miřte více dolů, osvětlete okolí značky a opakujte. LiDAR může přejít na roviny; přiznejte zdroj podle diagnostiky. Chybnou značku vraťte šipkou, neskrývejte neúspěch falešným titulkem. |

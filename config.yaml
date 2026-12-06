@@ -4,7 +4,7 @@
 
 input:
   # Optional ZIP archive. When set, csv and geotiff name members inside it.
-  archive: assignments/4/Dataset.zip
+  archive: assignment/Dataset.zip
   csv: Hackathon_data.csv
   geotiff: Complete_dose_map.tif
   # Coordinate reference system of X/Y and of the GeoTIFF.
