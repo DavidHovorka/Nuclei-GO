@@ -98,19 +98,21 @@ To je výsledek konkrétní kontroly, nikoli garance přesnosti během celé pro
 
 ### Snímky z terénního testu
 
-Snímky pocházejí z druhého testu u NTK dne 5. 12. 2026. Všechny radiační vrstvy jsou syntetické, kontrolní body jsou skutečné. [Přehled všech pěti snímků](img/field/README.md) doplňuje AR pohled a kontrolní bod v [hlavním README](../README.md#terénní-ověření-před-ntk). Záběr legendy nuklidů ani karty s číselným výsledkem ověření není k dispozici.
+Následující dva snímky pocházejí z testu u NTK dne 5. 12. 2026. Radiační vrstvy jsou syntetické, kontrolní body jsou skutečné. [Přehled vybraných snímků](img/field/README.md) doplňuje denní AR ukázku v [hlavním README](../README.md#import-analytických-výsledků-do-ipadu). Záběr legendy nuklidů ani karty s číselným výsledkem ověření není k dispozici.
 
-![Detail nuklidových stěn nad izoliniemi syntetické měřené plochy](img/field/ar-walls-closeup.jpg)
+![Kontrolní značka CHECK-1054 ve zdi při večerním zaměření na iPadu](img/field/check-point-capture-latest.jpg)
 
-*Pohled z hrany měřené plochy: žluté obrysy na zemi a průsvitné stěny jednotlivých nuklidů.*
-
-![Míření na značku Survey mark A a panel bodů se zapnutým LiDARem](img/field/survey-mark-aim.jpg)
-
-*Zelená značka „Survey mark A“ při míření na bod ČÚZK; panel ukazuje zapnutý LiDAR a ovládání Zaměřit / Zamiř směr / Ověřit. Snímek ilustruje postup, nedokládá přijetí kalibračního vzorku.*
+*Šroub kontrolního bodu CHECK-1054 ve zdi nasvícený baterkou při zaměření, vlevo oranžová AR značka bodu podle kalibrace. Fotografie ukazuje fyzickou značku; číselná chyba 0,40 m na ní zobrazená není.*
 
 ![Mapa s ortofotem, izoliniemi, body ČÚZK a veřejnými body OSM](img/field/map-points-isolines.jpg)
 
 *Mapa v aplikaci: ortofoto ČÚZK (© ČÚZK, CC BY 4.0), izolinie dávky, body ČÚZK a veřejné body OSM do 50 m. Lampy OSM se σ 3 m slouží jen k hrubé orientaci.*
+
+### Denní ukázka zaměřování
+
+![Detail iPadu se zelenou AR značkou nad poklopem a panelem zaměřování bodů](img/field/ipad-ground-point-daylight.jpg)
+
+*Zelená AR značka nad poklopem a panel bodů s ovládáním Zaměřit / Zamiř směr. Fotografie ilustruje ovládání staršího sestavení aplikace; nedokládá přijetí kalibrace ani naměřenou chybu 0,40 m. Datum a místo této denní ukázky nejsou potvrzené.*
 
 ## 5. Balíček dat pro iPad
 
