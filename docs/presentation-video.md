@@ -136,7 +136,7 @@ nový název exportu se volí přes `--output`. Slova „hotspot“, „hotspoty
 a modul `hotspots` označují radiační jev či analytickou pipeline,
 nikoli starou značku. Historické odkazy na PR a zadání se nemění.
 
-Historický snímek `docs/img/field/survey-mark-aim.jpg` zachycuje v horní liště
-původní název aplikace. Zůstává beze změny jako záznam tehdejšího rozhraní;
-výběr a výměna terénních fotografií se řeší samostatně. Ve videu tento
-snímek použitý není.
+Denní fotografie `docs/img/field/ipad-ar-walls-daylight.jpg`
+a `docs/img/field/ipad-ground-point-daylight.jpg` zachycují v horní liště
+původní název aplikace. Jde o autentické fotografie staršího sestavení;
+jejich obsah není retušovaný.
