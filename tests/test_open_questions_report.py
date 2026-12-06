@@ -38,7 +38,7 @@ def test_invalid_arguments_are_not_echoed(report, capsys):
 
 def test_success_message_has_no_path(report, tmp_path, capsys):
     private = tmp_path / "private-person-name"
-    with zipfile.ZipFile(SCRIPT.parents[1] / "assignments" / "4" / "Dataset.zip") as archive:
+    with zipfile.ZipFile(SCRIPT.parents[1] / "assignment" / "Dataset.zip") as archive:
         archive.extractall(private)
     argv = ["--csv", str(private / "Hackathon_data.csv"), "--tif", str(private / "Complete_dose_map.tif")]
     assert report.main([*argv, "--out", str(private / "r.html")]) == 0
@@ -114,7 +114,7 @@ def test_help_works_without_docstrings(report, monkeypatch, capsys):
 
 
 def test_histogram_includes_the_largest_difference(report, tmp_path):
-    dataset = SCRIPT.parents[1] / "assignments" / "4" / "Dataset.zip"
+    dataset = SCRIPT.parents[1] / "assignment" / "Dataset.zip"
     if not dataset.exists():
         pytest.skip("Reference dataset is not available.")
     with zipfile.ZipFile(dataset) as archive:
