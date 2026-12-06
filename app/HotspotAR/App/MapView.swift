@@ -160,8 +160,8 @@ struct MapView: View {
                         selectedID = siteIDs.contains(match.id) ? match.id : OrthophotoMapView.nearbyKey(match.id)
                     } label: {
                         HStack {
-                            Image(systemName: match.candidate.source.isGeodetic ? "triangle.fill" : "questionmark.circle.fill")
-                                .foregroundStyle(match.candidate.source.isGeodetic ? Color.blue : Color.purple)
+                            Image(systemName: match.candidate.source == .cuzkCadastre ? "building.2.fill" : match.candidate.source.isGeodetic ? "triangle.fill" : "questionmark.circle.fill")
+                                .foregroundStyle(match.candidate.source == .cuzkCadastre ? Color.orange : match.candidate.source.isGeodetic ? Color.blue : Color.purple)
                             Text(siteIDs.contains(match.id) ? model.name(match.id) : match.candidate.displayName).lineLimit(1)
                             Spacer()
                             Text(siteIDs.contains(match.id) ? "in site" : String(format: "σ %.1f m", match.candidate.sigma))
@@ -200,6 +200,10 @@ struct MapView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             .font(.caption)
+            if candidate.source == .cuzkCadastre {
+                Label("Aim at the foot of the wall on the ground, not the roof edge. Cadastral points are less accurate than survey marks.",
+                      systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(.orange)
+            }
             if !candidate.source.isGeodetic {
                 Label("Volunteer-mapped feature: much less accurate than a ČÚZK mark. Prefer geodetic points.",
                       systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(.orange)
