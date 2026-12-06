@@ -77,7 +77,7 @@ Vyhlazení mění pouze obraz. Swift `RenderSmoother` používá časovou konsta
 
 [Simulační nástroje](sim-fuze-polohy/README.md) porovnávají jednorázové ukotvení, průběžné přeukotvení na GPS, filtraci, vážený fit trasy, EKF, kontrolní body a hypotetická měření zdí. Samostatné experimenty zkoušejí drift po kalibraci, dosah zdí a kompromis mezi chybou a cukáním obrazu.
 
-Používají pouze umělé metrické souřadnice a pevná semínka. Nečtou dataset v `assignments/`, záznamy zařízení ani síťové služby. Generované obrázky a tabulky patří do ignorovaného `synthetic/output/` nebo do dočasné složky. Parametry a počet běhů jsou součástí výstupní tabulky. Jeden běh je pouze ověření spuštění, ne statistický závěr.
+Používají pouze umělé metrické souřadnice a pevná semínka. Nečtou dataset v `assignment/`, záznamy zařízení ani síťové služby. Generované obrázky a tabulky patří do ignorovaného `synthetic/output/` nebo do dočasné složky. Parametry a počet běhů jsou součástí výstupní tabulky. Jeden běh je pouze ověření spuštění, ne statistický závěr.
 
 Zvlášť měnit korelační čas a velikost biasu GPS, úhlový drift VIO, rozestup kontrolních bodů a dostupnost zdí. Výchozí dosah zdí 25 m je hypotetický scénář, nikoli vlastnost LiDARu iPadu. Výsledky musí být porovnány i se scénářem bez zdí v dosahu.
 
