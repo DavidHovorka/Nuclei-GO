@@ -84,7 +84,7 @@ xcrun devicectl device copy to \
   --destination Documents/KARLOVO-NAMESTI-SYNTHETIC-DATA
 ```
 
-Používáte-li vlastní bundle identifier, nahraďte `cz.hackfjfi.hotspotar`. V HotspotAR zvolte **Import → Analysis results folder / manifest** a vyberte celou složku. Zkontrolujte oranžové označení syntetických dat, vrstvy `SYNTHETIC - …`, body kalibrace a samostatný marker `TEST` ve středu. Marker TEST není kalibrační bod. Nepoužívejte **Place site here**, posunulo by i skutečné body mimo jejich polohy. Podrobný postup kalibrace je v [návodu NTK](ntk-test.md).
+Používáte-li vlastní bundle identifier, nahraďte `cz.hackfjfi.hotspotar`. V Nuclei GO zvolte **Import → Analysis results folder / manifest** a vyberte celou složku. Zkontrolujte oranžové označení syntetických dat, vrstvy `SYNTHETIC - …`, body kalibrace a samostatný marker `TEST` ve středu. Marker TEST není kalibrační bod. Nepoužívejte **Place site here**, posunulo by i skutečné body mimo jejich polohy. Podrobný postup kalibrace je v [návodu NTK](ntk-test.md).
 
 ## Stolní 3D a ověření
 

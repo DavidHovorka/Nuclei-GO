@@ -1,6 +1,6 @@
 # Průběžné zpřesňování polohy: GPS, ARKit, kompas a kontrolní body
 
-Tento dokument přebírá návrh a experimenty z větve `docs/gps-fusion-strategy` a porovnává je s implementací [`HotspotCore`](../../app/HotspotCore/README.md) a [`HotspotAR`](../../app/HotspotAR/README.md). Doplňuje [rešerši kalibrace z okraje](README.md). Přesná API, znaménka a výchozí konstanty popisuje dokumentace jádra.
+Tento dokument přebírá návrh a experimenty z větve `docs/gps-fusion-strategy` a porovnává je s implementací [`HotspotCore`](../../app/HotspotCore/README.md) a [Nuclei GO](../../app/HotspotAR/README.md). Doplňuje [rešerši kalibrace z okraje](README.md). Přesná API, znaménka a výchozí konstanty popisuje dokumentace jádra.
 
 **Simulace není měření iPadu.** Její parametry GPS, kompasu, driftu a dostupnosti zdí jsou předpoklady. Skripty mají vlastní Python filtr, který se liší od Swift implementace. Jejich výsledky neověřují přesnost aplikace, pořadí metod na skutečném zařízení ani spolehlivost zobrazené rezervy. Původní tabulky s odhady přesnosti sem nejsou přeneseny jako výsledky aktuální aplikace.
 
@@ -77,7 +77,7 @@ Vyhlazení mění pouze obraz. Swift `RenderSmoother` používá časovou konsta
 
 [Simulační nástroje](sim-fuze-polohy/README.md) porovnávají jednorázové ukotvení, průběžné přeukotvení na GPS, filtraci, vážený fit trasy, EKF, kontrolní body a hypotetická měření zdí. Samostatné experimenty zkoušejí drift po kalibraci, dosah zdí a kompromis mezi chybou a cukáním obrazu.
 
-Používají pouze umělé metrické souřadnice a pevná semínka. Nečtou dataset v `assignments/`, záznamy zařízení ani síťové služby. Generované obrázky a tabulky patří do ignorovaného `synthetic/output/` nebo do dočasné složky. Parametry a počet běhů jsou součástí výstupní tabulky. Jeden běh je pouze ověření spuštění, ne statistický závěr.
+Používají pouze umělé metrické souřadnice a pevná semínka. Nečtou dataset v `assignment/`, záznamy zařízení ani síťové služby. Generované obrázky a tabulky patří do ignorovaného `synthetic/output/` nebo do dočasné složky. Parametry a počet běhů jsou součástí výstupní tabulky. Jeden běh je pouze ověření spuštění, ne statistický závěr.
 
 Zvlášť měnit korelační čas a velikost biasu GPS, úhlový drift VIO, rozestup kontrolních bodů a dostupnost zdí. Výchozí dosah zdí 25 m je hypotetický scénář, nikoli vlastnost LiDARu iPadu. Výsledky musí být porovnány i se scénářem bez zdí v dosahu.
 

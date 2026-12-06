@@ -1,4 +1,4 @@
-# Prezentační video Hotspot AR
+# Prezentační video Nuclei GO
 
 Čtyřiatřicetisekundový sestřih pro prezentaci projektu Strážci měsíčního svitu
 na HackFJFI 2026. Vznikl ze záznamu 3D prohlížeče a ze tří snímků z iPadu.
