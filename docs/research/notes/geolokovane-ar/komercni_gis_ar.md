@@ -1,7 +1,7 @@
 <a id="commercial--industrial-geolocated-outdoor-ar-gis-utilities-construction-placement-and-heading-accuracy"></a>
 # Komerční a průmyslové geolokované AR v terénu (GIS, sítě, stavby): umístění a přesnost směru
 
-Rozsah: rešerše z 4. 12. 2026, přibližně 17 hledání a načtení zdrojů. Převažují dokumenty výrobců. Některé zdroje (vlákna Esri Community, stránky Augview a PDF studie AAU SUE) nebylo možné přečíst celé (403, prázdná stránka nebo binární PDF bez extrakce textu); jsou uvedeny v části Mezery. Kontext hackathonu: iPad Pro Cellular s vestavěným GNSS a LiDARem, bez RTK; mapa 100 × 100 m v EPSG:3045, cíl přesnosti 0,5 m nebo lepší po kalibraci.
+Rešerše z 4. 12. 2026. Převažují dokumenty výrobců. Některé zdroje (vlákna Esri Community, stránky Augview a PDF studie AAU SUE) nebylo možné přečíst celé (403, prázdná stránka nebo binární PDF bez extrakce textu); jsou uvedeny v části Mezery. Kontext hackathonu: iPad Pro Cellular s vestavěným GNSS a LiDARem, bez RTK; mapa 100 × 100 m v EPSG:3045, cíl přesnosti 0,5 m nebo lepší po kalibraci.
 
 <a id="1-claimed-positional-and-heading-accuracy-phonetablet-gnss-alone-vs-rtk-receivers"></a>
 ## 1. Deklarovaná přesnost polohy a směru: samotné GNSS telefonu/tabletu versus RTK přijímače

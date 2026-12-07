@@ -1,7 +1,7 @@
 <a id="apple-platform-technical-facts-for-outdoor-geolocated-ar-ipad-pro-cellular-swift--arkit--realitykit--core-location"></a>
 # Technická fakta o venkovním geolokovaném AR na platformách Apple
 
-Kontext: georeferencovaný překryv 100 × 100 m v měřítku 1:1, bez RTK, cílová přesnost ≤ 0,5 m po kalibraci dvěma body, termín přibližně jeden den. Zařízení: iPad Pro Cellular, Swift, ARKit, RealityKit a Core Location. Rešerše z 4. 12. 2026, přibližně 22 volání nástrojů. Některé otázky jsou zodpovězené jen částečně; viz Mezery.
+Kontext: georeferencovaný překryv 100 × 100 m v měřítku 1:1, bez RTK, cílová přesnost ≤ 0,5 m po kalibraci dvěma body, termín přibližně jeden den. Zařízení: iPad Pro Cellular, Swift, ARKit, RealityKit a Core Location. Rešerše z 4. 12. 2026. Některé otázky jsou zodpovězené jen částečně; viz Mezery.
 
 <a id="1-argeotrackingconfiguration--argeoanchor-regions-prague-runtime-check-accuracy-device-requirements"></a>
 ## 1. ARGeoTrackingConfiguration / ARGeoAnchor: pokrytí, Praha, běhová kontrola, přesnost a požadavky

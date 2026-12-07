@@ -1,7 +1,7 @@
 <a id="existing-ar-projects-visualizing-radiation-and-other-invisible-hazard-fields"></a>
 # Existující projekty AR pro zobrazení záření a dalších neviditelných polí nebezpečí
 
-Kontext: tým HackFJFI 2026 vytváří aplikaci ve Swiftu, ARKit a RealityKit pro iPad Pro (GNSS + LiDAR). Má zobrazovat simulovaný venkovní gama průzkum 100 × 100 m (GeoTIFF příkonu dávky, izolinie, mapy jednotlivých nuklidů) v měřítku 1:1 a ukotvit jej podle GPS + kompasu. Rešerše z 4. 12. 2026, přibližně 20 hledání a načtení zdrojů.
+Kontext: tým HackFJFI 2026 vytváří aplikaci ve Swiftu, ARKit a RealityKit pro iPad Pro (GNSS + LiDAR). Má zobrazovat simulovaný venkovní gama průzkum 100 × 100 m (GeoTIFF příkonu dávky, izolinie, mapy jednotlivých nuklidů) v měřítku 1:1 a ukotvit jej podle GPS + kompasu. Rešerše z 4. 12. 2026.
 
 <a id="1-which-projects-exist-institution-year-device-data-indoor-vs-outdoor"></a>
 ## 1. Jaké projekty existují (instituce, rok, zařízení, data, uvnitř/venku)?
