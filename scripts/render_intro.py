@@ -20,12 +20,8 @@ def ease(value: float) -> float:
     return value * value * (3 - 2 * value)
 
 
-def tracked_text(draw, center, value, font, fill, tracking=4):
-    advances = [draw.textlength(letter, font=font) for letter in value]
-    x = center[0] - (sum(advances) + tracking * (len(value) - 1)) / 2
-    for letter, advance in zip(value, advances, strict=True):
-        draw.text((x, center[1]), letter, font=font, fill=fill, anchor="lt")
-        x += advance + tracking
+def centered_text(draw, center, value, font, fill):
+    draw.text(center, value, font=font, fill=fill, anchor="mt")
 
 
 def render_frame(time, config, regular, bold):
@@ -117,13 +113,12 @@ def render_frame(time, config, regular, bold):
     title_layer = Image.new("RGBA", image.size)
     title_draw = ImageDraw.Draw(title_layer)
     title_font = ImageFont.truetype(str(bold), 138)
-    tracked_text(
+    centered_text(
         title_draw,
         (960, 615 + (1 - title_alpha) * 22),
         config["branding"]["title"],
         title_font,
         (*foreground, round(255 * title_alpha)),
-        8,
     )
     if title_alpha < 1:
         title_layer = title_layer.filter(ImageFilter.GaussianBlur((1 - title_alpha) * 7))
@@ -133,7 +128,7 @@ def render_frame(time, config, regular, bold):
     subtitles = config["scenes"][0]["description"]
     for index, value in enumerate(subtitles):
         font = ImageFont.truetype(str(regular), 25 if index == 0 else 20)
-        tracked_text(draw, (960, 785 + index * 45), value, font, (*foreground, subtitle_alpha), 2)
+        centered_text(draw, (960, 785 + index * 45), value, font, (*foreground, subtitle_alpha))
     image = Image.alpha_composite(image.convert("RGBA"), layer).convert("RGB")
     # Start on a visible dark image, without a white flash at impact.
     if time < 0.2:
