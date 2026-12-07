@@ -1,19 +1,19 @@
 # Energetická okna radionuklidů
 
-Okna jsou v [`config.yaml`](../config.yaml) v sekci `nuclides`. Každé okno má rozsah píku `peak` a dvě postranní pásma `left` a `right` (vše v keV). Čistý počet impulzů je součet kanálů v píku minus kontinuum, které se lineárně interpoluje mezi středy postranních pásem a přepočte na počet kanálů píku. Použijí se jen kanály, které leží v rozsahu celé.
+Okna jsou v sekci `nuclides` souboru [`config.yaml`](../config.yaml). Každé určuje rozsah píku `peak` a postranní pásma `left`, `right` (keV). Čistý počet je součet kanálů píku minus kontinuum lineárně interpolované mezi středy pásem a přepočtené na počet kanálů píku. Zahrnují se jen celé kanály.
 
-Okna jednoho radionuklidu se sčítají. Výpočet je v [`hotspots/spectra.py`](../hotspots/spectra.py).
+Okna radionuklidu se sčítají. Výpočet: [`hotspots/spectra.py`](../hotspots/spectra.py).
 
 ## Nejistota
 
-Každý odhad je pevná lineární kombinace počtů v kanálech, `net = Σ w_c N_c`. Jeho rozptyl je `q · Σ w_c² N_c`, kde `q` je kvantum počtů. Všechny počty v poskytnutých datech jsou násobky 6, takže `q = 6` a rozptyl je asi šestinásobek Poissonova. Pásmo sdílené dvěma okny (údolí mezi liniemi Co-60) se započítá jednou se součtem vah, takže je v nejistotě zahrnutá i kovariance. Ověření:
+Odhad je lineární kombinace počtů v kanálech, `net = Σ w_c N_c`, s rozptylem `q · Σ w_c² N_c`; `q` je kvantum počtů. Všechna vstupní měření jsou násobky 6, tedy `q = 6` a rozptyl je zhruba šestinásobek Poissonova. Pásmo sdílené dvěma okny (údolí Co-60) se započítá jednou se součtem vah, včetně kovariance. Ověření:
 
 - Monte Carlo v testech (`tests/test_spectra.py`): pro `q = 1` i `q = 6` souhlasí předpovězená a empirická směrodatná odchylka na 3 %. Kdyby se sdílené pásmo bralo jako dvě nezávislá, výsledek by nesouhlasil.
 - Na poskytnutých datech ve vzdáleném poli (body dál než 30 m od všech hotspotů): pro okna Co-60 je předpověď 0,684 cps a skutečný rozptyl bodů 0,695 cps.
 
 ## Jak jsme okna vybírali
 
-Kandidátní okna jsme porovnávali na poskytnutých datech a na syntetických datasetech z generátoru `synthgen` (scénáře `background_only`, `cs_only` a `co_only`, mřížka 101 × 101 bodů, 180 s na bod). Generátor používá spektra naučená z poskytnutých dat, takže má stejné pozadí i stejné tvary spekter Cs-137 a Co-60, ale známou pravdu. Sledovali jsme:
+Kandidátní okna jsme porovnali na poskytnutých a syntetických datech `synthgen` (`background_only`, `cs_only`, `co_only`; mřížka 101 × 101, 180 s na bod). Syntetická spektra mají stejné pozadí a tvary Cs-137 i Co-60, ale známou pravdu. Měřili jsme:
 
 - **posun:** průměrná čistá četnost ve scénáři jen s přírodním pozadím (správně je 0),
 - **šum:** směrodatná odchylka čisté četnosti jednoho bodu ve stejném scénáři,
@@ -21,11 +21,11 @@ Kandidátní okna jsme porovnávali na poskytnutých datech a na syntetických d
 - **přeslech:** čistá četnost v okně jednoho radionuklidu u zdroje jiného radionuklidu (radionuklid tam není),
 - **účinnost:** pro Co-57 a Ir-192, které generátor neumí, podíl impulzů vložené gaussovské linie (FWHM podle `spectrum.fwhm_662_rel`), který okno zachytí.
 
-Při volbě postranních pásem jsme se vyhýbali liniím přírodního pozadí (Tl-208 583 keV, Bi-214 609, 1120 a 1238 keV, Pb-214 295 a 352 keV, K-40 1461 keV), Comptonově hraně a kontinuu samotného radionuklidu.
+Postranní pásma se vyhýbají liniím přírodního pozadí (Tl-208 583 keV, Bi-214 609, 1120, 1238 keV, Pb-214 295, 352 keV, K-40 1461 keV), Comptonově hraně a kontinuu daného radionuklidu.
 
-V simulovaném pozadí je výrazná jen linie K-40 (čistá četnost 1,5 cps na bod). Tl-208 583 keV a Bi-214 609 keV mají jen 0,12 a 0,24 cps, Pb-214 352 keV 0,34 cps. Při větším obsahu thoria nebo radonu mohou být silnější. Okna se jim proto vyhýbají, přestože to na těchto datech skoro nic nemění.
+V simulovaném pozadí vyniká jen K-40 (1,5 cps na bod); Tl-208 583 keV a Bi-214 609 keV mají 0,12 a 0,24 cps, Pb-214 352 keV 0,34 cps. Při vyšším obsahu thoria nebo radonu mohou zesílit, proto se jim okna vyhýbají, i když na těchto datech výsledek téměř nemění.
 
-Všechny četnosti jsou v cps na jeden bod mřížky (180 s).
+Četnosti jsou v cps na bod mřížky (180 s měření).
 
 ## Co-60
 

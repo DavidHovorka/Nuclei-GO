@@ -1,6 +1,6 @@
 # Veřejné API HotspotCore
 
-Dokument uvádí deklarace bez těl metod. Metody `Codable` a `Equatable` se syntetizují z uvedených konformit. Všechny podpisy integračního kontraktu zůstávají zachované; konstruktory, parametry `FilterConfig`, `ARPlanar(x:y:)`, `CoreError` a `Relocation.apply(_:)` jsou doplněné. Jednotky, směry a časy vysvětluje [README](README.md).
+Deklarace bez těl metod; `Codable` a `Equatable` syntetizuje Swift z uvedených konformit. Integrační podpisy jsou zachované, konstruktory, parametry `FilterConfig`, `ARPlanar(x:y:)`, `CoreError` a `Relocation.apply(_:)` doplněné. Jednotky, směry a časy: [README](README.md).
 
 ```swift
 import Foundation

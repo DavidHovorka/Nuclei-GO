@@ -1,8 +1,8 @@
 # Průzkum datasetu úlohy 4
 
-Poznámky z první prohlídky archivu [`assignment/Dataset.zip`](../assignment/Dataset.zip): struktura dat, ověřené vlastnosti a anomálie, ze kterých vychází návrh analytické pipeline.
+Záznam první prohlídky archivu [`assignment/Dataset.zip`](../assignment/Dataset.zip): jeho struktura, ověřené vlastnosti a anomálie, z nichž vychází analytická pipeline.
 
-> Průzkum je uzavřený. Níže zůstávají původní ruční rozbory s uvedenými pozdějšími zpřesněními. Finální verdikty počítá pipeline automaticky v kroku `spectra`: [`results/nuclides.md`](../results/nuclides.md), [metoda a ověření v `nuclides.md`](nuclides.md). Kontrola v InterSpecu ani odpovědi mentorů na otevřené otázky zatím neproběhly.
+> Průzkum je uzavřený; ponechává původní ruční rozbory s pozdějšími zpřesněními. Finální verdikty počítá krok `spectra`: [`results/nuclides.md`](../results/nuclides.md), [metoda a ověření v `nuclides.md`](nuclides.md). InterSpec ani odpovědi mentorů na otevřené otázky zatím nebyly.
 
 ## Obsah archivu
 
@@ -14,23 +14,22 @@ Poznámky z první prohlídky archivu [`assignment/Dataset.zip`](../assignment/D
 
 ## Struktura CSV
 
-- Hlavička a 10 201 datových řádků, 1028 sloupců: `X`, `Y`, `Z`, `H10` (desetinná čísla) a `ch_0` až `ch_1023` (celá čísla).
-- Žádné chybějící hodnoty, žádné duplicitní body, žádné záporné počty impulzů.
+- Hlavička, 10 201 datových řádků a 1028 sloupců: `X`, `Y`, `Z`, `H10` (desetinná čísla) a `ch_0` až `ch_1023` (celá čísla). Nejsou v nich chybějící hodnoty, duplicitní body ani záporné počty impulzů.
 - Mřížka je úplná a pravidelná: 101 × 101 bodů, krok přesně 1 m v obou směrech.
   - `X` (východní): `458128.0275` až `458228.0275`
   - `Y` (severní): `5549483.632` až `5549583.632`
   - `Z` je ve všech řádcích `1.05`.
-- Pořadí řádků: vnější smyčka je `X`, vnitřní `Y` (řádek `i` má index sloupce `i // 101` a index řádku `i % 101`). Pipeline by se na pořadí neměla spoléhat a mřížku má sestavit ze souřadnic, protože skrytý dataset může být seřazený jinak.
+- Pořadí řádků: vnější smyčka `X`, vnitřní `Y` (řádek `i`: sloupec `i // 101`, řádek `i % 101`).
 - Poloha: střed plochy leží v Praze, přibližně 50,09659° s. š. a 14,41527° v. d. (WGS 84, převod z EPSG:3045 přes `pyproj` s `always_xy=True`).
 
 ## GeoTIFF `Complete_dose_map.tif`
 
 - 101 × 101 pixelů, `float32`, bez komprese, bez hodnoty NoData.
 - Souřadnicový systém je zapsán v GeoKeys jako EPSG:3045. Umístění je dané tagem `ModelTransformationTag`, ne obvyklou dvojicí `ModelPixelScale` a `ModelTiepoint`.
-- **Rastr je uložený „jihem nahoru“.** Měřítko v ose Y je kladné (+1 m), takže řádek 0 je nejjižnější. Ověřeno proti CSV: `tif[řádek, sloupec]` odpovídá bodu `(X0 + sloupec, Y0 + řádek)` s korelací 0,998, zatímco svisle převrácený rastr má korelaci jen 0,56. Nástroje, které ignorují geotransformaci (například `matplotlib.imshow` s výchozím `origin="upper"` nebo některé webové knihovny), ho zobrazí vzhůru nohama. Vždy je nutné používat transformaci ze souboru.
+- **Rastr je uložený „jihem nahoru“.** Kladné měřítko Y (+1 m) znamená, že řádek 0 je nejjižnější. Proti CSV platí `tif[řádek, sloupec]` ↔ `(X0 + sloupec, Y0 + řádek)` s korelací 0,998; svisle převrácený rastr má jen 0,56. Nástroje ignorující geotransformaci (např. `matplotlib.imshow` s `origin="upper"` nebo některé webové knihovny) ho zobrazí vzhůru nohama. Vždy použijte transformaci ze souboru.
 - `GTRasterTypeGeoKey` je `PixelIsArea` a počátek transformace je přesně v souřadnicích prvního bodu CSV. Při striktním výkladu specifikace GeoTIFF jsou tedy středy pixelů posunuté o +0,5 m na východ i na sever oproti bodům CSV. Je potřeba rozhodnout, zda jde o záměr, nebo o půlpixelový posun při exportu, a postup zdokumentovat.
 - Citace `ETRS89 / UTM zone 33N (N-E)` odkazuje na oficiální pořadí os EPSG:3045. Samotná transformace pracuje v pořadí (východní, severní).
-- **Hodnoty nejsou totožné se sloupcem `H10`.** Medián poměru TIF/CSV je 1,0002, směrodatná odchylka relativního rozdílu je 5,5 % (rozsah −20 % až +31 %). Maximum je 45,67 µSv/h v TIF oproti 49,59 µSv/h v CSV. Jde o stejné pole se zjevně jinou realizací šumu, ani jedna verze není vyhlazená. Pro izolinie je nutné zvolit zdroj a volbu zdůvodnit.
+- **Hodnoty se liší od sloupce `H10`.** Medián poměru TIF/CSV je 1,0002, směrodatná odchylka relativního rozdílu 5,5 % (rozsah −20 až +31 %). Maximum je 45,67 µSv/h v TIF a 49,59 µSv/h v CSV. Jde o stejné pole s jinou realizací šumu; žádná verze není vyhlazená. Zvolený zdroj izolinií zdůvodněte.
 
 ## Příkon dávkového ekvivalentu H*(10)
 
@@ -47,7 +46,7 @@ Hodnoty z CSV převedené na µSv/h:
 | maximum | 49,59 |
 
 - Pozadí je zhruba 0,13 až 0,23 µSv/h, což odpovídá typickým hodnotám v Česku. Jižní okraj plochy je vyšší (průměr 0,23 µSv/h) než severní (0,16 µSv/h), protože oba zdroje Cs-137 leží v jižní polovině.
-- Celkový dávkový příkon a celková četnost impulzů spolu korelují jen slabě (r = 0,64). Důvod popisuje [anomálie centrálního hotspotu](#1-centrální-hotspot-vysoká-dávka-téměř-žádné-impulzy).
+- Dávkový příkon a celková četnost impulzů slabě korelují (r = 0,64); viz [anomálie centrálního hotspotu](#1-centrální-hotspot-vysoká-dávka-téměř-žádné-impulzy).
 
 ### Hotspoty
 
@@ -59,7 +58,7 @@ V datech jsou tři zřetelné hotspoty (lokální maxima H10, souřadnice EPSG:3
 | jihozápadní | 36, 29 | 458164.03 | 5549512.63 | 9,94 | Cs-137 |
 | jihovýchodní | 61, 27 | 458189.03 | 5549510.63 | 9,50 | Cs-137 |
 
-Maxima dávky a maxima četnosti v okně Cs-137 se u obou jižních hotspotů shodují do 1 m. U centrálního hotspotu je maximum jen v okně Co-60 (1110 až 1400 keV), celková četnost tam žádné maximum nemá.
+U obou jižních hotspotů se maxima dávky a četnosti v okně Cs-137 shodují do 1 m. Centrální maximum je pouze v okně Co-60 (1110 až 1400 keV), nikoli v celkové četnosti.
 
 ### Úrovně izolinií
 
@@ -95,17 +94,17 @@ Polohy píků určené fitem Gaussovy funkce s lineárním pozadím:
 | K-40 | 1460,8 | 1459,8 | 64,7 | 4,4 |
 | Tl-208 | 2614,5 | 2609,6 | 110,2 | 4,2 |
 
-Pík Cs-137 je posunutý asi o +5,6 keV (zhruba 2 kanály), ostatní linie jsou mírně pod nominální hodnotou. Posun tedy není jednoduchý konstantní offset. Rozlišení u Cs-137 (6,7 %) odpovídá údaji ze zadání (~7 %). Energetická okna by se měla ověřit proti pozorovaným polohám píků, ne nastavit jen podle nominálních energií.
+Pík Cs-137 je posunutý asi o +5,6 keV (2 kanály), ostatní linie jsou mírně pod nominální energií; nejde tedy o konstantní offset. Rozlišení Cs-137 (6,7 %) odpovídá údaji v zadání (~7 %). Okna ověřujte podle pozorovaných poloh píků, ne jen nominálních energií.
 
 ## Předběžná pozorování radionuklidů
 
 Finální verdikty (Cs-137 a Co-60 přítomny, Co-57 a Ir-192 nepřítomny) jsou v [`results/nuclides.md`](../results/nuclides.md). Ruční rozbor z první prohlídky:
 
-Rozdíl spekter hotspotů (průměr 5 × 5 bodů) a pozadí (průměr 20 % nejméně ozářených bodů):
+Rozdíl spekter hotspotů (průměr 5 × 5 bodů) a pozadí (průměr nejméně ozářených 20 % bodů):
 
 - **Cs-137:** jasně v obou jižních hotspotech. Je vidět fotopík 662 keV, comptonovská hrana kolem 477 keV a pík zpětného rozptylu kolem 190 keV. Čistá četnost v okně píku dosahuje přibližně 3300 impulzů/s.
 - **Co-60:** v centrálním hotspotu jsou vidět obě linie, 1173 i 1332 keV. Čistá četnost v okně každé linie je ale jen asi 6 impulzů/s, viz anomálie níže.
-- **Co-57 a Ir-192:** zatím žádný doklad o samostatném zdroji. Okna 122 keV a 468 keV po jednoduchém odečtu postranních oken „svítí“ přesně v místech zdrojů Cs-137. Jde o artefakt kontinua Cs-137: 468 keV leží těsně pod comptonovskou hranou 477 keV a nízkoenergetická oblast obsahuje zpětný rozptyl. Okno 316 keV vychází v těchto místech naopak záporně. Před mapováním je tedy nutný stripping. Pipeline ho dělá (`hotspots/stripping.py`, viz [`windows.md`](windows.md)) a verdikty navíc potvrzuje fitem píků v rozdílovém spektru horkého místa proti chladným bodům; ověření v InterSpecu zatím neproběhlo.
+- **Co-57 a Ir-192:** samostatný zdroj se nepotvrdil. Po prostém odečtu postranních pásem „svítí“ okna 122 a 468 keV u zdrojů Cs-137: jde o artefakt jejich kontinua (468 keV leží pod Comptonovou hranou 477 keV, nízkoenergetické okno obsahuje zpětný rozptyl). Okno 316 keV je tam záporné. Před mapováním je nutný stripping (`hotspots/stripping.py`, viz [`windows.md`](windows.md)); verdikty dále potvrzuje fit píků v rozdílovém spektru horkého místa a chladných bodů. InterSpecem zatím ověřeno nebylo.
 - **Přírodní pozadí:** viditelný je K-40 (1461 keV), linie řad U-238 a Th-232 jsou slabé.
 
 ## Anomálie a otevřené otázky
@@ -157,7 +156,7 @@ Jak tato zjištění využít k výrobě vlastních testovacích dat, popisuje [
 
 ## Důsledky pro pipeline
 
-- Mřížku, její krok i orientaci odvozovat ze souřadnic, ne z pořadí řádků ani z napevno zadaných rozměrů.
+- Mřížku, její krok i orientaci odvozovat ze souřadnic, ne z pořadí řádků ani pevných rozměrů: skrytý dataset může být seřazený jinak.
 - GeoTIFF číst vždy přes geotransformaci, protože je uložený jihem nahoru, a explicitně řešit konvenci středů pixelů.
 - Faktor škálování počtů (zde 6) odhadovat z dat a nejistoty počítat jako √(faktor · N).
 - Okna píků ověřovat proti pozorovaným polohám a do konfigurace ukládat skutečně použitá okna.

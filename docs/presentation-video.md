@@ -1,12 +1,10 @@
 # Prezentační video Nuclei GO
 
-Čtyřiatřicetisekundový sestřih pro prezentaci projektu Strážci měsíčního svitu
-na HackFJFI 2026. Vznikl ze záznamu 3D prohlížeče a ze tří snímků z iPadu.
-Průběžná značka používá název Nuclei GO verzálkami.
+Prezentační sestřih projektu Strážci měsíčního svitu pro HackFJFI 2026: záznam
+3D prohlížeče a tři snímky z iPadu. Průběžná značka Nuclei GO je verzálkami.
 
-Video neobsahuje vodorovné radiační plochy: ani plošný rastr dávky,
-ani výplně ležící na zemi. Zůstaly jen 3D hotspoty, izolinie a svislé stěny
-radionuklidů. Scény s plošnými vrstvami Cs-137 a Co-60 byly vyřazeny.
+Video ukazuje 3D hotspoty, izolinie a svislé stěny radionuklidů. Neobsahuje
+vodorovný rastr dávky ani výplně na zemi; plošné scény Cs-137 a Co-60 byly vyřazené.
 
 ## Přehrání a stažení
 
@@ -31,11 +29,11 @@ gh release download hotspot-ar-video-pr137 \
   --pattern nuclei-go-editable-bundle.zip
 ```
 
-Přehrávač má vlastní MP4 na větvi `gh-pages`; změna příloh release ji
-neaktualizuje. Po novém střihu nahraďte `video/hotspot-ar.mp4` ověřeným
-exportem a podle potřeby obnovte plakát `video/poster.jpg` i jeho kopii
-`docs/img/video-poster.jpg` v dokumentaci. Přehrávač je v `video/index.html`;
-kořenový `index.html` na něj má přesměrovávat. Stávající adresy zůstávají platné.
+Po střihu aktualizujte přílohy release i samostatné `video/hotspot-ar.mp4`
+na větvi `gh-pages`; změna release přehrávač neaktualizuje. Podle potřeby
+obnovte plakát `video/poster.jpg` a dokumentační kopii `docs/img/video-poster.jpg`.
+Přehrávač je v `video/index.html`, kořenový `index.html` na něj má přesměrovat.
+Stávající adresy zachovejte.
 
 ## Obsah a styl
 
@@ -58,11 +56,10 @@ v bloku `<script id="film-config">` (JSON). Každá scéna má `source`, `kind`
 a upozornění v `branding`. Scény lze přidat, odebrat nebo přeskládat; čísla
 ve štítcích je při tom nutné upravit ručně.
 
-Rozbalte `nuclei-go-editable-bundle.zip`. HTML slouží i jako náhled;
-otevřete `index.html` v prohlížeči, vedle něj musí ležet složka `assets/`.
-Velká média nejsou v Gitu. Při dalších úpravách v repozitáři nahraďte
-`index.html` a `render_presentation.py` v rozbaleném balíčku jejich aktuálními
-verzemi z repozitáře.
+Rozbalte `nuclei-go-editable-bundle.zip`; náhled otevřete jako `index.html`
+v prohlížeči se sousední složkou `assets/`. Velká média nejsou v Gitu.
+Před úpravou nahraďte `index.html` a `render_presentation.py` v balíčku
+aktuálními verzemi z repozitáře.
 
 Export MP4 vyžaduje Python 3.12 nebo novější s balíčky z `requirements-dev.txt`
 a FFmpeg s `ffprobe`. Z kořene repozitáře spusťte:
@@ -73,10 +70,10 @@ python scripts/render_presentation.py --html <rozbalená složka>/index.html \
   --output nuclei-go-edited.mp4
 ```
 
-`--check` jen ověří konfiguraci a média. Skript odmítne přepsat existující
-výstup. Při exportu se na pozadí vykreslí rám a titulky pomocí Pillow, scény se
-spojí prolínačkami a hudba se ořízne na délku videa. Po exportu zkontrolujte
-všechny scény včetně úvodní značky a závěrečného titulku, nejen HTML.
+`--check` ověří jen konfiguraci a média; existující výstup skript nepřepíše.
+Pillow na pozadí vykreslí rám a titulky; scény se spojí prolínačkami a hudba se
+ořízne na délku videa. Ověřte celý export včetně úvodní značky a závěrečného
+titulku, nejen HTML.
 
 ## Co video dokládá a co ne
 

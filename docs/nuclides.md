@@ -1,19 +1,19 @@
 # Automatická detekce radionuklidů (úroveň 2)
 
-Automatický verdikt pro každého kandidáta (`present: auto` v [`config.yaml`](../config.yaml)) počítá modul [`hotspots/verdicts.py`](../hotspots/verdicts.py) s fitováním píků v [`hotspots/peakfit.py`](../hotspots/peakfit.py). Výstupy úrovně 2 (`summary_spectrum.png`, `hot_vs_cold_spectra.png`, `nuclide_fits.png`, `nuclides.json`, `nuclides.md`) generuje [`hotspots/nuclide_report.py`](../hotspots/nuclide_report.py) v kroku `spectra`.
+Verdikty kandidátů (`present: auto` v [`config.yaml`](../config.yaml)) počítá [`hotspots/verdicts.py`](../hotspots/verdicts.py) s fitem píků z [`hotspots/peakfit.py`](../hotspots/peakfit.py). Výstupy úrovně 2 (`summary_spectrum.png`, `hot_vs_cold_spectra.png`, `nuclide_fits.png`, `nuclides.json`, `nuclides.md`) vytváří v kroku `spectra` [`hotspots/nuclide_report.py`](../hotspots/nuclide_report.py).
 
 ## Metoda detekce (`map-and-spectrum-v1`)
 
 Automatický verdikt **přítomen** vyžaduje dvě do značné míry nezávislé zkoušky ve stejném místě. Obě musí dosáhnout alespoň `spectra.detection_z` (standardně `5 σ`):
 
-1. **Prostorová významnost v mapě.** Mapa čisté četnosti z energetických oken (viz [`docs/windows.md`](windows.md)) po strippingu (viz níže) se vyhladí gaussovským jádrem `spectra.detection_smoothing_sigma_m` (2 m) a porovná se svým mediánem. Odečtení mediánu odstraňuje stálý posun oken na zakřiveném pozadí (např. −1,38 cps u Ir-192). Propagovaná směrodatná odchylka z počtů impulzů (včetně kvanta počtů `q = 6`) se upraví dvěma opravami:
+1. **Prostorová významnost v mapě.** Čistá četnost z energetických oken (viz [`docs/windows.md`](windows.md)) po strippingu (níže) se vyhladí Gaussovým jádrem `spectra.detection_smoothing_sigma_m` (2 m) a porovná s mediánem. Tím se odstraní stálý posun oken na zakřiveném pozadí (např. −1,38 cps u Ir-192). Směrodatná odchylka z počtů (včetně kvanta `q = 6`) má dvě korekce:
    - **nadměrný rozptyl** (`overdispersion`): poměr empirického rozptylu rozdílů sousedních bodů k předpovědi ze statistiky počtů (minimálně 1),
    - **přeslech** (`CROSSTALK_FRACTION = 1e-4`): systematická složka úměrná kladnému přebytku ostatních radionuklidů ve stejném bodě (kvůli součtovým píkům a hromadění impulzů u extrémně silných zdrojů).
-2. **Spektrální potvrzení tvaru píku.** V nejsilnějších lokálních maximech mapy (nejvýš 5) se sečtou spektra okolních bodů se stejnou gaussovskou vahou a odečte se škálovaný součet chladných bodů (nejnižších `spectra.cold_quantile` příkonu dávky mimo okolí kandidáta), čímž se vyruší přírodní pozadí i s jeho liniemi. V rozdílovém spektru se pro každou skupinu linií nuklidu (blízké linie jako jeden pík s poměry jejich jaderných intenzit: Ir-192 296/308/316 keV, Co-57 122/136 keV) fituje gaussovský model s rozlišením detektoru (FWHM 7 % při 662 keV, roste s √E) na polynomiálním kontinuu stupně 2 až 5 (vyšší stupeň se zvolí až po odhadu posunu kalibrace a jen při zlepšení χ² o víc než 25 na parametr).
+2. **Spektrální potvrzení tvaru píku.** V nejvýše pěti nejsilnějších lokálních maximech se sečtou spektra sousedních bodů se stejnou Gaussovou vahou a odečte škálovaný součet chladných bodů (nejnižší `spectra.cold_quantile` příkonu mimo okolí), čímž se vyruší i linie přírodního pozadí. V rozdílovém spektru se fituje každá skupina linií (blízké linie slučuje podle poměru jaderných intenzit: Ir-192 296/308/316 keV, Co-57 122/136 keV) gaussovským modelem s rozlišením detektoru (FWHM 7 % při 662 keV, roste s √E) na polynomiálním kontinuu stupně 2–5. Vyšší stupeň se použije až po odhadu posunu kalibrace a jen při zlepšení χ² o víc než 25 na parametr.
 
-   Polynom absorbuje zakřivené Comptonovo kontinuum jiných zdrojů, které v oknech vytváří falešné kroužky. Společný posun kalibrace se skenuje v rozsahu ±1 % energie; při χ²/dof > 1 se nejistota plochy píku zvětší o √(χ²/dof).
+   Polynom zachytí zakřivené Comptonovo kontinuum jiných zdrojů, které v oknech vytváří falešné kroužky. Společný posun kalibrace se skenuje v rozsahu ±1 % energie; při χ²/dof > 1 se nejistota plochy násobí √(χ²/dof).
 
-   U nuklidů s více skupinami linií (Co-60: 1173 a 1332 keV) je spektrální významnost omezena `√n ×` nejnižší významností skupiny, takže osamocený součtový pík (662 + 662 = 1324 keV) bez linie 1173 keV nestačí.
+   U nuklidů s více skupinami linií (Co-60: 1173 a 1332 keV) je významnost nejvýše `√n ×` nejnižší významnost skupiny. Osamocený součtový pík (662 + 662 = 1324 keV) bez linie 1173 keV nestačí.
 
    K nejistotě plochy píku se přičítá 1 % fitovaného kontinua pod píkem (`CONTINUUM_SYSTEMATIC`): u velmi silného zdroje polynom vystihne tvar jeho Comptonova kontinua jen s touto přesností. Bez tohoto členu dával fit v poskytnutých datech i v syntetické replice falešný pík Ir-192 (7,4 σ a 5,1 σ) asi 9 m od hotspotu Cs-137; pík tam měl jen 2,8 až 3,7 % kontinua pod sebou, zatímco skutečný slabý zdroj Ir-192 8 m od hotspotu má 9,4 % a ve volném terénu je kontinuum pod píkem zanedbatelné.
 
@@ -21,15 +21,15 @@ Skóre kandidátního místa je `min(map_z, spectral_z)` a skóre nuklidu je max
 
 ## Stripping (`hotspots/stripping.py`)
 
-Okna odečítají přímkové kontinuum mezi postranními pásmy. Zakřivené Comptonovo kontinuum silného zdroje s vyšší energií po něm zanechá v nižším okně zbytek, který sleduje četnost toho zdroje (v poskytnutých datech okno Ir-192 asi −1 cps v celém poli Cs-137). Pipeline ho odečítá:
+Okna odečítají přímkové kontinuum mezi postranními pásmy, ale zakřivené Comptonovo kontinuum silnějšího zdroje s vyšší energií zanechá zbytek sledující jeho četnost (u Ir-192 asi −1 cps v poli Cs-137). Pipeline jej odstraňuje:
 
-1. Nuklidy se zpracují od nejvyšší energie oken dolů. Zdrojem přeslechu (regresorem) je nuklid, jehož mapa po vlastním strippingu dosáhne `stripping.min_source_z` (10 σ).
-2. Pro každé okno se na všech bodech robustně (Tukeyho biweight, váhy podle nejistoty) nafituje model `konstanta + Σ (k · s + q · s · |s| / max|s|)`, kde `s` je čistá četnost zdroje. Kvadratický člen je nutný, protože podíl rozptýleného záření ve spektru klesá směrem ke zdroji a samotný lineární člen u hotspotů přestripuje.
+1. Nuklidy se zpracují od nejvyšší energie oken dolů. Regresorem přeslechu je nuklid, jehož mapa po strippingu dosáhne `stripping.min_source_z` (10 σ).
+2. Pro každé okno se na všech bodech robustně (Tukeyho biweight, váhy podle nejistoty) fituje `konstanta + Σ (k · s + q · s · |s| / max|s|)`, kde `s` je čistá četnost zdroje. Kvadratický člen modeluje klesající podíl rozptýleného záření; samotný lineární člen by hotspoty přestripoval.
 3. **Chráněné zdroje.** Před fitem se maxima nestripované mapy nuklidu s významností aspoň 5 σ otestují stejným spektrálním testem jako verdikt. Potvrzené maximum je skutečný zdroj a jeho okolí (body nad polovinou jeho významnosti a 4 m kolem) se do fitu nezahrne, i když leží přímo na silném zdroji se stejným prostorovým profilem, kde by ho žádná regrese od přeslechu neoddělila.
 
-   Maximum způsobené přeslechem spektrálním testem neprojde a chráněné není. Když ochrana odebere nejsilnější body regresoru (zbylé body nedosáhnou poloviny jeho maxima), regresor se pro tento nuklid nepoužije vůbec: přeslech v mapě zůstane a falešnému nálezu zabrání spektrální potvrzení, místo aby fit odstranil skutečný zdroj.
-4. Druhý fit vynechá okolí (4 m) míst, kde mapa po prvním strippingu ukazuje místní přebytek aspoň 5 σ, aby se skutečný zdroj daného nuklidu blízko silného pole nezapočítal do koeficientů (regresní test `ir_near_cs`).
-5. Nuklid, jehož vlastní mapa dosáhne aspoň 10 % maxima regresoru, se nestripuje: jeho pole se s regresorem překrývá na velké ploše a fit by je neoddělil (u Cs-137 by odečetl 7× četnost Co-60).
+   Maximum z přeslechu spektrálním testem neprojde, a chráněné tedy není. Pokud ochrana odebere nejsilnější body regresoru (zbylé nedosáhnou poloviny maxima), regresor se nepoužije: přeslech zůstane v mapě a falešnému nálezu zabrání spektrální potvrzení, aniž fit odstraní skutečný zdroj.
+4. Druhý fit vynechá okolí (4 m) míst, kde mapa po prvním strippingu ukazuje přebytek alespoň 5 σ, aby skutečný zdroj blízko silného pole neovlivnil koeficienty (test `ir_near_cs`).
+5. Nuklid s vlastní mapou alespoň 10 % maxima regresoru se nestripuje: jejich pole se příliš překrývají (u Cs-137 by se odečetla 7× četnost Co-60).
 
 Konstanta (stálý posun okna) v mapě zůstává a odstraní ji pozadí mapy. Koeficienty jsou v `results/nuclides.json` (`details.stripping`). V poskytnutých datech klesne posun okna Ir-192 10 až 25 m od hotspotů Cs-137 z −0,99 na −0,11 cps a okna Co-57 z −0,53 na −0,08 cps.
 

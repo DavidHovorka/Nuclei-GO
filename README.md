@@ -1,6 +1,6 @@
 # Nuclei GO
 
-Nuclei GO převádí gama spektra na mapy hotspotů a zobrazuje je v terénu na iPadu. Pomáhá s přehlednou a bezpečnější orientací v radiačně zatíženém prostředí.
+Nuclei GO převádí gama spektra na mapy hotspotů pro přehlednou a bezpečnější orientaci v radiačně zatíženém terénu na iPadu.
 
 Open-source řešení úlohy 4 (*„Show me the hotspots!“*) pro **HackFJFI 2026**.
 
@@ -61,7 +61,7 @@ python -m pip install -r requirements-dev.txt
 python -m hotspots --config config.yaml
 ```
 
-Příkaz provede analýzu a exporty včetně 3D a přípravy kontrolních bodů. Archiv čte bez rozbalování. Výchozí konfigurace stahuje mapové podklady a veřejné kontrolní body; samotná analýza běží i offline.
+Příkaz provede analýzu, exporty včetně 3D a přípravu kontrolních bodů; ZIP čte bez rozbalování. Výchozí konfigurace stahuje mapové podklady a veřejné body, samotná analýza běží i offline.
 
 Pro vlastní data upravte **konfiguraci, nikoli kód**. Zvolte jiný `output_dir`, abyste nepřepsali odevzdané výsledky. Podrobnosti: [instalace, offline režim a iPad](docs/instalace.md), [postup pro druhý dataset](docs/workflow.md), [notebook s analýzou](notebooks/analysis_walkthrough.ipynb).
 
@@ -84,9 +84,9 @@ Pro libovolný dataset ve formátu zadání nastavte `input.archive` v konfigura
 python -m hotspots --config config.yaml --steps view3d export
 ```
 
-Vygenerované `results/view3d/index.html` otevřete přímo v prohlížeči. Má vložená data, ortofoto i Three.js, takže po vytvoření funguje offline a bez serveru. HTML není verzované; v klonu jsou [metadata scény](results/view3d/scene.json) a tento náhled.
+Otevřete `results/view3d/index.html` v prohlížeči. Vložená data, ortofoto a Three.js fungují offline bez serveru. HTML se neverzuje; klon obsahuje [metadata scény](results/view3d/scene.json) a náhled.
 
-Prohlížeč ukazuje skutečný reliéf, izolinie a logaritmickou plochu hodnot. Nabízí i komentovanou prohlídku. Výška radiační plochy vyjadřuje hodnotu, nikoli skutečnou výšku radiace. [Ovládání, zdroje a omezení](docs/prohlizec-3d.md).
+Prohlížeč nabízí skutečný reliéf, izolinie, logaritmickou plochu hodnot a komentovanou prohlídku. Výška radiační plochy vyjadřuje hodnotu, nikoli výšku radiace. [Ovládání, zdroje a omezení](docs/prohlizec-3d.md).
 
 ![Stolní 3D model průzkumu: reliéf s ortofotem, dávkové pole na terénu, izolinie a hotspoty se svislými popisky; vodorovná 3D plocha je vypnutá](docs/img/tabletop-3d.png)
 
@@ -106,7 +106,7 @@ Snímek vznikl z aktuálního `results/view3d/index.html`
 
 Terénní ukázky se syntetickými daty a postup najdete v [popisu terénního testu](docs/ntk-test.md#snímky-z-terénního-testu).
 
-Po novém běhu či restartu vrstvy znovu importujte a kalibrujte. [Podrobný návod aplikace](app/HotspotAR/README.md) popisuje import, mapu, stěny, práci s driftem a lokální záznamy. [Instalace](docs/instalace.md) zahrnuje také build frontu a stažení diagnostiky.
+Po novém běhu či restartu znovu importujte vrstvy a kalibrujte. Import, mapu, stěny, drift a lokální záznamy popisuje [návod aplikace](app/HotspotAR/README.md), build frontu a stažení diagnostiky [instalace](docs/instalace.md).
 
 ## Kontrolní body pro kalibraci AR (úroveň 5)
 
@@ -114,9 +114,7 @@ Python krok `controlpoints` vybírá body ČÚZK a vzdálené orientační cíle
 
 ### Terénní ověření před NTK
 
-Při terénním testu tým naměřil na nezávislém bodu **CHECK-1054** (`CHECK-PPBP-729272-1054`) vodorovnou chybu **0,40 m** po kalibraci na značkách ČÚZK **1055 a 539**, vzdálených přibližně **80 m**. Záchyt použil LiDAR. Kontrolní značka je **šroub ve zdi přibližně 0,5 m nad zemí**, ne bod na dlažbě. Vyhodnocuje se vodorovná poloha, výška do této chyby nevstupuje.
-
-Jde o výsledek konkrétního ověření na fyzickém zařízení, nikoli o zaručenou přesnost celé plochy nebo dlouhé procházky. Kontrolní bod nebyl součástí fitu, takže údaj není reziduem kalibrace. Syntetický balíček používá skutečné souřadnice ČÚZK a vymyšlené radiační vrstvy. [Balíček a postup nezávislé kontroly](docs/ntk-test.md).
+Tým naměřil na fyzickém iPadu nezávislou vodorovnou chybu **0,40 m** na **CHECK-1054** (`CHECK-PPBP-729272-1054`), mimo kalibrační fit. Použil LiDAR a značky ČÚZK **1055 a 539** se základnou asi **80 m**. Jednotlivá kontrola nezaručuje přesnost celé plochy ani delší chůze. [Balíček a postup nezávislé kontroly](docs/ntk-test.md) uvádí fyzickou značku, podmínky a syntetický původ radiačních vrstev.
 
 Snímek skutečné kontrolní značky, mapu a denní ukázku ovládání najdete v [dokumentaci terénního testu](docs/ntk-test.md#snímky-z-terénního-testu).
 

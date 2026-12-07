@@ -1,10 +1,10 @@
 # Prezentační lokality pro AR a stolní 3D
 
-Seznam míst je v [`locations.yaml`](../locations.yaml). Generátor vytvoří syntetický průzkum, analýzu, kalibraci pro iPad a samostatný 3D prohlížeč jedním příkazem. **Radiace je vymyšlená a nevypovídá o skutečném záření na místě.** Kontrolní body mají skutečné souřadnice a s mřížkou se nepřesouvají.
+Seznam míst: [`locations.yaml`](../locations.yaml). Jedním příkazem generátor vytvoří syntetický průzkum, analýzu, kalibraci pro iPad a 3D prohlížeč. **Radiace je vymyšlená a nevypovídá o skutečném záření.** Kontrolní body mají skutečné souřadnice a s mřížkou se neposouvají.
 
 ## Připravená místa
 
-Z kořene repozitáře, v prostředí s Pythonem 3.12+ a závislostmi z `requirements-dev.txt`:
+Z kořene repozitáře v Pythonu 3.12+ s `requirements-dev.txt`:
 
 ```bash
 .venv/bin/python -m scripts.make_location_package --name ntk-technicka
@@ -14,15 +14,15 @@ Z kořene repozitáře, v prostředí s Pythonem 3.12+ a závislostmi z `require
 .venv/bin/python -m scripts.make_location_package --all
 ```
 
-- **NTK Technická:** střed `50.1035069,14.3900936`. Používá již zmražené body ČÚZK 1055 a 539 a nezávislou kontrolu 1054. Je to střed nového prezentačního balíčku; samostatný původní `make_ntk_package.py` si zachovává svůj původní výchozí střed i výstup.
-- **Letná:** příkaz pouze vypíše cestu k existujícímu `results/` a nic nepřepočítává ani nepřepisuje. Na iPad přeneste tuto složku. `results/view3d/index.html` je ignorovaný soubor, proto v čistém klonu nemusí být. Vezměte ho od kolegy, který výsledky vytvořil, nebo samostatně spusťte `.venv/bin/python -m hotspots --config config.yaml --steps view3d`. Tento krok připraví pouze prohlížeč z dodaného datasetu, nikoli novou syntetickou Letnou.
-- **Karlovo náměstí:** přibližný střed `50.0758,14.4190`, v seznamu `verified: false`. Vybráno jako otevřenější kandidát pro prezentaci, nikoli na základě ověřeného porovnání bodů. V tomto prostředí síťový proxy blokoval Nominatim, ČÚZK i Overpass; počet bodů, základna ani přístupnost plochy proto nejsou ověřené. Na Macu se sítí sestavte balíček, zkontrolujte body a střed na ortofotu a v terénu. Pokud střed neleží na volné zpevněné ploše parku mimo silnici, upravte ho a vytvořte nový výstup. `verified` je týmový záznam, generátor jej automaticky nepřepisuje.
+- **NTK Technická:** střed `50.1035069,14.3900936`, zmražené body ČÚZK 1055 a 539 a nezávislá kontrola 1054. Jde o střed nového prezentačního balíčku; původní `make_ntk_package.py` zachovává výchozí střed i výstup.
+- **Letná:** příkaz vypíše cestu k existujícímu `results/`, nic nepřepočítává ani nepřepisuje. Tuto složku přeneste na iPad. Ignorovaný `results/view3d/index.html` může v čistém klonu chybět; získejte ho od autora výsledků nebo spusťte `.venv/bin/python -m hotspots --config config.yaml --steps view3d`. Tím se vytvoří jen prohlížeč dodaného datasetu, ne nová syntetická Letná.
+- **Karlovo náměstí:** přibližný střed `50.0758,14.4190`, `verified: false`. Kandidát pro prezentaci byl vybrán bez ověřeného porovnání bodů. Síťový proxy blokoval Nominatim, ČÚZK i Overpass, proto nejsou ověřeny body, základna ani přístupnost. Na Macu se sítí sestavte balíček a ověřte body i střed na ortofotu a v terénu. Pokud střed není na volné zpevněné ploše mimo silnici, změňte ho a vytvořte nový výstup. Generátor `verified` nepřepisuje.
 
-Složka pro nově generované místo musí být neexistující nebo prázdná. Opakovaný běh ji nepřepíše; použijte nové `--out`, například `--out synthetic/output/karlovo-namesti-v2`. Při `--all --out synthetic/output/prezentace` vzniknou podsložky podle názvů. Zpracování se při chybě zastaví; již dokončené složky zůstanou zachované.
+Výstupní složka musí být nová nebo prázdná; opakovaný běh ji nepřepíše. Zvolte jiné `--out`, např. `--out synthetic/output/karlovo-namesti-v2`. `--all --out synthetic/output/prezentace` vytvoří podsložky podle názvů. Při chybě se běh zastaví a dokončené složky zůstanou.
 
 ## Přidání nebo změna místa
 
-Do `locations.yaml` přidejte položku s jednoznačným názvem a středem. Souřadnice lze zadat jako `lat,lon` ve WGS 84 nebo `E,N` v metrech EPSG:3045. Velikost je šířka mřížky v metrech, standardně 36. Obdélníkový vlastní scénář zachovává poměr stran.
+Do `locations.yaml` přidejte jednoznačný název a střed. Souřadnice mohou být `lat,lon` ve WGS 84 nebo `E,N` v metrech EPSG:3045. `size` je šířka mřížky v metrech (výchozí 36); obdélníkový scénář zachová poměr stran.
 
 ```yaml
 locations:
@@ -40,9 +40,9 @@ Nebo vytvořte jednorázový balíček bez úpravy seznamu:
   --out synthetic/output/moje-lokalita
 ```
 
-`--scenario synthetic/scenarios/ntk_forecourt.json` umožní vlastní šablonu ve formátu `synthgen`. Generátor rovnoměrně změní velikost mřížky i relativní polohy zdrojů, zachová síly, seed a pozadí a přesune střed na zadané místo. Bez přepínače používá scénář NTK. Počet bodů odpovídá přibližně původnímu kroku mřížky; velikost musí být 1 až 500 m a rozměry musí umožňovat pravidelnou mřížku.
+`--scenario synthetic/scenarios/ntk_forecourt.json` vybere vlastní šablonu `synthgen`. Generátor rovnoměrně změní velikost mřížky i relativní polohy zdrojů, zachová síly, seed a pozadí a přesune střed. Výchozí scénář je NTK. Počet bodů přibližně odpovídá původnímu kroku; velikost musí být 1–500 m a rozměry umožnit pravidelnou mřížku.
 
-Kontrola pokrytí odmítá zahraniční středy podle zmraženého kartografického obrysu Česka z Natural Earth (public domain), s malou tolerancí na hranici. Není to geodetická definice státní hranice.
+Kontrola odmítá zahraniční středy podle zmraženého obrysu Česka z Natural Earth (public domain) s malou tolerancí u hranice; nejde o její geodetickou definici.
 
 Výstup je vždy pod ignorovaným `synthetic/output/`. Datasety, modely, stažené výřezy ani balíčky necommitujte.
 
@@ -64,13 +64,13 @@ Pro opakované sestavení se stejnými body lze do položky seznamu přidat `con
 
 ## Kontrolní body a síť
 
-Nová lokalita vyžaduje internet pro geodetické body **ČÚZK BodovaPole**, při nedostatku bodů také RÚIAN a VFK. Přesná transformace potřebuje opravnou tabulku PROJ z `cdn.proj.org`; bez ní se do nejistoty bodů započítá přibližná transformace.
+Nová lokalita vyžaduje internet pro geodetické body **ČÚZK BodovaPole**, při jejich nedostatku také RÚIAN a VFK. Přesná transformace stahuje opravnou tabulku PROJ z `cdn.proj.org`; bez ní se nejistota zvýší o chybu přibližné transformace.
 
-Pokud se nenajde použitelná dvojice ČÚZK, zkusí se **OpenStreetMap / Overpass**. Body OSM jsou výslovně označené `OSM FALLBACK`, mají σ 3 m a slouží jen k hrubší orientaci. Původ a dostupnost služeb zůstávají ve zmraženém souboru. Prázdná nebo geometricky nepoužitelná kalibrace skončí chybou, nevznikne zdánlivě hotový prázdný balíček.
+Bez použitelné dvojice ČÚZK se zkusí **OpenStreetMap / Overpass**. Body OSM označené `OSM FALLBACK` mají σ 3 m a slouží jen k hrubé orientaci. Zmražený soubor zaznamená původ a dostupnost služeb. Prázdná nebo geometricky nepoužitelná kalibrace skončí chybou.
 
-Generátor hledá do 150 m od středu. Upřednostní body ČÚZK a dvojici s dobrou základnou vzhledem k nejistotě, oddělenou alespoň 20 m. Další oddělený bod rezervuje jako `CHECK-…`, který **nezaměřujte**. Pokud kontrolní bod nenajde, vypíše varování. Skutečnou značku, přístupnost i rozložení bodů ověřte na místě; seznam není důkazem vhodnosti pro přesnou kalibraci.
+Generátor hledá do 150 m od středu a upřednostní body ČÚZK i dvojici se základnou alespoň 20 m, vhodnou vzhledem k nejistotě. Další oddělený bod rezervuje jako `CHECK-…`; **nezaměřujte ho**. Chybějící kontrolní bod vyvolá varování. Skutečné značky, přístupnost i jejich rozložení ověřte na místě; seznam nezaručuje přesnou kalibraci.
 
-ČÚZK ortofoto a DMR5G/DMP se stahují také pro výřezy a 3D podklad. Výpadek výřezů neblokuje export; chybějící terén nebo ortofoto prohlížeč výslovně nahradí rovinou nebo barevným podkladem. Samotný generátor nepoužívá Nominatim, střed zadává tým. Hotová AR složka i HTML prohlížeč s vloženými daty fungují offline.
+ČÚZK ortofoto a DMR5G/DMP se stahují pro výřezy a 3D podklad. Výpadek výřezů neblokuje export; chybějící terén či ortofoto prohlížeč nahradí rovinou či barevným podkladem. Generátor nepoužívá Nominatim, střed zadává tým. AR složka i HTML prohlížeč s vloženými daty fungují offline.
 
 ## Přenos na iPad
 

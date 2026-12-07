@@ -1,10 +1,10 @@
 # Dvě videa pro porotu: scénář a seznam záběrů
 
-Scénář k [issue #7](https://github.com/DavidHovorka/strazci-mesicniho-svitu/issues/7) určuje, co natočit. Samotný návod není důkaz terénního ověření; tím budou až skutečné záznamy. Podle [zadání úlohy 4](../assignment/ASSIGNMENT.md#jak-hodnotíme) je úroveň 4 za **5 bodů** a úroveň 5 za **25 bodů**.
+Scénář k [issue #7](https://github.com/DavidHovorka/strazci-mesicniho-svitu/issues/7). Terénní ověření dokládají až skutečné záznamy, ne tento návod. [Zadání úlohy 4](../assignment/ASSIGNMENT.md#jak-hodnotíme) hodnotí úroveň 4 **5 body** a úroveň 5 **25 body**.
 
 První video má prokázat 3D výsledky nad terénem a ortofotem na správném místě. Druhé má ukázat umístění a orientaci v terénu, stabilitu při chůzi, dostupnost vrstev a použitelnost.
 
-Natočte dvě samostatná videa na šířku, ideálně 1080p při 30 fps: **stolní model asi 2 minuty**, **AR v terénu asi 5 minut**. Uvedené časy jsou délky záběrů; přesuny se do nich nepočítají. Každý výsledek nechte několik sekund čitelný. Záznam kalibrace, nezávislé kontroly a úseku chůze ponechte souvislý; střih mezi stanovišti označte.
+Natočte dvě videa na šířku, ideálně 1080p při 30 fps: **stolní model asi 2 minuty**, **AR v terénu asi 5 minut**. Časy záběrů nezahrnují přesuny. Výsledky nechte několik sekund čitelné, kalibraci, nezávislou kontrolu a chůzi souvislé. Střih mezi stanovišti označte.
 
 Druhá kamera může přidat detail fyzické značky a celkový pohled na operátora, ale hlavním důkazem je čitelná obrazovka iPadu.
 
@@ -37,7 +37,7 @@ Generování potřebuje síť pro podklady ČÚZK. Zkontrolujte, že nevznikl fa
 open results/view3d/index.html
 ```
 
-Neotvírejte zdrojovou šablonu `hotspots/view3d.html`. Výstup sestavují `hotspots/view3d.py`, `hotspots/view3d.js` a šablona; při `view3d.library: inline` má HTML data i Three.js uvnitř a nepotřebuje server ani internet při přehrávání. Po změně vstupů jej vygenerujte znovu. [Podrobný návod](../README.md#3d-stolní-prohlížeč-úroveň-4) vysvětluje i omezení.
+Neotvírejte šablonu `hotspots/view3d.html`. Výstup sestavují `hotspots/view3d.py`, `hotspots/view3d.js` a šablona. Při `view3d.library: inline` vloží data i Three.js do HTML pro přehrávání bez serveru a internetu. Po změně vstupů generujte znovu. [Návod a omezení](../README.md#3d-stolní-prohlížeč-úroveň-4).
 
 #### S1, 10 s: otevření
 
@@ -153,7 +153,7 @@ U `CHECK-PPBP-729272-1054` (Check point 1) zblízka namiřte na skutečnou znač
 
 > „Bod 1054 jsme do kalibrace nezahrnuli. Ověřit pouze změří nezávislou vodorovnou odchylku a zarovnání nezmění.“ K doloženému záběru s 0,40 m: „Nezávislá odchylka v tomto měření je čtyřicet centimetrů.“ Jinak přečtěte skutečné číslo.
 
-**Při potížích:** Bez dvoubodové kalibrace se vraťte k A4 a A5. Při neúspěšném záchytu dojděte blíž a opakujte. Týmem hlášený terénní výsledek **0,40 m** lze uvést jako výsledek konkrétního dřívějšího měření s jeho záznamem; nevkládejte jej místo jiné právě naměřené hodnoty.
+**Při potížích:** Bez dvoubodové kalibrace zopakujte A4 a A5, při neúspěšném záchytu přistupte blíž a opakujte. Dřívější výsledek **0,40 m** použijte jen s jeho záznamem, nikdy místo právě naměřené hodnoty; viz [podmínky doložení přesnosti](#co-lze-říct-o-přesnosti).
 
 #### A7, 30 s: chůze a dávkové vrstvy
 
@@ -207,7 +207,7 @@ Celkem **300 sekund**. Volitelný import Letné přidá přibližně 15 sekund p
 
 ### Co lze říct o přesnosti
 
-Týmem hlášených **0,40 m** je jednotlivý terénní výsledek na nezávislém bodu, nikoli garantovaná přesnost aplikace ani hodnota odvozená z CI. Pokud jej používáte, spojte jej s původním záběrem nebo ověřeným záznamem konkrétního běhu; chybí-li takový podklad, uvádějte pouze nové doložené měření. V titulku nebo popisu videa uveďte verzi, kalibrační body, kontrolní bod, základnu, chybu před chůzí, chybu po chůzi, délku trasy podle karty a světelné podmínky. Čísla neopisujte z příkladů v dokumentaci.
+Týmem hlášených **0,40 m** je jednotlivé terénní měření na nezávislém bodu, ne garantovaná přesnost ani výsledek CI. Doložte je původním záběrem či ověřeným záznamem běhu; jinak uvádějte jen nové doložené měření. Titulek či popis má uvést verzi, kalibrační i kontrolní body, základnu, chybu před chůzí a po ní, délku trasy podle karty a světelné podmínky. Čísla neopisujte z příkladů dokumentace.
 
 Při zemním zaměření může aplikace dočasně použít hloubku z LiDARu nebo rovinu. Dostupný LiDAR tedy sám nezaručuje přijetí vzorku. Zdroj zjistíte v místní diagnostice `capture_result` a `check_point_verification`.
 

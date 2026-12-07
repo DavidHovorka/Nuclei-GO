@@ -1,38 +1,38 @@
 # Terénní test před NTK se syntetickými daty
 
-Test aplikace Nuclei GO na generovaných datech před Národní technickou knihovnou (NTK, Technická 2710/6, Praha 6 – Dejvice). Návod a podklady k [issue #17](https://github.com/HackFJFI-2026/strazci-mesicniho-svitu/issues/17).
+Test aplikace Nuclei GO na syntetických datech před Národní technickou knihovnou (NTK, Technická 2710/6, Praha 6 – Dejvice); podklady k [issue #17](https://github.com/HackFJFI-2026/strazci-mesicniho-svitu/issues/17).
 
 > **Radiace je vymyšlená.** Dávkový příkon, izolinie a mapy nuklidů vytvořil generátor `synthgen`; nejde o měření u NTK. Na místě nejsou radioaktivní zdroje a hodnoty nevypovídají o skutečném záření. Skutečné jsou pouze kalibrační body bodového pole ČÚZK a jejich souřadnice.
 
 ## Jak aplikace funguje (stručně)
 
-- **Kalibrace** spočítá z bodů se známými souřadnicemi, kde iPad v mapě je a kam se dívá. Bez ní kreslí aplikace jen hrubý odhad z GPS a kompasu.
-- **Zaměřit** (poloha): křížek na značku na zemi do 5 m, klepnout. Dva přijaté, dostatečně vzdálené zemní body mohou určit posun a natočení; přesnost ověřte na nezávislém bodě. Karta: **Zaměřeno (poloha)**.
-- **Zamiř směr**: křížek na vzdálenou značku, klepnout. Uloží jen směr k bodu, hodí se pro body, ke kterým nedojdete. Karta: **Směr uložen**.
-- Text „Bod je daleko. Přibliž se, nebo zamiř směr.“ je jen doporučení, obě tlačítka fungují dál. Neúspěšné **Zaměřit** nic neuloží, zkuste znovu blíž.
-- Oprava: **Vrátit směr** stáhne jeden směr bez resetu kalibrace. **Zaměřit** na bodu se směrem směr nahradí polohou. Šipka zpět vrátí zaměření polohy, **Reset** smaže vše.
-- **Kontrolní bod** (zde `CHECK-PPBP-729272-1054`) do kalibrace nikdy nevstoupí. Po kalibraci dvěma body namiřte na jeho značku a klepněte na **Ověřit**. Aplikace uloží odchylku, například **Kontrolní bod: 0,42 m**, a zarovnání nezmění. Postup je v částech 6 a 9.
+- **Kalibrace** určí polohu a natočení iPadu z bodů se známými souřadnicemi; bez ní aplikace používá hrubý odhad GPS a kompasu.
+- **Zaměřit** uloží polohu značky na zemi do 5 m. K fitu jsou třeba dva přijaté, prostorově oddělené zemní body; přesnost ověřte na nezávislém bodě. Karta: **Zaměřeno (poloha)**.
+- **Zamiř směr** uloží směr k vzdálené značce, ke které nelze dojít. Karta: **Směr uložen**.
+- Hláška „Bod je daleko. Přibliž se, nebo zamiř směr.“ jen doporučuje postup; obě tlačítka zůstávají aktivní. Neúspěšné **Zaměřit** nic neuloží, zkuste znovu blíž.
+- **Vrátit směr** odstraní směr daného bodu bez resetu kalibrace. **Zaměřit** na bodu se směrem jej nahradí polohou; šipka zpět vrátí polohové zaměření a **Reset** smaže vše.
+- **Kontrolní bod** `CHECK-PPBP-729272-1054` se nekalibruje. Po kalibraci dvěma body zamiřte na jeho značku a klepněte na **Ověřit**. Aplikace uloží odchylku (např. **Kontrolní bod: 0,42 m**) bez změny zarovnání; viz části 6 a 9.
 
 Podrobnosti jsou v [README aplikace](../app/HotspotAR/README.md#jak-aplikace-funguje).
 
 ## 1. Dvě kandidátní plochy
 
-Obě plochy mají střed v místě, kam by se položila testovací mřížka 36 × 36 m. Obě leží 20–25 m od jednoho vchodu NTK. Hledá se v kruhu o **stejném poloměru 120 m**. Zvlášť počítáme body do **50 m**: tolik je poloměr, ve kterém aplikace sama hledá body kolem iPadu.
+Středy obou ploch odpovídají středu testovací mřížky 36 × 36 m a leží 20–25 m od vchodu NTK. Body hledáme v kruhu o **poloměru 120 m**, zvlášť uvádíme počet do **50 m** (poloměr hledání v aplikaci).
 
 | Plocha | Popis | Střed (WGS 84) | Střed (EPSG:3045) |
 | --- | --- | --- | --- |
 | **Strana k parku** (`park`) | dlážděná pěší zóna Technická u vchodu **NTK 1** (OSM uzel 2904943991), jihozápadní fasáda; na jihozápad navazují trávníky směrem k parku Jaroslava Meda | 50.1035296 N, 14.3901000 E | 456 384,335; 5 550 319,806 |
 | **Strana k univerzitám** (`universities`) | ulice Studentská u vchodu **NTK 4** (OSM uzel 9565724286), jihovýchodní fasáda naproti budově Fakulty strojní ČVUT | 50.1035000 N, 14.3911500 E | 456 459,393; 5 550 315,898 |
 
-Předpoklad: „strana k parku“ a „strana k univerzitám“ z issue chápeme takto. Parky podle OSM leží jihozápadně (park Jaroslava Meda) a univerzitní budovy ČVUT jihovýchodně od NTK. Pokud autor issue myslel jiné strany, stačí změnit `CANDIDATES` ve skriptu a dotaz zopakovat. Středy jsou od sebe 75 m, takže se kruhy 120 m z velké části překrývají.
+„Strana k parku“ a „strana k univerzitám“ zde znamenají park Jaroslava Meda na jihozápadě a budovy ČVUT na jihovýchodě podle OSM. Pokud issue označuje jiné strany, změňte `CANDIDATES` a dotaz zopakujte. Středy dělí 75 m, kruhy 120 m se proto z velké části překrývají.
 
 ## 2. Jak se body hledaly
 
 Skript [`scripts/compare_ntk_sites.py`](../scripts/compare_ntk_sites.py) používá stejné dotazy jako zbytek repozitáře:
 
-- **Geodetické body ČÚZK** (BodovaPole PPBP, ZPBP, ZhB) a **katastrální body** (VFK katastrálního území, přijímané kódy kvality 3 a 4) stahuje funkcemi kroku `controlpoints` z [`hotspots/controlpoints.py`](../hotspots/controlpoints.py). Souřadnice převádí z S-JTSK opravnou tabulkou ČÚZK (přesnost 0,035 m). Bod PPBP s kódem přesnosti 3 má tedy σ = √(0,14² + 0,035²) = 0,144 m.
+- **Geodetické body ČÚZK** (BodovaPole PPBP, ZPBP, ZhB) a **katastrální body** (VFK, kódy kvality 3 a 4) stahují funkce kroku `controlpoints` z [`hotspots/controlpoints.py`](../hotspots/controlpoints.py). Souřadnice převádí z S-JTSK opravnou tabulkou ČÚZK (přesnost 0,035 m); PPBP s kódem přesnosti 3 má σ = √(0,14² + 0,035²) = 0,144 m.
 - **Orientační body OSM** hledá stejným filtrem, jaký používá hledání bodů v okolí přímo na iPadu (`NearbyRegistries.overpassQuery` v [`NearbyControlPoints.swift`](../app/HotspotCore/Sources/HotspotCore/NearbyControlPoints.swift)). Jde o drobné prvky u země: patky lamp, hydranty, poklopy, sloupy, hraniční kameny a body `survey_point`. Shodu filtru hlídá test. Pro bod OSM aplikace počítá σ 3 m.
-- Selhání služby se zapíše jako `null` s chybou, nikdy jako prázdný seznam. Servery Overpass se zkoušejí ve třech kolech po 20 s.
+- Selhání služby se zapíše jako `null` s chybou, ne jako prázdný seznam. Overpass se zkouší ve třech kolech po 20 s.
 
 Spuštění (potřebuje síť, výstup jde do ignorovaného `synthetic/output/`):
 
@@ -42,7 +42,7 @@ Spuštění (potřebuje síť, výstup jde do ignorovaného `synthetic/output/`)
 
 ## 3. Výsledek dotazu 5. 12. 2026
 
-Dotaz proběhl **5. 12. 2026 ve 13:44 UTC**. Snímek OSM byl z 13:42:50 UTC (park) a 13:43:51 UTC (univerzity).
+Dotaz proběhl **5. 12. 2026 ve 13:44 UTC**; snímky OSM jsou z 13:42:50 UTC (park) a 13:43:51 UTC (univerzity).
 
 | Plocha | Body ČÚZK do 120 m | z toho do 50 m | Nejbližší bod ČÚZK | Pokryté strany | Nejdelší základna | Katastr (KK 3–4) | OSM do 120 m | OSM do 50 m |
 | --- | ---: | ---: | ---: | --- | ---: | ---: | ---: | ---: |
@@ -73,7 +73,7 @@ Body 1054 a 1055 jsou v obou kruzích. Trigonometrické ani zhušťovací body (
 
 ## 4. Volba: strana k parku (NTK 1)
 
-Skript řadí plochy podle těchto kritérií:
+Skript řadí plochy podle:
 
 1. počet geodetických a katastrálních bodů do 50 m,
 2. jejich celkový počet do 120 m,
@@ -88,15 +88,15 @@ Body ČÚZK (σ 0,14 m) mají vždy přednost před OSM (σ 3 m). **Vyhrála str
 - Strana k univerzitám má sice o jeden bod ČÚZK víc, ale žádný do 50 m. Nejbližší je 63 m daleko a dva ze čtyř bodů (1054, 1055) jsou stejné jako u parku. Pro kalibraci by se chodilo dál a přes silnici Studentská.
 - Lamp z OSM je u parku do 50 m 11, u univerzit 5. U parku mají čísla `ref` 618124–618133 a lemují samotný předprostor. Pro přesnost 0,5 m to s σ 3 m nestačí, hodí se jen jako hrubá kontrola.
 
-**Terénní ověření:** výsledek kalibrace a nezávislé kontroly shrnuje následující oddíl. Před dalším testem značky znovu dohledejte podle místopisu. Záznam v databázi nezaručuje jejich aktuální přístupnost ani správný výběr fyzické značky.
+**Terénní ověření:** výsledek kalibrace a nezávislé kontroly shrnuje následující oddíl. Před dalším testem značky znovu najděte podle místopisu; databáze nezaručuje jejich přístupnost ani správný výběr fyzické značky.
 
 ### Naměřený výsledek na fyzickém iPadu
 
-Při terénním ověření 5. 12. 2026 tým naměřil na **CHECK-1054** (`CHECK-PPBP-729272-1054`) vodorovnou chybu **0,40 m**. Kalibrace použila značky ČÚZK **1055 a 539**, základnu **79,8 m**, a záchyt LiDARem. Bod 1054 do fitu nevstoupil. Jeho fyzická značka je **šroub ve zdi asi 0,5 m nad zemí**, nikoli bod na dlažbě. Chyba se počítá ve vodorovné rovině, výška se do ní nezahrnuje.
+Při terénním testu 5. 12. 2026 byla vodorovná chyba na **CHECK-1054** (`CHECK-PPBP-729272-1054`) **0,40 m**. Fit použil značky ČÚZK **1055 a 539**, základnu **79,8 m** a záchyt LiDARem; bod 1054 do něj nevstoupil. Fyzická značka je **šroub ve zdi asi 0,5 m nad zemí**, ne bod na dlažbě. Chyba se počítá vodorovně, bez výšky.
 
-Výsledek platí pro tuto kontrolu, ne pro celou procházku. Po delší chůzi se projevil drift VIO; za soumraku byl kompas nepoužitelný a tma zhoršovala sledování. Lampy OSM se σ 3 m slouží jen jako hrubé vodítko.
+Výsledek platí jen pro tuto kontrolu. Po delší chůzi se projevil drift VIO; za soumraku byl kompas nepoužitelný a tma zhoršovala sledování. Lampy OSM se σ 3 m jsou jen hrubé vodítko.
 
-Drift vyčíslete opakováním kontroly po chůzi bez nové kalibrace. Uveďte obě chyby a délku chůze. Surové senzorové záznamy ani údaje o zařízení do veřejného repozitáře nepatří.
+Drift měřte opakováním kontroly po chůzi bez nové kalibrace; uveďte obě chyby a délku chůze. Surové senzorové záznamy ani údaje o zařízení nepatří do veřejného repozitáře.
 
 ### Snímky z terénního testu
 
@@ -187,7 +187,7 @@ HOTSPOT_SYNTHETIC_RESULTS="$PWD/synthetic/output/ntk-forecourt/ipad/NTK-SYNTHETI
 2. Od verze 0.1.8 není nutné předem mazat vrstvy: složka obsahuje vlastní `site.json`, a ten při importu vždy nahradí dosavadní lokalitu (zapamatovanou z minula, Letnou, testovací trojúhelník i demo) a staré vrstvy zahodí. Aplikace to potvrdí stavem „Loaded the folder's site.json with 3 ground point(s)…“. Ve starších verzích (do 0.1.7) bylo nutné nejdřív klepnout na **Clear all layers**, jinak se body NTK nenačetly.
 3. **Import → Analysis results folder / manifest** a vyberte celou složku `NTK-SYNTHETIC-DATA`, ne jen `manifest.json`. Samostatný **Site / calibration JSON** nenačítejte, balíček ho obsahuje.
 4. Zkontrolujte:
-   - **oranžový pruh „SYNTHETIC DEMO — not measured data“**,
+   - **oranžový pruh s textem „SYNTHETIC DEMO“ a „not measured data“**,
    - názvy vrstev začínající `SYNTHETIC - `,
    - v **Calibration** tři body: **Survey mark A** (`PPBP-729272-1055`), **Survey mark B** (`PPBP-729272-539`) a **Check point 1** (`CHECK-PPBP-729272-1054`). Kódy jsou v řádku **Details** na kartě. Značka **TEST** v seznamu není a být nemá,
    - na mapě purpurový špendlík **TEST** uprostřed obrysu dat. Po kalibraci stojí v AR na stejném místě purpurový sloupek **TEST**. Pokud sloupek stojí jinde než značka na zemi, je kalibrace posunutá.

@@ -1,16 +1,16 @@
 # Stolní 3D prohlížeč (úroveň 4)
 
-Pro libovolný dataset ve formátu zadání nastavte `input.archive` na jeho ZIP a zadejte názvy souborů uvnitř archivu do `input.csv` a `input.geotiff`. Celou pipeline spustí `python -m hotspots --config <config>`. Jen úroveň 4 vytvoříte takto:
+Pro dataset ve formátu zadání nastavte ZIP v `input.archive` a názvy jeho souborů v `input.csv` a `input.geotiff`. Celou pipeline spustí `python -m hotspots --config <config>`, samotnou úroveň 4:
 
 ```bash
 python -m hotspots --config config.yaml --steps view3d export
 ```
 
-Výstup `results/view3d/index.html` otevřete v prohlížeči (Chrome, Firefox, Safari i na iPadu). Má vložená data, ortofoto (JPEG) i knihovnu **Three.js 0.160.1 (MIT)** a funguje **bez internetu** a serveru (`view3d.library: inline`). Tento jediný soubor lze přenést na jiný počítač bez CSV, TIFFu či adresáře `maps/`; pro poskytnutá data má asi 2 MB.
+Výstup `results/view3d/index.html` otevřete v Chromu, Firefoxu či Safari, i na iPadu. Vložená data, ortofoto (JPEG) a **Three.js 0.160.1 (MIT)** umožňují provoz **bez internetu** a serveru (`view3d.library: inline`). Soubor přenesete bez CSV, TIFFu či `maps/`; pro poskytnutá data má asi 2 MB.
 
-Internet je potřeba při generování terénu DMR5G a ortofota ze služeb ČÚZK, které pokrývají Českou republiku. Při chybě či chybějícím pokrytí DEM vznikne rovina s upozorněním; nedostupné ortofoto nahradí barvy dávkového rastru s vlastním upozorněním.
+Generování terénu DMR5G a ortofota ČÚZK potřebuje internet a lokalitu v ČR. Náhradní podklady a upozornění popisuje [offline režim](#offline-chování-a-omezení).
 
-V Gitu jsou pouze malý `scene.json` a obrázek. HTML po checkoutu vygenerujte. Krok `export` přidá dokumenty `view3d` a `view3d_scene` do `results/manifest.json`.
+Git obsahuje jen malý `scene.json` a obrázek; HTML po checkoutu vygenerujte. `export` přidá dokumenty `view3d` a `view3d_scene` do `results/manifest.json`.
 
 ![3D model poskytnutého průzkumu: diorama s ortofotem, skleněná plocha dávky v logaritmické výšce, izolinie a hotspoty](img/tabletop-3d.png)
 
@@ -20,13 +20,13 @@ Rozhraní je česky; texty jsou v `hotspots/text/view3d_cs.yaml`. Horní přepí
 
 ### Volné prohlížení
 
-Terén s ortofotem tvoří blok na podstavci; jeho boky jsou dekorativní. Přepínač **Terén** volí rovinu nebo reliéf ve skutečném převýšení. Nad terénem je průsvitná „skleněná“ plocha zvolené veličiny. Její výška vyjadřuje hodnotu v **logaritmickém měřítku**, barvy používají stupňovitou škálu pipeline. Osa je v JZ rohu; legenda uvádí, kolik metrů odpovídá desetinásobku hodnoty.
+Terén s ortofotem tvoří blok na podstavci s dekorativními boky. Přepínač **Terén** volí rovinu nebo skutečné převýšení. Průsvitná „skleněná“ plocha nad ním zobrazuje veličinu výškou v **logaritmickém měřítku** a stupňovitými barvami pipeline. Osa je v JZ rohu; legenda převádí desetinásobek hodnoty na metry výšky.
 
 Izolinie dávky svítí na terénu. Popisek hotspotu uvádí naměřené maximum a místně významné nuklidy; kliknutím na hotspot přiblížíte kameru. Přepínat lze dávku a každý nakonfigurovaný nuklid. Nedetekovaný nuklid má místo plochy šrafovanou desku „NEDETEKOVÁN“ se skóre a prahem.
 
 ### Komentovaná prohlídka
 
-Automatická prohlídka má pět kapitol: lokalita a měřicí síť → pole dávky → izolinie → verdikty a přiřazení nuklidů k hotspotům → přehled. Titulky vznikají z dat. Režim se hodí pro prezentaci i nahrání `results/tabletop.mp4`.
+Pět automatických kapitol s titulky z dat: lokalita a měřicí síť → pole dávky → izolinie → verdikty a přiřazení nuklidů k hotspotům → přehled. Pro prezentaci či nahrání `results/tabletop.mp4`.
 
 ### Ovládání
 
@@ -61,7 +61,7 @@ Tažení otáčí, kolečko přibližuje, pravé tlačítko posouvá. Klávesa `
 
 Souřadnice se posunou do lokálního středu (východ = X, nahoru = Y, sever = −Z), takže WebGL nepočítá ve velkých UTM číslech.
 
-Scéna (`schema_version: 2`) obsahuje kromě terénu, textur a izolinií také **surové mřížky hodnot** dávky a každého nakonfigurovaného nuklidu (float32, řádky od severu; výšky terénu jsou naopak od jihu, obojí je v souboru výslovně uvedené), verdikty se skóre a prahem a předem spočtené hotspoty.
+Scéna (`schema_version: 2`) obsahuje terén, textury, izolinie, **surové mřížky hodnot** dávky a všech nakonfigurovaných nuklidů, verdikty se skóre a prahem a předpočítané hotspoty. Hodnoty jsou float32 v řádcích od severu, výšky terénu od jihu; obě orientace soubor výslovně uvádí.
 
 Hotspoty jsou lokální maxima dávky po vyhlazení σ = 1 m, sloučená do 5 m; popisek ukazuje naměřené maximum do 2 m od vrcholu a nuklidy, jejichž čistá četnost tam má významnost z ≥ `detection_z`.
 
@@ -85,7 +85,7 @@ Pro offline generování nastavte `dem_url: null`, `orthophoto_url: null` a př�
 
 Služby závisí na dostupnosti, pokrytí a licencích poskytovatele; ČÚZK nepokrývá zahraniční průzkumy. Výšky lokálního DEM musí být v metrech.
 
-Prohlížeč potřebuje WebGL; ověřený je v Chromiu (i se softwarovým vykreslováním) v rozlišení stolního počítače a iPadu, na fyzickém iPadu se Safari zatím ověřen nebyl. Rozlišení terénu i textur je pro přehled omezené a není náhradou geodetického modelu ani bezpečnostního rozhodnutí.
+WebGL je nutný. Ověřeno v Chromiu, i se softwarovým vykreslováním, v rozlišení počítače a iPadu; na fyzickém iPadu se Safari dosud ne. Omezené přehledové rozlišení terénu a textur nenahrazuje geodetický model ani bezpečnostní rozhodnutí.
 
 ## Ověření
 
@@ -115,5 +115,5 @@ Výsledek je v `synthetic/output/view3d-other-grid/results/view3d/index.html`.
 
 ## Video `results/tabletop.mp4`
 
-Video zatím není nahrané. Nejjednodušší je otevřít komentovanou prohlídku, skrýt panely nebo je nechat (`H`) a nahrát obrazovku během prohlídky; alternativně vyrenderovat snímky přes `?mode=story&t=…`.
+Video zatím není nahrané. Nahrajte obrazovku komentované prohlídky s panely či bez nich (`H`), nebo vyrenderujte snímky přes `?mode=story&t=…`.
 
