@@ -370,7 +370,7 @@ Na zařízení bez LiDARu, včetně simulátoru, je přepínač zakázaný a zob
 
 Každý ze sedmi pokusů promítne zaměřovač přes inverzní transformaci zobrazení aktuálního snímku do hloubkové mapy. Použije medián okolí 5 × 5 pixelů, pokud má vysokou confidence alespoň 18 z 25 pixelů. Odmítne hloubkový skok větší než 8 cm nebo 3 % mediánu, podle toho, co je vyšší, například na hraně sloupu. Bod musí ležet pod kamerou, do 5 m a při trackingu `normal`. Jinak vzorek získá raycastem na vodorovné roviny. Celý pokus používá jen jeden zdroj (viz [Robustní zaměření kamerou](#robustní-zaměření-kamerou)). LiDAR může zachytit i jiný povrch než zem, proto vždy miřte na skutečnou značku a ověřte výsledek na nezávislém bodě.
 
-**Experiment zatím nebyl otestován na fyzickém iPadu.** Aktivní LiDAR nepotřebuje světlo pro měření hloubky, ale ARKit stále potřebuje vizuální tracking. Baterka pomáhá kameře sledovat texturu země, nikoli samotnému LiDARu. V úplné tmě nemusí být tracking `normal` a zaměření pak není dostupné. Funkce neslibuje geodetickou přesnost.
+Při [terénním testu 5. 12. 2026](../../docs/ntk-test.md#naměřený-výsledek-na-fyzickém-ipadu) tým uvedl záchyt LiDARem a nezávislou vodorovnou chybu 0,40 m. Tento jednotlivý výsledek neověřuje všechny fallbacky ani paměť a životní cyklus hloubky v aktuální implementaci; širší ověření popisuje seznam níže. Aktivní LiDAR nepotřebuje světlo pro měření hloubky, ale ARKit stále potřebuje vizuální tracking. Baterka pomáhá kameře sledovat texturu země, nikoli samotnému LiDARu. V úplné tmě nemusí být tracking `normal` a zaměření pak není dostupné. Funkce neslibuje geodetickou přesnost.
 
 Ověření na iPadu a měření paměti:
 
@@ -390,12 +390,11 @@ xcodebuild -project app/HotspotAR/HotspotAR.xcodeproj -scheme HotspotAR -configu
 xcodebuild -project app/HotspotAR/HotspotAR.xcodeproj -scheme HotspotAR -configuration Debug -destination 'generic/platform=iOS' -derivedDataPath .cache/HotspotAR-ios CODE_SIGNING_ALLOWED=NO build
 ```
 
-Workflow `.github/workflows/ipad-checks.yml` spouští oba Swift balíčky a nepodepsaná sestavení pro iOS Simulator i zařízení na macOS. Kontroluje také shodu verze sestavené aplikace s `MARKETING_VERSION`. Aktuální verze je 0.1.32 (2); podepisovací tým si každý vývojář nastavuje lokálně v Xcode. CI neověřuje vzhled ani přesnost na fyzickém zařízení.
+Workflow `.github/workflows/ipad-checks.yml` spouští oba Swift balíčky a nepodepsaná sestavení pro iOS Simulator i zařízení na macOS. Kontroluje také shodu verze sestavené aplikace s `MARKETING_VERSION`. Verzi určuje `MARKETING_VERSION` a build `CURRENT_PROJECT_VERSION` v projektu Xcode; podepisovací tým si každý vývojář nastavuje lokálně v Xcode. CI neověřuje vzhled ani přesnost na fyzickém zařízení.
 
 **Omezení aktuální verze:**
 - Aplikace používá lokální aproximaci roviny země z ARKit raycastu; **neobsahuje** 3D model terénu (DMR) ani stolní (tabletop) náhled; ortofoto je jen v 2D mapě (**Map**), ne v AR. Dávkový a nuklidový rastr už načítá jako PNG, ne jako výškový terén. Volitelné výřezy ortofota jsou součástí karet kontrolních bodů.
 - Analytický import podporuje jen schéma manifestu 1 a okolí UTM 33N (6–24° východně, 0–84° severně); rozsah vrstvy musí zůstat do 10 km od počátku. Mapa s ortofotem kreslí nuklidové obrysy zatím jednotně fialově; barvy podle nuklidu a legenda platí pro AR a seznam vrstev. Mezi spuštěními se obnoví pouze lokalita s referenčními body. Vrstvy a karty ze složek výsledků je nutné znovu importovat; kalibrace se neukládá.
-- Kód `HotspotCore` a `HotspotAR` nevychází z odstraněného `prototype/`.
 - Dne 5. 12. kolem 00:14 Europe/Prague bylo ověřeno podepsané sestavení, instalace aktualizace bez odinstalování a úspěšné spuštění na fyzickém iPadu Pro 11″ (3. generace). Po instalaci zůstaly všechny tři senzorové záznamy zachovány. Kontrola vzhledu AR člověkem na zařízení, chůze s touto verzí a absolutní přesnost proti nezávislým bodům zatím ověřeny nejsou.
 - Nový záznam z 00:03 obsahuje kompas s nahlášenou nejistotou přibližně 36°. Filtr podle stávajícího limitu 25° správně odmítne azimut a bez kontrolních bodů se neinicializuje; aplikace nyní tento důvod zobrazuje. Limit nebyl uvolněn kvůli demonstraci.
 - Výstražný pás má konzervativní čtvercové spoje rohů a poloměr zaokrouhlený nahoru po 0,25 m. Výplně, pásy a obrysy jsou v oddělených výškových pásmech. Pás používá jednu mesh na vrstvu a při změně poloměru jen přepíše její vrcholy (viz [Paměť a výkon v terénu](#paměť-a-výkon-v-terénu)). Výkon RealityKit ani paměť na fyzickém zařízení zatím nebyly změřené.

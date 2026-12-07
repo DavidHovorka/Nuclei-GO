@@ -7,7 +7,7 @@ Test aplikace Nuclei GO na generovaných datech před Národní technickou kniho
 ## Jak aplikace funguje (stručně)
 
 - **Kalibrace** spočítá z bodů se známými souřadnicemi, kde iPad v mapě je a kam se dívá. Bez ní kreslí aplikace jen hrubý odhad z GPS a kompasu.
-- **Zaměřit** (poloha): křížek na značku na zemi do 5 m, klepnout. Přesné; dva takové body stačí. Karta: **Zaměřeno (poloha)**.
+- **Zaměřit** (poloha): křížek na značku na zemi do 5 m, klepnout. Dva přijaté, dostatečně vzdálené zemní body mohou určit posun a natočení; přesnost ověřte na nezávislém bodě. Karta: **Zaměřeno (poloha)**.
 - **Zamiř směr**: křížek na vzdálenou značku, klepnout. Uloží jen směr k bodu, hodí se pro body, ke kterým nedojdete. Karta: **Směr uložen**.
 - Text „Bod je daleko. Přibliž se, nebo zamiř směr.“ je jen doporučení, obě tlačítka fungují dál. Neúspěšné **Zaměřit** nic neuloží, zkuste znovu blíž.
 - Oprava: **Vrátit směr** stáhne jeden směr bez resetu kalibrace. **Zaměřit** na bodu se směrem směr nahradí polohou. Šipka zpět vrátí zaměření polohy, **Reset** smaže vše.

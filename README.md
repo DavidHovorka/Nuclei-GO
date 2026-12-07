@@ -23,8 +23,8 @@ Repozitář obsahuje:
 | **1.&nbsp;Izolinie** | Dosaženy hladiny **1** a **10 µSv/h**. | [GeoJSON](results/isolines_total.geojson) · [Mapa](results/isolines_total.png) · [Souhrn](results/isolines_total_summary.json) |
 | **2.&nbsp;Radionuklidy** | Automatická identifikace kandidátů a výpočet skóre. | [Spektrum](results/summary_spectrum.png) · [Verdikty](results/nuclides.md) |
 | **3.&nbsp;Rozložení&nbsp;nuklidů** | Mapy čistých četností pro každý kandidátní nuklid. | [Přehled](results/maps/nuclide_maps.png) · [Vrstvy (TIF/JSON/PNG)](results/maps/) |
-| **4.&nbsp;3D&nbsp;Prohlížeč** | Webový prohlížeč s terénem DMR5G, ortofotem ČÚZK a přepínáním vrstev. | [Návod](docs/prohlizec-3d.md) · [Prezentační video (34 s)](https://davidhovorka.github.io/strazci-mesicniho-svitu/video/) |
-| **5.&nbsp;AR&nbsp;v&nbsp;terénu** | **Nuclei GO** s importem bez rekompilace, kalibrací (chyba **0,40 m**) a 3D stěnami. | [Prezentační video (34 s)](https://davidhovorka.github.io/strazci-mesicniho-svitu/video/) · [GitHub Release](https://github.com/DavidHovorka/strazci-mesicniho-svitu/releases/tag/hotspot-ar-video-pr137) |
+| **4.&nbsp;3D&nbsp;Prohlížeč** | Webový prohlížeč s terénem DMR5G, ortofotem ČÚZK a přepínáním vrstev. | [Návod](docs/prohlizec-3d.md) |
+| **5.&nbsp;AR&nbsp;v&nbsp;terénu** | **Nuclei GO** s importem bez rekompilace, kalibrací (chyba **0,40 m**) a 3D stěnami. | [Návod aplikace](app/HotspotAR/README.md) · [Terénní ověření](docs/ntk-test.md) |
 
 ![Aktuální hotspoty: dávkový příkon s izoliniemi a čisté četnosti detekovaných Cs-137 a Co-60](docs/img/hotspots.png)
 
@@ -132,7 +132,7 @@ Pro opakovatelnou demonstraci použijte [balíček NTK](docs/ntk-test.md) vytvo�
 
 - [Instalace a provoz](docs/instalace.md), [data → analýza → iPad](docs/workflow.md), [průzkum dat](docs/dataset.md).
 - [Metody analýzy](docs/metody-analyzy.md), [energetická okna](docs/windows.md), [detekce a validace](docs/nuclides.md), [syntetické datasety](docs/synthetic-dataset.md).
-- [Nuclei GO](app/HotspotAR/README.md), [HotspotCore](app/HotspotCore/README.md), [rešerše orientace](docs/research/README.md), [model fúze GPS a ARKitu](docs/research/fuze-polohy-gps-arkit.md).
-- [Jak přispět](CONTRIBUTING.md), [prohlášení o použití AI](AI_USE.md).
+- [Orientace a kalibrace iPadu](docs/research/orientace-ipadu-bez-vstupu.md), [model fúze GPS a ARKitu](docs/research/fuze-polohy-gps-arkit.md).
+- [Jak přispět](CONTRIBUTING.md), [zdroje a úprava prezentačního videa](docs/presentation-video.md), [prohlášení o použití AI](AI_USE.md).
 
 Kód má licenci [MIT](LICENSE). Zadání, poskytnutá data a odvozená dokumentace a výsledky mají [CC BY-SA 4.0](docs/LICENSE), viz také [licence výsledků](results/LICENSE). Geodetické body a ortofoto: **© ČÚZK, CC BY 4.0**; data OSM: **© přispěvatelé OpenStreetMap, ODbL 1.0**. Three.js 0.160.1 je přiložený pod [MIT](hotspots/vendor/three/LICENSE). Autoři dat úlohy 4: Václav Štěpán a Martin Kaschner, FJFI ČVUT.

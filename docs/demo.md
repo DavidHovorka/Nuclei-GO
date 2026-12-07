@@ -8,21 +8,11 @@ Natočte dvě samostatná videa na šířku, ideálně 1080p při 30 fps: **stol
 
 Druhá kamera může přidat detail fyzické značky a celkový pohled na operátora, ale hlavním důkazem je čitelná obrazovka iPadu.
 
-## Rozdělení zbývajících 90 minut
-
-| Čas od začátku | Práce |
-| --- | --- |
-| 0 až 15 min | Jeden člověk připraví a zkusí 3D soubor, druhý nabije a připraví iPad, třetí najde skutečné značky a projde trasu. |
-| 15 až 30 min | Natočte stolní video a zkontrolujte jeho přehrání. U NTK dokončete zkoušku importu, světla a zaměření. |
-| 30 až 65 min | Natočte terénní video podle záběrů A1 až A12. Nejdřív zajistěte import, dva body, nezávislou kontrolu a chůzi. |
-| 65 až 80 min | Opakujte jen nečitelné či chybějící záběry, vystřihněte osobní údaje a přidejte krátké titulky. |
-| 80 až 90 min | Exportujte, nahrajte, ověřte přístup k odkazům bez přihlášení a doplňte odkazy do README a `demo/`. |
-
 ## Kontrola před záznamem: přesně 10 bodů
 
 1. **Nabitý iPad:** iPad Pro Cellular s LiDARem, iPadOS 18+, alespoň 80 % baterie, volné místo pro video, powerbanka a kabel po ruce.
 2. **Baterka:** v šeru osvětlete texturovanou dlažbu a skutečnou značku. LiDAR měří hloubku bez světla, ale sledování kamerou potřebuje viditelné detaily. Očistěte kameru i LiDAR.
-3. **Správné sestavení:** lokálně ověřte verzi a build v události `app_launch` v `Documents/Diagnostics` a commit v `Documents/BUILD.txt`. Aktuální dokumentace aplikace uvádí 0.1.28 (2); rozhoduje skutečně nainstalovaná verze a přítomnost požadovaných tlačítek. Do videa připravte pouze oříznutý údaj verze, buildu a commitu, ne celý diagnostický soubor.
+3. **Správné sestavení:** lokálně ověřte verzi a build v události `app_launch` v `Documents/Diagnostics` a commit v `Documents/BUILD.txt`. Porovnejte údaje se sestavením určeným pro natáčení a ověřte přítomnost požadovaných tlačítek. Do videa připravte pouze oříznutý údaj verze, buildu a commitu, ne celý diagnostický soubor.
 4. **LiDAR zapnutý:** v **Ovládání → Body** zkontrolujte **LiDAR při zaměření (do 5 m)**. Volba je zapamatovaná, nespoléhejte na výchozí nastavení. V simulátoru LiDAR ani terénní test nenahradíte.
 5. **Lokalita importovaná:** předem zkušebně načtěte celou správnou složku, ověřte vrstvy, PNG a body 1055, 539, CHECK-1054. Pro NTK musí zůstat viditelné označení syntetických dat. Ostrý import zopakujte v záběru A2.
 6. **Poloha a kamera povolené:** povolte kameru a přesnou polohu, na volném nebi nechte doběhnout přibližně 20 s přípravy GPS. Pomalu prohlédněte dlažbu a vyčkejte na normální sledování. GPS a kompas samy nezaručují přesné zarovnání.
