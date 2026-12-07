@@ -9,7 +9,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw
 
 
 def load_config(html_path: Path) -> dict:
@@ -39,8 +39,21 @@ def validate_config(config: dict) -> None:
         if not re.fullmatch(r"[a-z][a-z0-9-]*", scene["id"]) or scene["id"] in identifiers:
             raise ValueError("Scene IDs must be unique")
         identifiers.add(scene["id"])
+        if not isinstance(scene.get("disclosures", True), bool):
+            raise ValueError("Invalid disclosure visibility")
         if scene["kind"] not in ("video", "image"):
             raise ValueError("Invalid scene media type")
+        if scene.get("transition", "fade") not in ("cut", "fade", "fadeblack"):
+            raise ValueError("Invalid scene transition")
+        overlap = scene.get("transitionDuration", transition)
+        if (
+            isinstance(overlap, bool)
+            or not isinstance(overlap, (int, float))
+            or not math.isfinite(overlap)
+            or not 0 < overlap <= 2
+            or abs(overlap * fps - round(overlap * fps)) > 1e-6
+        ):
+            raise ValueError("Invalid scene transition duration")
         suffix = ".mp4" if scene["kind"] == "video" else (".jpg", ".png")
         if not scene["source"].endswith(suffix):
             raise ValueError("Media type does not match extension")
@@ -56,6 +69,11 @@ def validate_config(config: dict) -> None:
         for key in ("label", "detail"):
             if not isinstance(scene[key], str) or not scene[key].strip():
                 raise ValueError("Missing scene labels")
+    for index, scene in enumerate(scenes):
+        incoming = transition_duration(config, scene) if index else 0
+        outgoing = transition_duration(config, scenes[index + 1]) if index + 1 < len(scenes) else 0
+        if scene["duration"] <= incoming + outgoing:
+            raise ValueError("Scene transitions must not overlap each other")
     fade = config["fadeOut"]
     if not isinstance(fade, (int, float)) or not math.isfinite(fade) or not 0 <= fade <= scenes[-1]["duration"]:
         raise ValueError("Invalid final fade")
@@ -64,6 +82,14 @@ def validate_config(config: dict) -> None:
             raise ValueError("Timing must align to video frames")
     if total_duration(config) > 600:
         raise ValueError("Film duration exceeds ten minutes")
+    audio_fade = config.get("audioFadeOut", min(2, total_duration(config)))
+    if (
+        isinstance(audio_fade, bool)
+        or not isinstance(audio_fade, (int, float))
+        or not math.isfinite(audio_fade)
+        or not 0 <= audio_fade <= total_duration(config)
+    ):
+        raise ValueError("Invalid audio fade")
     for key in ("background", "foreground", "muted", "accent", "secondary", "panel", "border"):
         if not re.fullmatch(r"#[a-fA-F0-9]{6}", config["theme"][key]):
             raise ValueError("Theme colors must be six-digit hex values")
@@ -75,10 +101,56 @@ def validate_config(config: dict) -> None:
             raise ValueError("Missing branding text")
 
 
+def transition_duration(config: dict, scene: dict) -> float:
+    return 0 if scene.get("transition") == "cut" else scene.get("transitionDuration", config["transition"])
+
+
 def total_duration(config: dict) -> float:
     return round(
-        sum(scene["duration"] for scene in config["scenes"]) - (len(config["scenes"]) - 1) * config["transition"], 6
+        sum(scene["duration"] for scene in config["scenes"])
+        - sum(transition_duration(config, scene) for scene in config["scenes"][1:]),
+        6,
     )
+
+
+def video_filter(config: dict) -> str:
+    fps = config["fps"]
+    graph = [
+        f"[{index}:v]fps={fps},settb=AVTB,setpts=PTS-STARTPTS[scene{index}]" for index in range(len(config["scenes"]))
+    ]
+    previous = "scene0"
+    elapsed = config["scenes"][0]["duration"]
+    for index, scene in enumerate(config["scenes"][1:], 1):
+        style = scene.get("transition", "fade")
+        label = f"cut{index}"
+        if style == "cut":
+            graph.append(f"[{previous}][scene{index}]concat=n=2:v=1:a=0,fps={fps},settb=AVTB[{label}]")
+        else:
+            overlap = transition_duration(config, scene)
+            offset = round(elapsed - overlap, 6)
+            effect = style
+            if style == "fadeblack":
+                # Dip each 8-bit YUV scene to black without blending the two views.
+                black = "if(eq(PLANE,0),16,128)"
+                expression = f"{black}+(if(gte(P,0.5),A,B)-{black})*abs(2*P-1)"
+                effect = f"custom:expr='{expression}'"
+            graph.append(
+                f"[{previous}][scene{index}]xfade=transition={effect}:duration={overlap}:offset={offset}[{label}]"
+            )
+            elapsed -= overlap
+        previous = label
+        elapsed += scene["duration"]
+    duration = total_duration(config)
+    fade = f"fade=t=out:st={duration - config['fadeOut']}:d={config['fadeOut']}," if config["fadeOut"] else ""
+    graph.append(f"[{previous}]{fade}format=yuv420p[video]")
+    return ";".join(graph)
+
+
+def audio_filter(config: dict) -> str:
+    duration = total_duration(config)
+    fade = config.get("audioFadeOut", min(2, duration))
+    ending = f"afade=t=out:st={duration - fade}:d={fade}," if fade else ""
+    return f"apad,atrim=duration={duration},{ending}aresample=48000"
 
 
 def asset_path(root: Path, relative: str) -> Path:
@@ -130,47 +202,12 @@ def discover_font(bold: bool) -> Path:
     raise ValueError("No suitable font found; pass --font and --bold-font")
 
 
-def make_overlay(config: dict, scene: dict, index: int, regular: Path, bold: Path) -> Image.Image:
-    theme, branding = config["theme"], config["branding"]
+def make_overlay(config: dict, regular: Path, bold: Path, disclosures: bool = True) -> Image.Image:
+    theme = config["theme"]
     image = Image.new("RGBA", (1920, 1080), theme["background"])
     draw = ImageDraw.Draw(image)
-
-    def text(position, value, size, color, heavy=False, max_width=None):
-        face = ImageFont.truetype(str(bold if heavy else regular), size)
-        while max_width and draw.textlength(value, font=face) > max_width and size > 12:
-            size -= 1
-            face = ImageFont.truetype(str(bold if heavy else regular), size)
-        draw.text(position, value, font=face, fill=color)
-
-    for radius in (58, 84, 112):
-        draw.arc((180 - radius, 770 - radius, 180 + radius, 770 + radius), 196, 501, fill=theme["border"], width=2)
-    draw.line((55, 74, 81, 74), fill=theme["accent"], width=4)
-    text((94, 55), branding["title"], 28, theme["foreground"], True)
-    text((55, 116), branding["team"], 14, theme["muted"])
-    text((55, 179), f"{index + 1:02d}", 24, theme["accent"], True)
-    draw.line((108, 197, 308, 197), fill=theme["border"], width=1)
-    for line_index, line in enumerate(scene["title"]):
-        text((51, 238 + line_index * 64), line, 50, theme["foreground"], True, 286)
-    description_top = 286 + len(scene["title"]) * 64
-    for line_index, line in enumerate(scene["description"]):
-        text((55, description_top + line_index * 34), line, 23, theme["muted"], max_width=286)
-    draw.rounded_rectangle((54, 842, 328, 917), radius=9, fill=theme["panel"], outline=theme["border"])
-    draw.ellipse((70, 862, 78, 870), fill=theme["accent"])
-    for line_index, line in enumerate(branding["dataBadge"]):
-        text((90, 854 + line_index * 28), line, 19, theme["accent"], True)
-    text((55, 944), branding["disclaimer"], 18, theme["muted"])
-    text((55, 976), branding["dateLabel"], 14, theme["muted"])
-    text((376, 57), scene["label"], 20, theme["foreground"], True)
-    detail_font = ImageFont.truetype(str(regular), 17)
-    text((1880 - draw.textlength(scene["detail"], font=detail_font), 61), scene["detail"], 17, theme["secondary"])
-    draw.rounded_rectangle((371, 98, 1885, 1031), radius=12, fill=theme["panel"], outline=theme["border"], width=2)
-    draw.rectangle((376, 103, 1879, 1026), fill=(0, 0, 0, 0))
-    draw.line((54, 1047, 1885, 1047), fill=theme["accent"], width=3)
-    text((55, 1057), branding["footer"], 13, theme["muted"])
-    credits_font = ImageFont.truetype(str(regular), 13)
-    text(
-        (1884 - draw.textlength(branding["credits"], font=credits_font), 1057), branding["credits"], 13, theme["muted"]
-    )
+    draw.rounded_rectangle((8, 8, 1911, 1071), radius=12, fill=theme["panel"], outline=theme["border"], width=2)
+    draw.rectangle((12, 12, 1907, 1067), fill=(0, 0, 0, 0))
     return image
 
 
@@ -182,17 +219,18 @@ def render(config: dict, root: Path, output: Path, regular: Path, bold: Path) ->
         for index, scene in enumerate(config["scenes"]):
             print(f"Rendering scene {index + 1}/{len(config['scenes'])}", flush=True)
             overlay = work / f"overlay-{index:02d}.png"
-            make_overlay(config, scene, index, regular, bold).save(overlay)
+            make_overlay(config, regular, bold, scene.get("disclosures", True)).save(overlay)
             command = ["ffmpeg", "-y", "-hide_banner", "-loglevel", "error"]
             if scene["kind"] == "image":
                 command += ["-loop", "1", "-framerate", str(fps)]
             command += ["-i", str(asset_path(root, scene["source"]))]
             command += ["-loop", "1", "-framerate", str(fps), "-i", str(overlay)]
+            media_height = 1056
             graph = (
-                f"[0:v]fps={fps},scale=1504:924:force_original_aspect_ratio=decrease:force_divisible_by=2,"
-                f"pad=1504:924:(ow-iw)/2:(oh-ih)/2:color={config['theme']['panel']},setsar=1[screen];"
+                f"[0:v]fps={fps},scale=1896:{media_height}:force_original_aspect_ratio=decrease:force_divisible_by=2,"
+                f"pad=1896:{media_height}:(ow-iw)/2:(oh-ih)/2:color={config['theme']['panel']},setsar=1[screen];"
                 f"color=c={config['theme']['background']}:s=1920x1080:r={fps}[bg];"
-                "[bg][screen]overlay=376:103:shortest=1[framed];"
+                "[bg][screen]overlay=12:12:shortest=1[framed];"
                 "[framed][1:v]overlay=0:0:shortest=1,format=yuv420p[out]"
             )
             command += [
@@ -224,28 +262,13 @@ def render(config: dict, root: Path, output: Path, regular: Path, bold: Path) ->
         for index in range(len(config["scenes"])):
             command += ["-i", str(work / f"scene-{index:02d}.mp4")]
         command += ["-i", str(asset_path(root, config["soundtrack"]))]
-        graph = []
-        previous = "0:v"
-        elapsed = config["scenes"][0]["duration"]
-        for index, scene in enumerate(config["scenes"][1:], 1):
-            offset = round(elapsed - config["transition"], 6)
-            label = f"cut{index}"
-            graph.append(
-                f"[{previous}][{index}:v]xfade=transition=fade:duration={config['transition']}:offset={offset}[{label}]"
-            )
-            previous = label
-            elapsed += scene["duration"] - config["transition"]
-        fade = f"fade=t=out:st={duration - config['fadeOut']}:d={config['fadeOut']}," if config["fadeOut"] else ""
-        graph.append(f"[{previous}]{fade}format=yuv420p[video]")
-        graph.append(
-            f"[{len(config['scenes'])}:a]apad,atrim=duration={duration},"
-            f"afade=t=out:st={max(0, duration - 2)}:d={min(2, duration)},aresample=48000[audio]"
-        )
+        graph = video_filter(config)
+        graph += f";[{len(config['scenes'])}:a]{audio_filter(config)}[audio]"
         command += [
             "-filter_complex_threads",
             "2",
             "-filter_complex",
-            ";".join(graph),
+            graph,
             "-map",
             "[video]",
             "-map",

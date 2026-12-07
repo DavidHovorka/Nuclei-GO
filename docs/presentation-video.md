@@ -1,7 +1,12 @@
 # Prezentační video Nuclei GO
 
-Prezentační sestřih projektu Strážci měsíčního svitu pro HackFJFI 2026: záznam
-3D prohlížeče a tři snímky z iPadu. Průběžná značka Nuclei GO je verzálkami.
+Prezentační sestřih projektu Strážci měsíčního svitu pro HackFJFI 2026 spojuje
+3D prohlížeč s ukázkou AR na iPadu.
+
+Video začíná animací srážky jader a názvem projektu; následují 3D prohlížeč
+a denní záběry bez fotografií. Záběry vyplňují obraz s tenkým rámem,
+bez postranního panelu a nadpisů. [Hudba C](presentation-source/music-sources.md)
+má frázování a závěr sladěné s obrazem a ztišenou úroveň.
 
 Video ukazuje 3D hotspoty, izolinie a svislé stěny radionuklidů. Neobsahuje
 vodorovný rastr dávky ani výplně na zemi; plošné scény Cs-137 a Co-60 byly vyřazené.
@@ -16,11 +21,11 @@ Přílohy release:
 
 - `nuclei-go-presentation-1080p.mp4`: ověřené video;
 - `nuclei-go-editable-bundle.zip`: upravitelný balíček (aktuální HTML,
-  exportní skript, čisté scény, hudba a tři snímky z iPadu bez metadat);
+  exportní skripty, čisté scény, hudba, fonty a licence bez popisných metadat);
 - `hotspot-ar-presentation-1080p.mp4` a `hotspot-ar-editable-bundle.zip`:
   totožné kopie pod původními názvy pro zachování existujících odkazů;
 - `field-control-point.jpg`, `field-walls-overview.jpg`, `field-wall-co57.jpg`:
-  původní použité snímky z iPadu bez metadat.
+  historické snímky z iPadu bez metadat, v aktuálním videu nepoužité.
 
 ```sh
 gh release download hotspot-ar-video-pr137 \
@@ -37,57 +42,76 @@ Stávající adresy zachovejte.
 
 ## Obsah a styl
 
-1. 0–16 s: 3D hotspoty, dávkový příkon a izolinie.
-2. 16–28 s: zaměření kontrolního bodu, svislé stěny radionuklidů v AR a detail
-   stěny s izolinií (snímky z iPadu, výslovně označené jako snímky).
-3. 28–34 s: návrat k 3D přehledu a závěrečný titulek Nuclei GO.
+1. 0–3,6 s: animace jader, název Nuclei GO, tým a HackFJFI 2026.
+2. 3,2–19 s: průběžný 3D pohled na hotspoty, dávkový příkon a izolinie.
+3. 18,6–32 s: zaměření bodu, delší pohled na AR stěny a živý detail značky.
+   Úseky se překrývají při prolínačce 0,4 s; závěr zůstává v terénu.
 
-Tmavý vizuál s limetkovými a fialovými akcenty, české titulky bez teček na
-konci řádků, krátké prolínačky a původní syntetizovaná instrumentální hudba.
+Záběry mají zachovaný poměr stran a tenký tmavý rám. Atribuce přímo
+v původním 3D záznamu zůstává; duplicitní text v rámu a spodní upozornění
+jsou odstraněné.
+První dva 3D klipy
+navazují po odstranění 42 překrývajících se snímků; pohyb kamery se nevrací.
+Další spoj zachovává 12 pohybově interpolovaných mezisnímků.
+Živé pohledy spojuje obrazová prolínačka 0,4 s.
+Uvnitř sestřihu nejsou černé přechody; obraz zhasíná až na konci.
 Zdrojový zvuk není použit. Obraz aplikace zachovává poměr stran; u desktopového
 záznamu je odstraněna horní lišta mimo aplikaci.
 
 ## Jak video upravit a znovu vyrenderovat
 
-Texty a časování jsou v souboru [`presentation-source/index.html`](presentation-source/index.html)
+Časování a texty jsou v souboru [`presentation-source/index.html`](presentation-source/index.html)
 v bloku `<script id="film-config">` (JSON). Každá scéna má `source`, `kind`
-(`video` nebo `image`), `duration` v sekundách (násobek 1/30 s), tři řádky
-`title` a `description`, `label` a `detail`. Barvy jsou v `theme`, značky
-a upozornění v `branding`. Scény lze přidat, odebrat nebo přeskládat; čísla
-ve štítcích je při tom nutné upravit ručně.
+(`video` nebo `image`), `duration` v sekundách (násobek 1/30 s), jeden až tři řádky
+`title` a `description`, `label` a `detail`. Tyto popisy slouží pro orientaci
+v editoru; úvodní animace z nich přebírá název a dva podtitulky. Barvy jsou v `theme`, upozornění
+a atribuce v `branding`. Scény lze přidat, odebrat nebo přeskládat.
+Volitelné `transition` u scény
+určuje přechod z předchozí: `cut` bez překryvu, `fade` prolínačku (výchozí)
+a `fadeblack` zeslabení přes černou. Délku překryvu určuje `transition`
+na úrovni filmu; volitelné `transitionDuration` ji přepíše pro danou scénu.
 
 Rozbalte `nuclei-go-editable-bundle.zip`; náhled otevřete jako `index.html`
 v prohlížeči se sousední složkou `assets/`. Velká média nejsou v Gitu.
-Před úpravou nahraďte `index.html` a `render_presentation.py` v balíčku
-aktuálními verzemi z repozitáře.
+Balíček obsahuje `3d-continuous.mp4`, `field-continuous-daylight.mp4`,
+`nuclei-intro.mp4` a hudbu `score-c-intro-quieter.m4a`. HTML a exportní skripty
+používejte ze stejné verze balíčku. Původní závěrečný klip `scene-10.mp4`
+už sestřih nepoužívá.
 
 Export MP4 vyžaduje Python 3.12 nebo novější s balíčky z `requirements-dev.txt`
 a FFmpeg s `ffprobe`. Z kořene repozitáře spusťte:
 
 ```sh
+python scripts/render_intro.py --html <rozbalená složka>/index.html \
+  --font <rozbalená složka>/fonts/LiberationSans-Regular.ttf \
+  --bold-font <rozbalená složka>/fonts/LiberationSans-Bold.ttf \
+  --output <rozbalená složka>/assets/nuclei-intro.mp4
 python scripts/render_presentation.py --html <rozbalená složka>/index.html --check
 python scripts/render_presentation.py --html <rozbalená složka>/index.html \
   --output nuclei-go-edited.mp4
 ```
 
-`--check` ověří jen konfiguraci a média; existující výstup skript nepřepíše.
-Pillow na pozadí vykreslí rám a titulky; scény se spojí prolínačkami a hudba se
-ořízne na délku videa. Ověřte celý export včetně úvodní značky a závěrečného
-titulku, nejen HTML.
+První příkaz použijte jen při obnově úvodního klipu; existující soubor nepřepíše.
+`--check` ověří jen konfiguraci a média.
+Pillow na pozadí vykreslí rám; scény se spojí prolínačkami a hudba se
+ořízne na délku videa. `audioFadeOut: 0` zachovává hotový hudební závěr;
+bez této volby export zeslabí poslední dvě sekundy. Ověřte celý export,
+nejen HTML.
 
 ## Co video dokládá a co ne
 
-Radiační vrstvy jsou trvale označené jako **simulovaná radiační data**.
+Radiační vrstvy používají **simulovaná radiační data**.
 Terénní záběry ukazují rozhraní a vizualizaci, nikoli nové měření radiace,
 certifikaci nebo ověřenou přesnost ukotvení. AR nenahrazuje dozimetr.
-Záběry neukazují čitelné osoby, čitelné SPZ, osobní cesty ani systémové
-notifikace; na nočním přehledu jsou jen nezřetelné vzdálené siluety.
-Ve videu zůstává uvedení mapových podkladů ČÚZK a OpenStreetMap.
+Metadata pracovních médií a exportu jsou odstraněná; technické údaje nutné
+k přehrávání zůstávají. Historický název Hotspot AR přímo na displeji se neretušuje.
+Původní atribuce v záznamu prohlížeče je zachovaná. Podklady ČÚZK
+a OpenStreetMap jsou popsané v [licencích repozitáře](../README.md#podrobná-dokumentace-a-licence).
 Neproběhla nová instalace ani nový test na fyzickém iPadu.
 
-## Formát současného exportu
+## Formát pracovního exportu
 
-Video má 34 s, 1 020 snímků, H.264 v 1920 × 1080 při 30 fps a poměr stran 16:9.
+Video má 32 s, 960 snímků, H.264 v 1920 × 1080 při 30 fps a poměr stran 16:9.
 Zvuk je AAC, 48 kHz, stereo. Samostatná titulková stopa ani hlasový komentář
 nejsou přidané. Parametry popisují současný soubor; po novém střihu ověřte
 nový export.

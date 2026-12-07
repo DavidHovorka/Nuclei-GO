@@ -7,19 +7,19 @@
 <title>Nuclei GO · upravitelný prezentační sestřih</title>
 <style>
 :root{--film-background:#0b1115;--film-foreground:#edf2e8;--film-muted:#9babae;--film-accent:#c4f479;--film-secondary:#ad9ff8;--film-panel:#142026;--film-border:#2b3c42;font-family:Arial,sans-serif;color:var(--film-foreground);background:var(--film-background)}
-*{box-sizing:border-box}body{margin:0;padding:24px}main{max-width:1600px;margin:auto}h1{font-size:22px;margin:0 0 8px}p{line-height:1.55}.intro{color:var(--film-muted);margin:0 0 20px;font-size:14px}.viewport{position:relative;width:100%;aspect-ratio:16/9;overflow:hidden;background:var(--film-background);border-radius:12px}.stage{position:absolute;width:1920px;height:1080px;transform-origin:top left;overflow:hidden}.scene{position:absolute;inset:0;background:var(--film-background);display:none}.brand{position:absolute;left:55px;top:55px;font-size:28px;font-weight:700;letter-spacing:1px}.brand:before{content:"";display:inline-block;width:26px;height:4px;margin-right:13px;vertical-align:middle;background:var(--film-accent)}.team{position:absolute;left:55px;top:116px;font-size:14px;color:var(--film-muted)}.number{position:absolute;left:55px;top:179px;font-size:24px;color:var(--film-accent);font-weight:700}.number:after{position:absolute;content:"";left:53px;top:18px;width:200px;height:1px;background:var(--film-border)}.headline{position:absolute;left:51px;top:238px;width:286px;font-size:50px;line-height:64px;font-weight:700}.headline div,.description div{white-space:nowrap}.description{position:absolute;left:55px;width:286px;font-size:23px;line-height:34px;color:var(--film-muted)}.orbit{position:absolute;left:70px;top:660px;width:224px;height:224px;border:2px solid var(--film-border);border-radius:50%;opacity:.6}.orbit:before,.orbit:after{content:"";position:absolute;inset:26px;border:2px solid var(--film-border);border-radius:50%}.orbit:after{inset:52px}.badge{position:absolute;left:54px;top:842px;width:274px;height:75px;border-radius:9px;padding:12px 17px;border:1px solid var(--film-border);color:var(--film-accent);background:var(--film-panel);font-size:19px;line-height:27px;font-weight:700}.badge span{display:block;padding-left:18px}.badge span:first-child:before{content:"●";position:absolute;left:16px;font-size:12px}.disclaimer{position:absolute;left:55px;top:944px;font-size:18px;color:var(--film-muted)}.date-label{position:absolute;left:55px;top:976px;font-size:14px;color:var(--film-muted)}.scene-label{position:absolute;left:376px;top:57px;font-size:20px;font-weight:700}.detail{position:absolute;right:40px;top:61px;font-size:17px;color:var(--film-secondary)}.media-frame{position:absolute;left:371px;top:98px;width:1514px;height:933px;padding:4px;border:2px solid var(--film-border);border-radius:12px;background:var(--film-panel);overflow:hidden}.media-frame video,.media-frame img{display:block;width:100%;height:100%;object-fit:contain;background:var(--film-panel)}.film-footer,.credits{position:absolute;top:1057px;font-size:13px;color:var(--film-muted);white-space:nowrap}.film-footer{left:55px}.credits{right:36px}.progress-track{position:absolute;left:54px;top:1045px;width:1831px;height:4px;background:var(--film-border);z-index:20}.progress-fill{height:100%;width:0;background:var(--film-accent)}.controls{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:16px 0}.controls input{flex:1;min-width:160px;accent-color:var(--film-accent)}button{color:var(--film-foreground);background:var(--film-panel);border:1px solid var(--film-border);border-radius:8px;padding:9px 13px;font:inherit;cursor:pointer}button:focus-visible,input:focus-visible{outline:2px solid var(--film-accent);outline-offset:3px}button[aria-pressed=true]{color:var(--film-background);background:var(--film-accent)}output{font-variant-numeric:tabular-nums;font-size:14px}.chapters{display:flex;gap:8px;flex-wrap:wrap}.chapters button{font-size:13px}.help{font-size:13px;color:var(--film-muted)}.notice{min-height:24px;color:var(--film-accent);font-size:14px}.visually-hidden{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}@media(max-width:600px){body{padding:10px}h1{font-size:18px}.controls{gap:6px}.controls button{padding:8px}.controls input{order:2;flex-basis:100%}}
+*{box-sizing:border-box}body{margin:0;padding:24px}main{max-width:1600px;margin:auto}h1{font-size:22px;margin:0 0 8px}p{line-height:1.55}.intro{color:var(--film-muted);margin:0 0 20px;font-size:14px}.viewport{position:relative;width:100%;aspect-ratio:16/9;overflow:hidden;background:var(--film-background);border-radius:12px}.stage{position:absolute;width:1920px;height:1080px;transform-origin:top left;overflow:hidden}.scene{position:absolute;inset:0;background:var(--film-background);display:none}.media-frame{position:absolute;left:8px;top:8px;width:1904px;height:1064px;padding:2px;border:2px solid var(--film-border);border-radius:12px;background:var(--film-panel);overflow:hidden}.media-frame video,.media-frame img{display:block;width:100%;height:100%;object-fit:contain;background:var(--film-panel)}.controls{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:16px 0}.controls input{flex:1;min-width:160px;accent-color:var(--film-accent)}button{color:var(--film-foreground);background:var(--film-panel);border:1px solid var(--film-border);border-radius:8px;padding:9px 13px;font:inherit;cursor:pointer}button:focus-visible,input:focus-visible{outline:2px solid var(--film-accent);outline-offset:3px}button[aria-pressed=true]{color:var(--film-background);background:var(--film-accent)}output{font-variant-numeric:tabular-nums;font-size:14px}.chapters{display:flex;gap:8px;flex-wrap:wrap}.chapters button{font-size:13px}.help{font-size:13px;color:var(--film-muted)}.notice{min-height:24px;color:var(--film-accent);font-size:14px}.visually-hidden{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}@media(max-width:600px){body{padding:10px}h1{font-size:18px}.controls{gap:6px}.controls button{padding:8px}.controls input{order:2;flex-basis:100%}}
 </style>
 </head>
 <body>
 <main>
 <h1>Nuclei GO · upravitelný sestřih</h1>
-<p class="intro">Texty jsou živé HTML, nikoli součást obrazu. Scény, barvy a časování upravíte v bloku <code>film-config</code> uvnitř tohoto souboru. Vyžaduje rozbalenou složku <code>assets/</code>.</p>
+<p class="intro">Scény, barvy a časování upravíte v bloku <code>film-config</code>. Po změně úvodních textů obnovte klip pomocí <code>render_intro.py</code>. Vyžaduje rozbalenou složku <code>assets/</code>.</p>
 <div class="viewport" id="viewport"><div class="stage" id="stage" role="img" aria-label="Prezentační sestřih Nuclei GO se simulovanými radiačními daty"></div></div>
 <div class="controls">
 <button id="play" type="button">Přehrát</button><button id="restart" type="button">Od začátku</button>
 <button id="previous" type="button" aria-label="Předchozí scéna">← Scéna</button><button id="next" type="button" aria-label="Následující scéna">Scéna →</button>
-<label class="visually-hidden" for="scrub">Čas sestřihu</label><input id="scrub" type="range" min="0" max="34" step="0.01" value="0">
-<output id="time" for="scrub">0,0 / 34,0 s</output><button id="mute" type="button" aria-pressed="false">Ztlumit</button>
+<label class="visually-hidden" for="scrub">Čas sestřihu</label><input id="scrub" type="range" min="0" max="32" step="0.01" value="0">
+<output id="time" for="scrub">0,0 / 32,0 s</output><button id="mute" type="button" aria-pressed="false">Ztlumit</button>
 </div>
 <nav class="chapters" id="chapters" aria-label="Scény sestřihu"></nav>
 <p class="notice" id="notice" role="status" aria-live="polite"></p>
@@ -33,27 +33,24 @@
   "height": 1080,
   "fps": 30,
   "transition": 0.4,
-  "fadeOut": 0.5,
-  "soundtrack": "assets/original-score.m4a",
+  "fadeOut": 0.6,
+  "soundtrack": "assets/score-c-intro-quieter.m4a",
+  "audioFadeOut": 0,
   "theme": {
     "background": "#0b1115", "foreground": "#edf2e8", "muted": "#9babae",
     "accent": "#c4f479", "secondary": "#ad9ff8", "panel": "#142026", "border": "#2b3c42"
   },
   "branding": {
-    "title": "NUCLEI GO", "team": "STRÁŽCI MĚSÍČNÍHO SVITU",
+    "title": "Nuclei GO", "team": "STRÁŽCI MĚSÍČNÍHO SVITU",
     "dataBadge": ["SIMULOVANÁ", "RADIAČNÍ DATA"],
     "disclaimer": "AR je pomůcka, ne měřidlo", "dateLabel": "DEMO / PROSINEC 2026",
     "footer": "DEMONSTRACE · SIMULOVANÁ RADIACE · NENAHRAZUJE MĚŘENÍ DOZIMETREM",
     "credits": "Podklady: © ČÚZK / CC BY 4.0 · © přispěvatelé OpenStreetMap / ODbL 1.0"
   },
   "scenes": [
-    {"id":"context","source":"assets/scene-01.mp4","kind":"video","duration":5.4,"title":["Hotspoty","Na mapě","V terénu"],"description":["Od gama spekter","k prostorovému","přehledu"],"label":"01 / PROSTOROVÝ KONTEXT","detail":"3D PROHLÍŽEČ"},
-    {"id":"dose","source":"assets/scene-02.mp4","kind":"video","duration":6.4,"title":["Dávka","V prostoru"],"description":["Výšková vizualizace","dávkového příkonu","nad ortofotem"],"label":"02 / DÁVKOVÝ PŘÍKON","detail":"3D PROHLÍŽEČ"},
-    {"id":"isolines","source":"assets/scene-03.mp4","kind":"video","duration":5.4,"title":["Hranice,","které vidíte"],"description":["Izolinie ukazují,","jak se mění hodnoty","napříč plochou"],"label":"03 / IZOLINIE","detail":"3D PROHLÍŽEČ"},
-    {"id":"target","source":"assets/field-control-point.jpg","kind":"image","duration":4.4,"title":["Zaměřit","kontrolní bod"],"description":["Nový snímek z iPadu","Záchyt bodu přijat","Syntetický scénář"],"label":"04 / ZAMĚŘENÍ BODU","detail":"TERÉNNÍ SNÍMEK · NTK"},
-    {"id":"walls","source":"assets/field-walls-overview.jpg","kind":"image","duration":4.4,"title":["Svislé","stěny","v terénu"],"description":["Tři radionuklidy","Svislé stěny a izolinie","Simulovaná radiace"],"label":"05 / ROZŠÍŘENÁ REALITA","detail":"TERÉNNÍ SNÍMEK · NTK"},
-    {"id":"cobalt-wall","source":"assets/field-wall-co57.jpg","kind":"image","duration":4.4,"title":["Co-57","Stěna","a izolinie"],"description":["Svislá hranice oblasti","Žlutá izolinie na zemi","Syntetický scénář"],"label":"06 / DETAIL AR STĚNY","detail":"TERÉNNÍ SNÍMEK · NTK"},
-    {"id":"outro","source":"assets/scene-10.mp4","kind":"video","duration":6.0,"title":["Nuclei GO","Z dat","do prostoru"],"description":["Strážci měsíčního svitu","HackFJFI 2026","Kód a postupy na GitHubu"],"label":"07 / OTEVŘENÉ ŘEŠENÍ","detail":"3D PROHLÍŽEČ"}
+    {"id":"nuclei-intro","source":"assets/nuclei-intro.mp4","kind":"video","duration":3.6,"disclosures":false,"title":["Nuclei GO"],"description":["Strážci měsíčního svitu","HackFJFI 2026"],"label":"ÚVOD","detail":"ANIMACE JADER"},
+    {"id":"continuous-3d","source":"assets/3d-continuous.mp4","kind":"video","duration":15.8,"title":["Hotspoty","Na mapě","V terénu"],"description":["Gama spektra a dávka","Hotspoty a izolinie","nad ortofotem"],"label":"01 / 3D PŘEHLED","detail":"3D PROHLÍŽEČ"},
+    {"id":"continuous-field","source":"assets/field-continuous-daylight.mp4","kind":"video","duration":13.4,"title":["Aplikace","V terénu"],"description":["Zaměření bodu","AR stěny a izolinie","Simulovaná radiace"],"label":"02 / UKÁZKA Z IPADU","detail":"DENNÍ ZÁBĚRY Z IPADU"}
   ]
 }
 </script>
@@ -66,11 +63,16 @@ function buildTimeline(config) {
   if (!Array.isArray(config.scenes) || !config.scenes.length || config.scenes.length > 30) throw new Error("Expected 1 to 30 scenes");
   const assetPattern = /^assets\/[a-zA-Z0-9][a-zA-Z0-9._-]*\.(mp4|jpg|png|m4a)$/;
   if (!assetPattern.test(config.soundtrack) || !config.soundtrack.endsWith(".m4a")) throw new Error("Invalid soundtrack path");
+  const transitionDuration = scene => scene.transition === "cut" ? 0 : (scene.transitionDuration ?? config.transition);
   const seen = new Set();
   let start = 0;
   const scenes = config.scenes.map((scene, index) => {
     if (!/^[a-z][a-z0-9-]*$/.test(scene.id) || seen.has(scene.id)) throw new Error("Scene IDs must be unique");
     seen.add(scene.id);
+    if (scene.disclosures !== undefined && typeof scene.disclosures !== "boolean") throw new Error("Invalid disclosure visibility");
+    if (!["cut", "fade", "fadeblack"].includes(scene.transition === undefined ? "fade" : scene.transition)) throw new Error("Invalid scene transition");
+    const overlap = scene.transitionDuration === undefined ? config.transition : scene.transitionDuration;
+    if (!Number.isFinite(overlap) || overlap <= 0 || overlap > 2 || Math.abs(overlap * config.fps - Math.round(overlap * config.fps)) > 1e-6) throw new Error("Invalid scene transition duration");
     if (!assetPattern.test(scene.source) || !["video", "image"].includes(scene.kind)) throw new Error("Invalid scene media");
     if (scene.kind === "video" ? !scene.source.endsWith(".mp4") : !/\.(jpg|png)$/.test(scene.source)) throw new Error("Media type does not match extension");
     if (!Number.isFinite(scene.duration) || scene.duration <= config.transition * 2) throw new Error("Scene duration must exceed two transitions");
@@ -78,12 +80,19 @@ function buildTimeline(config) {
       if (!Array.isArray(scene[key]) || scene[key].length < 1 || scene[key].length > 3 || scene[key].some(line => typeof line !== "string" || !line.trim())) throw new Error("Expected one to three nonempty text lines");
     }
     if (![scene.label, scene.detail].every(text => typeof text === "string" && text.trim())) throw new Error("Missing scene labels");
-    const entry = {...scene, index, start, end: start + scene.duration};
-    start += scene.duration - (index < config.scenes.length - 1 ? config.transition : 0);
+    const entry = {...scene, index, start, end: start + scene.duration, overlap: transitionDuration(scene)};
+    start += scene.duration - (index < config.scenes.length - 1 ? transitionDuration(config.scenes[index + 1]) : 0);
     return entry;
+  });
+  scenes.forEach((scene, index) => {
+    const incoming = index ? scene.overlap : 0;
+    const outgoing = scenes[index + 1]?.overlap ?? 0;
+    if (scene.duration <= incoming + outgoing) throw new Error("Scene transitions must not overlap each other");
   });
   if (!Number.isFinite(config.fadeOut) || config.fadeOut < 0 || config.fadeOut > scenes.at(-1).duration) throw new Error("Invalid final fade");
   if (start > 600) throw new Error("Film duration exceeds ten minutes");
+  const audioFade = config.audioFadeOut === undefined ? Math.min(2, start) : config.audioFadeOut;
+  if (!Number.isFinite(audioFade) || audioFade < 0 || audioFade > start) throw new Error("Invalid audio fade");
   for (const value of [config.transition, config.fadeOut, ...scenes.map(scene => scene.duration)]) {
     if (Math.abs(value * config.fps - Math.round(value * config.fps)) > 1e-6) throw new Error("Timing must align to video frames");
   }
@@ -98,11 +107,15 @@ function buildTimeline(config) {
 }
 function sampleTimeline(timeline, requestedTime) {
   const time = Math.max(0, Math.min(timeline.duration, requestedTime));
-  const active = timeline.scenes.filter(scene => time >= scene.start - 1e-9 && (time < scene.end - 1e-9 || (scene.index === timeline.scenes.length - 1 && time === timeline.duration))).map(scene => ({
-    index: scene.index,
-    localTime: Math.max(0, Math.min(scene.duration, time - scene.start)),
-    opacity: scene.index === 0 ? 1 : Math.max(0, Math.min(1, (time - scene.start) / timeline.transition))
-  }));
+  const clamp = value => Math.max(0, Math.min(1, value));
+  const active = timeline.scenes.filter(scene => time >= scene.start - 1e-9 && (time < scene.end - 1e-9 || (scene.index === timeline.scenes.length - 1 && time === timeline.duration))).map(scene => {
+    const localTime = Math.max(0, Math.min(scene.duration, time - scene.start));
+    const phase = scene.overlap ? localTime / scene.overlap : 1;
+    let opacity = scene.index === 0 || scene.transition === "cut" ? 1 : scene.transition === "fadeblack" ? clamp(2 * phase - 1) : clamp(phase);
+    const next = timeline.scenes[scene.index + 1];
+    if (next?.transition === "fadeblack" && time >= next.start) opacity *= clamp(1 - 2 * (time - next.start) / next.overlap);
+    return {index: scene.index, localTime, opacity};
+  });
   const opacity = timeline.fadeOut > 0 ? Math.min(1, (timeline.duration - time) / timeline.fadeOut) : 1;
   return {time, active, opacity: Math.max(0, opacity)};
 }
@@ -116,6 +129,7 @@ function sampleTimeline(timeline, requestedTime) {
     const timeline = buildTimeline(config);
     const viewport = document.getElementById("viewport");
     const stage = document.getElementById("stage");
+    stage.style.background = "#000";
     const scrub = document.getElementById("scrub");
     const playButton = document.getElementById("play");
     const muteButton = document.getElementById("mute");
@@ -134,31 +148,9 @@ function sampleTimeline(timeline, requestedTime) {
       parent.append(element);
       return element;
     };
-    const fitLines = (container, size) => {
-      for (const line of container.children) {
-        let current = size;
-        line.style.fontSize = `${current}px`;
-        while (line.scrollWidth > 286 && current > 12) line.style.fontSize = `${--current}px`;
-      }
-    };
     for (const scene of timeline.scenes) {
       const element = add(stage, "section", "scene");
       element.style.zIndex = scene.index;
-      add(element, "div", "brand", config.branding.title);
-      add(element, "div", "team", config.branding.team);
-      add(element, "div", "number", String(scene.index + 1).padStart(2, "0"));
-      const headline = add(element, "div", "headline");
-      scene.title.forEach(line => add(headline, "div", "", line));
-      const description = add(element, "div", "description");
-      description.style.top = `${286 + scene.title.length * 64}px`;
-      scene.description.forEach(line => add(description, "div", "", line));
-      add(element, "div", "orbit").setAttribute("aria-hidden", "true");
-      const badge = add(element, "div", "badge");
-      config.branding.dataBadge.forEach(line => add(badge, "span", "", line));
-      add(element, "div", "disclaimer", config.branding.disclaimer);
-      add(element, "div", "date-label", config.branding.dateLabel);
-      add(element, "div", "scene-label", scene.label);
-      add(element, "div", "detail", scene.detail);
       const frame = add(element, "div", "media-frame");
       const media = add(frame, scene.kind === "video" ? "video" : "img", "");
       if (scene.kind === "video") {
@@ -169,19 +161,12 @@ function sampleTimeline(timeline, requestedTime) {
       } else media.alt = `${scene.label} · ${scene.detail}`;
       media.addEventListener("error", () => { notice.textContent = `Nelze načíst ${scene.source}. Rozbalte celý ZIP včetně assets/; případně použijte server podle README.`; });
       media.src = scene.source;
-      add(element, "div", "film-footer", config.branding.footer);
-      add(element, "div", "credits", config.branding.credits);
-      element.style.display = "block";
-      fitLines(headline, 50);
-      fitLines(description, 23);
-      element.style.display = "none";
       elements.push({element, media});
       const button = add(chapters, "button", "", `${String(scene.index + 1).padStart(2, "0")} · ${scene.title.join(" ")}`);
       button.type = "button";
       button.addEventListener("click", () => seek(scene.start));
       buttons.push(button);
     }
-    const progress = add(add(stage, "div", "progress-track"), "div", "progress-fill");
     scrub.max = timeline.duration;
     function paint(force = false) {
       const sample = sampleTimeline(timeline, state.time);
@@ -210,7 +195,6 @@ function sampleTimeline(timeline, requestedTime) {
       const primary = sample.active.at(-1)?.index ?? timeline.scenes.length - 1;
       buttons.forEach((button, index) => button.setAttribute("aria-pressed", String(index === primary)));
       stage.style.opacity = sample.opacity;
-      progress.style.width = `${100 * state.time / timeline.duration}%`;
       scrub.value = state.time;
       timeOutput.textContent = `${state.time.toFixed(1).replace(".", ",")} / ${timeline.duration.toFixed(1).replace(".", ",")} s`;
       playButton.textContent = state.playing ? "Pozastavit" : "Přehrát";
@@ -243,7 +227,7 @@ function sampleTimeline(timeline, requestedTime) {
         paint(true);
         requestAnimationFrame(tick);
       } catch {
-        notice.textContent = "Hudbu nelze přehrát. Ověřte assets/original-score.m4a a otevření balíčku podle README.";
+        notice.textContent = "Hudbu nelze přehrát. Ověřte hudební soubor v assets/ a otevření balíčku podle README.";
         pause();
       }
     }
@@ -271,7 +255,7 @@ function sampleTimeline(timeline, requestedTime) {
       muteButton.setAttribute("aria-pressed", String(audio.muted));
       muteButton.textContent = audio.muted ? "Zapnout zvuk" : "Ztlumit";
     });
-    audio.addEventListener("error", () => { notice.textContent = "Chybí hudba assets/original-score.m4a. Rozbalte celý ZIP včetně médií."; });
+    audio.addEventListener("error", () => { notice.textContent = "Chybí hudební stopa. Rozbalte celý ZIP včetně médií."; });
     document.addEventListener("keydown", event => {
       if (/^(INPUT|BUTTON|TEXTAREA|SELECT)$/.test(event.target.tagName) || event.target.isContentEditable) return;
       if (event.code === "Space") { event.preventDefault(); play(); }
