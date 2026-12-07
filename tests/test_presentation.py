@@ -5,11 +5,12 @@ import json
 import re
 import shutil
 import subprocess
+from array import array
 
 import pytest
 from conftest import REPO_ROOT
 
-from scripts.render_presentation import load_config, total_duration, validate_config, video_filter
+from scripts.render_presentation import audio_filter, load_config, total_duration, validate_config, video_filter
 
 HTML = REPO_ROOT / "docs/presentation-source/index.html"
 
@@ -125,3 +126,48 @@ def test_long_transitions_cannot_overlap_inside_a_short_scene():
     config["scenes"][2]["transitionDuration"] = 0.8
     with pytest.raises(ValueError, match="Scene transitions must not overlap"):
         validate_config(config)
+
+
+@pytest.mark.parametrize("fade", [True, -0.1, float("nan"), 99])
+def test_invalid_audio_fades_are_rejected(fade):
+    config = transition_config("fade")
+    config["audioFadeOut"] = fade
+    with pytest.raises(ValueError, match="Invalid audio fade"):
+        validate_config(config)
+
+
+def test_mastered_score_ending_is_preserved_and_legacy_fade_still_works():
+    ffmpeg = shutil.which("ffmpeg")
+    if not ffmpeg:
+        pytest.skip("FFmpeg is unavailable")
+    config = transition_config("fade")
+    config["audioFadeOut"] = 0
+    validate_config(config)
+    master = "afade=t=out:st=2.2:d=1"
+
+    def render(filters):
+        return subprocess.check_output(
+            [
+                ffmpeg,
+                "-v",
+                "error",
+                "-f",
+                "lavfi",
+                "-i",
+                "sine=frequency=440:sample_rate=48000:duration=3.2",
+                "-af",
+                filters,
+                "-ac",
+                "1",
+                "-f",
+                "f32le",
+                "pipe:1",
+            ]
+        )
+
+    baseline = render(master)
+    assert render(master + "," + audio_filter(config)) == baseline
+    config.pop("audioFadeOut")
+    old_ending = array("f", render(master + "," + audio_filter(config)))
+    reference = array("f", baseline)
+    assert sum(x * x for x in old_ending[-24000:]) < 0.1 * sum(x * x for x in reference[-24000:])

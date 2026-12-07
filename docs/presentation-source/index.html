@@ -34,7 +34,8 @@
   "fps": 30,
   "transition": 0.4,
   "fadeOut": 0.6,
-  "soundtrack": "assets/original-score.m4a",
+  "soundtrack": "assets/score-c-fitted.m4a",
+  "audioFadeOut": 0,
   "theme": {
     "background": "#0b1115", "foreground": "#edf2e8", "muted": "#9babae",
     "accent": "#c4f479", "secondary": "#ad9ff8", "panel": "#142026", "border": "#2b3c42"
@@ -88,6 +89,8 @@ function buildTimeline(config) {
   });
   if (!Number.isFinite(config.fadeOut) || config.fadeOut < 0 || config.fadeOut > scenes.at(-1).duration) throw new Error("Invalid final fade");
   if (start > 600) throw new Error("Film duration exceeds ten minutes");
+  const audioFade = config.audioFadeOut === undefined ? Math.min(2, start) : config.audioFadeOut;
+  if (!Number.isFinite(audioFade) || audioFade < 0 || audioFade > start) throw new Error("Invalid audio fade");
   for (const value of [config.transition, config.fadeOut, ...scenes.map(scene => scene.duration)]) {
     if (Math.abs(value * config.fps - Math.round(value * config.fps)) > 1e-6) throw new Error("Timing must align to video frames");
   }
@@ -252,7 +255,7 @@ function sampleTimeline(timeline, requestedTime) {
         paint(true);
         requestAnimationFrame(tick);
       } catch {
-        notice.textContent = "Hudbu nelze přehrát. Ověřte assets/original-score.m4a a otevření balíčku podle README.";
+        notice.textContent = "Hudbu nelze přehrát. Ověřte hudební soubor v assets/ a otevření balíčku podle README.";
         pause();
       }
     }
@@ -280,7 +283,7 @@ function sampleTimeline(timeline, requestedTime) {
       muteButton.setAttribute("aria-pressed", String(audio.muted));
       muteButton.textContent = audio.muted ? "Zapnout zvuk" : "Ztlumit";
     });
-    audio.addEventListener("error", () => { notice.textContent = "Chybí hudba assets/original-score.m4a. Rozbalte celý ZIP včetně médií."; });
+    audio.addEventListener("error", () => { notice.textContent = "Chybí hudební stopa. Rozbalte celý ZIP včetně médií."; });
     document.addEventListener("keydown", event => {
       if (/^(INPUT|BUTTON|TEXTAREA|SELECT)$/.test(event.target.tagName) || event.target.isContentEditable) return;
       if (event.code === "Space") { event.preventDefault(); play(); }

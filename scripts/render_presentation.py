@@ -80,6 +80,14 @@ def validate_config(config: dict) -> None:
             raise ValueError("Timing must align to video frames")
     if total_duration(config) > 600:
         raise ValueError("Film duration exceeds ten minutes")
+    audio_fade = config.get("audioFadeOut", min(2, total_duration(config)))
+    if (
+        isinstance(audio_fade, bool)
+        or not isinstance(audio_fade, (int, float))
+        or not math.isfinite(audio_fade)
+        or not 0 <= audio_fade <= total_duration(config)
+    ):
+        raise ValueError("Invalid audio fade")
     for key in ("background", "foreground", "muted", "accent", "secondary", "panel", "border"):
         if not re.fullmatch(r"#[a-fA-F0-9]{6}", config["theme"][key]):
             raise ValueError("Theme colors must be six-digit hex values")
@@ -134,6 +142,13 @@ def video_filter(config: dict) -> str:
     fade = f"fade=t=out:st={duration - config['fadeOut']}:d={config['fadeOut']}," if config["fadeOut"] else ""
     graph.append(f"[{previous}]{fade}format=yuv420p[video]")
     return ";".join(graph)
+
+
+def audio_filter(config: dict) -> str:
+    duration = total_duration(config)
+    fade = config.get("audioFadeOut", min(2, duration))
+    ending = f"afade=t=out:st={duration - fade}:d={fade}," if fade else ""
+    return f"apad,atrim=duration={duration},{ending}aresample=48000"
 
 
 def asset_path(root: Path, relative: str) -> Path:
@@ -280,10 +295,7 @@ def render(config: dict, root: Path, output: Path, regular: Path, bold: Path) ->
             command += ["-i", str(work / f"scene-{index:02d}.mp4")]
         command += ["-i", str(asset_path(root, config["soundtrack"]))]
         graph = video_filter(config)
-        graph += ";" + (
-            f"[{len(config['scenes'])}:a]apad,atrim=duration={duration},"
-            f"afade=t=out:st={max(0, duration - 2)}:d={min(2, duration)},aresample=48000[audio]"
-        )
+        graph += f";[{len(config['scenes'])}:a]{audio_filter(config)}[audio]"
         command += [
             "-filter_complex_threads",
             "2",

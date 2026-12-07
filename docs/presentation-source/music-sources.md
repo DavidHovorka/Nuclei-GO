@@ -1,26 +1,23 @@
-# Hudební varianty A/B/C
+# Hudba prezentačního videa
 
-Tři hudební podklady k témuž schválenému obrazu o délce 28,8 s. Volba zatím
-není uzavřená; veřejné video ani release se nemění.
+Vybraná varianta C používá **Top-Down Shooter, `music/theme-3.ogg`** ze sady
+Superpowers Asset Packs od Sparklin Labs. Upravený mix čeká na připomínky;
+veřejný přehrávač ani release se zatím nemění.
 
-| Varianta | Skladba v sadě Superpowers | Zdroj |
-|---|---|---|
-| A | Space Shooter, `music/1.ogg` | [Soubor](https://github.com/sparklinlabs/superpowers-asset-packs/blob/e8674a03ab4456802f71f848c4df79eccca23f7a/space-shooter/music/1.ogg) |
-| B | Western FPS 2D, `musics/theme-1.ogg` | [Soubor](https://github.com/sparklinlabs/superpowers-asset-packs/blob/e8674a03ab4456802f71f848c4df79eccca23f7a/western-fps-2d/musics/theme-1.ogg) |
-| C | Top-Down Shooter, `music/theme-3.ogg` | [Soubor](https://github.com/sparklinlabs/superpowers-asset-packs/blob/e8674a03ab4456802f71f848c4df79eccca23f7a/top-down-shooter/music/theme-3.ogg) |
+- [Zdroj skladby](https://github.com/sparklinlabs/superpowers-asset-packs/blob/e8674a03ab4456802f71f848c4df79eccca23f7a/top-down-shooter/music/theme-3.ogg)
+- [Prohlášení vydavatele o CC0](https://github.com/sparklinlabs/superpowers-asset-packs/blob/e8674a03ab4456802f71f848c4df79eccca23f7a/README.md)
+- [Licence CC0 1.0](https://github.com/sparklinlabs/superpowers-asset-packs/blob/e8674a03ab4456802f71f848c4df79eccca23f7a/LICENSE.txt)
 
-Vydavatel: Sparklin Labs, Superpowers Asset Packs. Oficiální repozitář
-[uvádí licenci CC0](https://github.com/sparklinlabs/superpowers-asset-packs/blob/e8674a03ab4456802f71f848c4df79eccca23f7a/README.md);
-[úplné znění CC0 1.0](https://github.com/sparklinlabs/superpowers-asset-packs/blob/e8674a03ab4456802f71f848c4df79eccca23f7a/LICENSE.txt).
-Odkazy jsou připnuté ke konkrétnímu commitu.
+Odkazy jsou připnuté ke konkrétnímu commitu. CC0 dovoluje skladbu upravit
+a šířit v projektu s licencí MIT; práva k ostatním podkladům tím nejsou dotčena.
 
-Všechny varianty začínají na začátku skladby, A a C se podle potřeby opakují.
-Hudba má krátký náběh 0,03 s a poslední sekundu slábne. Změřená hlasitost
-hotových MP4 je A −15,01, B −15,01 a C −15,29 LUFS; žádná stopa neklipuje.
+Tempo je zpomalené o 1,46 % bez změny výšky tónů. Silnější fráze nastupuje
+v 15,382 s s příchodem živých záběrů v 15,4 s. Závěrečná fráze začíná
+v 25,636 s, dozvuk doprovází zhasnutí obrazu od 28,2 do 28,8 s.
+Hotová stopa `score-c-fitted.m4a` má vlastní zakončení, proto konfigurace
+používá `audioFadeOut: 0`. Dřívější varianty A/B zůstávají v historii Gitu.
 
-Původní zvuk se nepřimíchává. Nejsou přidané přepínací efekty ani zvuk kamery.
-Obrazové pakety a jejich časování jsou ve všech třech MP4 shodné se schváleným
+Hlasitost hotového MP4 je −15,42 LUFS, skutečná špička −1,44 dBTP.
+Původní hudba, přepínací efekty ani zvuk kamery se nepřimíchávají.
+Všech 864 obrazových paketů i jejich časování je shodných se schváleným
 sestřihem. Popisná metadata jsou odstraněná.
-
-Pracovní HTML zatím odkazuje na původní hudbu jako referenci. Po výběru
-se jeho `soundtrack` nahradí zvoleným podkladem; dosavadní stopa se nepublikuje.

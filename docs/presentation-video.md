@@ -4,9 +4,10 @@ Prezentační sestřih projektu Strážci měsíčního svitu pro HackFJFI 2026 
 3D prohlížeč s ukázkou AR na iPadu. Průběžná značka Nuclei GO je verzálkami.
 
 Nový střih k připomínkám spojuje 3D prohlížeč a denní záběry do dvou celků.
-Fotografie neobsahuje. Obraz je schválený, hudba čeká na výběr
-[varianty A/B/C](presentation-source/music-sources.md). Veřejný přehrávač
-i release zatím obsahují původní verzi; nová média se publikují až po výběru.
+Fotografie neobsahuje. Obraz je schválený; vybraná
+[hudba C](presentation-source/music-sources.md) má upravené frázování a závěr
+a čeká na připomínky. Veřejný přehrávač i release zatím obsahují původní verzi;
+nová média se publikují až po schválení.
 
 Video ukazuje 3D hotspoty, izolinie a svislé stěny radionuklidů. Neobsahuje
 vodorovný rastr dávky ani výplně na zemi; plošné scény Cs-137 a Co-60 byly vyřazené.
@@ -70,7 +71,7 @@ na úrovni filmu; volitelné `transitionDuration` ji přepíše pro danou scénu
 Rozbalte `nuclei-go-editable-bundle.zip`; náhled otevřete jako `index.html`
 v prohlížeči se sousední složkou `assets/`. Velká média nejsou v Gitu.
 Aktuální HTML vyžaduje nový pracovní balíček se soubory `3d-continuous.mp4`,
-`field-continuous-daylight.mp4` a původní hudbou. Původní závěrečný 3D klip
+`field-continuous-daylight.mp4` a hudbou `score-c-fitted.m4a`. Původní závěrečný 3D klip
 `scene-10.mp4` už nepoužívá.
 Starý release tyto soubory ještě neobsahuje. HTML a exportní skript musí
 odpovídat použitému balíčku.
@@ -86,7 +87,8 @@ python scripts/render_presentation.py --html <rozbalená složka>/index.html \
 
 `--check` ověří jen konfiguraci a média; existující výstup skript nepřepíše.
 Pillow na pozadí vykreslí rám a titulky; scény se spojí prolínačkami a hudba se
-ořízne na délku videa. Ověřte celý export včetně úvodní značky a závěrečného
+ořízne na délku videa. `audioFadeOut: 0` zachovává hotový hudební závěr;
+bez této volby export zeslabí poslední dvě sekundy. Ověřte celý export včetně úvodní značky a závěrečného
 titulku, nejen HTML.
 
 ## Co video dokládá a co ne
