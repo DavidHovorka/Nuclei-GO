@@ -8,7 +8,7 @@ Nový střih začíná animací srážky jader a názvem projektu; následují
 Fotografie neobsahuje. Na přání uživatele nyní záběry vyplňují obraz s tenkým
 rámem, bez postranního panelu a nadpisů. Vybraná
 [hudba C](presentation-source/music-sources.md) má upravené frázování, závěr
-a hlasitost sníženou o 20 %. Nový náhled čeká na připomínky.
+a hlasitost sníženou o dalších 25 %. Nový náhled čeká na připomínky.
 Veřejný přehrávač i release zatím obsahují původní verzi;
 nová média se publikují až po schválení.
 
@@ -78,7 +78,7 @@ na úrovni filmu; volitelné `transitionDuration` ji přepíše pro danou scénu
 Rozbalte `nuclei-go-editable-bundle.zip`; náhled otevřete jako `index.html`
 v prohlížeči se sousední složkou `assets/`. Velká média nejsou v Gitu.
 Aktuální HTML vyžaduje nový pracovní balíček se soubory `3d-continuous.mp4`,
-`field-continuous-daylight.mp4`, `nuclei-intro.mp4` a hudbou `score-c-intro.m4a`. Původní závěrečný 3D klip
+`field-continuous-daylight.mp4`, `nuclei-intro.mp4` a hudbou `score-c-intro-quieter.m4a`. Původní závěrečný 3D klip
 `scene-10.mp4` už nepoužívá.
 Starý release tyto soubory ještě neobsahuje. HTML a exportní skript musí
 odpovídat použitému balíčku.
