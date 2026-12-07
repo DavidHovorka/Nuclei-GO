@@ -12,12 +12,13 @@ Odkazy jsou připnuté ke konkrétnímu commitu. CC0 dovoluje skladbu upravit
 a šířit v projektu s licencí MIT; práva k ostatním podkladům tím nejsou dotčena.
 
 Tempo je zpomalené o 1,46 % bez změny výšky tónů. Silnější fráze nastupuje
-v 15,382 s s příchodem živých záběrů v 15,4 s. Závěrečná fráze začíná
-v 25,636 s, dozvuk doprovází zhasnutí obrazu od 28,2 do 28,8 s.
-Hotová stopa `score-c-fitted-quieter.m4a` má vlastní zakončení, proto konfigurace
+v 18,582 s s příchodem živých záběrů v 18,6 s. Závěrečná fráze začíná
+v 28,836 s, dozvuk doprovází zhasnutí obrazu od 31,4 do 32 s.
+Úvodních 3,2 s používá tišší filtrovaný motiv ze závěru téže skladby.
+Dosavadní hudba pak pokračuje bez další změny úrovně.
+Hotová stopa `score-c-intro.m4a` má vlastní zakončení, proto konfigurace
 používá `audioFadeOut: 0`. Dřívější varianty A/B zůstávají v historii Gitu.
 
-Úroveň je snížená o 20 % oproti předchozímu mixu. Hlasitost hotového MP4 je −17,39 LUFS, skutečná špička −3,32 dBTP.
+Úroveň je snížená o 20 % oproti předchozímu mixu. Hlasitost hotového MP4 je −17,71 LUFS, skutečná špička −3,35 dBTP.
 Původní hudba, přepínací efekty ani zvuk kamery se nepřimíchávají.
-Nová celoplošná verze zachovává délku, časování a tuto zvukovou stopu;
-mění pouze rámování obrazu. Popisná metadata jsou odstraněná.
+Úvod posouvá celou dosavadní ukázku o 3,2 s. Popisná metadata jsou odstraněná.

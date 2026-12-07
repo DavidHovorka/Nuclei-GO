@@ -39,6 +39,8 @@ def validate_config(config: dict) -> None:
         if not re.fullmatch(r"[a-z][a-z0-9-]*", scene["id"]) or scene["id"] in identifiers:
             raise ValueError("Scene IDs must be unique")
         identifiers.add(scene["id"])
+        if not isinstance(scene.get("disclosures", True), bool):
+            raise ValueError("Invalid disclosure visibility")
         if scene["kind"] not in ("video", "image"):
             raise ValueError("Invalid scene media type")
         if scene.get("transition", "fade") not in ("cut", "fade", "fadeblack"):
@@ -200,12 +202,14 @@ def discover_font(bold: bool) -> Path:
     raise ValueError("No suitable font found; pass --font and --bold-font")
 
 
-def make_overlay(config: dict, regular: Path, bold: Path) -> Image.Image:
+def make_overlay(config: dict, regular: Path, bold: Path, disclosures: bool = True) -> Image.Image:
     theme, branding = config["theme"], config["branding"]
     image = Image.new("RGBA", (1920, 1080), theme["background"])
     draw = ImageDraw.Draw(image)
     draw.rounded_rectangle((8, 8, 1911, 1071), radius=12, fill=theme["panel"], outline=theme["border"], width=2)
     draw.rectangle((12, 12, 1907, 1067), fill=(0, 0, 0, 0))
+    if not disclosures:
+        return image
     draw.rectangle((12, 1030, 1907, 1067), fill=(11, 17, 21, 220))
     label = " ".join(branding["dataBadge"]) + " · " + branding["disclaimer"]
     draw.text((24, 1040), label, font=ImageFont.truetype(str(bold), 14), fill=theme["foreground"])
@@ -223,7 +227,7 @@ def render(config: dict, root: Path, output: Path, regular: Path, bold: Path) ->
         for index, scene in enumerate(config["scenes"]):
             print(f"Rendering scene {index + 1}/{len(config['scenes'])}", flush=True)
             overlay = work / f"overlay-{index:02d}.png"
-            make_overlay(config, regular, bold).save(overlay)
+            make_overlay(config, regular, bold, scene.get("disclosures", True)).save(overlay)
             command = ["ffmpeg", "-y", "-hide_banner", "-loglevel", "error"]
             if scene["kind"] == "image":
                 command += ["-loop", "1", "-framerate", str(fps)]

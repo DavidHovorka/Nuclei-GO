@@ -18,8 +18,8 @@
 <div class="controls">
 <button id="play" type="button">Přehrát</button><button id="restart" type="button">Od začátku</button>
 <button id="previous" type="button" aria-label="Předchozí scéna">← Scéna</button><button id="next" type="button" aria-label="Následující scéna">Scéna →</button>
-<label class="visually-hidden" for="scrub">Čas sestřihu</label><input id="scrub" type="range" min="0" max="28.8" step="0.01" value="0">
-<output id="time" for="scrub">0,0 / 28,8 s</output><button id="mute" type="button" aria-pressed="false">Ztlumit</button>
+<label class="visually-hidden" for="scrub">Čas sestřihu</label><input id="scrub" type="range" min="0" max="32" step="0.01" value="0">
+<output id="time" for="scrub">0,0 / 32,0 s</output><button id="mute" type="button" aria-pressed="false">Ztlumit</button>
 </div>
 <nav class="chapters" id="chapters" aria-label="Scény sestřihu"></nav>
 <p class="notice" id="notice" role="status" aria-live="polite"></p>
@@ -34,7 +34,7 @@
   "fps": 30,
   "transition": 0.4,
   "fadeOut": 0.6,
-  "soundtrack": "assets/score-c-fitted-quieter.m4a",
+  "soundtrack": "assets/score-c-intro.m4a",
   "audioFadeOut": 0,
   "theme": {
     "background": "#0b1115", "foreground": "#edf2e8", "muted": "#9babae",
@@ -48,6 +48,7 @@
     "credits": "Podklady: © ČÚZK / CC BY 4.0 · © přispěvatelé OpenStreetMap / ODbL 1.0"
   },
   "scenes": [
+    {"id":"nuclei-intro","source":"assets/nuclei-intro.mp4","kind":"video","duration":3.6,"disclosures":false,"title":["NUCLEI GO"],"description":["Strážci měsíčního svitu","HackFJFI 2026"],"label":"ÚVOD","detail":"ANIMACE JADER"},
     {"id":"continuous-3d","source":"assets/3d-continuous.mp4","kind":"video","duration":15.8,"title":["Hotspoty","Na mapě","V terénu"],"description":["Gama spektra a dávka","Hotspoty a izolinie","nad ortofotem"],"label":"01 / 3D PŘEHLED","detail":"3D PROHLÍŽEČ"},
     {"id":"continuous-field","source":"assets/field-continuous-daylight.mp4","kind":"video","duration":13.4,"title":["Aplikace","V terénu"],"description":["Zaměření bodu","AR stěny a izolinie","Simulovaná radiace"],"label":"02 / UKÁZKA Z IPADU","detail":"DENNÍ ZÁBĚRY Z IPADU"}
   ]
@@ -68,6 +69,7 @@ function buildTimeline(config) {
   const scenes = config.scenes.map((scene, index) => {
     if (!/^[a-z][a-z0-9-]*$/.test(scene.id) || seen.has(scene.id)) throw new Error("Scene IDs must be unique");
     seen.add(scene.id);
+    if (scene.disclosures !== undefined && typeof scene.disclosures !== "boolean") throw new Error("Invalid disclosure visibility");
     if (!["cut", "fade", "fadeblack"].includes(scene.transition === undefined ? "fade" : scene.transition)) throw new Error("Invalid scene transition");
     const overlap = scene.transitionDuration === undefined ? config.transition : scene.transitionDuration;
     if (!Number.isFinite(overlap) || overlap <= 0 || overlap > 2 || Math.abs(overlap * config.fps - Math.round(overlap * config.fps)) > 1e-6) throw new Error("Invalid scene transition duration");
@@ -159,9 +161,11 @@ function sampleTimeline(timeline, requestedTime) {
       } else media.alt = `${scene.label} · ${scene.detail}`;
       media.addEventListener("error", () => { notice.textContent = `Nelze načíst ${scene.source}. Rozbalte celý ZIP včetně assets/; případně použijte server podle README.`; });
       media.src = scene.source;
-      add(element, "div", "disclosures");
-      add(element, "div", "disclaimer", `${config.branding.dataBadge.join(" ")} · ${config.branding.disclaimer}`);
-      add(element, "div", "credits", config.branding.credits);
+      if (scene.disclosures !== false) {
+        add(element, "div", "disclosures");
+        add(element, "div", "disclaimer", `${config.branding.dataBadge.join(" ")} · ${config.branding.disclaimer}`);
+        add(element, "div", "credits", config.branding.credits);
+      }
       elements.push({element, media});
       const button = add(chapters, "button", "", `${String(scene.index + 1).padStart(2, "0")} · ${scene.title.join(" ")}`);
       button.type = "button";

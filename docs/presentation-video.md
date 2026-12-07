@@ -3,7 +3,8 @@
 Prezentační sestřih projektu Strážci měsíčního svitu pro HackFJFI 2026 spojuje
 3D prohlížeč s ukázkou AR na iPadu.
 
-Nový střih k připomínkám spojuje 3D prohlížeč a denní záběry do dvou celků.
+Nový střih začíná animací srážky jader a názvem projektu; následují
+3D prohlížeč a denní záběry.
 Fotografie neobsahuje. Na přání uživatele nyní záběry vyplňují obraz s tenkým
 rámem, bez postranního panelu a nadpisů. Vybraná
 [hudba C](presentation-source/music-sources.md) má upravené frázování, závěr
@@ -45,12 +46,14 @@ Stávající adresy zachovejte.
 
 ## Obsah a styl
 
-1. 0–15,8 s: průběžný 3D pohled na hotspoty, dávkový příkon a izolinie.
-2. 15,4–28,8 s: zaměření bodu, delší pohled na AR stěny a živý detail značky.
+1. 0–3,6 s: animace jader, název Nuclei GO, tým a HackFJFI 2026.
+2. 3,2–19 s: průběžný 3D pohled na hotspoty, dávkový příkon a izolinie.
+3. 18,6–32 s: zaměření bodu, delší pohled na AR stěny a živý detail značky.
    Úseky se překrývají při prolínačce 0,4 s; závěr zůstává v terénu.
 
 Záběry mají zachovaný poměr stran, tenký tmavý rám a malou spodní lištu
-s označením simulace a atribucí map. První dva 3D klipy
+s označením simulace a atribucí map; samotné úvodní logo tuto lištu nemá.
+První dva 3D klipy
 navazují po odstranění 42 překrývajících se snímků; pohyb kamery se nevrací.
 Další spoj zachovává 12 pohybově interpolovaných mezisnímků.
 Živé pohledy spojuje obrazová prolínačka 0,4 s.
@@ -64,17 +67,18 @@ záznamu je odstraněna horní lišta mimo aplikaci.
 v bloku `<script id="film-config">` (JSON). Každá scéna má `source`, `kind`
 (`video` nebo `image`), `duration` v sekundách (násobek 1/30 s), jeden až tři řádky
 `title` a `description`, `label` a `detail`. Tyto popisy slouží pro orientaci
-v editoru, do videa se nevykreslují. Barvy jsou v `theme`, upozornění
+v editoru; úvodní animace z nich přebírá název a dva podtitulky. Barvy jsou v `theme`, upozornění
 a atribuce v `branding`. Scény lze přidat, odebrat nebo přeskládat.
 Volitelné `transition` u scény
 určuje přechod z předchozí: `cut` bez překryvu, `fade` prolínačku (výchozí)
 a `fadeblack` zeslabení přes černou. Délku překryvu určuje `transition`
 na úrovni filmu; volitelné `transitionDuration` ji přepíše pro danou scénu.
+`disclosures: false` vypíná spodní lištu pouze v úvodní animaci.
 
 Rozbalte `nuclei-go-editable-bundle.zip`; náhled otevřete jako `index.html`
 v prohlížeči se sousední složkou `assets/`. Velká média nejsou v Gitu.
 Aktuální HTML vyžaduje nový pracovní balíček se soubory `3d-continuous.mp4`,
-`field-continuous-daylight.mp4` a hudbou `score-c-fitted-quieter.m4a`. Původní závěrečný 3D klip
+`field-continuous-daylight.mp4`, `nuclei-intro.mp4` a hudbou `score-c-intro.m4a`. Původní závěrečný 3D klip
 `scene-10.mp4` už nepoužívá.
 Starý release tyto soubory ještě neobsahuje. HTML a exportní skript musí
 odpovídat použitému balíčku.
@@ -83,12 +87,17 @@ Export MP4 vyžaduje Python 3.12 nebo novější s balíčky z `requirements-dev
 a FFmpeg s `ffprobe`. Z kořene repozitáře spusťte:
 
 ```sh
+python scripts/render_intro.py --html <rozbalená složka>/index.html \
+  --font <rozbalená složka>/fonts/LiberationSans-Regular.ttf \
+  --bold-font <rozbalená složka>/fonts/LiberationSans-Bold.ttf \
+  --output <rozbalená složka>/assets/nuclei-intro.mp4
 python scripts/render_presentation.py --html <rozbalená složka>/index.html --check
 python scripts/render_presentation.py --html <rozbalená složka>/index.html \
   --output nuclei-go-edited.mp4
 ```
 
-`--check` ověří jen konfiguraci a média; existující výstup skript nepřepíše.
+První příkaz použijte jen při obnově úvodního klipu; existující soubor nepřepíše.
+`--check` ověří jen konfiguraci a média.
 Pillow na pozadí vykreslí rám, označení simulace a atribuci; scény se spojí prolínačkami a hudba se
 ořízne na délku videa. `audioFadeOut: 0` zachovává hotový hudební závěr;
 bez této volby export zeslabí poslední dvě sekundy. Ověřte celý export,
@@ -106,7 +115,7 @@ Neproběhla nová instalace ani nový test na fyzickém iPadu.
 
 ## Formát pracovního exportu
 
-Video má 28,8 s, 864 snímků, H.264 v 1920 × 1080 při 30 fps a poměr stran 16:9.
+Video má 32 s, 960 snímků, H.264 v 1920 × 1080 při 30 fps a poměr stran 16:9.
 Zvuk je AAC, 48 kHz, stereo. Samostatná titulková stopa ani hlasový komentář
 nejsou přidané. Parametry popisují současný soubor; po novém střihu ověřte
 nový export.
