@@ -3,7 +3,7 @@
 Prezentační sestřih projektu Strážci měsíčního svitu pro HackFJFI 2026 spojuje
 3D prohlížeč s ukázkou AR na iPadu. Průběžná značka Nuclei GO je verzálkami.
 
-Nový střih k připomínkám nahrazuje noční snímky dvěma denními videoklipy.
+Nový střih k připomínkám nahrazuje noční snímky třemi denními videozáběry.
 Fotografie neobsahuje. Veřejný přehrávač i release zatím obsahují původní verzi;
 nová média se publikují až po schválení.
 
@@ -41,13 +41,16 @@ Stávající adresy zachovejte.
 
 ## Obsah a styl
 
-1. 0–16,4 s: 3D hotspoty, dávkový příkon a izolinie.
-2. 16–23,2 s: denní záběr volby bodu na zemi a záběr AR stěn.
-3. 22,8–28,8 s: návrat k 3D přehledu a závěrečný titulek Nuclei GO.
+1. 0–17,2 s: navazující 3D záběry hotspotů, dávkového příkonu a izolinií.
+2. 16,8–22,2 s: celý denní záběr volby bodu na zemi.
+3. 21,8–27,2 s: delší pohled na AR stěny a pohyb iPadu.
+4. 27,2–30,2 s: navazující živý detail značky; závěr zůstává v terénu.
    Úseky se překrývají při prolínačkách.
 
 Tmavý vizuál s limetkovými a fialovými akcenty, české titulky bez teček na
-konci řádků, krátké prolínačky a původní syntetizovaná instrumentální hudba.
+konci řádků a původní syntetizovaná instrumentální hudba. Navazující 3D
+klipy mají přímý střih, přechod do terénu prolínačku a změna úhlu kamery
+krátké zeslabení přes černou. Koncová 3D scéna je vyřazená.
 Zdrojový zvuk není použit. Obraz aplikace zachovává poměr stran; u desktopového
 záznamu je odstraněna horní lišta mimo aplikaci.
 
@@ -58,12 +61,16 @@ v bloku `<script id="film-config">` (JSON). Každá scéna má `source`, `kind`
 (`video` nebo `image`), `duration` v sekundách (násobek 1/30 s), jeden až tři řádky
 `title` a `description`, `label` a `detail`. Barvy jsou v `theme`, značky
 a upozornění v `branding`. Scény lze přidat, odebrat nebo přeskládat; čísla
-ve štítcích je při tom nutné upravit ručně.
+ve štítcích je při tom nutné upravit ručně. Volitelné `transition` u scény
+určuje přechod z předchozí: `cut` bez překryvu, `fade` prolínačku (výchozí)
+a `fadeblack` zeslabení přes černou. Délku překryvu určuje `transition`
+na úrovni filmu.
 
 Rozbalte `nuclei-go-editable-bundle.zip`; náhled otevřete jako `index.html`
 v prohlížeči se sousední složkou `assets/`. Velká média nejsou v Gitu.
-Aktuální HTML vyžaduje nový pracovní balíček: kromě původních čtyř 3D klipů
-a hudby obsahuje `field-point-capture-daylight.mp4` a `field-ar-walls-daylight.mp4`.
+Aktuální HTML vyžaduje nový pracovní balíček: kromě původních tří 3D klipů
+a hudby obsahuje `field-point-capture-daylight.mp4`, `field-ar-walls-daylight.mp4`
+a `field-point-tracking-daylight.mp4`. Koncový klip `scene-10.mp4` už nepoužívá.
 Starý release tyto soubory ještě neobsahuje. HTML a exportní skript musí
 odpovídat použitému balíčku.
 
@@ -93,7 +100,7 @@ Neproběhla nová instalace ani nový test na fyzickém iPadu.
 
 ## Formát pracovního exportu
 
-Video má 28,8 s, 864 snímků, H.264 v 1920 × 1080 při 30 fps a poměr stran 16:9.
+Video má 30,2 s, 906 snímků, H.264 v 1920 × 1080 při 30 fps a poměr stran 16:9.
 Zvuk je AAC, 48 kHz, stereo. Samostatná titulková stopa ani hlasový komentář
 nejsou přidané. Parametry popisují současný soubor; po novém střihu ověřte
 nový export.

@@ -41,6 +41,8 @@ def validate_config(config: dict) -> None:
         identifiers.add(scene["id"])
         if scene["kind"] not in ("video", "image"):
             raise ValueError("Invalid scene media type")
+        if scene.get("transition", "fade") not in ("cut", "fade", "fadeblack"):
+            raise ValueError("Invalid scene transition")
         suffix = ".mp4" if scene["kind"] == "video" else (".jpg", ".png")
         if not scene["source"].endswith(suffix):
             raise ValueError("Media type does not match extension")
@@ -77,8 +79,43 @@ def validate_config(config: dict) -> None:
 
 def total_duration(config: dict) -> float:
     return round(
-        sum(scene["duration"] for scene in config["scenes"]) - (len(config["scenes"]) - 1) * config["transition"], 6
+        sum(scene["duration"] for scene in config["scenes"])
+        - sum(config["transition"] for scene in config["scenes"][1:] if scene.get("transition") != "cut"),
+        6,
     )
+
+
+def video_filter(config: dict) -> str:
+    fps = config["fps"]
+    graph = [
+        f"[{index}:v]fps={fps},settb=AVTB,setpts=PTS-STARTPTS[scene{index}]" for index in range(len(config["scenes"]))
+    ]
+    previous = "scene0"
+    elapsed = config["scenes"][0]["duration"]
+    for index, scene in enumerate(config["scenes"][1:], 1):
+        style = scene.get("transition", "fade")
+        label = f"cut{index}"
+        if style == "cut":
+            graph.append(f"[{previous}][scene{index}]concat=n=2:v=1:a=0,fps={fps},settb=AVTB[{label}]")
+        else:
+            offset = round(elapsed - config["transition"], 6)
+            effect = style
+            if style == "fadeblack":
+                # Dip each 8-bit YUV scene to black without blending the two views.
+                black = "if(eq(PLANE,0),16,128)"
+                expression = f"{black}+(if(gte(P,0.5),A,B)-{black})*abs(2*P-1)"
+                effect = f"custom:expr='{expression}'"
+            graph.append(
+                f"[{previous}][scene{index}]xfade=transition={effect}:"
+                f"duration={config['transition']}:offset={offset}[{label}]"
+            )
+            elapsed -= config["transition"]
+        previous = label
+        elapsed += scene["duration"]
+    duration = total_duration(config)
+    fade = f"fade=t=out:st={duration - config['fadeOut']}:d={config['fadeOut']}," if config["fadeOut"] else ""
+    graph.append(f"[{previous}]{fade}format=yuv420p[video]")
+    return ";".join(graph)
 
 
 def asset_path(root: Path, relative: str) -> Path:
@@ -224,20 +261,8 @@ def render(config: dict, root: Path, output: Path, regular: Path, bold: Path) ->
         for index in range(len(config["scenes"])):
             command += ["-i", str(work / f"scene-{index:02d}.mp4")]
         command += ["-i", str(asset_path(root, config["soundtrack"]))]
-        graph = []
-        previous = "0:v"
-        elapsed = config["scenes"][0]["duration"]
-        for index, scene in enumerate(config["scenes"][1:], 1):
-            offset = round(elapsed - config["transition"], 6)
-            label = f"cut{index}"
-            graph.append(
-                f"[{previous}][{index}:v]xfade=transition=fade:duration={config['transition']}:offset={offset}[{label}]"
-            )
-            previous = label
-            elapsed += scene["duration"] - config["transition"]
-        fade = f"fade=t=out:st={duration - config['fadeOut']}:d={config['fadeOut']}," if config["fadeOut"] else ""
-        graph.append(f"[{previous}]{fade}format=yuv420p[video]")
-        graph.append(
+        graph = video_filter(config)
+        graph += ";" + (
             f"[{len(config['scenes'])}:a]apad,atrim=duration={duration},"
             f"afade=t=out:st={max(0, duration - 2)}:d={min(2, duration)},aresample=48000[audio]"
         )
@@ -245,7 +270,7 @@ def render(config: dict, root: Path, output: Path, regular: Path, bold: Path) ->
             "-filter_complex_threads",
             "2",
             "-filter_complex",
-            ";".join(graph),
+            graph,
             "-map",
             "[video]",
             "-map",

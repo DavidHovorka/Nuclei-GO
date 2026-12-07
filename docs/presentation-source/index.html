@@ -18,8 +18,8 @@
 <div class="controls">
 <button id="play" type="button">Přehrát</button><button id="restart" type="button">Od začátku</button>
 <button id="previous" type="button" aria-label="Předchozí scéna">← Scéna</button><button id="next" type="button" aria-label="Následující scéna">Scéna →</button>
-<label class="visually-hidden" for="scrub">Čas sestřihu</label><input id="scrub" type="range" min="0" max="28.8" step="0.01" value="0">
-<output id="time" for="scrub">0,0 / 28,8 s</output><button id="mute" type="button" aria-pressed="false">Ztlumit</button>
+<label class="visually-hidden" for="scrub">Čas sestřihu</label><input id="scrub" type="range" min="0" max="30.2" step="0.01" value="0">
+<output id="time" for="scrub">0,0 / 30,2 s</output><button id="mute" type="button" aria-pressed="false">Ztlumit</button>
 </div>
 <nav class="chapters" id="chapters" aria-label="Scény sestřihu"></nav>
 <p class="notice" id="notice" role="status" aria-live="polite"></p>
@@ -33,7 +33,7 @@
   "height": 1080,
   "fps": 30,
   "transition": 0.4,
-  "fadeOut": 0.5,
+  "fadeOut": 0.6,
   "soundtrack": "assets/original-score.m4a",
   "theme": {
     "background": "#0b1115", "foreground": "#edf2e8", "muted": "#9babae",
@@ -48,11 +48,11 @@
   },
   "scenes": [
     {"id":"context","source":"assets/scene-01.mp4","kind":"video","duration":5.4,"title":["Hotspoty","Na mapě","V terénu"],"description":["Od gama spekter","k prostorovému","přehledu"],"label":"01 / PROSTOROVÝ KONTEXT","detail":"3D PROHLÍŽEČ"},
-    {"id":"dose","source":"assets/scene-02.mp4","kind":"video","duration":6.4,"title":["Dávka","V prostoru"],"description":["Výšková vizualizace","dávkového příkonu","nad ortofotem"],"label":"02 / DÁVKOVÝ PŘÍKON","detail":"3D PROHLÍŽEČ"},
-    {"id":"isolines","source":"assets/scene-03.mp4","kind":"video","duration":5.4,"title":["Hranice,","které vidíte"],"description":["Izolinie ukazují,","jak se mění hodnoty","napříč plochou"],"label":"03 / IZOLINIE","detail":"3D PROHLÍŽEČ"},
-    {"id":"point-capture","source":"assets/field-point-capture-daylight.mp4","kind":"video","duration":4.8,"title":["Zaměřit","bod"],"description":["Volba bodu na zemi","a značka v AR","Ukázkový bod"],"label":"04 / ZAMĚŘENÍ BODU","detail":"DENNÍ ZÁBĚR Z IPADU"},
-    {"id":"ar-walls","source":"assets/field-ar-walls-daylight.mp4","kind":"video","duration":2.8,"title":["Stěny","v pohybu"],"description":["Barevné AR vrstvy","a žluté izolinie","Simulovaná radiace"],"label":"05 / ROZŠÍŘENÁ REALITA","detail":"DENNÍ ZÁBĚR Z IPADU"},
-    {"id":"outro","source":"assets/scene-10.mp4","kind":"video","duration":6.0,"title":["Nuclei GO","Z dat","do prostoru"],"description":["Strážci měsíčního svitu","HackFJFI 2026","Kód a postupy na GitHubu"],"label":"06 / OTEVŘENÉ ŘEŠENÍ","detail":"3D PROHLÍŽEČ"}
+    {"id":"dose","source":"assets/scene-02.mp4","kind":"video","duration":6.4,"title":["Dávka","V prostoru"],"description":["Výšková vizualizace","dávkového příkonu","nad ortofotem"],"label":"02 / DÁVKOVÝ PŘÍKON","detail":"3D PROHLÍŽEČ","transition":"cut"},
+    {"id":"isolines","source":"assets/scene-03.mp4","kind":"video","duration":5.4,"title":["Hranice,","které vidíte"],"description":["Izolinie ukazují,","jak se mění hodnoty","napříč plochou"],"label":"03 / IZOLINIE","detail":"3D PROHLÍŽEČ","transition":"cut"},
+    {"id":"point-capture","source":"assets/field-point-capture-daylight.mp4","kind":"video","duration":5.4,"title":["Zaměřit","bod"],"description":["Volba bodu na zemi","a značka v AR","Ukázkový bod"],"label":"04 / ZAMĚŘENÍ BODU","detail":"DENNÍ ZÁBĚR Z IPADU"},
+    {"id":"ar-walls","source":"assets/field-ar-walls-daylight.mp4","kind":"video","duration":5.4,"title":["Stěny","v pohybu"],"description":["Barevné AR vrstvy","a žluté izolinie","Simulovaná radiace"],"label":"05 / ROZŠÍŘENÁ REALITA","detail":"DENNÍ ZÁBĚR Z IPADU","transition":"fadeblack"},
+    {"id":"point-tracking","source":"assets/field-point-tracking-daylight.mp4","kind":"video","duration":3.0,"transition":"cut","title":["Značka","V prostoru"],"description":["Pohled zblízka","na rozhraní iPadu","Simulovaná radiace"],"label":"06 / DETAIL V TERÉNU","detail":"DENNÍ ZÁBĚR Z IPADU"}
   ]
 }
 </script>
@@ -70,6 +70,7 @@ function buildTimeline(config) {
   const scenes = config.scenes.map((scene, index) => {
     if (!/^[a-z][a-z0-9-]*$/.test(scene.id) || seen.has(scene.id)) throw new Error("Scene IDs must be unique");
     seen.add(scene.id);
+    if (!["cut", "fade", "fadeblack"].includes(scene.transition === undefined ? "fade" : scene.transition)) throw new Error("Invalid scene transition");
     if (!assetPattern.test(scene.source) || !["video", "image"].includes(scene.kind)) throw new Error("Invalid scene media");
     if (scene.kind === "video" ? !scene.source.endsWith(".mp4") : !/\.(jpg|png)$/.test(scene.source)) throw new Error("Media type does not match extension");
     if (!Number.isFinite(scene.duration) || scene.duration <= config.transition * 2) throw new Error("Scene duration must exceed two transitions");
@@ -78,7 +79,7 @@ function buildTimeline(config) {
     }
     if (![scene.label, scene.detail].every(text => typeof text === "string" && text.trim())) throw new Error("Missing scene labels");
     const entry = {...scene, index, start, end: start + scene.duration};
-    start += scene.duration - (index < config.scenes.length - 1 ? config.transition : 0);
+    start += scene.duration - (index < config.scenes.length - 1 && config.scenes[index + 1].transition !== "cut" ? config.transition : 0);
     return entry;
   });
   if (!Number.isFinite(config.fadeOut) || config.fadeOut < 0 || config.fadeOut > scenes.at(-1).duration) throw new Error("Invalid final fade");
@@ -97,11 +98,15 @@ function buildTimeline(config) {
 }
 function sampleTimeline(timeline, requestedTime) {
   const time = Math.max(0, Math.min(timeline.duration, requestedTime));
-  const active = timeline.scenes.filter(scene => time >= scene.start - 1e-9 && (time < scene.end - 1e-9 || (scene.index === timeline.scenes.length - 1 && time === timeline.duration))).map(scene => ({
-    index: scene.index,
-    localTime: Math.max(0, Math.min(scene.duration, time - scene.start)),
-    opacity: scene.index === 0 ? 1 : Math.max(0, Math.min(1, (time - scene.start) / timeline.transition))
-  }));
+  const clamp = value => Math.max(0, Math.min(1, value));
+  const active = timeline.scenes.filter(scene => time >= scene.start - 1e-9 && (time < scene.end - 1e-9 || (scene.index === timeline.scenes.length - 1 && time === timeline.duration))).map(scene => {
+    const localTime = Math.max(0, Math.min(scene.duration, time - scene.start));
+    const phase = localTime / timeline.transition;
+    let opacity = scene.index === 0 || scene.transition === "cut" ? 1 : scene.transition === "fadeblack" ? clamp(2 * phase - 1) : clamp(phase);
+    const next = timeline.scenes[scene.index + 1];
+    if (next?.transition === "fadeblack" && time >= next.start) opacity *= clamp(1 - 2 * (time - next.start) / timeline.transition);
+    return {index: scene.index, localTime, opacity};
+  });
   const opacity = timeline.fadeOut > 0 ? Math.min(1, (timeline.duration - time) / timeline.fadeOut) : 1;
   return {time, active, opacity: Math.max(0, opacity)};
 }
@@ -115,6 +120,7 @@ function sampleTimeline(timeline, requestedTime) {
     const timeline = buildTimeline(config);
     const viewport = document.getElementById("viewport");
     const stage = document.getElementById("stage");
+    stage.style.background = "#000";
     const scrub = document.getElementById("scrub");
     const playButton = document.getElementById("play");
     const muteButton = document.getElementById("mute");
