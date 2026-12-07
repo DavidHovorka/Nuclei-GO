@@ -1,7 +1,11 @@
 # Prezentační video Nuclei GO
 
-Prezentační sestřih projektu Strážci měsíčního svitu pro HackFJFI 2026: záznam
-3D prohlížeče a tři snímky z iPadu. Průběžná značka Nuclei GO je verzálkami.
+Prezentační sestřih projektu Strážci měsíčního svitu pro HackFJFI 2026 spojuje
+3D prohlížeč s ukázkou AR na iPadu. Průběžná značka Nuclei GO je verzálkami.
+
+Nový střih k připomínkám nahrazuje noční snímky dvěma denními záběry a dvěma
+fotografiemi. Veřejný přehrávač i release zatím obsahují původní verzi;
+nová média se publikují až po schválení.
 
 Video ukazuje 3D hotspoty, izolinie a svislé stěny radionuklidů. Neobsahuje
 vodorovný rastr dávky ani výplně na zemi; plošné scény Cs-137 a Co-60 byly vyřazené.
@@ -12,7 +16,7 @@ vodorovný rastr dávky ani výplně na zemi; plošné scény Cs-137 a Co-60 byl
 a [GitHub Release s médii](https://github.com/DavidHovorka/strazci-mesicniho-svitu/releases/tag/hotspot-ar-video-pr137)
 jsou veřejné. Jde o prezentační média, nikoli vydání aplikace.
 
-Přílohy release:
+Přílohy dosavadního release:
 
 - `nuclei-go-presentation-1080p.mp4`: ověřené video;
 - `nuclei-go-editable-bundle.zip`: upravitelný balíček (aktuální HTML,
@@ -38,8 +42,8 @@ Stávající adresy zachovejte.
 ## Obsah a styl
 
 1. 0–16 s: 3D hotspoty, dávkový příkon a izolinie.
-2. 16–28 s: zaměření kontrolního bodu, svislé stěny radionuklidů v AR a detail
-   stěny s izolinií (snímky z iPadu, výslovně označené jako snímky).
+2. 16–28 s: denní záběr volby bodu na zemi, fotografie značky nad poklopem,
+   záběr AR stěn a jejich fotografie. Pohyb a statické snímky mají vlastní štítky.
 3. 28–34 s: návrat k 3D přehledu a závěrečný titulek Nuclei GO.
 
 Tmavý vizuál s limetkovými a fialovými akcenty, české titulky bez teček na
@@ -51,15 +55,18 @@ záznamu je odstraněna horní lišta mimo aplikaci.
 
 Texty a časování jsou v souboru [`presentation-source/index.html`](presentation-source/index.html)
 v bloku `<script id="film-config">` (JSON). Každá scéna má `source`, `kind`
-(`video` nebo `image`), `duration` v sekundách (násobek 1/30 s), tři řádky
+(`video` nebo `image`), `duration` v sekundách (násobek 1/30 s), jeden až tři řádky
 `title` a `description`, `label` a `detail`. Barvy jsou v `theme`, značky
 a upozornění v `branding`. Scény lze přidat, odebrat nebo přeskládat; čísla
 ve štítcích je při tom nutné upravit ručně.
 
 Rozbalte `nuclei-go-editable-bundle.zip`; náhled otevřete jako `index.html`
 v prohlížeči se sousední složkou `assets/`. Velká média nejsou v Gitu.
-Před úpravou nahraďte `index.html` a `render_presentation.py` v balíčku
-aktuálními verzemi z repozitáře.
+Aktuální HTML vyžaduje nový pracovní balíček: kromě původních čtyř 3D klipů
+a hudby obsahuje `field-point-capture-daylight.mp4`, `field-ar-walls-daylight.mp4`
+a denní fotografie `ipad-ground-point-daylight.jpg` a `ipad-ar-walls-daylight.jpg`.
+Starý release tyto soubory ještě neobsahuje. HTML a exportní skript musí
+odpovídat použitému balíčku.
 
 Export MP4 vyžaduje Python 3.12 nebo novější s balíčky z `requirements-dev.txt`
 a FFmpeg s `ffprobe`. Z kořene repozitáře spusťte:
@@ -80,8 +87,8 @@ titulku, nejen HTML.
 Radiační vrstvy jsou trvale označené jako **simulovaná radiační data**.
 Terénní záběry ukazují rozhraní a vizualizaci, nikoli nové měření radiace,
 certifikaci nebo ověřenou přesnost ukotvení. AR nenahrazuje dozimetr.
-Záběry neukazují čitelné osoby, čitelné SPZ, osobní cesty ani systémové
-notifikace; na nočním přehledu jsou jen nezřetelné vzdálené siluety.
+Metadata pracovních médií a exportu jsou odstraněná; technické údaje nutné
+k přehrávání zůstávají. Historický název Hotspot AR přímo na displeji se neretušuje.
 Ve videu zůstává uvedení mapových podkladů ČÚZK a OpenStreetMap.
 Neproběhla nová instalace ani nový test na fyzickém iPadu.
 
