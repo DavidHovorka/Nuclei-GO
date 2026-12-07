@@ -19,6 +19,7 @@ def transition_config(style):
     for scene in scenes:
         scene["duration"] = 1.2
         scene.pop("transition", None)
+        scene.pop("transitionDuration", None)
     scenes[1]["transition"] = "cut"
     scenes[2]["transition"] = style
     config.update(scenes=scenes, transition=0.4, fadeOut=0)
@@ -39,17 +40,22 @@ def test_unsupported_transitions_are_rejected(style):
 
 
 @pytest.mark.parametrize("style", ["fade", "fadeblack"])
-def test_browser_and_export_agree_on_timing_and_opacity(style):
+@pytest.mark.parametrize("overlap", [0.4, 0.8])
+def test_browser_and_export_agree_on_timing_and_opacity(style, overlap):
     if not shutil.which("node"):
         pytest.skip("Node.js is unavailable")
     config = transition_config(style)
+    config["scenes"][2]["transitionDuration"] = overlap
+    start = 2.4 - overlap
+    times = [1.2, start + overlap / 4, start + overlap / 2, start + 3 * overlap / 4]
     core = re.search(r'<script id="timeline-core">(.*?)</script>', HTML.read_text(), re.DOTALL).group(1)
     script = (
         core
         + "\nconst timeline = buildTimeline("
         + json.dumps(config)
         + ");\nconsole.log(JSON.stringify({duration:timeline.duration, samples:"
-        + "[1.2,2.1,2.2,2.3].map(time=>sampleTimeline(timeline,time).active)}));"
+        + json.dumps(times)
+        + ".map(time=>sampleTimeline(timeline,time).active)}));"
     )
     result = subprocess.run(["node", "-e", script], capture_output=True, text=True, check=True)
     output = json.loads(result.stdout)
@@ -64,11 +70,14 @@ def test_browser_and_export_agree_on_timing_and_opacity(style):
         assert [entry["opacity"] for entry in midpoint] == pytest.approx([1, 0.5])
 
 
-def test_rendered_cut_has_no_blended_frames_and_dip_has_no_ghost_image():
+@pytest.mark.parametrize("overlap", [0.4, 0.8])
+def test_rendered_cut_has_no_blended_frames_and_dip_has_no_ghost_image(overlap):
     ffmpeg = shutil.which("ffmpeg")
     if not ffmpeg:
         pytest.skip("FFmpeg is unavailable")
     config = transition_config("fadeblack")
+    config["scenes"][2]["transitionDuration"] = overlap
+    frames = round(total_duration(config) * config["fps"])
     command = [ffmpeg, "-v", "error", "-filter_complex_threads", "1"]
     for color in ("red", "lime", "blue"):
         command += ["-f", "lavfi", "-i", f"color=c={color}:s=16x16:r=30:d=1.2"]
@@ -78,7 +87,7 @@ def test_rendered_cut_has_no_blended_frames_and_dip_has_no_ghost_image():
         "-map",
         "[video]",
         "-frames:v",
-        "96",
+        str(frames),
         "-pix_fmt",
         "rgb24",
         "-f",
@@ -87,13 +96,30 @@ def test_rendered_cut_has_no_blended_frames_and_dip_has_no_ghost_image():
     ]
     pixels = subprocess.check_output(command)
     frame_bytes = 16 * 16 * 3
-    assert len(pixels) == 96 * frame_bytes
+    assert len(pixels) == frames * frame_bytes
 
     def pixel(frame):
         return tuple(pixels[frame * frame_bytes : frame * frame_bytes + 3])
 
-    red, green, black, blue = (pixel(frame) for frame in (35, 36, 66, 72))
+    midpoint = round((2.4 - overlap / 2) * config["fps"])
+    red, green, black, blue = (pixel(frame) for frame in (35, 36, midpoint, 72))
     assert red[0] > 240 and max(red[1:]) < 10
     assert green[1] > 240 and green[0] < 10 and green[2] < 10
     assert max(black) < 10
     assert blue[2] > 240 and max(blue[:2]) < 10
+
+
+@pytest.mark.parametrize("overlap", [True, None, 0.45, 3])
+def test_invalid_transition_durations_are_rejected(overlap):
+    config = transition_config("fadeblack")
+    config["scenes"][2]["transitionDuration"] = overlap
+    with pytest.raises(ValueError, match="Invalid scene transition duration"):
+        validate_config(config)
+
+
+def test_long_transitions_cannot_overlap_inside_a_short_scene():
+    config = transition_config("fadeblack")
+    config["scenes"][1]["transition"] = "fade"
+    config["scenes"][2]["transitionDuration"] = 0.8
+    with pytest.raises(ValueError, match="Scene transitions must not overlap"):
+        validate_config(config)

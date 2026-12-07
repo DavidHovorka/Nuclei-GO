@@ -18,8 +18,8 @@
 <div class="controls">
 <button id="play" type="button">Přehrát</button><button id="restart" type="button">Od začátku</button>
 <button id="previous" type="button" aria-label="Předchozí scéna">← Scéna</button><button id="next" type="button" aria-label="Následující scéna">Scéna →</button>
-<label class="visually-hidden" for="scrub">Čas sestřihu</label><input id="scrub" type="range" min="0" max="30.2" step="0.01" value="0">
-<output id="time" for="scrub">0,0 / 30,2 s</output><button id="mute" type="button" aria-pressed="false">Ztlumit</button>
+<label class="visually-hidden" for="scrub">Čas sestřihu</label><input id="scrub" type="range" min="0" max="28.8" step="0.01" value="0">
+<output id="time" for="scrub">0,0 / 28,8 s</output><button id="mute" type="button" aria-pressed="false">Ztlumit</button>
 </div>
 <nav class="chapters" id="chapters" aria-label="Scény sestřihu"></nav>
 <p class="notice" id="notice" role="status" aria-live="polite"></p>
@@ -48,8 +48,8 @@
   },
   "scenes": [
     {"id":"context","source":"assets/scene-01.mp4","kind":"video","duration":5.4,"title":["Hotspoty","Na mapě","V terénu"],"description":["Od gama spekter","k prostorovému","přehledu"],"label":"01 / PROSTOROVÝ KONTEXT","detail":"3D PROHLÍŽEČ"},
-    {"id":"dose","source":"assets/scene-02.mp4","kind":"video","duration":6.4,"title":["Dávka","V prostoru"],"description":["Výšková vizualizace","dávkového příkonu","nad ortofotem"],"label":"02 / DÁVKOVÝ PŘÍKON","detail":"3D PROHLÍŽEČ","transition":"cut"},
-    {"id":"isolines","source":"assets/scene-03.mp4","kind":"video","duration":5.4,"title":["Hranice,","které vidíte"],"description":["Izolinie ukazují,","jak se mění hodnoty","napříč plochou"],"label":"03 / IZOLINIE","detail":"3D PROHLÍŽEČ","transition":"cut"},
+    {"id":"dose","source":"assets/scene-02.mp4","kind":"video","duration":6.4,"title":["Dávka","V prostoru"],"description":["Výšková vizualizace","dávkového příkonu","nad ortofotem"],"label":"02 / DÁVKOVÝ PŘÍKON","detail":"3D PROHLÍŽEČ","transition":"fadeblack","transitionDuration":0.8},
+    {"id":"isolines","source":"assets/scene-03.mp4","kind":"video","duration":5.4,"title":["Hranice,","které vidíte"],"description":["Izolinie ukazují,","jak se mění hodnoty","napříč plochou"],"label":"03 / IZOLINIE","detail":"3D PROHLÍŽEČ","transition":"fadeblack","transitionDuration":0.6},
     {"id":"point-capture","source":"assets/field-point-capture-daylight.mp4","kind":"video","duration":5.4,"title":["Zaměřit","bod"],"description":["Volba bodu na zemi","a značka v AR","Ukázkový bod"],"label":"04 / ZAMĚŘENÍ BODU","detail":"DENNÍ ZÁBĚR Z IPADU"},
     {"id":"ar-walls","source":"assets/field-ar-walls-daylight.mp4","kind":"video","duration":5.4,"title":["Stěny","v pohybu"],"description":["Barevné AR vrstvy","a žluté izolinie","Simulovaná radiace"],"label":"05 / ROZŠÍŘENÁ REALITA","detail":"DENNÍ ZÁBĚR Z IPADU","transition":"fadeblack"},
     {"id":"point-tracking","source":"assets/field-point-tracking-daylight.mp4","kind":"video","duration":3.0,"transition":"cut","title":["Značka","V prostoru"],"description":["Pohled zblízka","na rozhraní iPadu","Simulovaná radiace"],"label":"06 / DETAIL V TERÉNU","detail":"DENNÍ ZÁBĚR Z IPADU"}
@@ -65,12 +65,15 @@ function buildTimeline(config) {
   if (!Array.isArray(config.scenes) || !config.scenes.length || config.scenes.length > 30) throw new Error("Expected 1 to 30 scenes");
   const assetPattern = /^assets\/[a-zA-Z0-9][a-zA-Z0-9._-]*\.(mp4|jpg|png|m4a)$/;
   if (!assetPattern.test(config.soundtrack) || !config.soundtrack.endsWith(".m4a")) throw new Error("Invalid soundtrack path");
+  const transitionDuration = scene => scene.transition === "cut" ? 0 : (scene.transitionDuration ?? config.transition);
   const seen = new Set();
   let start = 0;
   const scenes = config.scenes.map((scene, index) => {
     if (!/^[a-z][a-z0-9-]*$/.test(scene.id) || seen.has(scene.id)) throw new Error("Scene IDs must be unique");
     seen.add(scene.id);
     if (!["cut", "fade", "fadeblack"].includes(scene.transition === undefined ? "fade" : scene.transition)) throw new Error("Invalid scene transition");
+    const overlap = scene.transitionDuration === undefined ? config.transition : scene.transitionDuration;
+    if (!Number.isFinite(overlap) || overlap <= 0 || overlap > 2 || Math.abs(overlap * config.fps - Math.round(overlap * config.fps)) > 1e-6) throw new Error("Invalid scene transition duration");
     if (!assetPattern.test(scene.source) || !["video", "image"].includes(scene.kind)) throw new Error("Invalid scene media");
     if (scene.kind === "video" ? !scene.source.endsWith(".mp4") : !/\.(jpg|png)$/.test(scene.source)) throw new Error("Media type does not match extension");
     if (!Number.isFinite(scene.duration) || scene.duration <= config.transition * 2) throw new Error("Scene duration must exceed two transitions");
@@ -78,9 +81,14 @@ function buildTimeline(config) {
       if (!Array.isArray(scene[key]) || scene[key].length < 1 || scene[key].length > 3 || scene[key].some(line => typeof line !== "string" || !line.trim())) throw new Error("Expected one to three nonempty text lines");
     }
     if (![scene.label, scene.detail].every(text => typeof text === "string" && text.trim())) throw new Error("Missing scene labels");
-    const entry = {...scene, index, start, end: start + scene.duration};
-    start += scene.duration - (index < config.scenes.length - 1 && config.scenes[index + 1].transition !== "cut" ? config.transition : 0);
+    const entry = {...scene, index, start, end: start + scene.duration, overlap: transitionDuration(scene)};
+    start += scene.duration - (index < config.scenes.length - 1 ? transitionDuration(config.scenes[index + 1]) : 0);
     return entry;
+  });
+  scenes.forEach((scene, index) => {
+    const incoming = index ? scene.overlap : 0;
+    const outgoing = scenes[index + 1]?.overlap ?? 0;
+    if (scene.duration <= incoming + outgoing) throw new Error("Scene transitions must not overlap each other");
   });
   if (!Number.isFinite(config.fadeOut) || config.fadeOut < 0 || config.fadeOut > scenes.at(-1).duration) throw new Error("Invalid final fade");
   if (start > 600) throw new Error("Film duration exceeds ten minutes");
@@ -101,10 +109,10 @@ function sampleTimeline(timeline, requestedTime) {
   const clamp = value => Math.max(0, Math.min(1, value));
   const active = timeline.scenes.filter(scene => time >= scene.start - 1e-9 && (time < scene.end - 1e-9 || (scene.index === timeline.scenes.length - 1 && time === timeline.duration))).map(scene => {
     const localTime = Math.max(0, Math.min(scene.duration, time - scene.start));
-    const phase = localTime / timeline.transition;
+    const phase = scene.overlap ? localTime / scene.overlap : 1;
     let opacity = scene.index === 0 || scene.transition === "cut" ? 1 : scene.transition === "fadeblack" ? clamp(2 * phase - 1) : clamp(phase);
     const next = timeline.scenes[scene.index + 1];
-    if (next?.transition === "fadeblack" && time >= next.start) opacity *= clamp(1 - 2 * (time - next.start) / timeline.transition);
+    if (next?.transition === "fadeblack" && time >= next.start) opacity *= clamp(1 - 2 * (time - next.start) / next.overlap);
     return {index: scene.index, localTime, opacity};
   });
   const opacity = timeline.fadeOut > 0 ? Math.min(1, (timeline.duration - time) / timeline.fadeOut) : 1;

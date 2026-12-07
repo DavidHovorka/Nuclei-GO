@@ -43,6 +43,15 @@ def validate_config(config: dict) -> None:
             raise ValueError("Invalid scene media type")
         if scene.get("transition", "fade") not in ("cut", "fade", "fadeblack"):
             raise ValueError("Invalid scene transition")
+        overlap = scene.get("transitionDuration", transition)
+        if (
+            isinstance(overlap, bool)
+            or not isinstance(overlap, (int, float))
+            or not math.isfinite(overlap)
+            or not 0 < overlap <= 2
+            or abs(overlap * fps - round(overlap * fps)) > 1e-6
+        ):
+            raise ValueError("Invalid scene transition duration")
         suffix = ".mp4" if scene["kind"] == "video" else (".jpg", ".png")
         if not scene["source"].endswith(suffix):
             raise ValueError("Media type does not match extension")
@@ -58,6 +67,11 @@ def validate_config(config: dict) -> None:
         for key in ("label", "detail"):
             if not isinstance(scene[key], str) or not scene[key].strip():
                 raise ValueError("Missing scene labels")
+    for index, scene in enumerate(scenes):
+        incoming = transition_duration(config, scene) if index else 0
+        outgoing = transition_duration(config, scenes[index + 1]) if index + 1 < len(scenes) else 0
+        if scene["duration"] <= incoming + outgoing:
+            raise ValueError("Scene transitions must not overlap each other")
     fade = config["fadeOut"]
     if not isinstance(fade, (int, float)) or not math.isfinite(fade) or not 0 <= fade <= scenes[-1]["duration"]:
         raise ValueError("Invalid final fade")
@@ -77,10 +91,14 @@ def validate_config(config: dict) -> None:
             raise ValueError("Missing branding text")
 
 
+def transition_duration(config: dict, scene: dict) -> float:
+    return 0 if scene.get("transition") == "cut" else scene.get("transitionDuration", config["transition"])
+
+
 def total_duration(config: dict) -> float:
     return round(
         sum(scene["duration"] for scene in config["scenes"])
-        - sum(config["transition"] for scene in config["scenes"][1:] if scene.get("transition") != "cut"),
+        - sum(transition_duration(config, scene) for scene in config["scenes"][1:]),
         6,
     )
 
@@ -98,7 +116,8 @@ def video_filter(config: dict) -> str:
         if style == "cut":
             graph.append(f"[{previous}][scene{index}]concat=n=2:v=1:a=0,fps={fps},settb=AVTB[{label}]")
         else:
-            offset = round(elapsed - config["transition"], 6)
+            overlap = transition_duration(config, scene)
+            offset = round(elapsed - overlap, 6)
             effect = style
             if style == "fadeblack":
                 # Dip each 8-bit YUV scene to black without blending the two views.
@@ -106,10 +125,9 @@ def video_filter(config: dict) -> str:
                 expression = f"{black}+(if(gte(P,0.5),A,B)-{black})*abs(2*P-1)"
                 effect = f"custom:expr='{expression}'"
             graph.append(
-                f"[{previous}][scene{index}]xfade=transition={effect}:"
-                f"duration={config['transition']}:offset={offset}[{label}]"
+                f"[{previous}][scene{index}]xfade=transition={effect}:duration={overlap}:offset={offset}[{label}]"
             )
-            elapsed -= config["transition"]
+            elapsed -= overlap
         previous = label
         elapsed += scene["duration"]
     duration = total_duration(config)

@@ -41,16 +41,17 @@ Stávající adresy zachovejte.
 
 ## Obsah a styl
 
-1. 0–17,2 s: navazující 3D záběry hotspotů, dávkového příkonu a izolinií.
-2. 16,8–22,2 s: celý denní záběr volby bodu na zemi.
-3. 21,8–27,2 s: delší pohled na AR stěny a pohyb iPadu.
-4. 27,2–30,2 s: navazující živý detail značky; závěr zůstává v terénu.
+1. 0–15,8 s: 3D záběry hotspotů, dávkového příkonu a izolinií.
+2. 15,4–20,8 s: celý denní záběr volby bodu na zemi.
+3. 20,4–25,8 s: delší pohled na AR stěny a pohyb iPadu.
+4. 25,8–28,8 s: navazující živý detail značky; závěr zůstává v terénu.
    Úseky se překrývají při prolínačkách.
 
 Tmavý vizuál s limetkovými a fialovými akcenty, české titulky bez teček na
-konci řádků a původní syntetizovaná instrumentální hudba. Navazující 3D
-klipy mají přímý střih, přechod do terénu prolínačku a změna úhlu kamery
-krátké zeslabení přes černou. Koncová 3D scéna je vyřazená.
+konci řádků a původní syntetizovaná instrumentální hudba. První dva přechody
+zeslabují obraz přes černou po dobu 0,8 a 0,6 s, aby skryly skok kamery.
+Do terénu vede prolínačka 0,4 s, změna úhlu iPadu používá zeslabení přes
+černou 0,4 s. Koncová 3D scéna je vyřazená.
 Zdrojový zvuk není použit. Obraz aplikace zachovává poměr stran; u desktopového
 záznamu je odstraněna horní lišta mimo aplikaci.
 
@@ -64,7 +65,7 @@ a upozornění v `branding`. Scény lze přidat, odebrat nebo přeskládat; čí
 ve štítcích je při tom nutné upravit ručně. Volitelné `transition` u scény
 určuje přechod z předchozí: `cut` bez překryvu, `fade` prolínačku (výchozí)
 a `fadeblack` zeslabení přes černou. Délku překryvu určuje `transition`
-na úrovni filmu.
+na úrovni filmu; volitelné `transitionDuration` ji přepíše pro danou scénu.
 
 Rozbalte `nuclei-go-editable-bundle.zip`; náhled otevřete jako `index.html`
 v prohlížeči se sousední složkou `assets/`. Velká média nejsou v Gitu.
@@ -100,7 +101,7 @@ Neproběhla nová instalace ani nový test na fyzickém iPadu.
 
 ## Formát pracovního exportu
 
-Video má 30,2 s, 906 snímků, H.264 v 1920 × 1080 při 30 fps a poměr stran 16:9.
+Video má 28,8 s, 864 snímků, H.264 v 1920 × 1080 při 30 fps a poměr stran 16:9.
 Zvuk je AAC, 48 kHz, stereo. Samostatná titulková stopa ani hlasový komentář
 nejsou přidané. Parametry popisují současný soubor; po novém střihu ověřte
 nový export.
