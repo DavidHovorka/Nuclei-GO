@@ -7,7 +7,7 @@
 <title>Nuclei GO · upravitelný prezentační sestřih</title>
 <style>
 :root{--film-background:#0b1115;--film-foreground:#edf2e8;--film-muted:#9babae;--film-accent:#c4f479;--film-secondary:#ad9ff8;--film-panel:#142026;--film-border:#2b3c42;font-family:Arial,sans-serif;color:var(--film-foreground);background:var(--film-background)}
-*{box-sizing:border-box}body{margin:0;padding:24px}main{max-width:1600px;margin:auto}h1{font-size:22px;margin:0 0 8px}p{line-height:1.55}.intro{color:var(--film-muted);margin:0 0 20px;font-size:14px}.viewport{position:relative;width:100%;aspect-ratio:16/9;overflow:hidden;background:var(--film-background);border-radius:12px}.stage{position:absolute;width:1920px;height:1080px;transform-origin:top left;overflow:hidden}.scene{position:absolute;inset:0;background:var(--film-background);display:none}.brand{position:absolute;left:55px;top:55px;font-size:28px;font-weight:700;letter-spacing:1px}.brand:before{content:"";display:inline-block;width:26px;height:4px;margin-right:13px;vertical-align:middle;background:var(--film-accent)}.team{position:absolute;left:55px;top:116px;font-size:14px;color:var(--film-muted)}.number{position:absolute;left:55px;top:179px;font-size:24px;color:var(--film-accent);font-weight:700}.number:after{position:absolute;content:"";left:53px;top:18px;width:200px;height:1px;background:var(--film-border)}.headline{position:absolute;left:51px;top:238px;width:286px;font-size:50px;line-height:64px;font-weight:700}.headline div,.description div{white-space:nowrap}.description{position:absolute;left:55px;width:286px;font-size:23px;line-height:34px;color:var(--film-muted)}.orbit{position:absolute;left:70px;top:660px;width:224px;height:224px;border:2px solid var(--film-border);border-radius:50%;opacity:.6}.orbit:before,.orbit:after{content:"";position:absolute;inset:26px;border:2px solid var(--film-border);border-radius:50%}.orbit:after{inset:52px}.badge{position:absolute;left:54px;top:842px;width:274px;height:75px;border-radius:9px;padding:12px 17px;border:1px solid var(--film-border);color:var(--film-accent);background:var(--film-panel);font-size:19px;line-height:27px;font-weight:700}.badge span{display:block;padding-left:18px}.badge span:first-child:before{content:"●";position:absolute;left:16px;font-size:12px}.disclaimer{position:absolute;left:55px;top:944px;font-size:18px;color:var(--film-muted)}.date-label{position:absolute;left:55px;top:976px;font-size:14px;color:var(--film-muted)}.scene-label{position:absolute;left:376px;top:57px;font-size:20px;font-weight:700}.detail{position:absolute;right:40px;top:61px;font-size:17px;color:var(--film-secondary)}.media-frame{position:absolute;left:371px;top:98px;width:1514px;height:933px;padding:4px;border:2px solid var(--film-border);border-radius:12px;background:var(--film-panel);overflow:hidden}.media-frame video,.media-frame img{display:block;width:100%;height:100%;object-fit:contain;background:var(--film-panel)}.film-footer,.credits{position:absolute;top:1057px;font-size:13px;color:var(--film-muted);white-space:nowrap}.film-footer{left:55px}.credits{right:36px}.progress-track{position:absolute;left:54px;top:1045px;width:1831px;height:4px;background:var(--film-border);z-index:20}.progress-fill{height:100%;width:0;background:var(--film-accent)}.controls{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:16px 0}.controls input{flex:1;min-width:160px;accent-color:var(--film-accent)}button{color:var(--film-foreground);background:var(--film-panel);border:1px solid var(--film-border);border-radius:8px;padding:9px 13px;font:inherit;cursor:pointer}button:focus-visible,input:focus-visible{outline:2px solid var(--film-accent);outline-offset:3px}button[aria-pressed=true]{color:var(--film-background);background:var(--film-accent)}output{font-variant-numeric:tabular-nums;font-size:14px}.chapters{display:flex;gap:8px;flex-wrap:wrap}.chapters button{font-size:13px}.help{font-size:13px;color:var(--film-muted)}.notice{min-height:24px;color:var(--film-accent);font-size:14px}.visually-hidden{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}@media(max-width:600px){body{padding:10px}h1{font-size:18px}.controls{gap:6px}.controls button{padding:8px}.controls input{order:2;flex-basis:100%}}
+*{box-sizing:border-box}body{margin:0;padding:24px}main{max-width:1600px;margin:auto}h1{font-size:22px;margin:0 0 8px}p{line-height:1.55}.intro{color:var(--film-muted);margin:0 0 20px;font-size:14px}.viewport{position:relative;width:100%;aspect-ratio:16/9;overflow:hidden;background:var(--film-background);border-radius:12px}.stage{position:absolute;width:1920px;height:1080px;transform-origin:top left;overflow:hidden}.scene{position:absolute;inset:0;background:var(--film-background);display:none}.media-frame{position:absolute;left:8px;top:8px;width:1904px;height:1064px;padding:2px;border:2px solid var(--film-border);border-radius:12px;background:var(--film-panel);overflow:hidden}.media-frame video,.media-frame img{display:block;width:100%;height:100%;object-fit:contain;background:var(--film-panel)}.disclosures{position:absolute;left:12px;right:12px;top:1030px;height:38px;background:rgba(11,17,21,.863)}.disclaimer,.credits{position:absolute;top:1040px;white-space:nowrap;color:var(--film-foreground)}.disclaimer{left:24px;font-size:14px;font-weight:bold}.credits{right:24px;font-size:13px}.controls{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:16px 0}.controls input{flex:1;min-width:160px;accent-color:var(--film-accent)}button{color:var(--film-foreground);background:var(--film-panel);border:1px solid var(--film-border);border-radius:8px;padding:9px 13px;font:inherit;cursor:pointer}button:focus-visible,input:focus-visible{outline:2px solid var(--film-accent);outline-offset:3px}button[aria-pressed=true]{color:var(--film-background);background:var(--film-accent)}output{font-variant-numeric:tabular-nums;font-size:14px}.chapters{display:flex;gap:8px;flex-wrap:wrap}.chapters button{font-size:13px}.help{font-size:13px;color:var(--film-muted)}.notice{min-height:24px;color:var(--film-accent);font-size:14px}.visually-hidden{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}@media(max-width:600px){body{padding:10px}h1{font-size:18px}.controls{gap:6px}.controls button{padding:8px}.controls input{order:2;flex-basis:100%}}
 </style>
 </head>
 <body>
@@ -146,31 +146,9 @@ function sampleTimeline(timeline, requestedTime) {
       parent.append(element);
       return element;
     };
-    const fitLines = (container, size) => {
-      for (const line of container.children) {
-        let current = size;
-        line.style.fontSize = `${current}px`;
-        while (line.scrollWidth > 286 && current > 12) line.style.fontSize = `${--current}px`;
-      }
-    };
     for (const scene of timeline.scenes) {
       const element = add(stage, "section", "scene");
       element.style.zIndex = scene.index;
-      add(element, "div", "brand", config.branding.title);
-      add(element, "div", "team", config.branding.team);
-      add(element, "div", "number", String(scene.index + 1).padStart(2, "0"));
-      const headline = add(element, "div", "headline");
-      scene.title.forEach(line => add(headline, "div", "", line));
-      const description = add(element, "div", "description");
-      description.style.top = `${286 + scene.title.length * 64}px`;
-      scene.description.forEach(line => add(description, "div", "", line));
-      add(element, "div", "orbit").setAttribute("aria-hidden", "true");
-      const badge = add(element, "div", "badge");
-      config.branding.dataBadge.forEach(line => add(badge, "span", "", line));
-      add(element, "div", "disclaimer", config.branding.disclaimer);
-      add(element, "div", "date-label", config.branding.dateLabel);
-      add(element, "div", "scene-label", scene.label);
-      add(element, "div", "detail", scene.detail);
       const frame = add(element, "div", "media-frame");
       const media = add(frame, scene.kind === "video" ? "video" : "img", "");
       if (scene.kind === "video") {
@@ -181,19 +159,15 @@ function sampleTimeline(timeline, requestedTime) {
       } else media.alt = `${scene.label} · ${scene.detail}`;
       media.addEventListener("error", () => { notice.textContent = `Nelze načíst ${scene.source}. Rozbalte celý ZIP včetně assets/; případně použijte server podle README.`; });
       media.src = scene.source;
-      add(element, "div", "film-footer", config.branding.footer);
+      add(element, "div", "disclosures");
+      add(element, "div", "disclaimer", `${config.branding.dataBadge.join(" ")} · ${config.branding.disclaimer}`);
       add(element, "div", "credits", config.branding.credits);
-      element.style.display = "block";
-      fitLines(headline, 50);
-      fitLines(description, 23);
-      element.style.display = "none";
       elements.push({element, media});
       const button = add(chapters, "button", "", `${String(scene.index + 1).padStart(2, "0")} · ${scene.title.join(" ")}`);
       button.type = "button";
       button.addEventListener("click", () => seek(scene.start));
       buttons.push(button);
     }
-    const progress = add(add(stage, "div", "progress-track"), "div", "progress-fill");
     scrub.max = timeline.duration;
     function paint(force = false) {
       const sample = sampleTimeline(timeline, state.time);
@@ -222,7 +196,6 @@ function sampleTimeline(timeline, requestedTime) {
       const primary = sample.active.at(-1)?.index ?? timeline.scenes.length - 1;
       buttons.forEach((button, index) => button.setAttribute("aria-pressed", String(index === primary)));
       stage.style.opacity = sample.opacity;
-      progress.style.width = `${100 * state.time / timeline.duration}%`;
       scrub.value = state.time;
       timeOutput.textContent = `${state.time.toFixed(1).replace(".", ",")} / ${timeline.duration.toFixed(1).replace(".", ",")} s`;
       playButton.textContent = state.playing ? "Pozastavit" : "Přehrát";

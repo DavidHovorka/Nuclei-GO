@@ -1,12 +1,14 @@
 # Prezentační video Nuclei GO
 
 Prezentační sestřih projektu Strážci měsíčního svitu pro HackFJFI 2026 spojuje
-3D prohlížeč s ukázkou AR na iPadu. Průběžná značka Nuclei GO je verzálkami.
+3D prohlížeč s ukázkou AR na iPadu.
 
 Nový střih k připomínkám spojuje 3D prohlížeč a denní záběry do dvou celků.
-Fotografie neobsahuje. Obraz je schválený; vybraná
-[hudba C](presentation-source/music-sources.md) má upravené frázování a závěr
-a čeká na připomínky. Veřejný přehrávač i release zatím obsahují původní verzi;
+Fotografie neobsahuje. Na přání uživatele nyní záběry vyplňují obraz s tenkým
+rámem, bez postranního panelu a nadpisů. Vybraná
+[hudba C](presentation-source/music-sources.md) má upravené frázování, závěr
+a hlasitost sníženou o 20 %. Nový náhled čeká na připomínky.
+Veřejný přehrávač i release zatím obsahují původní verzi;
 nová média se publikují až po schválení.
 
 Video ukazuje 3D hotspoty, izolinie a svislé stěny radionuklidů. Neobsahuje
@@ -47,23 +49,24 @@ Stávající adresy zachovejte.
 2. 15,4–28,8 s: zaměření bodu, delší pohled na AR stěny a živý detail značky.
    Úseky se překrývají při prolínačce 0,4 s; závěr zůstává v terénu.
 
-Tmavý vizuál s limetkovými a fialovými akcenty, české titulky bez teček na
-konci řádků. První dva 3D klipy
+Záběry mají zachovaný poměr stran, tenký tmavý rám a malou spodní lištu
+s označením simulace a atribucí map. První dva 3D klipy
 navazují po odstranění 42 překrývajících se snímků; pohyb kamery se nevrací.
-Další spoj zachovává 12 pohybově interpolovaných mezisnímků. Titulek zůstává
-v celém 3D úseku stejný. Živé pohledy spojuje obrazová prolínačka 0,4 s se stálým titulkem.
+Další spoj zachovává 12 pohybově interpolovaných mezisnímků.
+Živé pohledy spojuje obrazová prolínačka 0,4 s.
 Uvnitř sestřihu nejsou černé přechody; obraz zhasíná až na konci.
 Zdrojový zvuk není použit. Obraz aplikace zachovává poměr stran; u desktopového
 záznamu je odstraněna horní lišta mimo aplikaci.
 
 ## Jak video upravit a znovu vyrenderovat
 
-Texty a časování jsou v souboru [`presentation-source/index.html`](presentation-source/index.html)
+Časování a texty jsou v souboru [`presentation-source/index.html`](presentation-source/index.html)
 v bloku `<script id="film-config">` (JSON). Každá scéna má `source`, `kind`
 (`video` nebo `image`), `duration` v sekundách (násobek 1/30 s), jeden až tři řádky
-`title` a `description`, `label` a `detail`. Barvy jsou v `theme`, značky
-a upozornění v `branding`. Scény lze přidat, odebrat nebo přeskládat; čísla
-ve štítcích je při tom nutné upravit ručně. Volitelné `transition` u scény
+`title` a `description`, `label` a `detail`. Tyto popisy slouží pro orientaci
+v editoru, do videa se nevykreslují. Barvy jsou v `theme`, upozornění
+a atribuce v `branding`. Scény lze přidat, odebrat nebo přeskládat.
+Volitelné `transition` u scény
 určuje přechod z předchozí: `cut` bez překryvu, `fade` prolínačku (výchozí)
 a `fadeblack` zeslabení přes černou. Délku překryvu určuje `transition`
 na úrovni filmu; volitelné `transitionDuration` ji přepíše pro danou scénu.
@@ -86,10 +89,10 @@ python scripts/render_presentation.py --html <rozbalená složka>/index.html \
 ```
 
 `--check` ověří jen konfiguraci a média; existující výstup skript nepřepíše.
-Pillow na pozadí vykreslí rám a titulky; scény se spojí prolínačkami a hudba se
+Pillow na pozadí vykreslí rám, označení simulace a atribuci; scény se spojí prolínačkami a hudba se
 ořízne na délku videa. `audioFadeOut: 0` zachovává hotový hudební závěr;
-bez této volby export zeslabí poslední dvě sekundy. Ověřte celý export včetně úvodní značky a závěrečného
-titulku, nejen HTML.
+bez této volby export zeslabí poslední dvě sekundy. Ověřte celý export,
+nejen HTML.
 
 ## Co video dokládá a co ne
 

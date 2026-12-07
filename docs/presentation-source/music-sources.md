@@ -19,5 +19,5 @@ používá `audioFadeOut: 0`. Dřívější varianty A/B zůstávají v historii
 
 Úroveň je snížená o 20 % oproti předchozímu mixu. Hlasitost hotového MP4 je −17,39 LUFS, skutečná špička −3,32 dBTP.
 Původní hudba, přepínací efekty ani zvuk kamery se nepřimíchávají.
-Všech 864 obrazových paketů i jejich časování je shodných se schváleným
-sestřihem. Popisná metadata jsou odstraněná.
+Nová celoplošná verze zachovává délku, časování a tuto zvukovou stopu;
+mění pouze rámování obrazu. Popisná metadata jsou odstraněná.
