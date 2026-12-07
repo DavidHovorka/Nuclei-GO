@@ -4,8 +4,9 @@ Prezentační sestřih projektu Strážci měsíčního svitu pro HackFJFI 2026 
 3D prohlížeč s ukázkou AR na iPadu. Průběžná značka Nuclei GO je verzálkami.
 
 Nový střih k připomínkám spojuje 3D prohlížeč a denní záběry do dvou celků.
-Fotografie neobsahuje. Veřejný přehrávač i release zatím obsahují původní verzi;
-nová média se publikují až po schválení.
+Fotografie neobsahuje. Obraz je schválený, hudba čeká na výběr
+[varianty A/B/C](presentation-source/music-sources.md). Veřejný přehrávač
+i release zatím obsahují původní verzi; nová média se publikují až po výběru.
 
 Video ukazuje 3D hotspoty, izolinie a svislé stěny radionuklidů. Neobsahuje
 vodorovný rastr dávky ani výplně na zemi; plošné scény Cs-137 a Co-60 byly vyřazené.
@@ -46,7 +47,7 @@ Stávající adresy zachovejte.
    Úseky se překrývají při prolínačce 0,4 s; závěr zůstává v terénu.
 
 Tmavý vizuál s limetkovými a fialovými akcenty, české titulky bez teček na
-konci řádků a původní syntetizovaná instrumentální hudba. První dva 3D klipy
+konci řádků. První dva 3D klipy
 navazují po odstranění 42 překrývajících se snímků; pohyb kamery se nevrací.
 Další spoj zachovává 12 pohybově interpolovaných mezisnímků. Titulek zůstává
 v celém 3D úseku stejný. Živé pohledy spojuje obrazová prolínačka 0,4 s se stálým titulkem.
