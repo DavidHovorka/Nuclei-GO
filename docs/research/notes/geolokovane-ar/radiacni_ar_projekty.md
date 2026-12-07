@@ -1,7 +1,7 @@
 <a id="existing-ar-projects-visualizing-radiation-and-other-invisible-hazard-fields"></a>
 # Existující projekty AR pro zobrazení záření a dalších neviditelných polí nebezpečí
 
-Kontext: tým HackFJFI 2026 vytváří aplikaci ve Swiftu, ARKit a RealityKit pro iPad Pro (GNSS + LiDAR). Má zobrazovat simulovaný venkovní gama průzkum 100 × 100 m (GeoTIFF příkonu dávky, izolinie, mapy jednotlivých nuklidů) v měřítku 1:1 a ukotvit jej podle GPS + kompasu. Rešerše z 4. 12. 2026.
+Kontext: tým HackFJFI 2026 vyvíjí pro iPad Pro aplikaci ve Swiftu, ARKit a RealityKit (GNSS + LiDAR). Má v měřítku 1:1 zobrazit simulovaný venkovní gama průzkum 100 × 100 m (GeoTIFF příkonu dávky, izolinie, mapy nuklidů) a ukotvit jej GPS + kompasem. Rešerše z 4. 12. 2026.
 
 <a id="1-which-projects-exist-institution-year-device-data-indoor-vs-outdoor"></a>
 ## 1. Jaké projekty existují (instituce, rok, zařízení, data, uvnitř/venku)?
@@ -9,7 +9,7 @@ Kontext: tým HackFJFI 2026 vytváří aplikaci ve Swiftu, ARKit a RealityKit pr
 <a id="takeaway"></a>
 ### Shrnutí
 
-Téměř všechny publikované projekty radiační AR probíhají **uvnitř a na náhlavní soupravě (HoloLens / HoloLens 2)**. Využívají prostorovou síť náhlavní soupravy nebo vnitřní sledování, nikoli GPS. **Nenašel jsem recenzovaný publikovaný projekt, který by venku zobrazoval mapu gama průzkumu v telefonu či tabletu v měřítku 1:1 pomocí GNSS + kompasu.** Venkovní radiační mapování (JAEA ve Fukušimě, LBNL/Gamma Reality, drony) se zobrazuje v **3D modelech nebo VR, nikoli jako AR přímo na místě**. Jedinou výjimkou je komerční funkce Gamma Reality LAMP-Mapper „AR overlay on camera feed“. Náš případ tedy zůstává málo prozkoumaný.
+Téměř všechny publikované projekty radiační AR běží **uvnitř na HoloLens / HoloLens 2** a využívají prostorovou síť či vnitřní lokalizaci, ne GPS. **Recenzovaný projekt venkovní mapy gama průzkumu 1:1 na telefonu či tabletu přes GNSS + kompas jsem nenašel.** Venkovní mapování (JAEA ve Fukušimě, LBNL/Gamma Reality, drony) končí v **3D modelu či VR**, nikoli místní AR. Výjimkou je komerční LAMP-Mapper s „AR overlay on camera feed“; náš případ zůstává málo prozkoumaný.
 
 <a id="cited-findings"></a>
 ### Doložená zjištění
@@ -95,7 +95,7 @@ Téměř všechny publikované projekty radiační AR probíhají **uvnitř a na
 <a id="takeaway-1"></a>
 ### Shrnutí
 
-Vnitřní projekty radiační AR registrovaly data pomocí **SLAM/prostorové sítě náhlavní soupravy a fiducial značky (QR)**, **vnitřního určování polohy UWB (Pozyx)** nebo **zarovnání mračna bodů (typ ICP, Open3D) k dřívějšímu LiDAR skenu**. Žádný z prostudovaných článků o radiační AR neuváděl **číselnou chybu registrace**. Venkovní georeferencované AR (literatura o sítích) uvádí, že běžná GPS smartphonu nestačí a používá externí GNSS RTK spolu s fúzí IMU.
+Vnitřní radiační AR registruje data přes **SLAM/prostorovou síť a QR značky**, **UWB (Pozyx)** nebo **zarovnání mračna bodů Open3D k dřívějšímu LiDAR skenu**. Prostudované články neuvádějí **číselnou chybu registrace**. Literatura o venkovním AR sítí potvrzuje nedostatečnou přesnost běžné GPS a používá externí RTK-GNSS s fúzí IMU.
 
 <a id="cited-findings-1"></a>
 ### Doložená zjištění
@@ -137,7 +137,7 @@ Vnitřní projekty radiační AR registrovaly data pomocí **SLAM/prostorové s�
 <a id="takeaway-2"></a>
 ### Shrnutí
 
-Nejlepší důkazy přináší uživatelská studie LIST CHI 2024. **Objemové vykreslení a izoplochy odmítla jako nepřehledné** a barvila skutečné povrchy, mezi šesti variantami barvení však **nezjistila statisticky významný rozdíl**. Uživatelé nejlépe hodnotili **pásmové (diskrétní) barvy a směrové šipky**. Mezi běžnými prvky dalších projektů jsou percepčně rovnoměrné barevné mapy (viridis/cividis), diskrétní zóny (červená kritická, žlutá nebezpečná), alarmy prahových hodnot, ukazatel kumulativní dávky a přepínání vrstev či řezů.
+Nejlepší důkaz je uživatelská studie LIST CHI 2024: **objemy a izoplochy odmítla jako nepřehledné**, ale mezi šesti barveními povrchů **nezjistila statisticky významný rozdíl**. Nejlépe hodnoceny byly **diskrétní pásma a směrové šipky**. Další projekty používají mapy viridis/cividis, červené a žluté zóny, prahové alarmy, kumulativní dávku a přepínání vrstev či řezů.
 
 <a id="cited-findings-2"></a>
 ### Doložená zjištění
@@ -185,7 +185,7 @@ Nejlepší důkazy přináší uživatelská studie LIST CHI 2024. **Objemové v
 <a id="takeaway-3"></a>
 ### Shrnutí
 
-Mezi hlášenými problémy jsou **zakrývání skutečné scény, přeplněné zobrazení a nejasné hranice, omezený kontrast průhledového displeje, malé zorné pole, výpočetní limity zařízení (výpočty se přesouvají na PC či server), pomalé ustalování dat a zkreslení hodnocení novostí**. U venkovního georeferencovaného AR je hlavním problémem **přesnost lokalizace (GNSS/směr)**.
+Hlášené problémy zahrnují **zakrývání scény, přeplněné zobrazení a nejasné hranice, omezený kontrast a zorné pole, výkon zařízení (výpočty na PC/serveru), pomalé ustalování dat a vliv novosti na hodnocení**. Venkovní georeferencované AR limituje hlavně **přesnost GNSS a směru**.
 
 <a id="cited-findings-3"></a>
 ### Doložená zjištění
@@ -229,7 +229,7 @@ Mezi hlášenými problémy jsou **zakrývání skutečné scény, přeplněné 
 <a id="takeaway-4"></a>
 ### Shrnutí
 
-Jedinou jasně otevřenou kódovou základnou pro radiační AR, kterou jsem našel, je **vizualizace HoloLens 2 Unity od UMich DNNG** (GitLab). Ostatní projekty jsou uzavřené, patentované nebo jejich stav není uveden.
+Jedinou nalezenou jasně otevřenou základnou radiační AR je **UMich DNNG: Unity vizualizace pro HoloLens 2** (GitLab). Ostatní projekty jsou uzavřené, patentované nebo s neznámým stavem.
 
 <a id="cited-findings-4"></a>
 ### Doložená zjištění

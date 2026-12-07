@@ -1,15 +1,15 @@
 # Zarovnání AR scény podle okolních objektů (bez vstupu do plochy)
 
-*Výzkum z 4. 12. 2026. Kontextem je mapa záření 100 × 100 m v Praze a iPad Pro Cellular s GPS a LiDARem, bez RTK, v aplikaci ARKit + RealityKit. Cíl je azimut ≤ ~0,5° a poloha ≤ 0,5 m. Do plochy se nesmí vstoupit ani v ní umístit značky.*
+*Výzkum, 4. 12. 2026: mapa záření 100 × 100 m v Praze, iPad Pro Cellular s GPS a LiDARem, bez RTK, ARKit + RealityKit. Cíl: azimut ≤ ~0,5°, poloha ≤ 0,5 m. Do plochy se nevstupuje ani neumisťují značky.*
 
 ---
 
 ## 0. Shrnutí (TL;DR)
 
-1. **Azimut vyžaduje dlouhou základnu.** Jeho chyba je přibližně √2 · σ_bodu / délka_základny. Ani nejlepší volně dostupný podklad (katastrální body s kódem kvality 3, σ = 0,14 m) nedá na krátké fasádě 0,5°: při délce 10 m vychází 1,1°, při 20 m 0,57°, při 30 m 0,38° a při 60 m 0,19°. **Rovná fasáda dlouhá 10–30 m tedy nestačí pro azimut ≤ 0,5°.** Podél bezpečného okraje potřebujeme **alespoň 2 body vzdálené ≥ 40–60 m**.
-2. **Dopad chyby:** azimutová chyba 0,5° posune bod ve vzdálenosti 100 m o 0,87 m a roh plochy (141 m) o 1,23 m. Pro přesnost 0,5 m v celé ploše 100 × 100 m potřebujeme při kalibraci z rohu přibližně **0,25–0,3°**. Při kalibraci ze středu delší strany stačí asi 0,4°.
-3. **Doporučení pro jeden den:** Seřídit **2–4 body 2D Helmertovou transformací** (rotace a posun) metodou nejmenších čtverců. Uživatel z okraje zaměří LiDARem nebo raycastem body se známými souřadnicemi: rohy budov z katastru (KK3), body bodového pole ČÚZK nebo rohy plotů ověřené na ortofotu. Vzdálenosti mezi nimi změří ARKit VIO s chybou zhruba 1 %. Přidat **ruční doladění** průhledného obrysu budov či plotu: posuvník azimutu ±2° po 0,05° a tažení pro posun. Tím se výsledek zkontroluje a zpřesní. Automatický ICP nebo model-based tracking nelze za jeden den spolehlivě postavit.
-4. **Hotové služby cílovou přesnost nezajistí.** Apple ARGeoTracking podle dostupných informací Prahu nepodporuje (ověřit za běhu voláním `checkAvailability`). Google ARCore Geospatial / Streetscape funguje na iOS a Praha má Street View, ale přesnost je řádově v metrech a stupních, nikoli 0,5°. VisionLib / Vuforia jsou placené a georeferenci by bylo třeba stejně doplnit ručně.
+1. **Azimut vyžaduje dlouhou základnu.** Chyba je přibližně √2 · σ_bodu / délka_základny. Ani KK3 (σ = 0,14 m) nedá na krátké fasádě 0,5°: při 10/20/30/60 m vychází 1,1°/0,57°/0,38°/0,19°. **Rovná fasáda 10–30 m tedy nestačí.** Podél bezpečného okraje potřebujeme **alespoň 2 body vzdálené ≥ 40–60 m**.
+2. **Dopad chyby:** azimut 0,5° posune bod na 100 m o 0,87 m a roh plochy (141 m) o 1,23 m. Pro chybu do 0,5 m v celé ploše potřebujeme z rohu asi **0,25–0,3°**; ze středu delší strany asi 0,4°.
+3. **Postup na den:** **2–4 body a 2D Helmertova transformace** metodou nejmenších čtverců. Z okraje zaměřit LiDARem či raycastem známé body (KK3 budovy, bodová pole ČÚZK, ploty ověřené ortofotem). VIO změří vzdálenosti s chybou zhruba 1 %. Přidat **ruční doladění** průhledných obrysů: azimutový posuvník ±2° po 0,05° a tažení pro posun. Automatický ICP či model-based tracking nelze spolehlivě postavit za den.
+4. **Hotové služby nestačí.** Apple ARGeoTracking podle dostupných informací Prahu nepodporuje (ověřit přes `checkAvailability`). Google ARCore Geospatial / Streetscape funguje na iOS a Praha má Street View, ale přesnost je v metrech a stupních. VisionLib / Vuforia jsou placené a vyžadují ruční georeferenci.
 
 ---
 
@@ -26,7 +26,7 @@ Boční posun = d · tan(Δazimut):
 | 1° | 0,87 m | 1,75 m | 2,46 m |
 | 2° | 1,75 m | 3,49 m | 4,92 m |
 
-To potvrzuje i výzkum: chyba registrace AR je **citlivější na orientaci než na polohu**, hlavně u vzdálených objektů ([UCL – Outdoor AR tracking](https://discovery.ucl.ac.uk/id/eprint/10169593/1/DC_Outdoor_AR_Tracking_Ziwen.pdf)). Esri v dokumentaci píše totéž: „small errors in heading cause big problems with the placement of scene content“ ([ArcGIS Swift – Display scenes in AR](https://developers.arcgis.com/swift/scenes-3d/display-scenes-in-augmented-reality)).
+Výzkum potvrzuje, že registrace AR je **citlivější na orientaci než polohu**, hlavně u vzdálených objektů ([UCL – Outdoor AR tracking](https://discovery.ucl.ac.uk/id/eprint/10169593/1/DC_Outdoor_AR_Tracking_Ziwen.pdf)). Esri uvádí, že „small errors in heading cause big problems with the placement of scene content“ ([ArcGIS Swift – Display scenes in AR](https://developers.arcgis.com/swift/scenes-3d/display-scenes-in-augmented-reality)).
 
 ### 1.2 Azimut z úsečky mezi dvěma body
 
@@ -40,7 +40,7 @@ Body jsou na koncích základny délky L a každý má polohovou chybu σ (na os
 
 (Výpočet: vlastní, z uvedeného vzorce.)
 
-**Závěr:** Rovná fasáda dlouhá 10–30 m dává i v nejlepším případě (podklad KK3 a přesné měření) chybu 0,4–1,1°. Rozhoduje kvalita podkladu, nikoli LiDAR. Pro 0,25–0,5° potřebujeme **základnu ≥ 40–60 m** nebo **více bodů** (chyba klesá přibližně s 1/√n).
+**Závěr:** I s KK3 a přesným měřením dává fasáda 10–30 m chybu 0,4–1,1°. Rozhoduje podklad, ne LiDAR. Pro 0,25–0,5° je třeba **základna ≥ 40–60 m** nebo **více bodů** (chyba klesá přibližně s 1/√n).
 
 ### 1.3 Chyba měření na straně iPadu
 
@@ -86,7 +86,7 @@ Body jsou na koncích základny délky L a každý má polohovou chybu σ (na os
 ### 3.2 Doporučená metoda (A) – detailně
 1. Před výjezdem: na mapě vybrat **2–4 dobře identifikovatelné body podél bezpečného okraje, ideálně ≥ 50 m od sebe**, se souřadnicemi v S-JTSK:
    - lomové body budov / plotů z **katastrální mapy** (pozor na kód kvality, kap. 5.2),
-   - **body bodového pole ČÚZK**, tj. PPBP a zhušťovací body (hřeby a značky v chodnících, na budovách). Souřadnice a místopisy jsou zdarma v aplikaci Bodová pole na Geoportálu ČÚZK ([ČÚZK – Informace o geodetických základech](https://www.cuzk.gov.cz/Zememerictvi/Geodeticke-zaklady-na-uzemi-CR/Informace-o-geodetickych-zakladech,/Informace-o-geodetickych-zakladech.aspx), [portal.gov.cz – údaje o bodech](https://portal.gov.cz/sluzby-vs/poskytnuti-udaju-o-bodech-bodovych-poli-S2447)). Přesnost je centimetrová, ale body je nutné v terénu dohledat a mohou být zničené.
+   - **body bodového pole ČÚZK**, tj. PPBP a zhušťovací body (hřeby a značky v chodnících, na budovách). Souřadnice a místopisy jsou zdarma v aplikaci Bodová pole na Geoportálu ČÚZK ([ČÚZK – Informace o geodetických základech](https://www.cuzk.gov.cz/Zememerictvi/Geodeticke-zaklady-na-uzemi-CR/Informace-o-geodetickych-zakladech,/Informace-o-geodetickych-zakladech.aspx), [portal.gov.cz – údaje o bodech](https://portal.gov.cz/sluzby-vs/poskytnuti-udaju-o-bodech-bodovych-poli-S2447)). Přesnost je centimetrová, ale body nutné v terénu dohledat a mohou být zničené.
    - rohy plotů / obrubníků z ortofota (horší, ~0,3 m).
 2. V terénu: jedna ARKit session (`ARWorldTrackingConfiguration`, `sceneReconstruction = .mesh`, `worldAlignment = .gravity`). U každého bodu uživatel zaměří zaměřovačem z ≤ 3 m. Raycast na LiDAR mesh dá bod v AR souřadnicích. Lepší je vzít medián z několika tapů.
 3. Výpočet: 2D podobnostní transformace **bez měřítka** (rotace θ + posun t). Nejmenší čtverce (Kabsch/Umeyama ve 2D) mezi body v AR (x, z) a body v mapě (E, N). Reziduum každého bodu ukázat uživateli: **rezidua > 0,3 m = špatný bod nebo drift**.
@@ -103,7 +103,7 @@ Body jsou na koncích základny délky L a každý má polohovou chybu σ (na os
 | **Google ARCore Geospatial API (VPS) + Streetscape Geometry** | ano (ARCore SDK pro iOS) | VPS stojí na Street View, Praha má Street View, takže je to pravděpodobné. Ověřit `checkVPSAvailability` ([docs](https://developers.google.com/ar/develop/ios/geospatial/check-vps-availability)) | „typicky ~5 m a 5°“ ([iOS Streetscape](https://developers.google.com/ar/develop/ios/geospatial/streetscape-geometry)). S VPS „často sub-metr a sub-stupeň“ ([Jetpack XR](https://developer.android.com/develop/xr/jetpack-xr-sdk/arcore/geospatial)). Vrací `yawAccuracy` (68% interval) ([docs](https://developers.google.com/ar/develop/c/geospatial/obtain-device-pose)). | zdarma do kvót, Google Cloud API key | **zajímavá záloha / počáteční odhad.** Garantované 0,5° to nedá, ale může nahradit kompas (15° → ~1–2°). Integrace ~2–4 h. |
 | **VisionLib** (model tracking) | ano, integrace s ARKit ([docs](https://docs.visionlib.com/v19.12.1/vl_general__tutorial__external_slam.html)) | na libovolný 3D model, ale určené pro objekty / stroje, ne celé budovy venku | sub-cm u objektů | komerční licence | ne |
 | **Vuforia Model / Area Targets** | ano | Area Target se musí předem naskenovat (tj. chodit v ploše) | cm | komerční | ne |
-| **Immersal** (VPS z vlastního skenu) | ano | mapu je potřeba naskenovat. Šlo by jen z okraje, pak georeferencovat | ~cm–dm relativně | free tier | ne (stejný problém s georeferencí) |
+| **Immersal** (VPS z vlastního skenu) | ano | mapu je třeba naskenovat. Šlo by jen z okraje, pak georeferencovat | ~cm–dm relativně | free tier | ne (stejný problém s georeferencí) |
 
 **Závěr:** Žádné hotové řešení neposkytne v Praze garantovaných 0,5° zdarma. ARCore Geospatial je nejlepší levný počáteční odhad a může nahradit kompas. Konečnou přesnost musí zajistit vlastní body.
 

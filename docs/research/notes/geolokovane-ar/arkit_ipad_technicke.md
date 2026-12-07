@@ -1,7 +1,7 @@
 <a id="apple-platform-technical-facts-for-outdoor-geolocated-ar-ipad-pro-cellular-swift--arkit--realitykit--core-location"></a>
 # Technická fakta o venkovním geolokovaném AR na platformách Apple
 
-Kontext: georeferencovaný překryv 100 × 100 m v měřítku 1:1, bez RTK, cílová přesnost ≤ 0,5 m po kalibraci dvěma body, termín přibližně jeden den. Zařízení: iPad Pro Cellular, Swift, ARKit, RealityKit a Core Location. Rešerše z 4. 12. 2026. Některé otázky jsou zodpovězené jen částečně; viz Mezery.
+Kontext: překryv 100 × 100 m v měřítku 1:1, bez RTK, cíl ≤ 0,5 m po dvoubodové kalibraci, zhruba den na vývoj. Zařízení: iPad Pro Cellular, Swift, ARKit, RealityKit a Core Location. Rešerše z 4. 12. 2026; některé otázky jsou zodpovězené jen částečně (viz Mezery).
 
 <a id="1-argeotrackingconfiguration--argeoanchor-regions-prague-runtime-check-accuracy-device-requirements"></a>
 ## 1. ARGeoTrackingConfiguration / ARGeoAnchor: pokrytí, Praha, běhová kontrola, přesnost a požadavky
@@ -9,7 +9,7 @@ Kontext: georeferencovaný překryv 100 × 100 m v měřítku 1:1, bez RTK, cíl
 <a id="takeaway"></a>
 ### Shrnutí
 
-Apple už nezveřejňuje seznam měst. Dokumentace uvádí lokalizační snímky ve „specifických oblastech ve více než 20 zemích“, včetně mnoha velkých měst v Evropě. Dostupnost se ověřuje za běhu přes `checkAvailability`. Apple Look Around je v Česku od roku 2023, takže geotracking může fungovat v pražských ulicích přístupných autům. Místo průzkumu je nejspíš pole, tedy nejhorší případ: snímky pocházejí jen z veřejných ulic a tras dostupných autem; Apple uvádí, že na otevřených polích a parkovištích lokalizace funguje hůře. ARGeoTracking proto berme jako volitelný bonus, ne jako základ.
+Apple již nezveřejňuje seznam měst; uvádí snímky ve „specifických oblastech ve více než 20 zemích“. Dostupnost ověří `checkAvailability`. Look Around je v Česku od roku 2023, takže pražské ulice přístupné autům mohou být pokryté. Pole, kde nejspíš proběhne průzkum, je horší případ: snímky jsou z veřejných silnic a lokalizace na polích či parkovištích slábne. ARGeoTracking je proto jen volitelný bonus.
 
 <a id="cited-findings"></a>
 ### Doložené skutečnosti
@@ -43,7 +43,7 @@ Apple už nezveřejňuje seznam měst. Dokumentace uvádí lokalizační snímky
 <a id="takeaway-1"></a>
 ### Shrnutí
 
-`.gravityAndHeading` při spuštění relace jednou nastaví −Z k zeměpisnému severu podle kompasu. Přesnost omezuje magnetometr (obvykle několik až přes 10 stupňů; u kovu, aut a elektroniky může být horší). Chyba směru 1° znamená boční posun asi 1,75 m na 100 m, takže samotný kompas nemůže dosáhnout ≤ 0,5 m. Použijme `.gravity` (případně `.gravityAndHeading` jen pro hrubý začátek) a natočení yaw i posun dopočítejme ze **dvou známých bodů zaměřených v AR**. Chyba směru pak přibližně odpovídá chybě bodu dělené základnou: chyba 0,3 m na 50 m dává asi 0,35°.
+`.gravityAndHeading` při startu jednou nastaví −Z k severu podle kompasu; magnetometr obvykle chybuje o několik až přes 10°, u kovu či elektroniky i více. Chyba 1° posune obsah o 1,75 m na 100 m, proto kompas nedosáhne ≤ 0,5 m. Použijme `.gravity` (nebo `.gravityAndHeading` jen pro hrubý start) a yaw i posun dopočítejme ze **dvou známých bodů zaměřených v AR**. Chyba 0,3 m na 50m základně dává asi 0,35°.
 
 <a id="cited-findings-1"></a>
 ### Doložené skutečnosti
@@ -71,7 +71,7 @@ Apple už nezveřejňuje seznam měst. Dokumentace uvádí lokalizační snímky
 <a id="takeaway-2"></a>
 ### Shrnutí
 
-GNSS mají jen modely iPad Pro Wi‑Fi + Cellular. Apple u žádného iPadu neuvádí dvoufrekvenční GPS (L1/L5). Na otevřeném nebi očekávejme `horizontalAccuracy` asi 2–5 m. To stačí pro hrubé první umístění, nikoli pro ≤ 0,5 m. Přesné umístění musí vycházet z kalibrace podle známých bodů, ne z GPS.
+GNSS mají jen iPady Pro Wi‑Fi + Cellular; Apple u žádného iPadu neuvádí dvoufrekvenční GPS (L1/L5). Na otevřeném nebi očekávejme `horizontalAccuracy` 2–5 m: stačí na hrubé umístění, ne na ≤ 0,5 m. Přesnost musí dodat známé kalibrační body.
 
 <a id="cited-findings-2"></a>
 ### Doložené skutečnosti
@@ -100,7 +100,7 @@ GNSS mají jen modely iPad Pro Wi‑Fi + Cellular. Apple u žádného iPadu neuv
 <a id="takeaway-3"></a>
 ### Shrnutí
 
-Apple neuvádí drift VIO při chůzi 100 m. Praktický odhad je od decimetrů přibližně po 1 % uražené vzdálenosti; jde o neověřené pravidlo z komunity. Koncem roku 2026 je zásadní **potvrzená regrese driftu na zařízeních s LiDARem v iOS 26.4–26.6, údajně opravená v 26.6.1**. Před ukázkou aktualizovat iPad na nejnovější iPadOS. Dosah LiDARu je asi 5 m, takže síť pomůže poblíž uživatele (raycast země, okluze), nikoli na celé ploše 100 m.
+Apple neuvádí drift VIO na 100 m; komunitní odhad je od decimetrů po ~1 % trasy. Koncem roku 2026 byla **potvrzena regrese na LiDAR zařízeních v iOS 26.4–26.6, údajně opravená v 26.6.1**. Před ukázkou aktualizovat iPadOS. LiDAR dosáhne asi 5 m, takže pomůže u uživatele (raycast země, okluze), ne na celé 100m ploše.
 
 <a id="cited-findings-3"></a>
 ### Doložené skutečnosti
@@ -131,7 +131,7 @@ Apple neuvádí drift VIO při chůzi 100 m. Praktický odhad je od decimetrů p
 <a id="takeaway-4"></a>
 ### Shrnutí
 
-Veškerou geodézii počítat v `Double`. Zvolit místní počátek (střed lokality nebo první kalibrační bod) a převést souřadnice na relativní metry východ/sever. RealityKitu předávat jen malé offsety `Float` (≤ 100 m). Na lokalitě 100 m je rovina lokální tečny přesná na milimetry. EPSG:3045 (ETRS89 / UTM 33N, pořadí os northing-easting) je metrický systém: rozdíly E/N odpovídají místním metrům s výjimkou měřítkového faktoru UTM (asi 0,9996–1,0004, tedy nejvýše 4 cm na 100 m) a konvergence mřížky (úhel mezi severem mřížky a skutečným severem; v Praze u 14,4° v. d. asi −0,4° vůči střednímu poledníku 15° v. d.).
+Geodézii počítat v `Double` vůči místnímu počátku (střed lokality nebo první bod) a RealityKitu předávat jen malé offsety `Float` (≤ 100 m). Na 100 m je tečná rovina přesná na milimetry. EPSG:3045 (ETRS89 / UTM 33N, osy northing-easting) udává metry s korekcí měřítka UTM (0,9996–1,0004, nejvýše 4 cm na 100 m) a konvergence (v Praze u 14,4° v. d. asi −0,4° vůči poledníku 15° v. d.).
 
 <a id="cited-findings-4"></a>
 ### Doložené skutečnosti
@@ -149,7 +149,7 @@ Veškerou geodézii počítat v `Double`. Zvolit místní počátek (střed loka
 <a id="gaps-4"></a>
 ### Mezery
 
-- Přesné hodnoty konvergence mřížky a deklinace pro lokalitu nebyly vyhledány. Je nutné je vypočítat ze souřadnic místa.
+- Přesné hodnoty konvergence mřížky a deklinace pro lokalitu nebyly vyhledány; vypočítat je ze souřadnic místa.
 
 <a id="6-third-party-alternatives-arcore-geospatial-ios-niantic-lightshipnsdk-vps-immersal"></a>
 ## 6. Alternativy třetích stran: ARCore Geospatial (iOS), Niantic Lightship/NSDK VPS, Immersal

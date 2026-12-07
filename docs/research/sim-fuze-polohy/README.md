@@ -1,10 +1,10 @@
 # Simulace fúze polohy
 
-Výzkumné nástroje převzaté a upravené z větve `docs/gps-fusion-strategy` (commit `369e86a`). Kontext, rozdíly oproti aplikaci a měření na iPadu popisuje [fúze polohy](../fuze-polohy-gps-arkit.md).
+Výzkumné nástroje z větve `docs/gps-fusion-strategy` (commit `369e86a`), převzaté a upravené. Kontext, rozdíly proti aplikaci a měření na iPadu popisuje [fúze polohy](../fuze-polohy-gps-arkit.md).
 
-**Simulace netestuje přesnost Nuclei GO.** Python EKF je samostatný model a od Swift jádra se liší inicializací, procesním šumem, převodem `horizontalAccuracy`, obnovou po resetu, zpracováním bodů i výpočtem reportované nejistoty. Python například standardně používá `tau_b=120 s` a šum GPS `clip(0.5*hacc,1,15)`. Swift používá `tauB=300 s` a `max(0.05,horizontalAccuracy)`. Také Python `sigma_pos=sqrt(P_EE+P_NN)` se liší od Swift `sigmaPos`, která vychází z největšího vlastního čísla pozičního bloku. Shodu těchto veličin Python neověřuje.
+**Simulace netestuje přesnost Nuclei GO.** Samostatný Python EKF se od Swift jádra liší inicializací, procesním šumem, převodem `horizontalAccuracy`, obnovou po resetu, zpracováním bodů i výpočtem nejistoty. Python standardně používá `tau_b=120 s` a šum GPS `clip(0.5*hacc,1,15)`; Swift `tauB=300 s` a `max(0.05,horizontalAccuracy)`. Python `sigma_pos=sqrt(P_EE+P_NN)` navíc vychází z jiného výpočtu než Swift `sigmaPos` (největší vlastní číslo pozičního bloku). Shodu těchto veličin Python neověřuje.
 
-Model simuluje 20minutovou trasu na ploše přibližně 100 × 100 m. GPS a kompas se vzorkují při 1 Hz, AR trajektorie při 10 Hz. Základní scénář používá běžný šum; náročnější přidává pomalou chybu GPS, magnetické anomálie a reset AR sezení. Data jsou syntetická a semínka pevná. Skripty nečtou skutečnou polohu, dataset z `assignment/` ani síť.
+Model simuluje 20minutovou trasu na ploše přibližně 100 × 100 m; GPS a kompas vzorkuje při 1 Hz, AR trajektorii při 10 Hz. Základní scénář používá běžný šum, náročnější přidává pomalou chybu GPS, magnetické anomálie a reset AR relace. Data jsou syntetická s pevnými semínky. Skripty nečtou skutečnou polohu, dataset z `assignment/` ani síť.
 
 ## Spuštění
 
@@ -25,9 +25,9 @@ Z kořene repozitáře s Pythonem 3.12 nebo novějším a existujícím izolovan
 .venv/bin/python docs/research/sim-fuze-polohy/tune.py --runs 20 --workers 4
 ```
 
-Verze `numpy` a `matplotlib` jsou připnuté v existujících requirements souborech. Výchozí počet procesů je 1, lze ho zvýšit podle dostupných prostředků. Počet běhů musí být kladný. I jeden běh funguje se zapnutým zkoumáním korelačních časů.
+Verze `numpy` a `matplotlib` jsou připnuté v requirements souborech. Výchozí je 1 proces, počet lze zvýšit podle prostředků. Běhů musí být alespoň jeden; i jeden funguje se zapnutou citlivostní analýzou korelačních časů.
 
-`sim.py` zapisuje `tables.md`, `error_vs_time.png` a `trace_S2_one_run.png` do ignorované složky `synthetic/output/fusion-research/`. Volitelným `--out` lze vybrat jinou složku; použijte dočasný nebo ignorovaný výstup. Další spuštění její soubory přepíše. Výsledky necommitujte. Samotný import modulů žádné soubory nevytváří.
+`sim.py` zapisuje `tables.md`, `error_vs_time.png` a `trace_S2_one_run.png` do ignorované `synthetic/output/fusion-research/`. Přepínačem `--out` lze zvolit jinou dočasnou či ignorovanou složku. Další běh její soubory přepíše; výsledky necommitujte. Import modulů soubory nevytváří.
 
 ## Jak číst výsledky
 
@@ -38,7 +38,7 @@ Verze `numpy` a `matplotlib` jsou připnuté v existujících requirements soubo
 - Chyba se vyhodnocuje u uživatele i 50 m před ním. Tabulka slučuje běhy a časové vzorky v uvedených intervalech, nejde tedy o rozdělení nezávislých terénních měření.
 - Pokrytí `error < 2*sigma` ověřuje konzistenci tohoto modelu, ale nezaručuje 95% bezpečnost. Výchozí model zdí s dosahem 25 m neodpovídá měřicímu dosahu LiDARu iPadu.
 
-`exp_gcp.py` sleduje růst chyby po dvou bodech a citlivost na bias GPS. `exp_walls.py` mění hypotetický dosah zdí a chybu mapy. `tune.py` porovnává chybu s pohybem obrazu při různých parametrech. Před použitím vztáhněte parametry ke konkrétní otázce a nezavádějte výsledky do aplikace bez nezávislého ověření.
+`exp_gcp.py` sleduje růst chyby po dvou bodech a citlivost na bias GPS; `exp_walls.py` mění hypotetický dosah zdí a chybu mapy; `tune.py` porovnává chybu s pohybem obrazu při různých parametrech. Vztáhněte nastavení ke konkrétní otázce a výsledky nezavádějte do aplikace bez nezávislého ověření.
 
 ## Automatické ověření
 
@@ -48,4 +48,4 @@ Verze `numpy` a `matplotlib` jsou připnuté v existujících requirements soubo
 .venv/bin/python -m pytest
 ```
 
-Syntetické testy ověřují reprodukovatelnost, bezchybnou trajektorii, výpadek či reset a numerickou kovarianci modelu. Netestují Apple frameworky, Swift filtr ani fyzickou přesnost. Zapisují pouze do dočasných složek pytestu.
+Syntetické testy ověřují reprodukovatelnost, bezchybnou trajektorii, výpadek či reset a numerickou kovarianci. Netestují Apple frameworky, Swift filtr ani fyzickou přesnost; zapisují pouze do dočasných složek pytestu.

@@ -1,7 +1,7 @@
 <a id="commercial--industrial-geolocated-outdoor-ar-gis-utilities-construction-placement-and-heading-accuracy"></a>
 # Komerční a průmyslové geolokované AR v terénu (GIS, sítě, stavby): umístění a přesnost směru
 
-Rešerše z 4. 12. 2026. Převažují dokumenty výrobců. Některé zdroje (vlákna Esri Community, stránky Augview a PDF studie AAU SUE) nebylo možné přečíst celé (403, prázdná stránka nebo binární PDF bez extrakce textu); jsou uvedeny v části Mezery. Kontext hackathonu: iPad Pro Cellular s vestavěným GNSS a LiDARem, bez RTK; mapa 100 × 100 m v EPSG:3045, cíl přesnosti 0,5 m nebo lepší po kalibraci.
+Rešerše z 4. 12. 2026, převážně z dokumentace výrobců. Některé zdroje (vlákna Esri Community, stránky Augview, PDF studie AAU SUE) nebylo možné celé přečíst (403, prázdná stránka či neextrahovatelné PDF); viz Mezery. Kontext: iPad Pro Cellular s GNSS a LiDARem, bez RTK; mapa 100 × 100 m v EPSG:3045, cíl po kalibraci ≤ 0,5 m.
 
 <a id="1-claimed-positional-and-heading-accuracy-phonetablet-gnss-alone-vs-rtk-receivers"></a>
 ## 1. Deklarovaná přesnost polohy a směru: samotné GNSS telefonu/tabletu versus RTK přijímače
@@ -9,7 +9,7 @@ Rešerše z 4. 12. 2026. Převažují dokumenty výrobců. Některé zdroje (vl�
 <a id="takeaway"></a>
 ### Shrnutí
 
-Každý výrobce, který uvádí přesnost v centimetrech, ji spojuje s externím přijímačem GNSS RTK: Trimble DA2/Catalyst uvádí „1–2 cm“ s VRS Now, Leica FLX100 „0–2 cm“, vGIS vyžaduje RTK s přesností 0,05 m nebo lepší a Pix4Dcatch v režimu RTK Fixed „několik cm“. Při použití vestavěné GPS výrobci i terénní testy uvádějí chybu několika metrů, nestabilní umístění a časté ruční opravy. Směr telefonu označují za slabé místo a žádný výrobce neuvádí jeho číselnou přesnost.
+Centimetrovou přesnost výrobci spojují s externím GNSS RTK: Trimble DA2/Catalyst uvádí „1–2 cm“ s VRS Now, Leica FLX100 „0–2 cm“, vGIS vyžaduje RTK ≤ 0,05 m a Pix4Dcatch v RTK Fixed „několik cm“. Vestavěná GPS má podle výrobců a terénních testů chybu několika metrů, nestabilní umístění a vyžaduje opravy. Směr označují za slabinu, ale jeho číselnou přesnost neuvádějí.
 
 <a id="cited-findings"></a>
 ### Doložená zjištění
@@ -31,7 +31,7 @@ Každý výrobce, který uvádí přesnost v centimetrech, ji spojuje s externí
 ### Odvození
 
 - S vestavěným GNSS iPadu, jehož chyba bývá několik metrů, nelze dosáhnout ≤ 0,5 m **pomocí samotného GNSS**. Je třeba lokální kalibrace podle známých bodů; GNSS poslouží jen k hrubému počátečnímu umístění. Odpovídá to postupům komerčních produktů bez RTK: SiteVision „Manual/Marker/Measured“, Esri „local mode“ a vGIS „walk calibration“.
-- U překryvu 100 × 100 m dominuje chyba směru. Při 1° vznikne boční chyba asi 1,7 m ve vzdálenosti 100 m a 0,87 m v 50 m. Pro ≤ 0,5 m na celé mapě je potřeba směr přibližně 0,3–0,5°. Kompas s chybou několika stupňů to nezajistí. Kalibrace dvěma body vzdálenými asi 50–100 m může: základna 70 m a chyba bodu 0,3 m dávají chybu směru přibližně 0,25°.
+- U překryvu 100 × 100 m dominuje chyba směru. Při 1° vznikne boční chyba asi 1,7 m ve vzdálenosti 100 m a 0,87 m v 50 m. Pro ≤ 0,5 m na celé mapě je třeba směr přibližně 0,3–0,5°. Kompas s chybou několika stupňů to nezajistí. Kalibrace dvěma body vzdálenými asi 50–100 m může: základna 70 m a chyba bodu 0,3 m dávají chybu směru přibližně 0,25°.
 
 <a id="gaps"></a>
 ### Mezery
@@ -46,7 +46,7 @@ Každý výrobce, který uvádí přesnost v centimetrech, ji spojuje s externí
 <a id="takeaway-1"></a>
 ### Shrnutí
 
-Používají čtyři postupy: (a) **vektor GNSS při pohybu** (inicializace IMU v Trimble SiteVision; „walk calibration“ vGIS podél linie AR), (b) **dva nebo více známých kontrolních bodů** pro polohu i směr (SiteVision Measured Placement; Trimble doporučuje kalibraci místa alespoň třemi body), (c) **ruční posuvník či joystick směru** nad kompasem nebo GPS (Esri CalibrationView), (d) **VPS** (Esri Geospatial přes Google ARCore Geospatial, potřebuje pokrytí Street View). Když není GNSS, SiteVision používá QR/tiskové značky.
+Používají: (a) **vektor GNSS při pohybu** (inicializace IMU v Trimble SiteVision, „walk calibration“ vGIS); (b) **známé kontrolní body** pro polohu i směr (SiteVision Measured Placement, nejméně tři body podle Trimble); (c) **ruční posuvník či joystick** nad kompasem nebo GPS (Esri CalibrationView); (d) **VPS** (Esri Geospatial přes Google ARCore, vyžaduje Street View). Bez GNSS SiteVision používá QR/tiskové značky.
 
 <a id="cited-findings-1"></a>
 ### Doložená zjištění
@@ -116,7 +116,7 @@ Produkty s RTK průběžně aktualizují polohu z GNSS (vGIS 5–10 Hz) a Esri o
 <a id="takeaway-3"></a>
 ### Shrnutí
 
-Esri umisťuje obsah vůči terénu pomocí DEM/výškového povrchu Esri World Elevation a nabízí ruční posuvník výšky. vGIS má přepínač „Use GNSS Elevation“ pro přijímače RTK. Trimble převádí výstup GNSS v ITRF do geodetického data projektového CRS. Nenašel se zdroj popisující zpracování geoidu při použití pouze telefonu.
+Esri používá DEM / Esri World Elevation a ruční posuvník výšky. vGIS nabízí „Use GNSS Elevation“ pro RTK přijímače. Trimble převádí GNSS v ITRF do geodetického data projektového CRS. Zpracování geoidu pro samotný telefon žádný nalezený zdroj nepopisuje.
 
 <a id="cited-findings-3"></a>
 ### Doložená zjištění
@@ -143,7 +143,7 @@ Esri umisťuje obsah vůči terénu pomocí DEM/výškového povrchu Esri World 
 <a id="takeaway-4"></a>
 ### Shrnutí
 
-Běžné prvky rozhraní: semafor přesnosti (bublina přesnosti vGIS se rozsvítí zeleně, stav GNSS/orientace SiteVision je zelený pod 2°, Pix4D rozlišuje RTK Fixed/Float), průvodce chůzí podél čáry AR na zemi, měření kontrolních bodů krok za krokem, posuvník směru/výšky a poloprůhledná zem při kalibraci.
+Rozhraní používají semafor přesnosti (vGIS zelená bublina, SiteVision zelený GNSS/směr pod 2°, Pix4D stavy RTK Fixed/Float), průvodce chůzí po AR čáře, postupné měření kontrolních bodů, posuvník směru/výšky a poloprůhlednou zem při kalibraci.
 
 <a id="cited-findings-4"></a>
 ### Doložená zjištění
@@ -177,7 +177,7 @@ Běžné prvky rozhraní: semafor přesnosti (bublina přesnosti vGIS se rozsví
 <a id="takeaway-5"></a>
 ### Shrnutí
 
-Opakující se závěry: samotný GNSS a kompas telefonu nestačí k zarovnání (Trimble, Esri, Hexagon). Chyba směru roste se vzdáleností a chůzí, proto musí být nové kalibrace snadno dostupné. Ruční a značkové umístění driftuje dál od bodu vložení. Častější aktualizace GNSS zvyšují poskakování. VPS/geotracking vyžaduje pokrytí a může přinést problémy s vykreslením. Geometrie hardwaru (posun antény, držák kamery) musí být pevná a kalibrovaná každou relaci. Kontrolní body mají pokrývat celé místo.
+Samotný GNSS a kompas nestačí (Trimble, Esri, Hexagon). Směrová chyba roste s chůzí, proto musí být rekalibrace snadná. Ruční i značkové umístění driftuje od počátku; častější aktualizace GNSS zvyšují poskakování. VPS vyžaduje pokrytí a může mít potíže s vykreslením. Posun antény a držák kamery musí být pevné a kalibrované každou relaci; kontrolní body mají pokrýt celé místo.
 
 <a id="cited-findings-5"></a>
 ### Doložená zjištění

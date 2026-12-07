@@ -1,8 +1,8 @@
 # Body se známými souřadnicemi, které jsou v ČR dostupné (téměř) všude
 
-*Výzkumná poznámka z 4. 12. 2026. Navazuje na hlavní report [`orientace-ipadu-bez-vstupu.md`](../../orientace-ipadu-bez-vstupu.md) a poznámky [`kalibrace_z_okraje.md`](kalibrace_z_okraje.md), [`vzdalene_body_slunce.md`](vzdalene_body_slunce.md) a [`zarovnani_podle_okoli.md`](zarovnani_podle_okoli.md). Shrnutí je v [`docs/research/README.md`](../../README.md#9-odkud-vzít-body).*
+*Výzkumná poznámka z 4. 12. 2026. Navazuje na hlavní report [`orientace-ipadu-bez-vstupu.md`](../../orientace-ipadu-bez-vstupu.md) a poznámky [`kalibrace_z_okraje.md`](kalibrace_z_okraje.md), [`vzdalene_body_slunce.md`](vzdalene_body_slunce.md) a [`zarovnani_podle_okoli.md`](zarovnani_podle_okoli.md). Shrnutí: [`docs/research/README.md`](../../README.md#9-odkud-vzít-body).*
 
-> Pozn.: Text vznikl s pomocí AI (výzkumný sub-agent Claude), viz [`AI_USE.md`](../../../../AI_USE.md). Kontrolní (master) agent 4. 12. 2026 znovu ověřil klíčová čísla a URL (přepočet číselníku SC_STAV_DIG_KU, technická zpráva Ortofota ČR, dotazy na služby ČÚZK a Overpass, přepočet azimutů a rezerv) a opravil nalezené chyby. Opravy jsou v textu označené „*(opraveno při kontrole)*“. **Procenta pokrytí v kaskádě (kap. 3) jsou odhad, ne statistika.**
+> Pozn.: Text vznikl s pomocí AI (výzkumný sub-agent Claude), viz [`AI_USE.md`](../../../../AI_USE.md). Kontrolní (master) agent 4. 12. 2026 znovu ověřil čísla a URL v číselníku SC_STAV_DIG_KU, TZ Ortofota ČR a službách ČÚZK/Overpass, přepočítal azimuty a rezervy a opravil chyby označené „*(opraveno při kontrole)*“. **Procenta pokrytí v kaskádě (kap. 3) jsou odhady, ne statistika.**
 
 **Značení:** **Z** = číslo ze zdroje (odkaz), **M** = vlastní měření v živých službách ČÚZK/OSM 4. 12. 2026 (jednorázové skripty mimo repozitář, výsledky přepsané sem), **V** = výpočet, **O** = odhad bez měření.
 
@@ -10,11 +10,11 @@
 
 ## 0. Shrnutí pro neodborníka
 
-- **V ČR nejsou přesné body dostupné všude.** Ve městech jich na okraji ploch bývá dost: rohy budov a plotů z katastru, body bodového pole a v Praze také poklopy a sloupy. Na vesnicích je jich méně, v polích a lesích téměř žádné. Měření (M) zjistila přibližně 120 bodů podrobného bodového pole na km² v centru Prahy, 50 v Kladně, 2–7 na vesnici a v poli a 0,5 v lese.
-- **Přesná katastrální mapa pokrývá zhruba polovinu ČR.** Podle oficiálního číselníku ČÚZK (M, 13 074 katastrálních území) připadá **49,5 % na DKM** (body převážně geodeticky zaměřené, kód kvality 3, chyba 0,14 m) a **50,3 % na KMD** (staré mapy převedené překreslením, kód kvality 8, **chyba ~1 m**). KMD převládá na venkově. **Rohy plotů z KMD proto neumožní azimut 0,2°**; na základně 100 m dávají ~0,8°.
-- **Ortofoto ČÚZK je zdarma a pokrývá celou ČR.** Obnovuje se každé 2 roky a ověřená polohová chyba je **0,18–0,20 m** (Z). Pro dobře viditelné body **na úrovni terénu** (rohy betonových ploch, vodorovné značení, rohy šachet, patky sloupů a mezníky) jde o nejlepší univerzální zdroj. Odhad σ jednoho bodu je 0,25–0,35 m včetně chyby, s níž ho člověk označí na snímku.
-- **Vzdálené cíle pro určení azimutu jsou dostupné i na venkově:** stožáry VVN/VN, kostelní věže, komíny, vysílače a větrné elektrárny. Na vzdálenost 1–3 km stačí souřadnice s chybou 1–2 m (OSM/ZABAGED/ortofoto); azimut pak vychází **~0,02–0,11°** (V: σ/D, například 2 m na 1 km = 0,11° a 1 m na 3 km = 0,02°).
-- **Doporučená kaskáda (stupně 1–5):** (1) přesné body na okraji → (2) body z ortofota → (3) 1 známý bod + vzdálený cíl + vlastní kolíky → (4) Slunce + GPS průměr → (5) chůze GPS+VIO s velkou rezervou. Stupně 1–3 by podle hrubého odhadu (O) pokryly ~93 % lokalit, se Sluncem ~95 % *(opraveno při kontrole: původně 95 % / 98 %, což nesedělo s vlastní tabulkou v kap. 3)*. Zbytek (hlavně les za zatažené oblohy) **nesplní 0,5 m** a aplikace to musí poctivě ukázat zvětšenou rezervou.
+- **Přesné body nejsou dostupné všude.** Ve městech jich bývá na okraji ploch dost (katastrální rohy budov a plotů, bodová pole, v Praze i poklopy a sloupy), na vesnicích méně a v polích či lesích téměř žádné. Měření (M) našla asi 120 bodů podrobného pole/km² v centru Prahy, 50 v Kladně, 2–7 na vesnici a v poli a 0,5 v lese.
+- **Přesná katastrální mapa pokrývá zhruba polovinu ČR.** Z číselníku ČÚZK (M, 13 074 území) tvoří **49,5 % DKM** (převážně geodetické body KK3, chyba 0,14 m) a **50,3 % KMD** (překreslené staré mapy, KK8, **chyba ~1 m**), která převládá na venkově. **KMD ploty proto nedají azimut 0,2°**; při základně 100 m vychází ~0,8°.
+- **Ortofoto ČÚZK je zdarma a pokrývá celou ČR.** Obnovuje se po 2 letech; ověřená polohová chyba je **0,18–0,20 m** (Z). Nejlepší univerzální zdroj jsou dobře viditelné body **na terénu** (rohy ploch, vodorovné značení, šachty, patky sloupů, mezníky). Odhad σ bodu včetně ručního označení je 0,25–0,35 m.
+- **Vzdálené cíle jsou i na venkově:** stožáry VVN/VN, kostelní věže, komíny, vysílače a větrníky. Na 1–3 km stačí souřadnice s chybou 1–2 m (OSM/ZABAGED/ortofoto); azimut vychází **~0,02–0,11°** (V: σ/D; 2 m na 1 km = 0,11°, 1 m na 3 km = 0,02°).
+- **Doporučená kaskáda (1–5):** (1) přesné okrajové body → (2) ortofoto → (3) známý bod + vzdálený cíl + vlastní kolíky → (4) Slunce + průměr GPS → (5) GPS+VIO chůze s velkou rezervou. Stupně 1–3 podle hrubého odhadu (O) pokryjí ~93 % lokalit, se Sluncem ~95 % *(opraveno při kontrole; dříve 95 % / 98 %, v rozporu s tabulkou kap. 3)*. Zbytek, hlavně les za zatažené oblohy, **nesplní 0,5 m** a vyžaduje větší rezervu.
 
 ---
 
@@ -58,7 +58,7 @@
 
 Zdroje: [zakonyprolidi.cz – vyhl. 357/2013 Sb.](https://www.zakonyprolidi.cz/cs/2013-357), [ČÚZK – Přesnost geometrického a polohového určení pozemku](https://cuzk.gov.cz/getattachment/7de610c0-8550-47ad-b340-0c18cdf41599/Presnost-geometrickeho-a-polohoveho-urceni-pozemku.aspx), [ČÚZK – Tolerance hraničních bodů](https://cuzk.gov.cz/getattachment/df8a3618-7d3f-46b6-94c3-5d10702b77a0/Tolerance-hranicnich-bodu-a-vymery-parcely-po-slouceni.aspx). Údaje potvrzuje i technická zpráva Ortofota ČR: DKM má „střední souřadnicovou chybu 0,14 m nebo 0,26 m“, KMD „kolem 1 m i více“ ([TZ Ortofoto ČR, kap. 5.2](https://geoportal.cuzk.gov.cz/Dokumenty/TZ_Ortofoto_CR.pdf)).
 
-**Rozšíření přesných map (M).** Z číselníku [SC_STAV_DIG_KU](https://cuzk.gov.cz/Katastr-nemovitosti/Poskytovani-udaju-z-KN/Ciselniky-ISKN/Ciselniky-k-mape/Detailni-stav-digitalizace-k-u.aspx) (`https://services.cuzk.cz/sestavy/cis/SC_STAV_DIG_KU.zip`, stav k 4. 12. 2026) jsme vyhodnotili 13 074 k.ú. Po zvážení podílem druhu mapy v každém k.ú. připadá **49,5 % na DKM, 50,3 % na KMD** a 0,2 % na ostatní mapy (S-SK, KM-D, ZMVM, THM). Celých 5 343 k.ú. je v DKM, 5 499 v KMD a 2 230 je smíšených *(opraveno při kontrole přepočtem stejného souboru; podíly 49,47 % DKM a 50,25 % KMD se potvrdily)*. Digitalizace je dokončená, ale **v polovině k.ú. je mapa pouze překreslená** a její σ je ~1 m. Výpočet váží podle počtu k.ú., ne podle jejich plochy. Protože venkovská k.ú. bývají větší, podíl KMD podle plochy bude pravděpodobně přes 50 % (O).
+**Rozšíření přesných map (M).** Z číselníku [SC_STAV_DIG_KU](https://cuzk.gov.cz/Katastr-nemovitosti/Poskytovani-udaju-z-KN/Ciselniky-ISKN/Ciselniky-k-mape/Detailni-stav-digitalizace-k-u.aspx) (`https://services.cuzk.cz/sestavy/cis/SC_STAV_DIG_KU.zip`, stav 4. 12. 2026) jsme vyhodnotili 13 074 k.ú. Podle druhu mapy v každém území připadá **49,5 % na DKM, 50,3 % na KMD** a 0,2 % na ostatní mapy (S-SK, KM-D, ZMVM, THM). DKM má 5 343 k.ú., KMD 5 499 a smíšených je 2 230 *(opraveno při kontrole; přepočet potvrdil 49,47 % DKM a 50,25 % KMD)*. Digitalizace je dokončená, ale **polovina k.ú. má jen překreslenou mapu** se σ ~1 m. Výpočet váží území, ne jejich plochu. Venkovská k.ú. bývají větší, takže podíl KMD podle plochy bude nejspíš přes 50 % (O).
 
 - **Město:** většinou DKM. Příklady (M): Praha-Nové Město, Kladno a Libušín mají DKM 100 %.
 - **Vesnice:** často KMD. Příklad (M): Kounice mají KMD 100 % a ve VFK je 53 % bodů s KK 8. **I v KMD k.ú. ale bývají ulice a novější parcely zaměřené geometrickými plány s KK 3.** Mapa je pak „mozaika“, a proto se musí kontrolovat **každý bod**, ne celé k.ú.
@@ -71,7 +71,7 @@ Zdroje: [zakonyprolidi.cz – vyhl. 357/2013 Sb.](https://www.zakonyprolidi.cz/c
 - **WMS KN** `https://services.cuzk.gov.cz/wms/wms.asp`, vrstva `podrobne_body_barevne`: zelená = KK 3, červená = KK ≥ 4 (Z, M). Vrstva **není dotazovatelná** přes GetFeatureInfo (M). Dá se jen vizuálně zkontrolovat, případně automaticky přečíst barvu pixelu.
 - Licence: otevřená data ČÚZK, CC BY 4.0 ([Sady otevřených dat ČÚZK](https://cuzk.gov.cz/Uvod/Produkty-a-sluzby/Otevrena-data/Sady-otevrenych-dat.aspx)).
 
-**V terénu:** Zaměřit roh plotu nebo zdi u země, roh budovy (KN eviduje obvod **v úrovni terénu**, nikoli okap či zateplení) nebo lom obrubníku na hranici parcely. **LiDAR:** ostrý roh a svislá hrana jsou pro zaměření vhodné. **Pozor:** fasádní zateplení posouvá hranu o +10–20 cm; pozor také na soklovou římsu. Plot nemusí stát na hranici parcely; odhad σ jeho polohy vůči hranici je 0,1–0,5 m (O).
+**V terénu:** Zaměřujte roh plotu či zdi u země, roh budovy (KN eviduje obvod **v úrovni terénu**, nikoli okap či zateplení) nebo lom obrubníku na hranici parcely. **LiDAR** dobře zaměří ostré rohy a svislé hrany. Zateplení posouvá fasádu o +10–20 cm, pozor i na soklovou římsu. Plot nemusí stát na hranici parcely; odhad σ odchylky je 0,1–0,5 m (O).
 
 ### 2.2 Bodová pole ČÚZK
 
@@ -94,9 +94,9 @@ Zdroje: [zakonyprolidi.cz – vyhl. 357/2013 Sb.](https://www.zakonyprolidi.cz/c
 | Les, Brdy | 0 | 0 | 2 | 0,5 |
 | Les, Šumava | 0 | 0 | 2 | 0,5 |
 
-**Upozornění:** V pražském vzorku mělo vyplněné `PRESNOST` jen 13 z 555 bodů PPBP a vždy hodnotu 3. Ostatní záznamy pole neměly vyplněné (M). Mnohé body PPBP jsou stabilizované hřeby v chodníku nebo značkami na budovách. **Část už byla zničena** při rekonstrukcích chodníků, takže místopis může být zastaralý. Podíl zničených bodů jsme nenašli; odhad pro město je 20–40 % (O).
+**Upozornění:** V pražském vzorku mělo vyplněné `PRESNOST` jen 13 z 555 bodů PPBP, vždy hodnotu 3; ostatní záznamy pole nevyplnily (M). Mnohé body jsou hřeby v chodníku či značky na budovách. **Některé zničily** rekonstrukce chodníků, takže místopis může být zastaralý. Podíl zničených bodů neznáme; městský odhad je 20–40 % (O).
 
-**V terénu:** podle místopisu je to hřeb s podložkou v asfaltu, žulový mezník s křížkem, nástřelná značka na soklu nebo trig. bod s ochrannou skruží. **Ťuknutí LiDARem:** hřeb v asfaltu je rovinný bod, takže se ťuká na obraz bodu (raycast na rovinu), ne na hranu. Jde to dobře do ~3 m. **Trig. body (ZPBP)** jsou přesné na cm, ale bývají na kopcích a polích, mimo chodník. Mají ale signál nebo ochrannou skruž, takže **slouží i jako vzdálený cíl**.
+**V terénu:** místopis ukazuje hřeb s podložkou v asfaltu, žulový mezník s křížkem, značku na soklu či trig. bod s ochrannou skruží. **LiDARem** zaměřte obraz hřebu v asfaltu (rovinný bod), ne jeho hranu; dobře to funguje do ~3 m. **Trig. body (ZPBP)** s přesností na cm bývají na kopcích a polích, mimo chodník, ale díky signálu či skruži **slouží i jako vzdálený cíl**.
 
 ### 2.3 Digitální technická mapa ČR (DTM krajů, IS DMVS) a DTM Prahy
 

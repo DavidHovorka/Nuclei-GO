@@ -1,7 +1,7 @@
 <a id="aligning-a-geolocated-ar-overlay-outdoors-calibration-methods-and-open-source-projects-focus-heading-error"></a>
 # Kalibrace venkovního geolokovaného AR: metody a open-source projekty se zaměřením na chybu směru
 
-Kontext: Swift, ARKit, RealityKit, iPad Pro Cellular (GNSS + LiDAR), bez RTK; překryv 100 × 100 m v měřítku 1:1; cíl po kalibraci ≤ 0,5 m / ≤ 1°; přibližně jeden den na vývoj. Tým může rozmístit kolíky či značky a data lze posunout a otočit jako celek.
+Kontext: Swift, ARKit, RealityKit, iPad Pro Cellular (GNSS + LiDAR), bez RTK; překryv 100 × 100 m v měřítku 1:1; cíl po kalibraci ≤ 0,5 m / ≤ 1° a zhruba den vývoje. Tým může rozmístit kolíky či značky a data posunout nebo otočit jako celek.
 
 <a id="1-two-point--multi-point-calibration-ground-control-points-kabschumeyama"></a>
 ## 1. Kalibrace dvěma či více body (pozemní kontrolní body, Kabsch/Umeyama)
@@ -9,34 +9,34 @@ Kontext: Swift, ARKit, RealityKit, iPad Pro Cellular (GNSS + LiDAR), bez RTK; p�
 <a id="takeaway"></a>
 ### Shrnutí
 
-Jedinou rychlou metodou, která může věrohodně dosáhnout ≤ 1° / ≤ 0,5 m, je zaměřit v AR alespoň dva fyzické kolíky (LiDAR raycast) a vypočítat 2D rigidní transformaci Kabschovým/Umeyamovým algoritmem. Souřadnice kolíků v datovém rámci ale musí pocházet z **měření pásmem nebo vytyčené geometrie, nikoli z GPS iPadu**. Chyba GPS telefonu (~5–13 m) na lokalitě dlouhé 100 m způsobí chybu směru několik stupňů i více.
+Jedinou rychlou metodou s věrohodnou šancí na ≤ 1° / ≤ 0,5 m je zaměřit v AR alespoň dva kolíky LiDAR raycastem a vypočítat 2D rigidní transformaci Kabschovým/Umeyamovým algoritmem. Souřadnice v datovém rámci musí pocházet z **pásma nebo vytyčené geometrie, ne GPS iPadu**. Chyba telefonu (~5–13 m) na 100 m ploše způsobí směrovou chybu několika stupňů i více.
 
 <a id="cited-findings"></a>
 ### Doložená zjištění
 
-- Kabschův–Umeyamův algoritmus hledá rotaci minimalizující RMSD mezi dvěma odpovídajícími sadami bodů. Využívá SVD křížové kovarianční matice centrovaných množin. Rigidní pohyb φ(q)=Uq+t má det(U)=+1, takže nepřipouští zrcadlení. [Wikipedia: Kabsch algorithm](https://Www.wikipedia.org/wiki/Kabsch_algorithm); [Lawrence, Bernal, Witzgall (NIST) 2019, arXiv 1902.03138](https://arxiv.org/abs/1902.03138v4)
+- Kabschův–Umeyamův algoritmus pomocí SVD křížové kovarianční matice hledá rotaci minimalizující RMSD odpovídajících sad bodů. Rigidní pohyb φ(q)=Uq+t má det(U)=+1, tedy nepřipouští zrcadlení. [Wikipedia: Kabsch algorithm](https://Www.wikipedia.org/wiki/Kabsch_algorithm); [Lawrence, Bernal, Witzgall (NIST) 2019, arXiv 1902.03138](https://arxiv.org/abs/1902.03138v4)
 - Článek NIST podává čistě algebraické zdůvodnění a ukazuje, že úloha rigidního pohybu se redukuje na omezený ortogonální Prokrustův problém. [NIST J. Res. 124.028](https://nvlpubs.nist.gov/nistpubs/jres/124/jres.124.028.pdf)
 - Přesnost GPS smartphonů: statická městská studie iPhonu 6 zjistila vodorovnou chybu v průměru 7–13 m. Jiná studie iPhonu 4 měla přibližně 59 % bodů do 5 m a 98 % do 10 m. U telefonů s vysokou citlivostí byla mediánová venkovní statická chyba 5,0–8,5 m. [Merry & Bettinger 2019, PLOS ONE (PMC6638960)](https://www.ncbi.nlm.nih.gov/pmc/articles/PMC6638960/)
-- Aktualizace CoreLocation přicházejí „každou 1–15 s“ s přesností od přibližně 150 m do 4 m. ARKit-CoreLocation uchovává nejlepší poslední opravu a posouvá ji podle pohybu sledovaného AR; dosahuje „asi 4 m“. [ARKit-CoreLocation README](https://github.com/AndrewHartAR/ARKit-CoreLocation)
+- CoreLocation hlásí polohy každou 1–15 s s přesností přibližně 150 až 4 m. ARKit-CoreLocation drží nejlepší opravu a aktualizuje ji podle pohybu AR; uvádí „asi 4 m“. [ARKit-CoreLocation README](https://github.com/AndrewHartAR/ARKit-CoreLocation)
 - U dvou iPhonů na stejném místě byly hlášeny hodnoty přesnosti přibližně 30 m a 5 m. přes [kontext hledání PMC6638960 / Apple forum 671278](https://developer.apple.com/forums/thread/671278)
 - Průměrování během měření v městské studii iPhonu téměř nesnížilo střední chybu, protože převládá bias, například multipath. [Merry & Bettinger 2019](https://www.ncbi.nlm.nih.gov/pmc/articles/PMC6638960/)
 
 <a id="inferences-geometry-my-own-calculation"></a>
 ### Odvození (geometrie, vlastní výpočet)
 
-- Chyba směru dvou bodů s chybou polohy e a základnou L: θ ≈ atan(e/L). Pokud mají oba konce nezávislou chybu σ, směrodatná chyba úhlu je přibližně √2·σ/L.
+- Pro chybu polohy e a základnu L platí θ ≈ atan(e/L); při nezávislé chybě σ na obou koncích je směrodatná chyba úhlu přibližně √2·σ/L.
   - Chyba 1 m na základně 30 m dává ≈ 1,9°; 0,5 m na 30 m ≈ 0,95°; 0,25 m na 30 m ≈ 0,5°.
   - Vzdálený roh překryvu 100 m se při chybě směru 1° posune přibližně o 1,75 m (100 m · tan 1°), při 50 m od středu otáčení asi o 0,87 m. **Pro chybu ≤ 0,5 m ve vzdálenosti 100 m je tedy potřeba přibližně 0,3° nebo méně.** To vyžaduje kolíky zaměřené s přesností cm až dm a přesně označené v AR.
   - U kontrolních bodů z GPS (σ≈3–5 m, s biasem) by základna pro 1° musela mít stovky metrů, což se do 100 m nevejde. Průměrování GPS omezuje náhodný šum, ne bias multipath.
-- **Doporučený postup:** Protože lze data rigidně přemístit, definovat souřadnicový rámec lokality samotnými kolíky.
-  1. Umístit kolík A do počátku dat a B ve vzdálenosti 30–80 m podél osy x dat; vzdálenost změřit pásmem nebo laserem. Volitelně umístit C mimo osu jako kontrolu či pro fit nejmenších čtverců ze tří bodů.
+- **Doporučený postup:** Rámec lokality definovat samotnými kolíky, protože data lze rigidně přemístit.
+  1. Umístit A do počátku dat a B 30–80 m podél osy x; vzdálenost změřit pásmem či laserem. Volitelný C mimo osu slouží jako kontrola nebo třetí bod fitu nejmenších čtverců.
   2. V ARKit použít zarovnání světa `.gravity`, nikoli `.gravityAndHeading`, aby kompas neměl vliv.
-  3. Zaměřit každý kolík raycastem. Použít hloubku LiDARu nebo vodorovnou rovinu a pro přesnost křížek uprostřed obrazovky místo ťuknutí prstem.
+  3. Každý kolík zaměřit raycastem přes LiDAR či vodorovnou rovinu; použít středový křížek místo ťuknutí prstem.
   4. Vyřešit 2D Kabschův fit (yaw a posun v rovině x–z). Souřadnici y převzít z roviny země.
   5. Ukotvit kořen obsahu pomocí `ARAnchor`/`AnchorEntity` u kolíku A.
   6. Zobrazit reziduum u třetího kolíku jako ukazatel kvality.
   - GPS pak slouží jen k výběru místa, případně vůbec.
-- Zaměřit co nejvzdálenější viditelný kolík. Když k němu uživatel dojde, šikmý úhel pohledu se zmenší a chyba raycastu klesne.
+- Zaměřit nejvzdálenější viditelný kolík; při přiblížení se zmenší šikmý úhel pohledu i chyba raycastu.
 - Tři a více bodů dávají reziduum (RMS), které lze ukázat jako „kvalitu kalibrace“. Fit dvou bodů je přesný, a proto chybu neodhalí.
 
 <a id="gaps"></a>
@@ -51,7 +51,7 @@ Jedinou rychlou metodou, která může věrohodně dosáhnout ≤ 1° / ≤ 0,5 
 <a id="takeaway-1"></a>
 ### Shrnutí
 
-Magnetometr v reálném prostředí chybuje asi o 10–20°; autoři ARKit-CoreLocation uvádějí pro iPhone „v nejlepším případě chybu 15°“. Směr z trasy GNSS (posun VIO vůči posunu GNSS) je lepší, ale vyžaduje desítky metrů chůze a stále přebírá několikametrovou chybu GPS. Ani jedna cesta nedosáhne za den 1°. Aby obsah zůstal stabilní, transformaci po kalibraci **zmrazit** místo průběžné fúze GPS.
+Magnetometr v terénu chybuje asi o 10–20°; ARKit-CoreLocation uvádí pro iPhone „v nejlepším případě 15°“. Směr z GNSS trasy (VIO vůči GNSS) je lepší, ale vyžaduje desítky metrů chůze a přebírá metrovou chybu GPS. Ani jedna metoda za den nedosáhne 1°. Pro stabilitu po kalibraci transformaci **zmrazit**, ne průběžně slučovat GPS.
 
 <a id="cited-findings-1"></a>
 ### Doložená zjištění
@@ -122,7 +122,7 @@ Vytištěný `ARReferenceImage` na tabuli umístěné u kolíku poskytne přesno
 <a id="takeaway-3"></a>
 ### Shrnutí
 
-Použít zarovnání ARKit podle gravitace, výšku země u každého kolíku získat LiDAR raycastem nebo detekcí roviny a překryv položit na rozpoznaný terén či síť LiDARu. GPS výšku a geoid ignorovat: po definování rámce zaměřenými kolíky nejsou potřeba. Zbývající chybou je drift VIO, zhruba řádu 1 % uražené vzdálenosti.
+Zarovnat ARKit podle gravitace, výšku každého kolíku získat LiDAR raycastem či detekcí roviny a překryv položit na terén nebo LiDAR síť. GPS výšku i geoid ignorovat: po vytyčení rámce kolíky nejsou potřeba. Zbývá drift VIO, zhruba 1 % uražené vzdálenosti.
 
 <a id="cited-findings-3"></a>
 ### Doložená zjištění
@@ -155,7 +155,7 @@ Použít zarovnání ARKit podle gravitace, výšku země u každého kolíku z�
 <a id="takeaway-4"></a>
 ### Shrnutí
 
-Žádná open-source knihovna pro geolokační AR neřeší směr s přesností ≤ 1°. Všechny používají kompas nebo směr z GPS trasy, vyhlazování a ruční korekce či posun. Pro tento projekt bude malá vlastní implementace v Swiftu s kolíky, raycastem a Kabschovým algoritmem (asi 100–200 řádků) rychlejší a přesnější než integrace některé knihovny.
+Žádná open-source knihovna geolokačního AR neřeší směr s přesností ≤ 1°; všechny spoléhají na kompas či směr GPS trasy, vyhlazování a ruční korekce. Vlastní Swift implementace s kolíky, raycastem a Kabschovým algoritmem (asi 100–200 řádků) bude rychlejší i přesnější než integrace knihovny.
 
 <a id="cited-findings-4"></a>
 ### Doložená zjištění

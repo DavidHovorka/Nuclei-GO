@@ -1,9 +1,9 @@
 # Akademické a open-source metody pro outdoor AR registraci (bez vstupu do lokality)
 
-*Rešerše pro úlohu 4 HackFJFI 2026. K dispozici je jeden iPad Pro Cellular s GPS, kompasem, LiDARem a kamerou, bez RTK. Do plochy 100 × 100 m se nesmí vstoupit, dokud aplikace neukáže bezpečná místa.*
+*Rešerše k úloze 4 HackFJFI 2026. Zařízení: iPad Pro Cellular s GPS, kompasem, LiDARem a kamerou, bez RTK. Do plochy 100 × 100 m se nesmí vstoupit před zobrazením bezpečných míst.*
 *Cíl: azimut ≤ 0,5–1°, poloha ≤ 0,5–1 m. Výchozí chyby senzorů: kompas 10–20°, GPS 3–5 m.*
 
-> **Poznámka k ověření:** Plný text několika prací se nepodařilo stáhnout (Springer vyžaduje přihlášení, MDPI vrátilo 403). Čísla označená „(abstrakt)“ pocházejí pouze z abstraktu. Chybějící údaje výslovně označuji a nedoplňuji odhadem.
+> **Ověření:** Plné texty některých prací nebyly dostupné (Springer vyžaduje přihlášení, MDPI vrátilo 403). Čísla označená „(abstrakt)“ pocházejí jen z abstraktu; chybějící údaje označuji a neodhaduji.
 
 ---
 
@@ -18,7 +18,7 @@ Chyba azimutu Δψ posune bod ve vzdálenosti d bokem o `d · tan(Δψ)`:
 | 5° | 4,4 m | 8,7 m | 12 m |
 | 15° (kompas) | 13 m | 27 m | 38 m |
 
-U mapy 100 × 100 m má chyba azimutu větší dopad než chyba polohy. Kompas s chybou 10–20° je nepoužitelný; i chyba 1° posune roh plochy asi o 2 m.
+U mapy 100 × 100 m ovlivní chybu více azimut než poloha. Kompas s chybou 10–20° je nepoužitelný; chyba 1° posune roh asi o 2 m.
 
 Pro odhad azimutu ze dvou bodů vzdálených L s polohovou chybou σ platí přibližně `Δψ ≈ atan(√2 · σ / L)`:
 
@@ -28,7 +28,7 @@ Pro odhad azimutu ze dvou bodů vzdálených L s polohovou chybou σ platí při
 | Bod identifikovaný na ortofotu (fyzicky na něm stojím) | 0,2–0,3 m | 0,3–0,5° | 0,15–0,25° | < 0,1° |
 | Vzdálený orientační bod (věž, komín) z ortofota / 3D modelu | 1–2 m | – | – | 1 km → 0,06–0,11° |
 
-Závěr: **přesný azimut určuje geometrie, nikoli GPS: pomůže dlouhá základna nebo vzdálený cíl se známými souřadnicemi.** Na tomto principu stojí závěrečná doporučení.
+Závěr: **přesný azimut určuje geometrie, ne GPS; pomůže dlouhá základna nebo vzdálený cíl se známými souřadnicemi.** Na tom stojí doporučení.
 
 ---
 
@@ -45,11 +45,11 @@ Závěr: **přesný azimut určuje geometrie, nikoli GPS: pomůže dlouhá zákl
 | Behringer 1999, SPIE ([ADS](https://ui.adsabs.harvard.edu/abs/1999SPIE.3691..231B/abstract)) | Historicky první AR registrace podle horizontu z DEM | – |
 | Baboud a kol.: *Automatic Photo-to-Terrain Alignment* (MPI) ([PDF](https://resources.mpi-inf.mpg.de/photo-to-terrain/photo-to-terrain.pdf)) | Anotace horských fotek | – |
 
-**Podmínky:** Je potřeba výrazný, vzdálený horizont, například hory nebo silueta města s věžemi. Na rovině se stromy a blízkými budovami metoda selhává. Blízké objekty mají velkou paralaxu, takže chyba GPS 3–5 m zkreslí jejich předpokládanou siluetu. U horizontu vzdáleného více než 1–2 km je vliv chyby GPS na azimut zanedbatelný.
+**Podmínky:** Metoda vyžaduje výrazný vzdálený horizont (hory či siluetu města s věžemi); na rovině se stromy a blízkými budovami selhává. Blízké objekty mají velkou paralaxu, a chyba GPS 3–5 m proto zkreslí jejich siluetu. U horizontu nad 1–2 km je vliv GPS na azimut zanedbatelný.
 
-**Praha:** ČÚZK nabízí DMR 5G / DMP 1G a IPR 3D model. Horizont u plochy 100 × 100 m v Praze ale tvoří hlavně blízké budovy a stromy. Samotné porovnání skyline s DEM se proto hodí jen na vyvýšená místa s výhledem.
+**Praha:** ČÚZK nabízí DMR 5G / DMP 1G a IPR 3D model, ale u plochy 100 × 100 m tvoří horizont hlavně blízké budovy a stromy. Porovnání skyline s DEM se hodí jen na vyvýšená místa s výhledem.
 
-**Náročnost v ARKit za 1 den: vysoká.** Je třeba vyrenderovat panorama z DEM nebo 3D modelu (offline v Pythonu), na iPadu segmentovat oblohu (Core ML / Vision nebo prahování jasu) a spočítat 1D korelaci. Prototyp by zabral 2–4 dny.
+**Náročnost v ARKit za 1 den: vysoká.** Je nutné vyrenderovat panorama z DEM či 3D modelu (offline v Pythonu), na iPadu segmentovat oblohu (Core ML / Vision nebo prahováním jasu) a spočítat 1D korelaci. Prototyp by trval 2–4 dny.
 
 **Kód:** hotová open-source implementace pro iOS nebyla nalezena. Užitečné stavební kameny: `pvlib`/rendering DEM v Pythonu, `gdal`, PeakFinder (komerční, princip stejný).
 
@@ -67,11 +67,11 @@ Závěr: **přesný azimut určuje geometrie, nikoli GPS: pomůže dlouhá zákl
 | Kim, DiVerdi, … Höllerer: VRST 2007 ([PDF](https://sites.cs.ucsb.edu/~holl/pubs/Kim-2007-VRST.pdf)) | Hrany a stěny budov pro sledování |
 | SRI: *Global Heading Estimation for Wide Area AR Using Road Semantics* (ISMAR-W 2021) ([odkaz](https://www.sri.com/publication/computer-vision-pubs/2d-3d-reasoning-and-augmented-reality-pubs/global-heading-estimation-for-wide-area-augmented-reality-using-road-semantics-for-geo-referencing/)) | Heading z porovnání silniční sítě v kameře se satelitním snímkem. Zajímavý princip, používá ale vlastní hardware. |
 
-**Pražská data:** Geoportál Praha (IPR) nabízí 3D model budov a mostů jako open data (CC BY, „© IPR Praha“) ve formátech multipatch, CityGML a polygonZ s volitelným souřadnicovým systémem ([Model budov a mostů](https://geoportalpraha.cz/en/data-and-services/articles-and-projects/3d-model/3d-model-budovy-mosty), [open data](https://www.geoportalpraha.cz/en/data-and-services/open-data)). Fotorealistický mesh je zatím jen na vyžádání ([odkaz](https://geoportalpraha.cz/en/data-and-services/articles-and-projects/3D-model/3D-mesh)). **Přesnou úroveň detailu (LoD1/LoD2) a geometrickou přesnost je nutné ověřit přímo na geoportálu.**
+**Pražská data:** Geoportál Praha (IPR) nabízí 3D model budov a mostů jako open data (CC BY, „© IPR Praha“) ve formátech multipatch, CityGML a polygonZ s volitelným souřadnicovým systémem ([Model budov a mostů](https://geoportalpraha.cz/en/data-and-services/articles-and-projects/3d-model/3d-model-budovy-mosty), [open data](https://www.geoportalpraha.cz/en/data-and-services/open-data)). Fotorealistický mesh je zatím jen na vyžádání ([odkaz](https://geoportalpraha.cz/en/data-and-services/articles-and-projects/3D-model/3D-mesh)). **Přesnou úroveň detailu (LoD1/LoD2) a geometrickou přesnost nutné ověřit přímo na geoportálu.**
 
 **Pozor:** Přesnost metody omezuje přesnost modelu. Chyba hrany 0,5 m na budově vzdálené 50 m odpovídá asi 0,6° azimutu. Vhodnější jsou proto vzdálenější budovy.
 
-**Náročnost v ARKit za 1 den: vysoká** (automatický edge matching). **Poloautomatická varianta je nízká až střední:** model budov z IPR se zobrazí v AR jako drátěný model a uživatel ho ručně „dotočí“ posuvníkem nebo gestem, dokud hrany nesedí na skutečné budovy. Je to vlastně ruční verze Haala & Böhm. U vzdálených budov (> 100 m) se vizuálně dá dosáhnout zhruba ±0,5° (odhad z geometrie, ne z publikace).
+**Náročnost automatického edge matchingu v ARKit za den: vysoká.** **Poloautomatická varianta: nízká až střední.** Zobrazit model budov IPR jako drátěný model a nechat uživatele doladit jej posuvníkem či gestem podle skutečných hran; jde o ruční verzi Haala & Böhm. U budov > 100 m lze vizuálně dosáhnout asi ±0,5° (geometrický odhad, ne publikovaný výsledek).
 
 **Kód:** hotový iOS kód pro automatický matching nebyl nalezen. Pro poloautomatickou variantu stačí RealityKit `ModelEntity` z převedeného CityGML (CityGML → OBJ/USDZ přes FME, `citygml-tools` nebo Blender).
 

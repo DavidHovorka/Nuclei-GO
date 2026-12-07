@@ -1,29 +1,27 @@
 # Prior art: jak přesnou orientaci a polohu řeší existující aplikace na běžných telefonech a tabletech
 
-Rešerše pro aplikaci iPadu (Swift + ARKit + RealityKit), která má venku ve skutečném měřítku zobrazit nebezpečné zóny o rozloze 100 × 100 m. **Do plochy se nesmí vstoupit**, proto se kalibruje z okraje nebo zvenku.
-Kompas iPadu má výchozí chybu 10–20° a GPS 3–5 m. Cílem je azimut s chybou ≤ 0,5–1° a poloha s chybou ≤ 0,5–1 m. Lokalitou je Praha.
+Rešerše pro aplikaci iPadu (Swift + ARKit + RealityKit), která má v terénu zobrazit nebezpečné zóny 100 × 100 m v měřítku 1:1. **Do plochy se nesmí vstoupit**, proto kalibrujeme z okraje či zvenku. Cílem v Praze je azimut ≤ 0,5–1° a poloha ≤ 0,5–1 m; kompas iPadu chybuje o 10–20°, GPS o 3–5 m.
 
-> Proč je azimut důležitější než poloha: odchylka 1° posune bod ve vzdálenosti 100 m o **1,75 m**, odchylka 10° o **17 m**.
-> Stejný vztah ukazuje i plakát o AR kompasových aplikacích: 1° na 2 km dělá zhruba 35 m ([core.ac.uk](https://core.ac.uk/download/224959387.pdf)).
+> Azimut ovlivňuje výsledek víc než poloha: odchylka 1° posune bod ve 100 m o **1,75 m**, 10° o **17 m**. Plakát o AR kompasových aplikacích uvádí 35 m při 1° na 2 km ([core.ac.uk](https://core.ac.uk/download/224959387.pdf)).
 
 ---
 
 ## 1. Vizuální polohovací systémy (VPS) velkých firem
 
 ### Google Maps Live View a ARCore Geospatial API
-- **Jak funguje:** Obraz z kamery se porovnává s indexem Street View a 3D modely. Výsledkem je poloha i orientace kamery. Google uvádí, že ve městě mohou auta, potrubí, budovy i elektronika telefonu způsobit chybu kompasu **až 180°**. Pro orientaci proto používá vizuální lokalizaci ([Google Research blog 2019](https://research.google/blog/using-global-localization-to-improve-navigation/)).
+- **Jak funguje:** Kamera se porovnává s indexem Street View a 3D modely, čímž se určí poloha i orientace. Google uvádí, že auta, potrubí, budovy i elektronika mohou ve městě vychýlit kompas až o **180°**, proto používá vizuální lokalizaci ([Google Research blog 2019](https://research.google/blog/using-global-localization-to-improve-navigation/)).
 - **Přesnost:**
   - Dokumentace pro Android XR uvádí při úspěšné VPS lokalizaci často **přesnost polohy pod 1 m a orientace pod 1°** ([developer.android.com](https://developer.android.com/develop/xr/jetpack-xr-sdk/arcore/geospatial)).
   - Konzervativní „typická“ hodnota v návodu ke spuštění Geospatial API je **≈ 5 m a 5°** ([developers.google.com – enable](https://developers.google.com/ar/develop/c/geospatial/enable)).
-  - API vrací `yawAccuracy`, tj. poloměr intervalu, ve kterém je skutečný azimut s pravděpodobností 68 %. Ukázková aplikace začne kreslit AR obsah, až když je tato hodnota pod 15° ([quickstart](https://developers.google.com/ar/develop/java/geospatial/quickstart), [obtain-device-pose](https://developers.google.com/ar/develop/c/geospatial/obtain-device-pose)).
+  - API vrací `yawAccuracy`, poloměr 68% intervalu azimutu. Ukázková aplikace kreslí AR obsah až pod 15° ([quickstart](https://developers.google.com/ar/develop/java/geospatial/quickstart), [obtain-device-pose](https://developers.google.com/ar/develop/c/geospatial/obtain-device-pose)).
 - **iOS:** ARCore Geospatial **funguje i na iOS** (CocoaPod `ARCore/Geospatial` nad ARKit session). Dostupnost VPS v konkrétním bodě vrací `GARSession checkVPSAvailabilityAtCoordinate:` ([iOS enable](https://developers.google.com/ar/develop/ios/geospatial/enable), [check VPS availability](https://developers.google.com/ar/develop/ios/geospatial/check-vps-availability)). Je potřeba API klíč nebo projekt v Google Cloud a datové připojení. iPad Cellular připojení má.
-- **Problémy:** VPS vyžaduje stálé struktury v záběru, například budovy a fasády zachycené ve Street View. Na otevřené louce, poli nebo ve tmě lokalizace selže a API přejde zpět na GPS a kompas. Google mezi slabiny řadí noc, sníh a déšť.
+- **Problémy:** VPS vyžaduje stálé prvky zachycené ve Street View, například budovy. Na louce, poli nebo ve tmě selže a API přejde na GPS a kompas; slabinami jsou také noc, sníh a déšť.
 - **Co převzít:** Street View má v Praze husté pokrytí. Pokud plocha sousedí s ulicí nebo budovami, jde o **nejrychlejší cestu k azimutu kolem 1–2°**. Rozhoduje `yawAccuracy`: hodnota pod 1–2° by na místě stačila. Jinak poslouží jako počáteční odhad pro další zpřesnění ruční kalibrací (kapitola 3).
 
 ### Apple Maps AR chodecká navigace a ARKit `ARGeoTrackingConfiguration` (Location Anchors)
-- **Jak funguje:** Mapy po zvednutí telefonu naskenují okolní budovy a porovnají obrazové body se staženými „localization imagery“ z Apple Map. Pohyblivé objekty odfiltrují ([Apple Newsroom 2021](https://www.apple.com/newsroom/2021/09/apple-maps-introduces-new-ways-to-explore-major-cities-in-3d/), [PhoneArena](https://www.phonearena.com/news/apple-needs-help-to-improve-apple-maps-ar-features_id153539), [maps.apple.com/vl](https://maps.apple.com/vl)). Vývojáři mají tuto technologii dostupnou přes `ARGeoTrackingConfiguration` a `ARGeoAnchor` ([Apple docs](https://developer.apple.com/documentation/arkit/argeotrackingconfiguration), [Tracking geographic locations in AR](https://developer.apple.com/documentation/arkit/tracking-geographic-locations-in-ar)).
+- **Jak funguje:** Mapy skenují budovy, porovnávají obrazové body se staženými „localization imagery“ a filtrují pohyblivé objekty ([Apple Newsroom 2021](https://www.apple.com/newsroom/2021/09/apple-maps-introduces-new-ways-to-explore-major-cities-in-3d/), [PhoneArena](https://www.phonearena.com/news/apple-needs-help-to-improve-apple-maps-ar-features_id153539), [maps.apple.com/vl](https://maps.apple.com/vl)). Vývojářům je technologie dostupná přes `ARGeoTrackingConfiguration` a `ARGeoAnchor` ([Apple docs](https://developer.apple.com/documentation/arkit/argeotrackingconfiguration), [Tracking geographic locations in AR](https://developer.apple.com/documentation/arkit/tracking-geographic-locations-in-ar)).
 - **Přesnost:** Apple oficiální čísla ve stupních nezveřejňuje. Vrací jen stav `ARGeoTrackingStatus.accuracy` (low, medium, high).
-- **Dostupnost:** jen ve vybraných městech. Na začátku šlo jen o USA, později přibyla další, například Tokio ([MacRumors](https://www.macrumors.com/2022/05/25/apple-maps-ar-walking-directions-tokyo-japan/)). **Jestli je podporovaná Praha, jsem nepotvrdil.** Ověří se na zařízení voláním `ARGeoTrackingConfiguration.checkAvailability(at:)`. Vývojáři navíc na fórech hlásí, že se po delším pohybu „ujíždí“ azimut a že je pak potřeba relokalizace nebo ruční korekce ([forum 739065](https://developer.apple.com/forums/thread/739065)).
+- **Dostupnost:** jen ve vybraných městech; začínalo se v USA, později přibylo např. Tokio ([MacRumors](https://www.macrumors.com/2022/05/25/apple-maps-ar-walking-directions-tokyo-japan/)). **Podporu Prahy jsem nepotvrdil**; ověří ji `ARGeoTrackingConfiguration.checkAvailability(at:)`. Fóra hlásí také drift azimutu po delším pohybu, který vyžaduje relokalizaci či ruční korekci ([forum 739065](https://developer.apple.com/forums/thread/739065)).
 - **Co převzít:** jeden řádek kódu stačí na zjištění, jestli je služba v Praze dostupná. Když dostupná je, jde o nativní a nejjednodušší řešení. Když není, je náhradou ARCore Geospatial.
 
 ### Niantic (Pokémon Go, Lightship VPS, dnes Niantic Spatial)
@@ -51,7 +49,7 @@ Kompas iPadu má výchozí chybu 10–20° a GPS 3–5 m. Cílem je azimut s chy
 - Ze snímku se získá obrys horizontu (skyline). Digitální model terénu (DEM) poskytne panoramatický horizont a azimut určí posun s nejvyšší korelací křivek ([Nagy 2020, PFG](https://link.springer.com/article/10.1007/s41064-020-00093-1), [dizertace](https://core.ac.uk/download/370413287.pdf)). PeakLens je podle článku jednou z mála aplikací, které k tomu používají AI.
 
 ### Funguje to ve městě?
-- **Horská data ne, princip ano.** Místo DEM je potřeba **digitální model povrchu nebo 3D model budov**. Praha má 3D model a DMP od IPR i DMR 5G a DMP 1G od ČÚZK. Extrakce horizontu, vykreslení a korelace jsou ale **na jeden den příliš práce**. Pražské budovy bývají vzdálené jen desítky metrů, proto se chyba GPS 4 m projeví v azimutu víc než u hory vzdálené 20 km.
+- **Horská data ne, princip ano.** Místo DEM je třeba **digitální model povrchu nebo 3D model budov**. Praha má 3D model a DMP od IPR i DMR 5G a DMP 1G od ČÚZK. Extrakce horizontu, vykreslení a korelace jsou ale **na jeden den příliš práce**. Pražské budovy bývají vzdálené jen desítky metrů, proto se chyba GPS 4 m projeví v azimutu víc než u hory vzdálené 20 km.
 - **Co převzít:** **ruční variantu PeakFinderu**, tedy přetažení virtuální scény na jeden výrazný vzdálený objekt. To je technika „známý vzdálený bod“ z kapitoly 4.
 
 ---
@@ -142,7 +140,7 @@ Přesnost 1 dne implementace v ARKit je odhad pro jednoho vývojáře.
 **Společné zásady převzaté z prior art:**
 - Po kalibraci **nedůvěřovat magnetometru** (zkušenost SkySafari a uživatelů ARKitu): použít `worldAlignment = .gravity` a vlastní rotaci, případně uložit `ARWorldMap`.
 - Zóny kreslit s **bezpečnostním bufferem podle aktuálně odhadnuté nejistoty** (jako obálky v ATAK) a vedle AR mít 2D mapu.
-- Kalibraci průběžně ověřovat: kontrolní bod nebo landmark musí dál „sedět“, jinak VIO ujelo a je potřeba rekalibrovat.
+- Kalibraci průběžně ověřovat: kontrolní bod nebo landmark musí dál „sedět“, jinak VIO ujelo a je třeba rekalibrovat.
 
 ---
 
