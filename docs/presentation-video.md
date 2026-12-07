@@ -51,8 +51,8 @@ Stávající adresy zachovejte.
 3. 18,6–32 s: zaměření bodu, delší pohled na AR stěny a živý detail značky.
    Úseky se překrývají při prolínačce 0,4 s; závěr zůstává v terénu.
 
-Záběry mají zachovaný poměr stran, tenký tmavý rám a malou spodní lištu
-s označením simulace a atribucí map; samotné úvodní logo tuto lištu nemá.
+Záběry mají zachovaný poměr stran, tenký tmavý rám a malou atribuci map
+vpravo dole; samotné úvodní logo ji nemá. Spodní upozornění je odstraněné.
 První dva 3D klipy
 navazují po odstranění 42 překrývajících se snímků; pohyb kamery se nevrací.
 Další spoj zachovává 12 pohybově interpolovaných mezisnímků.
@@ -73,7 +73,7 @@ Volitelné `transition` u scény
 určuje přechod z předchozí: `cut` bez překryvu, `fade` prolínačku (výchozí)
 a `fadeblack` zeslabení přes černou. Délku překryvu určuje `transition`
 na úrovni filmu; volitelné `transitionDuration` ji přepíše pro danou scénu.
-`disclosures: false` vypíná spodní lištu pouze v úvodní animaci.
+`disclosures: false` vypíná atribuci map v úvodní animaci.
 
 Rozbalte `nuclei-go-editable-bundle.zip`; náhled otevřete jako `index.html`
 v prohlížeči se sousední složkou `assets/`. Velká média nejsou v Gitu.
@@ -98,14 +98,14 @@ python scripts/render_presentation.py --html <rozbalená složka>/index.html \
 
 První příkaz použijte jen při obnově úvodního klipu; existující soubor nepřepíše.
 `--check` ověří jen konfiguraci a média.
-Pillow na pozadí vykreslí rám, označení simulace a atribuci; scény se spojí prolínačkami a hudba se
+Pillow na pozadí vykreslí rám a atribuci map; scény se spojí prolínačkami a hudba se
 ořízne na délku videa. `audioFadeOut: 0` zachovává hotový hudební závěr;
 bez této volby export zeslabí poslední dvě sekundy. Ověřte celý export,
 nejen HTML.
 
 ## Co video dokládá a co ne
 
-Radiační vrstvy jsou trvale označené jako **simulovaná radiační data**.
+Radiační vrstvy používají **simulovaná radiační data**.
 Terénní záběry ukazují rozhraní a vizualizaci, nikoli nové měření radiace,
 certifikaci nebo ověřenou přesnost ukotvení. AR nenahrazuje dozimetr.
 Metadata pracovních médií a exportu jsou odstraněná; technické údaje nutné

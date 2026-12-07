@@ -210,11 +210,9 @@ def make_overlay(config: dict, regular: Path, bold: Path, disclosures: bool = Tr
     draw.rectangle((12, 12, 1907, 1067), fill=(0, 0, 0, 0))
     if not disclosures:
         return image
-    draw.rectangle((12, 1030, 1907, 1067), fill=(11, 17, 21, 220))
-    label = " ".join(branding["dataBadge"]) + " · " + branding["disclaimer"]
-    draw.text((24, 1040), label, font=ImageFont.truetype(str(bold), 14), fill=theme["foreground"])
     face = ImageFont.truetype(str(regular), 13)
     width = draw.textlength(branding["credits"], font=face)
+    draw.rectangle((1884 - width, 1030, 1907, 1067), fill=(11, 17, 21, 220))
     draw.text((1896 - width, 1040), branding["credits"], font=face, fill=theme["foreground"])
     return image
 
