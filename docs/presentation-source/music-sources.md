@@ -1,8 +1,7 @@
 # Hudba prezentačního videa
 
 Vybraná varianta C používá **Top-Down Shooter, `music/theme-3.ogg`** ze sady
-Superpowers Asset Packs od Sparklin Labs. Upravený mix čeká na připomínky;
-veřejný přehrávač ani release se zatím nemění.
+Superpowers Asset Packs od Sparklin Labs.
 
 - [Zdroj skladby](https://github.com/sparklinlabs/superpowers-asset-packs/blob/e8674a03ab4456802f71f848c4df79eccca23f7a/top-down-shooter/music/theme-3.ogg)
 - [Prohlášení vydavatele o CC0](https://github.com/sparklinlabs/superpowers-asset-packs/blob/e8674a03ab4456802f71f848c4df79eccca23f7a/README.md)
@@ -19,6 +18,6 @@ Dosavadní hudba pak pokračuje bez další změny úrovně.
 Hotová stopa `score-c-intro-quieter.m4a` má vlastní zakončení, proto konfigurace
 používá `audioFadeOut: 0`. Dřívější varianty A/B zůstávají v historii Gitu.
 
-Úroveň je snížená o dalších 25 % oproti předchozímu náhledu. Hlasitost hotového MP4 je −20,23 LUFS, skutečná špička −5,84 dBTP.
+Hlasitost hotového MP4 je −20,23 LUFS, skutečná špička −5,84 dBTP.
 Původní hudba, přepínací efekty ani zvuk kamery se nepřimíchávají.
 Úvod posouvá celou dosavadní ukázku o 3,2 s. Popisná metadata jsou odstraněná.

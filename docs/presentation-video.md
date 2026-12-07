@@ -3,14 +3,10 @@
 Prezentační sestřih projektu Strážci měsíčního svitu pro HackFJFI 2026 spojuje
 3D prohlížeč s ukázkou AR na iPadu.
 
-Nový střih začíná animací srážky jader a názvem projektu; následují
-3D prohlížeč a denní záběry.
-Fotografie neobsahuje. Na přání uživatele nyní záběry vyplňují obraz s tenkým
-rámem, bez postranního panelu a nadpisů. Vybraná
-[hudba C](presentation-source/music-sources.md) má upravené frázování, závěr
-a hlasitost sníženou o dalších 25 %. Nový náhled čeká na připomínky.
-Veřejný přehrávač i release zatím obsahují původní verzi;
-nová média se publikují až po schválení.
+Video začíná animací srážky jader a názvem projektu; následují 3D prohlížeč
+a denní záběry bez fotografií. Záběry vyplňují obraz s tenkým rámem,
+bez postranního panelu a nadpisů. [Hudba C](presentation-source/music-sources.md)
+má frázování a závěr sladěné s obrazem a ztišenou úroveň.
 
 Video ukazuje 3D hotspoty, izolinie a svislé stěny radionuklidů. Neobsahuje
 vodorovný rastr dávky ani výplně na zemi; plošné scény Cs-137 a Co-60 byly vyřazené.
@@ -21,15 +17,15 @@ vodorovný rastr dávky ani výplně na zemi; plošné scény Cs-137 a Co-60 byl
 a [GitHub Release s médii](https://github.com/DavidHovorka/strazci-mesicniho-svitu/releases/tag/hotspot-ar-video-pr137)
 jsou veřejné. Jde o prezentační média, nikoli vydání aplikace.
 
-Přílohy dosavadního release:
+Přílohy release:
 
 - `nuclei-go-presentation-1080p.mp4`: ověřené video;
 - `nuclei-go-editable-bundle.zip`: upravitelný balíček (aktuální HTML,
-  exportní skript, čisté scény, hudba a tři snímky z iPadu bez metadat);
+  exportní skripty, čisté scény, hudba, fonty a licence bez popisných metadat);
 - `hotspot-ar-presentation-1080p.mp4` a `hotspot-ar-editable-bundle.zip`:
   totožné kopie pod původními názvy pro zachování existujících odkazů;
 - `field-control-point.jpg`, `field-walls-overview.jpg`, `field-wall-co57.jpg`:
-  původní použité snímky z iPadu bez metadat.
+  historické snímky z iPadu bez metadat, v aktuálním videu nepoužité.
 
 ```sh
 gh release download hotspot-ar-video-pr137 \
@@ -77,11 +73,10 @@ na úrovni filmu; volitelné `transitionDuration` ji přepíše pro danou scénu
 
 Rozbalte `nuclei-go-editable-bundle.zip`; náhled otevřete jako `index.html`
 v prohlížeči se sousední složkou `assets/`. Velká média nejsou v Gitu.
-Aktuální HTML vyžaduje nový pracovní balíček se soubory `3d-continuous.mp4`,
-`field-continuous-daylight.mp4`, `nuclei-intro.mp4` a hudbou `score-c-intro-quieter.m4a`. Původní závěrečný 3D klip
-`scene-10.mp4` už nepoužívá.
-Starý release tyto soubory ještě neobsahuje. HTML a exportní skript musí
-odpovídat použitému balíčku.
+Balíček obsahuje `3d-continuous.mp4`, `field-continuous-daylight.mp4`,
+`nuclei-intro.mp4` a hudbu `score-c-intro-quieter.m4a`. HTML a exportní skripty
+používejte ze stejné verze balíčku. Původní závěrečný klip `scene-10.mp4`
+už sestřih nepoužívá.
 
 Export MP4 vyžaduje Python 3.12 nebo novější s balíčky z `requirements-dev.txt`
 a FFmpeg s `ffprobe`. Z kořene repozitáře spusťte:
