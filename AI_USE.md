@@ -19,7 +19,6 @@ Pro návrh uživatelského rozhraní používá Claude Code skill pro frontend d
 - **Rešerše fyziky a metodiky.** Gama spektrometrie a volba energetických oken ([`docs/windows.md`](docs/windows.md)), identifikace radionuklidů a fit píků ([`docs/nuclides.md`](docs/nuclides.md)), přepočty dávkového příkonu, souřadnicové systémy (S-JTSK, ETRS89), magnetická deklinace a přesnost GNSS, kompasu a ARKitu včetně kalibračních metod ([`docs/research/`](docs/research/README.md)). Klíčová čísla z rešerší jsme přepočítali pomocnými skripty a zdroje jsou v reportech odkázané.
 - **Návrh uživatelského rozhraní.** Při návrhu vzhledu a rozvržení rozhraní AI používá skill pro frontend design (viz výše). Výsledné rozhraní kontrolujeme sami.
 - **Revize kódu.** Nezávislí agenti procházeli změny před sloučením, hledali chyby a nalezené vady jsme ověřili proti kódu a opravili s regresními testy.
-- **Dokumentace a překlad.** Přepis a překlad zadání do češtiny ([`TASKS.md`](https://github.com/DavidHovorka/strazci-mesicniho-svitu/blob/0d0a57b8b1b43223313f58ef9b9ce05f3e24545d/TASKS.md)), překlad dokumentace repozitáře a psaní README a návodů, například [`docs/workflow.md`](docs/workflow.md).
 
 ## Jak jsme výstupy AI ověřovali
 
