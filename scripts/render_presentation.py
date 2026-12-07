@@ -207,13 +207,12 @@ def make_overlay(config: dict, regular: Path, bold: Path, disclosures: bool = Tr
     image = Image.new("RGBA", (1920, 1080), theme["background"])
     draw = ImageDraw.Draw(image)
     draw.rounded_rectangle((8, 8, 1911, 1071), radius=12, fill=theme["panel"], outline=theme["border"], width=2)
-    draw.rectangle((12, 12, 1907, 1067), fill=(0, 0, 0, 0))
+    draw.rectangle((12, 12, 1907, 1043 if disclosures else 1067), fill=(0, 0, 0, 0))
     if not disclosures:
         return image
-    face = ImageFont.truetype(str(regular), 13)
+    face = ImageFont.truetype(str(regular), 12)
     width = draw.textlength(branding["credits"], font=face)
-    draw.rectangle((1884 - width, 1030, 1907, 1067), fill=(11, 17, 21, 220))
-    draw.text((1896 - width, 1040), branding["credits"], font=face, fill=theme["foreground"])
+    draw.text((1896 - width, 1050), branding["credits"], font=face, fill=theme["muted"])
     return image
 
 
@@ -231,9 +230,10 @@ def render(config: dict, root: Path, output: Path, regular: Path, bold: Path) ->
                 command += ["-loop", "1", "-framerate", str(fps)]
             command += ["-i", str(asset_path(root, scene["source"]))]
             command += ["-loop", "1", "-framerate", str(fps), "-i", str(overlay)]
+            media_height = 1032 if scene.get("disclosures", True) else 1056
             graph = (
-                f"[0:v]fps={fps},scale=1896:1056:force_original_aspect_ratio=decrease:force_divisible_by=2,"
-                f"pad=1896:1056:(ow-iw)/2:(oh-ih)/2:color={config['theme']['panel']},setsar=1[screen];"
+                f"[0:v]fps={fps},scale=1896:{media_height}:force_original_aspect_ratio=decrease:force_divisible_by=2,"
+                f"pad=1896:{media_height}:(ow-iw)/2:(oh-ih)/2:color={config['theme']['panel']},setsar=1[screen];"
                 f"color=c={config['theme']['background']}:s=1920x1080:r={fps}[bg];"
                 "[bg][screen]overlay=12:12:shortest=1[framed];"
                 "[framed][1:v]overlay=0:0:shortest=1,format=yuv420p[out]"

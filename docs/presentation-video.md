@@ -52,7 +52,7 @@ Stávající adresy zachovejte.
    Úseky se překrývají při prolínačce 0,4 s; závěr zůstává v terénu.
 
 Záběry mají zachovaný poměr stran, tenký tmavý rám a malou atribuci map
-vpravo dole; samotné úvodní logo ji nemá. Spodní upozornění je odstraněné.
+v jeho spodním okraji mimo záběr; samotné úvodní logo ji nemá. Spodní upozornění je odstraněné.
 První dva 3D klipy
 navazují po odstranění 42 překrývajících se snímků; pohyb kamery se nevrací.
 Další spoj zachovává 12 pohybově interpolovaných mezisnímků.
@@ -110,7 +110,8 @@ Terénní záběry ukazují rozhraní a vizualizaci, nikoli nové měření radi
 certifikaci nebo ověřenou přesnost ukotvení. AR nenahrazuje dozimetr.
 Metadata pracovních médií a exportu jsou odstraněná; technické údaje nutné
 k přehrávání zůstávají. Historický název Hotspot AR přímo na displeji se neretušuje.
-Ve videu zůstává uvedení mapových podkladů ČÚZK a OpenStreetMap.
+Mapové podklady ČÚZK a OpenStreetMap jsou uvedené v rámu pod záběry
+a v [licencích repozitáře](../README.md#podrobná-dokumentace-a-licence).
 Neproběhla nová instalace ani nový test na fyzickém iPadu.
 
 ## Formát pracovního exportu
