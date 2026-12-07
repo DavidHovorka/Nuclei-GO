@@ -9,7 +9,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw
 
 
 def load_config(html_path: Path) -> dict:
@@ -203,16 +203,11 @@ def discover_font(bold: bool) -> Path:
 
 
 def make_overlay(config: dict, regular: Path, bold: Path, disclosures: bool = True) -> Image.Image:
-    theme, branding = config["theme"], config["branding"]
+    theme = config["theme"]
     image = Image.new("RGBA", (1920, 1080), theme["background"])
     draw = ImageDraw.Draw(image)
     draw.rounded_rectangle((8, 8, 1911, 1071), radius=12, fill=theme["panel"], outline=theme["border"], width=2)
-    draw.rectangle((12, 12, 1907, 1043 if disclosures else 1067), fill=(0, 0, 0, 0))
-    if not disclosures:
-        return image
-    face = ImageFont.truetype(str(regular), 12)
-    width = draw.textlength(branding["credits"], font=face)
-    draw.text((1896 - width, 1050), branding["credits"], font=face, fill=theme["muted"])
+    draw.rectangle((12, 12, 1907, 1067), fill=(0, 0, 0, 0))
     return image
 
 
@@ -230,7 +225,7 @@ def render(config: dict, root: Path, output: Path, regular: Path, bold: Path) ->
                 command += ["-loop", "1", "-framerate", str(fps)]
             command += ["-i", str(asset_path(root, scene["source"]))]
             command += ["-loop", "1", "-framerate", str(fps), "-i", str(overlay)]
-            media_height = 1032 if scene.get("disclosures", True) else 1056
+            media_height = 1056
             graph = (
                 f"[0:v]fps={fps},scale=1896:{media_height}:force_original_aspect_ratio=decrease:force_divisible_by=2,"
                 f"pad=1896:{media_height}:(ow-iw)/2:(oh-ih)/2:color={config['theme']['panel']},setsar=1[screen];"

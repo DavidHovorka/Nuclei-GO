@@ -51,8 +51,9 @@ Stávající adresy zachovejte.
 3. 18,6–32 s: zaměření bodu, delší pohled na AR stěny a živý detail značky.
    Úseky se překrývají při prolínačce 0,4 s; závěr zůstává v terénu.
 
-Záběry mají zachovaný poměr stran, tenký tmavý rám a malou atribuci map
-v jeho spodním okraji mimo záběr; samotné úvodní logo ji nemá. Spodní upozornění je odstraněné.
+Záběry mají zachovaný poměr stran a tenký tmavý rám. Atribuce přímo
+v původním 3D záznamu zůstává; duplicitní text v rámu a spodní upozornění
+jsou odstraněné.
 První dva 3D klipy
 navazují po odstranění 42 překrývajících se snímků; pohyb kamery se nevrací.
 Další spoj zachovává 12 pohybově interpolovaných mezisnímků.
@@ -73,7 +74,6 @@ Volitelné `transition` u scény
 určuje přechod z předchozí: `cut` bez překryvu, `fade` prolínačku (výchozí)
 a `fadeblack` zeslabení přes černou. Délku překryvu určuje `transition`
 na úrovni filmu; volitelné `transitionDuration` ji přepíše pro danou scénu.
-`disclosures: false` vypíná atribuci map v úvodní animaci.
 
 Rozbalte `nuclei-go-editable-bundle.zip`; náhled otevřete jako `index.html`
 v prohlížeči se sousední složkou `assets/`. Velká média nejsou v Gitu.
@@ -98,7 +98,7 @@ python scripts/render_presentation.py --html <rozbalená složka>/index.html \
 
 První příkaz použijte jen při obnově úvodního klipu; existující soubor nepřepíše.
 `--check` ověří jen konfiguraci a média.
-Pillow na pozadí vykreslí rám a atribuci map; scény se spojí prolínačkami a hudba se
+Pillow na pozadí vykreslí rám; scény se spojí prolínačkami a hudba se
 ořízne na délku videa. `audioFadeOut: 0` zachovává hotový hudební závěr;
 bez této volby export zeslabí poslední dvě sekundy. Ověřte celý export,
 nejen HTML.
@@ -110,8 +110,8 @@ Terénní záběry ukazují rozhraní a vizualizaci, nikoli nové měření radi
 certifikaci nebo ověřenou přesnost ukotvení. AR nenahrazuje dozimetr.
 Metadata pracovních médií a exportu jsou odstraněná; technické údaje nutné
 k přehrávání zůstávají. Historický název Hotspot AR přímo na displeji se neretušuje.
-Mapové podklady ČÚZK a OpenStreetMap jsou uvedené v rámu pod záběry
-a v [licencích repozitáře](../README.md#podrobná-dokumentace-a-licence).
+Původní atribuce v záznamu prohlížeče je zachovaná. Podklady ČÚZK
+a OpenStreetMap jsou popsané v [licencích repozitáře](../README.md#podrobná-dokumentace-a-licence).
 Neproběhla nová instalace ani nový test na fyzickém iPadu.
 
 ## Formát pracovního exportu
