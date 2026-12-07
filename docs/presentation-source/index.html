@@ -18,8 +18,8 @@
 <div class="controls">
 <button id="play" type="button">Přehrát</button><button id="restart" type="button">Od začátku</button>
 <button id="previous" type="button" aria-label="Předchozí scéna">← Scéna</button><button id="next" type="button" aria-label="Následující scéna">Scéna →</button>
-<label class="visually-hidden" for="scrub">Čas sestřihu</label><input id="scrub" type="range" min="0" max="28.8" step="0.01" value="0">
-<output id="time" for="scrub">0,0 / 28,8 s</output><button id="mute" type="button" aria-pressed="false">Ztlumit</button>
+<label class="visually-hidden" for="scrub">Čas sestřihu</label><input id="scrub" type="range" min="0" max="30.2" step="0.01" value="0">
+<output id="time" for="scrub">0,0 / 30,2 s</output><button id="mute" type="button" aria-pressed="false">Ztlumit</button>
 </div>
 <nav class="chapters" id="chapters" aria-label="Scény sestřihu"></nav>
 <p class="notice" id="notice" role="status" aria-live="polite"></p>
@@ -47,12 +47,8 @@
     "credits": "Podklady: © ČÚZK / CC BY 4.0 · © přispěvatelé OpenStreetMap / ODbL 1.0"
   },
   "scenes": [
-    {"id":"context","source":"assets/scene-01.mp4","kind":"video","duration":5.4,"title":["Hotspoty","Na mapě","V terénu"],"description":["Od gama spekter","k prostorovému","přehledu"],"label":"01 / PROSTOROVÝ KONTEXT","detail":"3D PROHLÍŽEČ"},
-    {"id":"dose","source":"assets/scene-02.mp4","kind":"video","duration":6.4,"title":["Dávka","V prostoru"],"description":["Výšková vizualizace","dávkového příkonu","nad ortofotem"],"label":"02 / DÁVKOVÝ PŘÍKON","detail":"3D PROHLÍŽEČ","transition":"fadeblack","transitionDuration":0.8},
-    {"id":"isolines","source":"assets/scene-03.mp4","kind":"video","duration":5.4,"title":["Hranice,","které vidíte"],"description":["Izolinie ukazují,","jak se mění hodnoty","napříč plochou"],"label":"03 / IZOLINIE","detail":"3D PROHLÍŽEČ","transition":"fadeblack","transitionDuration":0.6},
-    {"id":"point-capture","source":"assets/field-point-capture-daylight.mp4","kind":"video","duration":5.4,"title":["Zaměřit","bod"],"description":["Volba bodu na zemi","a značka v AR","Ukázkový bod"],"label":"04 / ZAMĚŘENÍ BODU","detail":"DENNÍ ZÁBĚR Z IPADU"},
-    {"id":"ar-walls","source":"assets/field-ar-walls-daylight.mp4","kind":"video","duration":5.4,"title":["Stěny","v pohybu"],"description":["Barevné AR vrstvy","a žluté izolinie","Simulovaná radiace"],"label":"05 / ROZŠÍŘENÁ REALITA","detail":"DENNÍ ZÁBĚR Z IPADU","transition":"fadeblack"},
-    {"id":"point-tracking","source":"assets/field-point-tracking-daylight.mp4","kind":"video","duration":3.0,"transition":"cut","title":["Značka","V prostoru"],"description":["Pohled zblízka","na rozhraní iPadu","Simulovaná radiace"],"label":"06 / DETAIL V TERÉNU","detail":"DENNÍ ZÁBĚR Z IPADU"}
+    {"id":"continuous-3d","source":"assets/3d-continuous.mp4","kind":"video","duration":17.2,"title":["Hotspoty","Na mapě","V terénu"],"description":["Gama spektra a dávka","Hotspoty a izolinie","nad ortofotem"],"label":"01 / 3D PŘEHLED","detail":"3D PROHLÍŽEČ"},
+    {"id":"continuous-field","source":"assets/field-continuous-daylight.mp4","kind":"video","duration":13.4,"title":["Aplikace","V terénu"],"description":["Zaměření bodu","AR stěny a izolinie","Simulovaná radiace"],"label":"02 / UKÁZKA Z IPADU","detail":"DENNÍ ZÁBĚRY Z IPADU"}
   ]
 }
 </script>

@@ -1,5 +1,6 @@
 """Check continuity and prevent overlapping shots at cut boundaries."""
 
+import copy
 import json
 import re
 import shutil
@@ -15,8 +16,9 @@ HTML = REPO_ROOT / "docs/presentation-source/index.html"
 
 def transition_config(style):
     config = load_config(HTML)
-    scenes = config["scenes"][:3]
-    for scene in scenes:
+    scenes = [copy.deepcopy(config["scenes"][0]) for _ in range(3)]
+    for index, scene in enumerate(scenes):
+        scene["id"] = f"test-scene-{index}"
         scene["duration"] = 1.2
         scene.pop("transition", None)
         scene.pop("transitionDuration", None)

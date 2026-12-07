@@ -3,7 +3,7 @@
 Prezentační sestřih projektu Strážci měsíčního svitu pro HackFJFI 2026 spojuje
 3D prohlížeč s ukázkou AR na iPadu. Průběžná značka Nuclei GO je verzálkami.
 
-Nový střih k připomínkám nahrazuje noční snímky třemi denními videozáběry.
+Nový střih k připomínkám spojuje 3D prohlížeč a denní záběry do dvou celků.
 Fotografie neobsahuje. Veřejný přehrávač i release zatím obsahují původní verzi;
 nová média se publikují až po schválení.
 
@@ -41,17 +41,15 @@ Stávající adresy zachovejte.
 
 ## Obsah a styl
 
-1. 0–15,8 s: 3D záběry hotspotů, dávkového příkonu a izolinií.
-2. 15,4–20,8 s: celý denní záběr volby bodu na zemi.
-3. 20,4–25,8 s: delší pohled na AR stěny a pohyb iPadu.
-4. 25,8–28,8 s: navazující živý detail značky; závěr zůstává v terénu.
-   Úseky se překrývají při prolínačkách.
+1. 0–17,2 s: průběžný 3D pohled na hotspoty, dávkový příkon a izolinie.
+2. 16,8–30,2 s: zaměření bodu, delší pohled na AR stěny a živý detail značky.
+   Úseky se překrývají při prolínačce 0,4 s; závěr zůstává v terénu.
 
 Tmavý vizuál s limetkovými a fialovými akcenty, české titulky bez teček na
-konci řádků a původní syntetizovaná instrumentální hudba. První dva přechody
-zeslabují obraz přes černou po dobu 0,8 a 0,6 s, aby skryly skok kamery.
-Do terénu vede prolínačka 0,4 s, změna úhlu iPadu používá zeslabení přes
-černou 0,4 s. Koncová 3D scéna je vyřazená.
+konci řádků a původní syntetizovaná instrumentální hudba. Pro každý ze dvou
+skoků 3D kamery vzniklo 12 pohybově interpolovaných mezisnímků. Titulek zůstává
+v celém 3D úseku stejný. Živé pohledy spojuje obrazová prolínačka 0,4 s se stálým titulkem.
+Uvnitř sestřihu nejsou černé přechody; obraz zhasíná až na konci.
 Zdrojový zvuk není použit. Obraz aplikace zachovává poměr stran; u desktopového
 záznamu je odstraněna horní lišta mimo aplikaci.
 
@@ -69,9 +67,9 @@ na úrovni filmu; volitelné `transitionDuration` ji přepíše pro danou scénu
 
 Rozbalte `nuclei-go-editable-bundle.zip`; náhled otevřete jako `index.html`
 v prohlížeči se sousední složkou `assets/`. Velká média nejsou v Gitu.
-Aktuální HTML vyžaduje nový pracovní balíček: kromě původních tří 3D klipů
-a hudby obsahuje `field-point-capture-daylight.mp4`, `field-ar-walls-daylight.mp4`
-a `field-point-tracking-daylight.mp4`. Koncový klip `scene-10.mp4` už nepoužívá.
+Aktuální HTML vyžaduje nový pracovní balíček se soubory `3d-continuous.mp4`,
+`field-continuous-daylight.mp4` a původní hudbou. Původní závěrečný 3D klip
+`scene-10.mp4` už nepoužívá.
 Starý release tyto soubory ještě neobsahuje. HTML a exportní skript musí
 odpovídat použitému balíčku.
 
@@ -101,7 +99,7 @@ Neproběhla nová instalace ani nový test na fyzickém iPadu.
 
 ## Formát pracovního exportu
 
-Video má 28,8 s, 864 snímků, H.264 v 1920 × 1080 při 30 fps a poměr stran 16:9.
+Video má 30,2 s, 906 snímků, H.264 v 1920 × 1080 při 30 fps a poměr stran 16:9.
 Zvuk je AAC, 48 kHz, stereo. Samostatná titulková stopa ani hlasový komentář
 nejsou přidané. Parametry popisují současný soubor; po novém střihu ověřte
 nový export.
