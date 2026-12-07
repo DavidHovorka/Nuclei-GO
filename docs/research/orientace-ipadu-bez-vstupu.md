@@ -1,6 +1,6 @@
 # Orientace iPadu bez vstupu do lokality
 
-*Finální report mastera (kontrolora), 4. 12. 2026. Shrnuje a kontroluje pět poznámek ve složce [`notes/orientace-bez-vstupu/`](notes/orientace-bez-vstupu/) a starší report [`geolokovane-ar-presnost.md`](geolokovane-ar-presnost.md). Čísla v sekci „Ověření mastera“ jsou přepočítaná pomocným skriptem v Pythonu (pyproj, pygeomag), který zůstal mimo repozitář. Text vznikl s pomocí AI (Claude), viz [`AI_USE.md`](../../AI_USE.md). Srozumitelné shrnutí je v [`README.md`](README.md) v této složce.*
+*Finální report kontrolora, 4. 12. 2026. Prověřuje pět poznámek v [`notes/orientace-bez-vstupu/`](notes/orientace-bez-vstupu/) a starší [`geolokovane-ar-presnost.md`](geolokovane-ar-presnost.md). Čísla v „Ověření mastera“ přepočítal pomocný skript Pythonu (pyproj, pygeomag), který není v repozitáři. Text vznikl s pomocí AI (Claude), viz [`AI_USE.md`](../../AI_USE.md). Shrnutí pro neodborníky je v [`README.md`](README.md).*
 
 *Pozn. ke kopii v repozitáři: cesty k souborům byly upraveny na relativní odkazy v repozitáři.*
 
@@ -8,7 +8,7 @@
 
 ## 1. Shrnutí pro neodborníka
 
-Kompas v iPadu se plete o 10–20°, a to je pro mapu 100 × 100 m katastrofa: roh mapy by ležel o 25–38 m jinde. GPS se plete o 3–5 m. Ani jedno proto nepoužijeme pro konečné umístění mapy. Kompas slouží jen k hrubému prvnímu náhledu. Přesnou polohu i natočení mapy aplikace spočítá z věcí, jejichž souřadnice známe z map ČÚZK: z několika bodů na okraji plochy (rohy plotů, poklopy, rohy budov) a ideálně i z jedné vzdálené věže nebo komínu. Body na okraji „ťukneme“ LiDARem z chodníku, na věž zamíříme křížkem. Do plochy přitom vůbec nevstoupíme. Přepočet ukazuje, že na 0,5 m v nejvzdálenějším rohu potřebujeme natočení přesné asi na **0,2°**, ne na 0,5°, jak se v zadání a části poznámek píše. Proto aplikace vždy ukáže **nejistotu** a o ni nafoukne nebezpečná místa (bezpečnostní rezerva). Do plochy se smí, až když je rezerva malá. Dozimetr v ruce zůstává hlavní ochranou, AR je navigační pomůcka.
+Kompas iPadu má chybu 10–20° a posune roh mapy 100 × 100 m o 25–38 m; GPS chybuje o 3–5 m. Ani jedno nestačí k finálnímu umístění (kompas je jen pro hrubý náhled). Aplikace určí polohu a natočení podle souřadnic ČÚZK: zaměří z chodníku LiDARem několik bodů na okraji (rohy plotů, poklopy, rohy budov) a ideálně křížkem vzdálenou věž či komín. Do plochy se nevstupuje. Pro chybu do 0,5 m v nejvzdálenějším rohu je nutné natočení asi na **0,2°**, nikoli 0,5° uváděných v zadání a poznámkách. Aplikace zobrazí **nejistotu** a o tuto hodnotu rozšíří nebezpečná místa. Vstup povolí až při malé rezervě; hlavní ochranou zůstává dozimetr, AR slouží k navigaci.
 
 ---
 
@@ -37,12 +37,12 @@ Legenda posledního sloupce: **Z** = číslo ze zdroje, **V** = vlastní výpoč
 
 ## 3. Doporučený postup v terénu (krok za krokem)
 
-**Rozhodnutí předem:** všechno počítáme v **jednom** rovinném systému, a to v systému mapy záření, tj. **EPSG:3045 (ETRS89 / UTM 33N)**, posunutém do lokálního počátku (např. SW roh mapy). Body z ČÚZK (S-JTSK) se do něj převedou předem v Pythonu. Azimuty k cílům se počítají jako **směrníky v této mřížce**, ne jako zeměpisné azimuty. Tím se meridiánová konvergence vyřeší sama. Pozor jen u Slunce a kompasu (viz bod 7).
+**Sjednoťte souřadnice:** počítejte v **EPSG:3045 (ETRS89 / UTM 33N)** s lokálním počátkem (např. jihozápadním rohem mapy). Body ČÚZK v S-JTSK předem převeďte v Pythonu. Azimuty cílů určujte jako **směrníky v této mřížce**, čímž se konvergence zohlední automaticky; výjimkou jsou Slunce a kompas (bod 7).
 
-1. **Doma (Python):** vybrat 3–5 kontrolních bodů **mimo plochu a mimo hotspoty**, aspoň 50 m od sebe, nejlépe na **dvou stranách** plochy (rohy plotu a obrubníky s kódem kvality 3 z KN, body bodového pole, body na zemi z ortofota). K tomu 2–3 vzdálené cíle (věže, komíny, 300–1500 m), u každého fotka a popis. Převést do lokálních souřadnic, uložit JSON.
-2. **Fáze 0, hrubě (u plochy):** spustit aplikaci, mapa se ukáže podle GPS + kompasu. Rezerva je obrovská (desítky metrů), proto **jen prohlížení, žádná trasa dovnitř**. Slouží jen k tomu, abychom našli kontrolní body a cíle.
-3. **Fáze 1, body na okraji:** dojít k bodu A (na chodníku), zaměřit ho křížkem z ≤ 3 m, LiDAR raycast, 5 ťuknutí → medián. Pomalu dojít k bodu B, C (kamera na fasády, ne na prázdnou silnici). Aplikace spočítá 2D Helmert (natočení + posun) a ukáže rezidua bodů a poměr délek AR/mapa.
-4. **Fáze 2, vzdálený cíl:** z bodu se známou polohou zamířit na 1–3 vzdálené cíle. Každý cíl dá nezávislý azimut. Vyrovnat společně s body (váhy 1/σ²).
+1. **Doma (Python):** vyberte 3–5 bodů **mimo plochu i hotspoty**, nejméně 50 m od sebe, ideálně na **dvou stranách**. Použijte rohy plotů, obrubníky KK3, body bodového pole nebo zemní body v ortofotu. Přidejte 2–3 věže či komíny vzdálené 300–1500 m s fotografií a popisem. Souřadnice převeďte na lokální a uložte do JSON.
+2. **Fáze 0, hrubá:** zobrazte mapu podle GPS a kompasu. Rezerva dosahuje desítek metrů, proto jde jen o **náhled, ne trasu dovnitř**; fáze pomáhá najít body a cíle.
+3. **Fáze 1, okrajové body:** zaměřte křížkem bod A na chodníku ze vzdálenosti ≤ 3 m, LiDAR raycastem a mediánem z 5 měření. Pomalu přejděte k B a C; kamerou sledujte fasády, ne prázdnou silnici. Aplikace vypočítá 2D Helmertovu transformaci (natočení + posun), rezidua a poměr délek AR/mapy.
+4. **Fáze 2, vzdálený cíl:** ze známého bodu zaměřte 1–3 cíle; každý poskytne nezávislý azimut. Body a cíle vyrovnejte společně s vahami 1/σ².
 5. **Kontrola (bez ní se nevstupuje):**
    - reziduum **kontrolního bodu, který nebyl ve výpočtu**, ≤ 0,3 m,
    - azimut z bodů a azimut z cíle se liší ≤ 0,3°,
@@ -52,7 +52,7 @@ Legenda posledního sloupce: **Z** = číslo ze zdroje, **V** = vlastní výpoč
 
    **r = k · √( σ₀² + (d · σθ)² + (c · s)² )**, k = 2 (≈ 95 %),
 
-   kde σ₀ je chyba počátku (m), σθ chyba azimutu (rad), d vzdálenost od těžiště kalibračních bodů (m), s ušlá vzdálenost od kalibrace (m) a c drift VIO (počítat 0,01–0,02, dokud ho nezměříme). Příklady (přepočteno):
+   kde σ₀ je chyba počátku (m), σθ chyba azimutu (rad), d vzdálenost od těžiště bodů (m), s ušlá vzdálenost od kalibrace (m) a c drift VIO (zatím počítejte 0,01–0,02). Příklady jsou přepočtené:
 
    | Situace | d = 50 m | d = 100 m | d = 141 m | d = 141 m po 100 m chůze (c = 1 %) |
    |---|---|---|---|---|
@@ -61,7 +61,7 @@ Legenda posledního sloupce: **Z** = číslo ze zdroje, **V** = vlastní výpoč
    | body 50 m (0,25°), σ₀ 0,2 m | 0,6 m | 1,0 m | 1,3 m | 2,4 m |
    | body + vzdálený cíl (0,15°), σ₀ 0,2 m | 0,5 m | 0,7 m | 0,8 m | 2,2 m |
 
-   Zelená trasa dovnitř až když r v cílovém místě < ~1 m. Po ~50 m chůze uvnitř (nebo při reziduu kontroly > 0,3 m) vyzvat k rekontrole: zamířit znovu na vzdálený cíl z místa, kde stojím (azimut lze zkontrolovat i zevnitř bez návratu).
+   Zelenou trasu dovnitř zobrazit až při r < ~1 m v cíli. Po ~50 m chůze uvnitř nebo reziduu > 0,3 m vyžádat kontrolu zamířením na vzdálený cíl, i zevnitř.
 7. **Slunce / kompas jen přes převod:** zeměpisný azimut → směrník UTM 33N: **+0,445°**; → S-JTSK (EPSG:5514): **+7,84°**; magnetický → zeměpisný: **+5,2°** (WMM2025, Praha, 12/2026).
 
 ---
@@ -112,16 +112,15 @@ Den je krátký: světlo v Praze 5. 12. zhruba 7:40–16:00. Bez světla nejde z
 
 ## 6. Rizika a otevřené otázky
 
-- **Je mapa záření sama správně umístěná?** Data jsou v EPSG:3045 s 1 m mřížkou kolem Břehové (Josefov). Pokud jde o simulovaná data, jejich umístění je „dané definicí“ a přesnou kalibraci nemá smysl řešit pod úroveň, se kterou je mapa svázána. Pokud jde o skutečné GPS měření bez RTK, mapa sama nese chybu 1–5 m a žádná kalibrace iPadu ji neopraví. **Zeptat se týmu, odkud jsou souřadnice a jestli demo proběhne na stejném místě.** Pokud ne, přidat režim „mapu sem“: počátek a směr mapy definují dva kontrolní body (jako ve starším reportu).
-- **Přístupnost okraje:** body na okraji nemusí být přístupné (plot, soukromý pozemek, provoz). Hotspot u okraje může zasahovat i za hranici plochy, takže kontrolní body se musí vybírat i podle dávky a stát se u nich má krátce. Dozimetr zapnutý i na okraji.
-- **Výhled na cíle:** v Josefově je výhled omezený pětipatrovými domy, věže budou vidět jen v osách ulic. Cíle vybrat předem na mapě a ověřit na místě. Bez cíle zbývají jen body na okraji (0,2–0,5°).
-- **Body z katastru:** kód kvality 3 nemusí v okolí být. Rohy budov mají zateplení (+10–20 cm). Body bodového pole mohou být zničené.
-- **Drift ARKitu:** venku na iPadu Pro nikdo z nás nezměřil. Literatura dává 0,5–2 % trasy, ~2,8 m za 5 min. Do rezervy proto započítat ušlou vzdálenost. Ztráta trackingu = nová kalibrace.
-- **Kde stojí „bod“:** iPad v ruce je 0,3–0,5 m od bodu, na kterém stojím. Proto bod ťukat LiDARem na zem, ne „stoupnout si a ťuknout“ (doporučení v [`akademicke_metody.md`](notes/orientace-bez-vstupu/akademicke_metody.md)).
-- **Převod S-JTSK:** bez sítě PROJ tiše použije Helmerta. V Praze je varianta (1) 0,11 m od gridu, ale varianty (3) a (4) jsou 3,1 m a 1,5 m vedle.
-- **Výška:** GPS výšku ignorovat, mapu položit na zem z ARKit/LiDAR.
-- **Počasí a světlo:** zataženo = žádné Slunce, šero = horší VIO a cíle.
-- **Otevřené:** pokrytí Apple GeoTracking a Google VPS na místě, `yawAccuracy` z ARCore, skutečná fx kamery v použitém video formátu (číst z `ARCamera.intrinsics`).
+- **Poloha mapy:** data jsou v EPSG:3045 s 1m mřížkou kolem Břehové (Josefov). U simulace je poloha „daná definicí“ a kalibraci nemá smysl zpřesňovat pod přesnost vazby mapy na podklad. Skutečné GPS měření bez RTK může mít chybu 1–5 m, kterou kalibrace iPadu neopraví. **Ověřit u týmu zdroj souřadnic a místo dema.** Pro jiné místo přidat režim „mapu sem“ se dvěma body.
+- **Přístup k okraji:** plot, soukromý pozemek či provoz mohou body znepřístupnit. Hotspot může zasahovat za okraj; body vybírat i podle dávky, zdržet se krátce a mít zapnutý dozimetr.
+- **Výhled:** v Josefově věže zakrývají pětipatrové domy; předem vybrat a na místě ověřit cíle. Bez nich zbývají okrajové body (0,2–0,5°).
+- **Kvalita bodů:** KK3 nemusí být dostupný, budovy mají zateplení (+10–20 cm) a bodové pole může být zničené.
+- **Drift ARKitu:** na našem iPadu neměřený; literatura uvádí 0,5–2 % trasy (~2,8 m za 5 min). Započítat ušlou vzdálenost do rezervy a po ztrátě trackingu překalibrovat.
+- **Zaměření:** iPad v ruce je 0,3–0,5 m od místa stání, proto bod zaměřit LiDARem na zem, ne stáním nad ním ([`akademicke_metody.md`](notes/orientace-bez-vstupu/akademicke_metody.md)).
+- **Převod S-JTSK:** bez sítě PROJ tiše použije Helmerta; v Praze se varianty (1), (3), (4) liší od gridu o 0,11 m, 3,1 m a 1,5 m.
+- GPS výšku ignorovat a mapu položit na zem ARKitem/LiDARem. Zataženo vylučuje Slunce; šero zhoršuje VIO i zaměření cílů.
+- **Ověřit:** pokrytí Apple GeoTracking a Google VPS, `yawAccuracy` z ARCore a skutečnou fx kamery z `ARCamera.intrinsics`.
 
 ---
 
@@ -160,7 +159,7 @@ Pomocné skripty v Pythonu (pyproj 3.8.0 / PROJ 9.8.1, pygeomag s WMM2025): kont
 ## 8. Rozpory mezi workery a slabá místa
 
 - **R1, GPS body 2,4° vs. 1,2°.** Obě čísla jsou spočítaná správně, liší se předpokladem σ (3 m vs. 1,5 m po průměrování). Průměrování 5–10 min spotřebitelské GPS u budov chybu nesníží na 1,5 m spolehlivě (multipath je korelovaný). Počítat s **~2,4° a horším**. Závěr se nemění: GPS body na 0,5° nestačí.
-- **R2, potřebný azimut.** Zadání i poznámky uvádějí 0,3–0,5°. Na 0,5 m v rohu 141 m je potřeba **0,20°** a pro 95 % jistotu (k = 2) dokonce ~0,1°. Proto rezerva, ne slib „0,5 m všude“.
+- **R2, potřebný azimut.** Zadání i poznámky uvádějí 0,3–0,5°. Na 0,5 m v rohu 141 m je třeba **0,20°** a pro 95 % jistotu (k = 2) dokonce ~0,1°. Proto rezerva, ne slib „0,5 m všude“.
 - **R3, „ze středu strany stačí 0,4°“** (zarovnání): chyba, správně 0,26°.
 - **R4, konvergence S-JTSK:** +7,8° vs. „~ −7°“. Velikost je 7,83°. Znaménko záleží na konvenci, proto v aplikaci jen převodní vzorec s testem (sekce 3, bod 7). Pokud vše počítáme v jedné mřížce, konvergence se vůbec neuplatní.
 - **R5, Apple GeoTracking v Praze:** „pravděpodobně pokryta“ vs. „podle všeho ne“ vs. „neověřeno“. Nikdo to neověřil, rozhodne `checkAvailability(at:)`. Na bezpečnost se na to nespoléhat v žádném případě.

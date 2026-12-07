@@ -1,15 +1,15 @@
 # Orientace iPadu zaměřením vzdálených bodů a Slunce (bez vstupu do lokality)
 
-*Výzkumná poznámka, 4. 12. 2026. Kontext: Swift + ARKit + RealityKit, iPad Pro Cellular (GPS + LiDAR), bez RTK. Cíl je azimut ≤ ~0,5° a poloha ≤ 0,5 m. Do plochy 100 × 100 m nelze vstoupit, kalibruje se z okraje.*
+*Výzkumná poznámka, 4. 12. 2026: Swift + ARKit + RealityKit, iPad Pro Cellular (GPS + LiDAR, bez RTK), cíl azimut ≤ ~0,5° a poloha ≤ 0,5 m. Plochu 100 × 100 m kalibrujeme z okraje, bez vstupu.*
 
 ---
 
 ## 0. TL;DR (doporučení)
 
-1. **Azimut ze vzdálených bodů je reálný a levný.** Bod vzdálený 500–2000 m se známými souřadnicemi (věž kostela = trigonometrický bod ČÚZK, komín, stožár) dá azimut s chybou ~0,1–0,35 °, i když vlastní polohu známe jen z GPS (3–5 m). Nejistotu polohy hlavně „ředí“ vzdálenost.
-2. **Vzdálené body ale neopraví polohu.** Chyba GPS 3–5 m by pak posunula celou mapu o 3–5 m. Poloha na 0,5 m potřebuje **blízké body (50–200 m)** se známými souřadnicemi, např. rohy budov z katastru (DKM, kód kvality 3: střední chyba 0,14 m) nebo z DTM Praha. Pak se řeší **protínání zpět** (resection) metodou nejmenších čtverců: neznámé jsou E₀, N₀ a θ (posun a natočení AR světa vůči mapě).
-3. **Slunce jako kompas funguje** a v literatuře dosahuje 0,5 ° bez kalibrace a < 0,1 ° s kalibrací (Sunpass). Azimut Slunce z času a polohy je přesný na tisíciny stupně a 3 m chyba GPS na něj nemá vliv. Problém je **Praha v prosinci**: Slunce je max. ~17,7 ° nad obzorem, často je zataženo a skrývá se za budovami. Je to bonus nebo kontrola, ne hlavní metoda.
-4. **Implementace v ARKitu:** `worldAlignment = .gravity` (ne `.gravityAndHeading`, ta bere kompas), zmrazený snímek s možností zoomu a ťuknutí na cíl, paprsek přes `camera.intrinsics` a `camera.transform`, potom horizontální azimut v AR → `θ = az_geo − az_AR`, kruhový průměr nebo Gauss-Newton. Návrh kódu je v kap. 6.
+1. **Vzdálené body levně určí azimut.** Známý cíl 500–2000 m daleko (věž jako trigonometrický bod ČÚZK, komín či stožár) dává chybu ~0,1–0,35°, i když stanoviště známe jen z GPS (3–5 m).
+2. **Vzdálené body neurčí polohu.** GPS chyba 3–5 m posune mapu stejně. K poloze do 0,5 m jsou potřeba **blízké body (50–200 m)** se známými souřadnicemi (např. katastrální rohy DKM, KK3, σ 0,14 m, nebo DTM Praha). Metoda nejmenších čtverců pak vyřeší **protínání zpět** pro neznámé E₀, N₀ a θ.
+3. **Slunce funguje jako kompas:** literatura uvádí 0,5° bez kalibrace a < 0,1° s ní (Sunpass). Jeho azimut z času a polohy je přesný na tisíciny stupně a 3 m chyba GPS nevadí. V Praze v prosinci je ale Slunce nejvýš ~17,7° nad obzorem, často za mraky či budovami; jde o bonus nebo kontrolu, ne hlavní metodu.
+4. **Implementace v ARKitu:** Nastavit `worldAlignment = .gravity`, ne `.gravityAndHeading`; zmrazit a přiblížit snímek pro označení cíle. Z `camera.intrinsics` a `camera.transform` určit horizontální AR azimut paprsku a vypočítat `θ = az_geo − az_AR` kruhovým průměrem nebo Gauss-Newtonem (návrh v kap. 6).
 5. **Kombinace pro demo:** 2–3 vzdálené věže pro θ, 3–4 blízké rohy budov pro polohu, GPS jen jako slabý předpoklad (prior) a Slunce jako nezávislá kontrola azimutu, když svítí.
 
 ---
@@ -41,12 +41,12 @@ Chyba azimutu má dvě hlavní složky (dál se skládají kvadraticky):
 
 **(c) Další chyby:**
 
-- Souřadnice cíle: trigonometrický bod má cm přesnost (zanedbatelné). Roh budovy z OSM má chybu 1–5 m, takže na 500 m dá až 0,6 °. OSM proto používat jen pro hodně vzdálené cíle, nebo vůbec.
-- Zkreslení objektivu: ARKit pracuje s pinhole modelem. Mířit co nejblíž **středu obrazu (cx, cy)**, kde je distorze nejmenší.
-- Náklon iPadu se neuplatní: z paprsku se bere jen horizontální složka a vertikálu dává gravitace z IMU.
-- Drift yaw ARKitu: změřené číslo jsem nenašel. Fóra hlásí znatelný drift hlavně po rychlých otočkách ([Apple forum](https://developer.apple.com/forums/thread/739065)). Řešení: po kalibraci znovu zaměřit jeden cíl jako kontrolu a s iPadem neotáčet zbytečně rychle.
+- **Souřadnice cíle:** Trigonometrický bod má centimetrovou přesnost, tedy zanedbatelnou chybu. Roh budovy z OSM může chybovat o 1–5 m, což na 500 m odpovídá až 0,6°. OSM proto používat jen u velmi vzdálených cílů, nebo vůbec.
+- **Zkreslení objektivu:** ARKit používá pinhole model. Zaměřovat co nejblíže **středu obrazu (cx, cy)**, kde je zkreslení nejmenší.
+- **Náklon iPadu:** Nevadí, protože se z paprsku používá jen vodorovná složka a svislici určuje gravitace z IMU.
+- **Drift yaw ARKitu:** Naměřený údaj jsem nenašel. Podle fór je drift znatelný hlavně po rychlých otočkách ([Apple forum](https://developer.apple.com/forums/thread/739065)). Po kalibraci proto znovu zaměřit jeden cíl jako kontrolu a s iPadem neotáčet zbytečně rychle.
 
-**Celkem pro jeden cíl** (GPS 3 m, ťuknutí 0,1 °):
+**Celková chyba pro jeden cíl** (GPS 3 m, ťuknutí 0,1 °):
 
 - D = 300 m → √(0,57² + 0,1²) ≈ **0,58 °**
 - D = 1000 m → ≈ **0,2 °**
@@ -54,16 +54,16 @@ Chyba azimutu má dvě hlavní složky (dál se skládají kvadraticky):
 
 **Kolik bodů a jak průměrovat:**
 
-- Chyby z GPS jsou pro všechny cíle **korelované** (stejná chyba stanoviska). Průměrování víc cílů ve stejném směru je proto skoro nesníží. Cíle ve **zhruba protilehlých směrech** (např. věž na sever a komín na jih) se ale vzájemně vyruší: posun stanoviska kolmo k ose otočí oba směry opačně. Ideálně 3–4 cíle rozložené po obzoru.
-- Šum ťuknutí (náhodný) klesá s √N. Každý cíl zaměřit 3–5× (opakované ťuknutí, případně z mírně jiného místa) a výsledek průměrovat.
+- Chyba GPS je pro všechny cíle **korelovaná** kvůli společnému stanovisku, takže průměrování cílů v podobném směru ji téměř nesníží. Cíle v **opačných směrech** (např. severní věž a jižní komín) mohou boční posun stanoviska vyrušit; nejlepší jsou 3–4 cíle po obzoru.
+- Náhodný šum ťuknutí klesá s √N. Každý cíl zaměřte 3–5× (opakovaně, případně z mírně jiného místa) a měření zprůměrujte.
 - Průměrovat **kruhově**: `θ = atan2(Σ wᵢ sin θᵢ, Σ wᵢ cos θᵢ)` s vahou `wᵢ = 1/σᵢ²`, kde σᵢ² = (σ_GPS/Dᵢ)² + σ_tap². Odlehlá zaměření (> 3σ od mediánu) zahodit, typicky jde o záměnu věže.
-- Pokud řešíme i polohu (kap. 2), korelace zmizí, protože poloha stanoviska je mezi neznámými.
+- Při řešení polohy (kap. 2) korelace zmizí, protože stanovisko je mezi neznámými.
 
 ---
 
 ## 2. Poloha: protínání zpět (resection) a proč potřebujeme blízké body
 
-Když jsou neznámé jak natočení θ, tak posun (E₀, N₀) AR světa vůči mapě, je to klasické protínání zpět (Snellius–Pothenot, v geodézii „volné stanovisko“). Každé zaměření dá jednu rovnici:
+Pokud neznáme natočení θ ani posun (E₀, N₀) AR světa vůči mapě, jde o klasické protínání zpět (Snellius–Pothenot, v geodézii „volné stanovisko“). Každé zaměření poskytne jednu rovnici:
 
 ```
 atan2(E_i − E_cam,i , N_i − N_cam,i) = az_AR,i + θ
@@ -81,7 +81,7 @@ kde (E_cam,i, N_cam,i) = R(θ)·(x_i, f_i) + (E₀, N₀)    // poloha kamery v 
 | 300 m | ~0,5–0,8 m |
 | 1000 m | ~2–3 m (nepomůže, horší než GPS) |
 
-→ **Pro 0,5 m polohu potřebujeme 3+ cíle do ~150 m v rozumně rozložených směrech** (úhly mezi nimi 40–140 °). Pozor na „nebezpečnou kružnici“: když stanovisko leží na kružnici procházející třemi cíli, úloha je singulární. Kontrola: podmíněnost normální matice.
+→ **Pro polohu s přesností 0,5 m potřebujeme nejméně 3 cíle do ~150 m, rozmístěné v různých směrech** (úhly mezi nimi 40–140 °). Pozor na „nebezpečnou kružnici“: pokud stanovisko leží na kružnici procházející třemi cíli, úloha je singulární. Lze to odhalit kontrolou podmíněnosti normální matice.
 - GPS (průměr přes 1–2 min, σ 3–5 m) přidat jako slabý prior, aby řešení nekonvergovalo do nesmyslu.
 - Vzdálené věže pak hlavně „drží“ θ a blízké rohy polohu. V jednom vyrovnání se to sejde samo, stačí dobře zvolit váhy.
 
@@ -101,29 +101,29 @@ kde (E_cam,i, N_cam,i) = R(θ)·(x_i, f_i) + (E₀, N₀)    // poloha kamery v 
 | Patent US 8694051 „Orientation sensor calibration“ | Kalibrace orientačních senzorů telefonu: z obrazu kamery změří azimut a elevaci Slunce, porovná je s almanachem a odfiltruje odlehlé hodnoty. | Přesně náš princip. [USPTO](https://image-ppubs.uspto.gov/dirsearch-public/print/downloadPdf/8694051) |
 | **ARKit ARGeoTrackingConfiguration** | Apple vizuálně lokalizuje proti svým Look Around datům a dává polohu i azimut. | Funguje jen ve vybraných metropolích. Prahu jsem v seznamu nenašel, ověřit za běhu přes `ARGeoTrackingConfiguration.checkAvailability(at:)`. [Docs](https://developer.apple.com/documentation/arkit/argeotrackingconfiguration) |
 
-Společné poučení: všechny přesné metody **obcházejí magnetometr** a azimut berou z vizuální reference se známou geometrií. Hlavní problémy jsou nesouosost kamery a IMU (u ARKitu ji řeší VIO, které má kameru a IMU zkalibrované od výroby), distorze na okraji obrazu a identifikace správného cíle.
+Společné poučení: přesné metody **obcházejí magnetometr** a odvozují azimut od vizuální reference se známou geometrií. Hlavními problémy jsou nesouosost kamery a IMU (ARKit ji řeší VIO, jehož kamera a IMU jsou z výroby kalibrované), zkreslení při okraji obrazu a správná identifikace cíle.
 
 ---
 
 ## 4. Slunce jako kompas
 
-**Teorie:**
+**Teoretické předpoklady:**
 
 - Azimut Slunce z UTC času a polohy (NOAA / NREL SPA algoritmus) je přesný na ~0,0003 ° ([NREL SPA](https://midcdmz.nrel.gov/spa/)). Chyba polohy 3 m nehraje roli, protože Slunce je nekonečně daleko.
 - Časová citlivost: azimut se mění ~0,2–0,25 °/min, takže časová značka snímku (`ARFrame.timestamp` → převod na UTC) na 1 s stačí.
 - Refrakce mění jen výšku Slunce, azimut ne. V azimutu tedy nevadí ani nízké prosincové Slunce.
 - Slunce má úhlový průměr 0,53 °, tj. ~14 px při 1920 px. Těžiště disku dává subpixelovou přesnost.
 
-**Praxe s iPad kamerou:**
+**Praktické použití kamery iPadu:**
 
-- Při automatické expozici je Slunce **přeexponovaný kruh s bloomem a odlesky** (lens flare). Těžiště saturovaného blobu je obvykle symetrické, takže chyba bývá ~1–3 px ≈ 0,05–0,1 °. Odlesky ale bývají na protilehlé straně od středu obrazu, takže je potřeba filtrovat jen největší souvislý blob a Slunce mít **blízko středu obrazu**.
+- Při automatické expozici je Slunce **přeexponovaný kruh s bloomem a odlesky** (lens flare). Těžiště saturovaného blobu je obvykle symetrické, takže chyba bývá ~1–3 px ≈ 0,05–0,1 °. Odlesky ale bývají na protilehlé straně od středu obrazu, takže je třeba filtrovat jen největší souvislý blob a Slunce mít **blízko středu obrazu**.
 - **Snížení expozice:** ARKit dovolí přes `ARWorldTrackingConfiguration.configurableCaptureDeviceForPrimaryCamera` zamknout zařízení a nastavit expozici a ISO. Apple ale varuje, že to může zhoršit tracking ([Apple forum](https://developer.apple.com/forums/thread/766844)). Varianta: na ~1 s nastavit minimální expozici, vyfotit a vrátit auto. IMU krátký výpadek vizuálního trackingu přemostí.
 - **ND filtr** (svářečské sklo č. 10+, sluneční fólie) před objektivem dá krásný ostrý disk, ale ARKit pak nevidí scénu a tracking se zastaví. Dá se jen na okamžik zaměření, a tím vzniká riziko skoku v yaw. Nedoporučuji.
 - Bezpečnost: displej oči nechrání, ale díváme se na obrazovku, ne do Slunce. Senzor krátké expozice vydrží.
-- **Praha, prosinec:** výška Slunce v poledne ≈ 90 − 50,08 − 22,2 ≈ **17,7 °**, východ ~7:45, západ ~16:00. Na brownfieldu ho často zakryjí budovy a v prosinci bývá v Praze zataženo (cca 40–50 h slunečního svitu za měsíc). Na demo se nedá spolehnout.
-- Alternativa v noci: **Měsíc** (efemeridy stejně přesné, paralaxa ~1 °, kterou je nutné započítat, tj. topocentrická poloha).
+- **Praha v prosinci:** V poledne je výška Slunce ≈ 90 − 50,08 − 22,2 ≈ **17,7 °**; vychází kolem 7:45 a zapadá kolem 16:00. Budovy ho na brownfieldu často zakryjí a prosinec bývá v Praze zatažený (cca 40–50 h slunečního svitu za měsíc). Pro demo na něj nelze spoléhat.
+- Alternativa v noci: **Měsíc** (efemeridy stejně přesné, paralaxa ~1 °, kterou nutné započítat, tj. topocentrická poloha).
 
-**Doporučení:** implementovat jako „bonusový“ zdroj θ s automatickou detekcí blobu, pokud zbyde čas. Jako hlavní zdroj volit landmarky.
+**Doporučení:** Pokud zbude čas, přidat Slunce jako doplňkový zdroj θ s automatickou detekcí blobu. Hlavním zdrojem mají být landmarky.
 
 ---
 
@@ -139,9 +139,9 @@ Společné poučení: všechny přesné metody **obcházejí magnetometr** a azi
 
 ### Souřadnicové systémy – pozor na konvergenci!
 
-- **S-JTSK / Křovák (EPSG:5514):** osy mřížky **nejsou** orientované na sever. V Praze je meridiánová konvergence **≈ 7,8 °** (vlastní výpočet Křovákových rovnic pro 50,08° N, 14,42° E). Směrník spočítaný z S-JTSK souřadnic se tedy liší od zeměpisného azimutu o ~8 °. Buď to opravit, nebo (lépe) počítat všechno v **lokální ENU rovině**.
+- **S-JTSK / Křovák (EPSG:5514):** Osy mřížky **neukazují na sever**. V Praze je meridiánová konvergence **≈ 7,8 °** (vlastní výpočet Křovákových rovnic pro 50,08° N, 14,42° E). Směrník ze souřadnic S-JTSK se proto od zeměpisného azimutu liší asi o 8°. Rozdíl je třeba opravit, případně raději vše počítat v **lokální ENU rovině**.
 - **UTM 33N (ETRS89 EPSG:3045 / WGS84 EPSG:32633):** konvergence v Praze ≈ **−0,44 °**, tj. (λ − 15°)·sin φ. I to je na náš cíl 0,5 ° moc, takže ji opravit nebo použít ENU.
-- **Doporučení:** všechny souřadnice (landmarky, stanovisko, data mapy záření) převést **jednou stejnou transformací** do ETRS89/WGS84 a pak do lokálního ENU s počátkem v rohu plochy. Na 2 km je zakřivení Země zanedbatelné (~0,3 m výšky, horizontálně nic).
+- **Doporučení:** Převést všechny souřadnice (landmarky, stanovisko i data mapy záření) **stejnou transformací** do ETRS89/WGS84 a následně do lokálního ENU s počátkem v rohu plochy. Na 2 km je zakřivení Země zanedbatelné: výškový rozdíl je ~0,3 m, vodorovný žádný.
 - Transformace S-JTSK → ETRS89: obecná 7-parametrová (EPSG) má chybu ~1 m, s **opravnou tabulkou ČÚZK** (grid, v PROJ jako `cz_cuzk_*` / NTv2) jde o cm. Pro azimut stačí, aby landmarky i mapa šly **stejnou** transformací, protože společný posun se v relativním azimutu odečte. Mapa záření je ale z GPS v WGS84, takže pro absolutní polohu na 0,5 m použít přesnou gridovou transformaci (`pyproj` s `network=True`). Data se dají předpočítat na počítači a do aplikace nahrát už v ENU.
 
 ---
@@ -188,7 +188,7 @@ func geoAzimuth(from s: SIMD2<Double>, to t: SIMD2<Double>) -> Double {
 }
 ```
 
-**Pozor na ťuknutí na obrazovce:** `ARView` ukazuje capturedImage **oříznutý a otočený** (aspect-fill + orientace UI). Bod z view je nutné převést do souřadnic obrazu přes `frame.displayTransform(for:viewportSize:).inverted()` (normalizované souřadnice) × rozměr obrazu. Druhá možnost je použít `arView.ray(through:)`, který vrací světový paprsek přímo (jednodušší, ale funguje jen nad živým pohledem, ne nad zmrazeným snímkem). Při vlastním zoomu na zmrazeném snímku je čistší kreslit přímo capturedImage a pracovat v jeho pixelech.
+**Pozor na ťuknutí na obrazovce:** `ARView` ukazuje capturedImage **oříznutý a otočený** (aspect-fill + orientace UI). Bod z view nutné převést do souřadnic obrazu přes `frame.displayTransform(for:viewportSize:).inverted()` (normalizované souřadnice) × rozměr obrazu. Druhá možnost je použít `arView.ray(through:)`, který vrací světový paprsek přímo (jednodušší, ale funguje jen nad živým pohledem, ne nad zmrazeným snímkem). Při vlastním zoomu na zmrazeném snímku je čistší kreslit přímo capturedImage a pracovat v jeho pixelech.
 
 ### Jen azimut (stanovisko z GPS): vážený kruhový průměr
 
@@ -263,18 +263,18 @@ mapEntity.position = rot.act(SIMD3<Float>(Float(-q.y), 0, Float(q.z)))   // (−
 anchor.addChild(mapEntity)
 ```
 
-(Znaménka a pořadí rotace a posunu je nutné ověřit jednotkovým testem. Nejlepší test: vložit 3D značku na souřadnice zaměřeného landmarku a zkontrolovat, že sedí na věž.)
+(Znaménka a pořadí rotace a posunu nutné ověřit jednotkovým testem. Nejlepší test: vložit 3D značku na souřadnice zaměřeného landmarku a zkontrolovat, že sedí na věž.)
 
 ---
 
 ## 7. Rizika a známé problémy
 
-- **Záměna cíle** (jiná věž, jiný roh) dá hrubou chybu. Řešit preview šipkou z GPS a kompasu a kontrolou residuí.
+- **Záměna cíle** (jiná věž nebo roh) způsobí hrubou chybu. Pomůže náhledová šipka z GPS a kompasu a kontrola reziduí.
 - **Viditelnost:** na brownfieldu musí být vidět aspoň 2 vzdálené cíle v rozumně různých směrech. Před demem projít a vybrat cíle (pomůže Geoportál ČÚZK s vrstvou TB).
-- **Drift ARKitu** po kalibraci: periodicky (nebo před každou ukázkou) znovu zaměřit 1 cíl jako „kontrolní směr“. Pokud odchylka > 0,3 °, překalibrovat. Při chůzi > 100 m roste i polohový drift (literatura uvádí řádově decimetry až po návratu na místo, iPhone 11: 25 cm; [NSF PAR](https://par.nsf.gov/servlets/purl/10358173)).
-- **GPS iPadu** v zástavbě (multipath) může mít i 10 m. Proto prior s malou vahou a poloha hlavně z blízkých bodů.
-- **Mapa záření sama** má polohovou chybu GPS z průzkumu (pokud nebyla měřena s RTK). Přesná orientace iPadu nezlepší přesnost dat. Pro simulovaný brownfield to nevadí (data jsou rigidně přesunutá), ale v README je to potřeba zmínit.
-- **Vlastní měření:** všechna čísla zaměření (px → °) ověřit na místě: zaměřit dvě známé věže a porovnat změřený úhel mezi nimi s úhlem z ČÚZK souřadnic. To je nezávislý test bez GPS.
+- **Drift ARKitu po kalibraci:** Pravidelně nebo před každou ukázkou znovu zaměřit jeden cíl jako kontrolní směr. Při odchylce > 0,3° kalibraci zopakovat. Po chůzi delší než 100 m roste i polohový drift. Literatura uvádí řádově decimetry při návratu na místo; pro iPhone 11 naměřila 25 cm ([NSF PAR](https://par.nsf.gov/servlets/purl/10358173)).
+- **GPS iPadu** může mít v zástavbě kvůli multipathu chybu i 10 m. Použít ho proto jen jako slabý prior a polohu určit hlavně z blízkých bodů.
+- **Mapa záření** má vlastní chybu polohy GPS z průzkumu, pokud nebyl použit RTK. Přesnější orientace iPadu nezlepší přesnost těchto dat. U simulovaného brownfieldu to nevadí, protože data jsou rigidně posunutá, ale README má toto omezení uvést.
+- **Vlastní měření:** Ověřit v terénu všechna čísla převodu pixelů na stupně. Zaměřit dvě známé věže a porovnat úhel mezi nimi s úhlem vypočteným ze souřadnic ČÚZK. Jde o nezávislý test bez GPS.
 
 ---
 

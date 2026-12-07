@@ -1,15 +1,10 @@
 # Prezentační video Nuclei GO
 
-Čtyřiatřicetisekundový sestřih pro prezentaci projektu Strážci měsíčního svitu
-na HackFJFI 2026. Vznikl ze záznamu 3D prohlížeče a ze tří snímků z iPadu.
-Zdrojové záznamy, fotografie, střih, vizuální styl a hudba zůstávají stejné.
-Prezentace používá název **Nuclei GO**, v průběžné značce verzálkami.
-Tato změna neupravuje aplikaci.
+Prezentační sestřih projektu Strážci měsíčního svitu pro HackFJFI 2026: záznam
+3D prohlížeče a tři snímky z iPadu. Průběžná značka Nuclei GO je verzálkami.
 
-Na žádost týmu v [PR #137](https://github.com/DavidHovorka/strazci-mesicniho-svitu/pull/137)
-video neobsahuje vodorovné radiační plochy: ani plošný rastr dávky,
-ani výplně ležící na zemi. Zůstaly jen 3D hotspoty, izolinie a svislé stěny
-radionuklidů. Scény s plošnými vrstvami Cs-137 a Co-60 byly vyřazeny.
+Video ukazuje 3D hotspoty, izolinie a svislé stěny radionuklidů. Neobsahuje
+vodorovný rastr dávky ani výplně na zemi; plošné scény Cs-137 a Co-60 byly vyřazené.
 
 ## Přehrání a stažení
 
@@ -34,12 +29,11 @@ gh release download hotspot-ar-video-pr137 \
   --pattern nuclei-go-editable-bundle.zip
 ```
 
-Přehrávač má vlastní kopii MP4 na větvi `gh-pages`; úprava release ji sama
-neaktualizuje. Publikační změna proto musí upravit oba soubory `index.html`
-a `video/index.html` a nahradit `video/hotspot-ar.mp4` ověřenou kopií videa.
-Adresy přehrávače i původní název MP4 zůstávají platné. Plakát
-`docs/img/video-poster.jpg` a jeho kopie `video/poster.jpg` starý název
-neobsahují a není potřeba je měnit.
+Po střihu aktualizujte přílohy release i samostatné `video/hotspot-ar.mp4`
+na větvi `gh-pages`; změna release přehrávač neaktualizuje. Podle potřeby
+obnovte plakát `video/poster.jpg` a dokumentační kopii `docs/img/video-poster.jpg`.
+Přehrávač je v `video/index.html`, kořenový `index.html` na něj má přesměrovat.
+Stávající adresy zachovejte.
 
 ## Obsah a styl
 
@@ -51,8 +45,7 @@ neobsahují a není potřeba je měnit.
 Tmavý vizuál s limetkovými a fialovými akcenty, české titulky bez teček na
 konci řádků, krátké prolínačky a původní syntetizovaná instrumentální hudba.
 Zdrojový zvuk není použit. Obraz aplikace zachovává poměr stran; u desktopového
-záznamu je odstraněna horní lišta mimo aplikaci. Návrh se při přejmenování
-nemění.
+záznamu je odstraněna horní lišta mimo aplikaci.
 
 ## Jak video upravit a znovu vyrenderovat
 
@@ -63,11 +56,10 @@ v bloku `<script id="film-config">` (JSON). Každá scéna má `source`, `kind`
 a upozornění v `branding`. Scény lze přidat, odebrat nebo přeskládat; čísla
 ve štítcích je při tom nutné upravit ručně.
 
-Rozbalte `nuclei-go-editable-bundle.zip`. HTML slouží i jako náhled;
-otevřete `index.html` v prohlížeči, vedle něj musí ležet složka `assets/`.
-Velká média nejsou v Gitu. Při dalších úpravách v repozitáři nahraďte
-`index.html` a `render_presentation.py` v rozbaleném balíčku jejich aktuálními
-verzemi z repozitáře.
+Rozbalte `nuclei-go-editable-bundle.zip`; náhled otevřete jako `index.html`
+v prohlížeči se sousední složkou `assets/`. Velká média nejsou v Gitu.
+Před úpravou nahraďte `index.html` a `render_presentation.py` v balíčku
+aktuálními verzemi z repozitáře.
 
 Export MP4 vyžaduje Python 3.12 nebo novější s balíčky z `requirements-dev.txt`
 a FFmpeg s `ffprobe`. Z kořene repozitáře spusťte:
@@ -78,10 +70,10 @@ python scripts/render_presentation.py --html <rozbalená složka>/index.html \
   --output nuclei-go-edited.mp4
 ```
 
-`--check` jen ověří konfiguraci a média. Skript odmítne přepsat existující
-výstup. Při exportu se na pozadí vykreslí rám a titulky pomocí Pillow, scény se
-spojí prolínačkami a hudba se ořízne na délku videa. Po exportu zkontrolujte
-všechny scény včetně úvodní značky a závěrečného titulku, nejen HTML.
+`--check` ověří jen konfiguraci a média; existující výstup skript nepřepíše.
+Pillow na pozadí vykreslí rám a titulky; scény se spojí prolínačkami a hudba se
+ořízne na délku videa. Ověřte celý export včetně úvodní značky a závěrečného
+titulku, nejen HTML.
 
 ## Co video dokládá a co ne
 
@@ -93,50 +85,9 @@ notifikace; na nočním přehledu jsou jen nezřetelné vzdálené siluety.
 Ve videu zůstává uvedení mapových podkladů ČÚZK a OpenStreetMap.
 Neproběhla nová instalace ani nový test na fyzickém iPadu.
 
-## Ověření přejmenované verze
+## Formát současného exportu
 
-- Obě MP4 přílohy release jsou totožné: 10 501 052 bajtů.
-- Délka videa i zvuku: 34,000 s; 1 020 videosnímků.
-- Obraz: H.264, 1920 × 1080, 30 fps, poměr stran 16:9.
-- Zvuk: AAC, 48 kHz, stereo; maximální úroveň −3,8 dBFS.
-- Úplné dekódování obrazu i audia pomocí FFmpeg s `-xerror` proběhlo bez chyb.
-- Zkontrolováno 17 snímků v dvousekundových rozestupech a samostatně první
-  snímek, závěr před prolínačkou a poslední snímek. Všech sedm scén má značku
-  Nuclei GO, závěrečná scéna i nový titulek. Na konci obraz i hudba doznívají.
-- Video nemá samostatnou titulkovou stopu. Zvuk po dekódování přesně odpovídá
-  původnímu sestřihu; korelace s původní hudbou po aplikaci závěrečného
-  zeslabení je 0,99988. Nový hlasový komentář nebyl přidán.
-- HTML a exportní skript v novém ZIP odpovídají repozitáři, všechna vstupní
-  média jsou po bajtech shodná s původním balíčkem. Kontrola `--check`
-  ověřila sedm scén o celkové délce 34,000 s.
-
-SHA-256 obou MP4:
-
-```text
-c4b9a8eaf951930aceb3f8e35ae2cc6b056ef41e58d786a08d0b9606653d2657
-```
-
-SHA-256 obou kopií upravitelného ZIP:
-
-```text
-29c130e9d2eba9ad25ac62775640d6f94c742c7060d8b44fc8a04bd27a2b90a8
-```
-
-## Zachované technické názvy
-
-Audit zahrnul varianty `Hotspot AR`, `Hotspots AR`, `Hostpot AR`, `Hostpots AR`,
-spojený zápis `HotspotAR` i rozdíly ve velikosti písmen. Uživatelský název
-aplikace a dokumentace na `main` už používají Nuclei GO.
-
-Cesty projektu, schéma Xcode, typ `HotspotARApp`, identifikátor balíčku
-`cz.hackfjfi.hotspotar`, názvy diagnostických front a HTTP `User-Agent`
-jsou zachované technické identifikátory. Stejně tak zůstává tag release,
-původní adresy médií a výchozí název souboru v exportním skriptu;
-nový název exportu se volí přes `--output`. Slova „hotspot“, „hotspoty“
-a modul `hotspots` označují radiační jev či analytickou pipeline,
-nikoli starou značku. Historické odkazy na PR a zadání se nemění.
-
-Denní fotografie `docs/img/field/ipad-ar-walls-daylight.jpg`
-a `docs/img/field/ipad-ground-point-daylight.jpg` zachycují v horní liště
-původní název aplikace. Jde o autentické fotografie staršího sestavení;
-jejich obsah není retušovaný.
+Video má 34 s, 1 020 snímků, H.264 v 1920 × 1080 při 30 fps a poměr stran 16:9.
+Zvuk je AAC, 48 kHz, stereo. Samostatná titulková stopa ani hlasový komentář
+nejsou přidané. Parametry popisují současný soubor; po novém střihu ověřte
+nový export.

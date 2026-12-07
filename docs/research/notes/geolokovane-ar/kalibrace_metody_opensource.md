@@ -1,159 +1,199 @@
-# Aligning a geolocated AR overlay outdoors: calibration methods and open-source projects (focus: heading error)
+<a id="aligning-a-geolocated-ar-overlay-outdoors-calibration-methods-and-open-source-projects-focus-heading-error"></a>
+# Kalibrace venkovního geolokovaného AR: metody a open-source projekty se zaměřením na chybu směru
 
-Context: Swift + ARKit + RealityKit, iPad Pro Cellular (GNSS + LiDAR), no RTK, 100 × 100 m overlay at 1:1, target ≤0.5 m / ≤1° after calibration, ~1 day to build, team can place stakes/markers, and the data may be moved by a rigid shift+rotation.
+Kontext: Swift, ARKit, RealityKit, iPad Pro Cellular (GNSS + LiDAR), bez RTK; překryv 100 × 100 m v měřítku 1:1; cíl po kalibraci ≤ 0,5 m / ≤ 1° a zhruba den vývoje. Tým může rozmístit kolíky či značky a data posunout nebo otočit jako celek.
 
-## 1. Two-point / multi-point calibration (ground control points, Kabsch/Umeyama)
+<a id="1-two-point--multi-point-calibration-ground-control-points-kabschumeyama"></a>
+## 1. Kalibrace dvěma či více body (pozemní kontrolní body, Kabsch/Umeyama)
 
-### Takeaway
-Tapping 2+ physical stakes in AR (LiDAR raycast) and solving a 2D rigid transform (Kabsch/Umeyama) is the only quick method that can plausibly reach ≤1° / ≤0.5 m. It only works if the stake positions in the data frame come from **tape-measured / laid-out geometry, not from iPad GPS**. Phone GPS error (~5–13 m) over a 100 m site gives heading errors of several degrees or more.
+<a id="takeaway"></a>
+### Shrnutí
 
-### Cited findings
-- The Kabsch–Umeyama algorithm finds the rotation that minimises RMSD between two paired point sets. It works through an SVD of the cross-covariance matrix of the centred point sets. A rigid motion is φ(q)=Uq+t with det(U)=+1, which excludes reflection. — [Wikipedia: Kabsch algorithm](https://Www.wikipedia.org/wiki/Kabsch_algorithm); [Lawrence, Bernal, Witzgall (NIST) 2019, arXiv 1902.03138](https://arxiv.org/abs/1902.03138v4)
-- The NIST paper gives a purely algebraic justification and shows the rigid-motion problem reduces to the constrained orthogonal Procrustes problem. — [NIST J. Res. 124.028](https://nvlpubs.nist.gov/nistpubs/jres/124/jres.124.028.pdf)
-- Smartphone GPS accuracy: the iPhone 6 averaged 7–13 m horizontal error in an urban static study. Another study of the iPhone 4 found ~59% of points within 5 m and ~98% within 10 m. High-sensitivity phones showed a median static outdoor error of 5.0–8.5 m. — [Merry & Bettinger 2019, PLOS ONE (PMC6638960)](https://www.ncbi.nlm.nih.gov/pmc/articles/PMC6638960/)
-- CoreLocation updates arrive "every 1-15 seconds" with accuracy anywhere from ~150 m to 4 m. ARKit-CoreLocation carries the best recent fix forward using AR-tracked motion and gets "about 4m of accuracy". — [ARKit-CoreLocation README](https://github.com/AndrewHartAR/ARKit-CoreLocation)
-- Two iPhones at the same spot have reported accuracies of ~30 m and ~5 m. — via [PMC6638960 search context / Apple forum 671278](https://developer.apple.com/forums/thread/671278)
-- Averaging over collection periods did little to the mean error in the urban iPhone study, because bias such as multipath dominates. — [Merry & Bettinger 2019](https://www.ncbi.nlm.nih.gov/pmc/articles/PMC6638960/)
+Jedinou rychlou metodou s věrohodnou šancí na ≤ 1° / ≤ 0,5 m je zaměřit v AR alespoň dva kolíky LiDAR raycastem a vypočítat 2D rigidní transformaci Kabschovým/Umeyamovým algoritmem. Souřadnice v datovém rámci musí pocházet z **pásma nebo vytyčené geometrie, ne GPS iPadu**. Chyba telefonu (~5–13 m) na 100 m ploše způsobí směrovou chybu několika stupňů i více.
 
-### Inferences (geometry, my own calculation)
-- Heading error from two points with position error e at baseline L: θ ≈ atan(e/L). If both endpoints have independent error σ, the angular σ is about √2·σ/L.
-  - 1 m error over a 30 m baseline gives ≈1.9°. 0.5 m over 30 m gives ≈0.95°. 0.25 m over 30 m gives ≈0.5°.
-  - At the far corner of a 100 m overlay, 1° of heading error moves content by ≈1.75 m (100 m · tan 1°). At 50 m from the pivot it is ≈0.87 m. **Meeting ≤0.5 m at 100 m therefore needs ≈0.3° or better.** That is achievable only with stakes measured to cm–dm and tapped precisely.
-  - With GPS-derived control points (σ≈3–5 m, biased), the baseline would need to be hundreds of metres for 1°, which is impossible within 100 m. Averaging GPS readings reduces random noise but not the multipath bias.
-- **Recommended recipe:** Since the data may be rigidly relocated, define the site frame by the stakes themselves.
-  1. Put stake A at the data origin and stake B 30–80 m away along the data's x-axis, measured with tape or a laser. Optionally add stake C off-axis for a check or a 3-point least-squares fit.
-  2. In ARKit, use `.gravity` world alignment (not `.gravityAndHeading`) so the compass plays no part.
-  3. Raycast-tap each stake. Use LiDAR scene depth or a horizontal plane, and use a crosshair at screen centre rather than a finger tap for precision.
-  4. Solve the 2D Kabsch fit (yaw plus translation in the x–z plane). Keep y from the ground plane.
-  5. Anchor the content root with an `ARAnchor`/`AnchorEntity` at stake A.
-  6. Show the residual at the third stake as a quality metric.
-  - GPS is then needed only to choose the site, or not at all.
-- Tap at the farthest stake you can see. Walking to each stake before tapping reduces raycast error from oblique viewing.
-- 3+ points give a residual (RMS) you can show the user as "calibration quality". With 2 points the fit is exact and cannot detect a mistake.
+<a id="cited-findings"></a>
+### Doložená zjištění
 
-### Gaps
-- I found no published study that measures tap-on-stake raycast precision with iPad LiDAR outdoors. Expect cm–dm, but measure it on site.
-- I found no source specifically about the optimal number of points for AR GCP registration.
+- Kabschův–Umeyamův algoritmus pomocí SVD křížové kovarianční matice hledá rotaci minimalizující RMSD odpovídajících sad bodů. Rigidní pohyb φ(q)=Uq+t má det(U)=+1, tedy nepřipouští zrcadlení. [Wikipedia: Kabsch algorithm](https://Www.wikipedia.org/wiki/Kabsch_algorithm); [Lawrence, Bernal, Witzgall (NIST) 2019, arXiv 1902.03138](https://arxiv.org/abs/1902.03138v4)
+- Článek NIST podává čistě algebraické zdůvodnění a ukazuje, že úloha rigidního pohybu se redukuje na omezený ortogonální Prokrustův problém. [NIST J. Res. 124.028](https://nvlpubs.nist.gov/nistpubs/jres/124/jres.124.028.pdf)
+- Přesnost GPS smartphonů: statická městská studie iPhonu 6 zjistila vodorovnou chybu v průměru 7–13 m. Jiná studie iPhonu 4 měla přibližně 59 % bodů do 5 m a 98 % do 10 m. U telefonů s vysokou citlivostí byla mediánová venkovní statická chyba 5,0–8,5 m. [Merry & Bettinger 2019, PLOS ONE (PMC6638960)](https://www.ncbi.nlm.nih.gov/pmc/articles/PMC6638960/)
+- CoreLocation hlásí polohy každou 1–15 s s přesností přibližně 150 až 4 m. ARKit-CoreLocation drží nejlepší opravu a aktualizuje ji podle pohybu AR; uvádí „asi 4 m“. [ARKit-CoreLocation README](https://github.com/AndrewHartAR/ARKit-CoreLocation)
+- U dvou iPhonů na stejném místě byly hlášeny hodnoty přesnosti přibližně 30 m a 5 m. přes [kontext hledání PMC6638960 / Apple forum 671278](https://developer.apple.com/forums/thread/671278)
+- Průměrování během měření v městské studii iPhonu téměř nesnížilo střední chybu, protože převládá bias, například multipath. [Merry & Bettinger 2019](https://www.ncbi.nlm.nih.gov/pmc/articles/PMC6638960/)
 
-## 2. Heading from magnetometer vs GNSS track vs sensor fusion; avoiding jumping content
+<a id="inferences-geometry-my-own-calculation"></a>
+### Odvození (geometrie, vlastní výpočet)
 
-### Takeaway
-The magnetometer gives roughly 10–20° of real-world error and up to 15° "at best" on iPhone per AR library authors. GNSS-track heading (VIO displacement vs GNSS displacement) is better but needs tens of metres of walking and still inherits several metres of GPS error. Neither reaches 1° in a day's work. For stable content, calibrate once and **freeze** the transform rather than continuously re-fusing GPS.
+- Pro chybu polohy e a základnu L platí θ ≈ atan(e/L); při nezávislé chybě σ na obou koncích je směrodatná chyba úhlu přibližně √2·σ/L.
+  - Chyba 1 m na základně 30 m dává ≈ 1,9°; 0,5 m na 30 m ≈ 0,95°; 0,25 m na 30 m ≈ 0,5°.
+  - Vzdálený roh překryvu 100 m se při chybě směru 1° posune přibližně o 1,75 m (100 m · tan 1°), při 50 m od středu otáčení asi o 0,87 m. **Pro chybu ≤ 0,5 m ve vzdálenosti 100 m je tedy potřeba přibližně 0,3° nebo méně.** To vyžaduje kolíky zaměřené s přesností cm až dm a přesně označené v AR.
+  - U kontrolních bodů z GPS (σ≈3–5 m, s biasem) by základna pro 1° musela mít stovky metrů, což se do 100 m nevejde. Průměrování GPS omezuje náhodný šum, ne bias multipath.
+- **Doporučený postup:** Rámec lokality definovat samotnými kolíky, protože data lze rigidně přemístit.
+  1. Umístit A do počátku dat a B 30–80 m podél osy x; vzdálenost změřit pásmem či laserem. Volitelný C mimo osu slouží jako kontrola nebo třetí bod fitu nejmenších čtverců.
+  2. V ARKit použít zarovnání světa `.gravity`, nikoli `.gravityAndHeading`, aby kompas neměl vliv.
+  3. Každý kolík zaměřit raycastem přes LiDAR či vodorovnou rovinu; použít středový křížek místo ťuknutí prstem.
+  4. Vyřešit 2D Kabschův fit (yaw a posun v rovině x–z). Souřadnici y převzít z roviny země.
+  5. Ukotvit kořen obsahu pomocí `ARAnchor`/`AnchorEntity` u kolíku A.
+  6. Zobrazit reziduum u třetího kolíku jako ukazatel kvality.
+  - GPS pak slouží jen k výběru místa, případně vůbec.
+- Zaměřit nejvzdálenější viditelný kolík; při přiblížení se zmenší šikmý úhel pohledu i chyba raycastu.
+- Tři a více bodů dávají reziduum (RMS), které lze ukázat jako „kvalitu kalibrace“. Fit dvou bodů je přesný, a proto chybu neodhalí.
 
-### Cited findings
-- **Magnetometer:**
-  - ARKit-CoreLocation: the iPhone True North calibration "has an accuracy of 15º at best". The library offers manual nudging (`moveSceneHeadingClockwise/AntiClockwise`, `useTrueNorth=false`) and suggests aligning to a landmark due north. — [ARKit-CoreLocation README](https://github.com/AndrewHartAR/ARKit-CoreLocation)
-  - Snap Spectacles engineering: raw magnetometer noise gives "about 10-20 degrees heading error". — [Snap Eng: World-scale Outdoor AR Tracking with GNSS](https://eng.snap.com/specs_gnss)
-  - Blum et al. (MobiQuitous 2012): mean compass errors of roughly 10–30° in real-world AR use, with large standard deviations. — [Blum et al. 2012](https://srl.mcgill.ca/publications/2012-MOBIQUITOUS.pdf)
-  - ESA NavISP slides: calibrated device heading RMSE of ~1.2° (iPhone 8 Plus), ~2.9° (iPhone SE) and 3.9–9.3° (Android) under test conditions. One table entry looked implausible to the search summariser, so treat these as lab-ish best cases. — [ESA NavISP](https://navisp.esa.int/uploads/files/documents/5de90e1a2adb3173604445.pdf?v=554051)
-  - One developer measured iPhone 7 Plus compass error of 10–25°, never below 10°. — [Apple forum 113165](https://developer.apple.com/forums/thread/113165)
-  - Magnets in an iPad cover skew the heading, because the magnetometer is the primary absolute-heading source even in fused CoreMotion. — [Apple forum 810730](https://developer.apple.com/forums/thread/810730)
-  - Geological fieldwork reported smartphone compass azimuth errors of up to 90° in worst cases. — [ISPRS Annals V-1-2020-181](https://isprs-annals.copernicus.org/articles/V-1-2020/181/2020/isprs-annals-V-1-2020-181-2020.pdf)
-- **ARKit `.gravityAndHeading` drift:** A developer reported the heading alignment drifting "drastically" after turning through full circles. The only fixes were resetting the session and re-localising, or manual recalibration against visual reference POIs. The thread has no accepted answer. — [Apple forum 739065](https://developer.apple.com/forums/thread/739065)
-- **Heading from motion (GNSS + VIO):**
-  - Snap fuses VIO relative motion with GNSS positions in a graph-based optimiser, together with the magnetometer. They convert LLA to a local tangent plane. The magnetometer is used only until heading-from-motion is informative, which needs "sufficient displacement or velocity" and takes "a bit of time, especially for pedestrian use-cases". They publish no quantitative accuracy because they have no ground truth. — [Snap Eng](https://eng.snap.com/specs_gnss)
-  - Instagram-World-Scale-AR (Unity, open source): the angle between the AR displacement vector and the GPS displacement vector gives the AR-to-true-north offset, and the compass is avoided. A "synchronization node" is added only when both deltas exceed `MinimumDeltaDistance`. `AverageHeadingAlignmentStrategy` keeps a moving average of the last `MaxSamples` headings, rejects outliers beyond `IgnoreAngleThreshold`, and lerps the world root at `LerpSpeed`. The author calls it "a bit of a hack". Reported: ARKit drifts "after just a few meters", noticeably after ~50 m, with ~10 m average accumulated drift at 5 m GPS accuracy. Users are told to walk in a straight line for calibration. — [ufktvfk/Instagram-World-Scale-AR](https://github.com/ufktvfk/Instagram-World-Scale-AR)
-  - WalkCompass (UIUC): walking-direction estimation reached a median error under 8° across 15 environments, versus up to 26° for the raw compass. — [WalkCompass paper](https://sinrgwebpage.web.illinois.edu/papers/walkcompass.pdf)
-- **Smoothing approaches:**
-  - AR.js location-based uses exponential smoothing of device rotation angles, with `smoothingFactor` k≈0.1 best in their tests. — [AR.js location-based docs](https://ar-js-org.github.io/AR.js-Docs/location-based)
-  - Unity AR+GPS Location `ARLocationOrientation` has a low-pass heading filter (≈100 suggested, 0 disables it) and a manual true-north offset. — [ARLocationOrientation.cs](https://github.media.tuwien.ac.at/ywang/StreetForum/src/main/Assets/ARLocation/Scripts/Components/ARLocationOrientation.cs)
-- **Academic fusion work:**
-  - The MDPI Remote Sensing 15(15):3709 (2023) paper estimates true-north heading for AR geo-registration with RTK-GPS plus visual-inertial fusion on low-cost hardware. It relies on RTK, which is out of scope. The full text was not retrievable (403). — [MDPI 2072-4292/15/15/3709](https://www.mdpi.com/2072-4292/15/15/3709)
-  - Tightly coupled GNSS/VIO: [Sensors 2022, PMC9102579](https://pmc.ncbi.nlm.nih.gov/articles/PMC9102579)
+<a id="gaps"></a>
+### Mezery
 
-### Inferences
-- **Content jumps when** the GPS→AR transform is re-estimated on every location update. Content stays stable when the transform is computed once at calibration and then frozen, relying on VIO alone. Over a 100 m site, VIO drift (see section 4) is the remaining error. Add a "re-calibrate" button (re-tap stakes) instead of continuous GPS fusion. If continuous correction is used, rate-limit it, reject outliers and lerp, following the Instagram-World-Scale-AR pattern.
-- GNSS-track heading: walking L metres with ~3–5 m GPS error gives an angle error of roughly atan(5/L). Even at L=100 m that is ~3°. **Not suitable for the ≤1° target**, but fine as an automatic fallback when no stakes are available.
-- Remove the iPad Smart Folio/magnetic cover if the compass is used at all.
+- Nepodařilo se najít publikovanou studii, která měří přesnost zaměření kolíku raycastem iPadu s LiDARem venku. Očekává se cm až dm, je však třeba to změřit na místě.
+- Nenašel se zdroj, který určuje optimální počet bodů pro registraci AR GCP.
 
-### Gaps
-- I found no published number for the walking distance needed for heading-from-motion convergence (Snap does not quantify it).
+<a id="2-heading-from-magnetometer-vs-gnss-track-vs-sensor-fusion-avoiding-jumping-content"></a>
+## 2. Směr z magnetometru, trasy GNSS a fúze senzorů; jak zabránit poskakování obsahu
 
-## 3. Visual markers (ArUco/QR/image anchors) and VPS
+<a id="takeaway-1"></a>
+### Shrnutí
 
-### Takeaway
-An `ARReferenceImage` printed on a board and placed at a stake gives a precise position and yaw at that one point. A single marker has a short lever arm (marker size ≈0.3–1 m), so its yaw error propagates over 100 m. **Two markers far apart (or one marker plus one tapped stake) beat one marker.** Apple and Google VPS are unlikely to help at a Czech field site.
+Magnetometr v terénu chybuje asi o 10–20°; ARKit-CoreLocation uvádí pro iPhone „v nejlepším případě 15°“. Směr z GNSS trasy (VIO vůči GNSS) je lepší, ale vyžaduje desítky metrů chůze a přebírá metrovou chybu GPS. Ani jedna metoda za den nedosáhne 1°. Pro stabilitu po kalibraci transformaci **zmrazit**, ne průběžně slučovat GPS.
 
-### Cited findings
-- Developers report that a single image anchor gives little gain over campus-size areas. World tracking accuracy degrades with distance from known references, so the advice is to distribute several anchors to re-anchor. Outdoors, foliage and lighting hurt relocalisation, and guiding the user to a reference image is recommended over saved world maps. — [Apple forum 820424](https://origin-devforums.apple.com/forums/thread/820424)
-- Construction-AR thread: the model "slides" as the user moves. Suggestions include an external GNSS receiver, Geospatial API or GIS frameworks, and an acknowledgement that ARKit does not match survey-grade tools. — [Unity discussions](https://discussions.unity.com/t/how-to-ar-tracking-for-construction/1537948)
-- **ARKit `ARGeoTrackingConfiguration` / `ARGeoAnchor`:** matches the camera image against Apple Look Around imagery and needs a network connection. It is available only in listed cities, so check with `checkAvailability`. Early coverage was US metro areas only. I found no confirmation of Czech coverage. — [Apple: Tracking geographic locations in AR](https://developer.apple.com/documentation/arkit/tracking-geographic-locations-in-ar.md); [Apple forum 670260](https://developer.apple.com/forums/thread/670260)
-- **ARCore Geospatial API (also has an iOS SDK):** typical VPS accuracy is ≈5 m position and ≈5° rotation. Sample thresholds are 10 m and 15° heading. Sub-metre and sub-degree accuracy is quoted only where VPS localises well (Jetpack XR docs). Coverage roughly follows Street View, and without VPS it falls back to GPS and compass. — [Google ARCore Geospatial docs](https://developers.google.com/ar/develop/c/geospatial/enable); [Android XR Geospatial](https://developer.android.com/develop/xr/jetpack-xr-sdk/arcore/geospatial)
+<a id="cited-findings-1"></a>
+### Doložená zjištění
 
-### Inferences
-- Marker yaw from ARKit image tracking on a 0.5 m board: if corner detection is off by ~1 cm, yaw is off by about atan(0.01/0.5) ≈ 1.1°, which gives ~2 m at 100 m. So use markers as **position** references at two distant stakes and derive yaw from the baseline between them, as in section 1.
-- VPS (Google) at a rural or field site probably has no Street View geometry. Expect GPS+compass quality (~5 m / ~5–15°). It is not worth the SDK integration cost in one day.
+- **Magnetometr:**
+  - ARKit-CoreLocation: kalibrace iPhonu na skutečný sever má „v nejlepším případě chybu 15°“. Knihovna nabízí ruční korekci (`moveSceneHeadingClockwise/AntiClockwise`, `useTrueNorth=false`) a doporučuje zarovnání podle orientačního bodu na severu. [ARKit-CoreLocation README](https://github.com/AndrewHartAR/ARKit-CoreLocation)
+  - Inženýrský tým Snapu u Spectacles uvádí, že šum surového magnetometru působí „asi 10–20 stupňů chyby směru“. [Snap Eng: World-scale Outdoor AR Tracking with GNSS](https://eng.snap.com/specs_gnss)
+  - Blum et al. (MobiQuitous 2012) naměřili při běžném použití AR průměrnou chybu kompasu asi 10–30° s velkou směrodatnou odchylkou. [Blum et al. 2012](https://srl.mcgill.ca/publications/2012-MOBIQUITOUS.pdf)
+  - Prezentace ESA NavISP uvádí po kalibraci RMSE směru asi 1,2° (iPhone 8 Plus), 2,9° (iPhone SE) a 3,9–9,3° (Android) v testovacích podmínkách. Jedna hodnota v tabulce připadala souhrnu vyhledávání nepravděpodobná; považujme je za laboratorní nejlepší případy. [ESA NavISP](https://navisp.esa.int/uploads/files/documents/5de90e1a2adb3173604445.pdf?v=554051)
+  - Jeden vývojář naměřil u kompasu iPhonu 7 Plus chybu 10–25°, nikdy méně než 10°. [Apple forum 113165](https://developer.apple.com/forums/thread/113165)
+  - Magnety v obalu iPadu stáčejí směr, protože magnetometr je hlavním zdrojem absolutního směru i ve fúzi CoreMotion. [Apple forum 810730](https://developer.apple.com/forums/thread/810730)
+  - Při geologickém terénním průzkumu byly u kompasu smartphonu hlášeny nejhorší chyby azimutu až 90°. [ISPRS Annals V-1-2020-181](https://isprs-annals.copernicus.org/articles/V-1-2020/181/2020/isprs-annals-V-1-2020-181-2020.pdf)
+- **Drift ARKit `.gravityAndHeading`:** vývojář ohlásil, že se zarovnání směru po otáčení dokola „dramaticky“ rozcházelo. Pomohl reset relace a nová lokalizace nebo ruční kalibrace podle viditelných bodů zájmu. Vlákno nemá přijatou odpověď. [Apple forum 739065](https://developer.apple.com/forums/thread/739065)
+- **Směr pohybu (GNSS + VIO):**
+  - Snap v grafovém optimalizátoru slučuje relativní pohyb VIO, polohy GNSS a magnetometr. LLA převádí do lokální tečné roviny. Magnetometr používá jen do chvíle, kdy lze určit směr z pohybu, což vyžaduje „dostatečný posun nebo rychlost“ a „chvíli to trvá, zvlášť při chůzi“. Číselnou přesnost nezveřejňuje, protože nemá referenční měření skutečné polohy (ground truth). [Snap Eng](https://eng.snap.com/specs_gnss)
+  - Open-source Instagram-World-Scale-AR (Unity) odvozuje odchylku AR vůči severu z úhlu mezi vektorem posunu AR a vektorem GPS, bez kompasu. „Synchronizační uzel“ přidá jen tehdy, když oba posuny přesáhnou `MinimumDeltaDistance`. `AverageHeadingAlignmentStrategy` počítá klouzavý průměr posledních `MaxSamples` směrů, odmítá odlehlé hodnoty mimo `IgnoreAngleThreshold` a plynule dorovnává kořen světa rychlostí `LerpSpeed`. Autor postup označuje za „tak trochu hack“. Uvádí drift ARKitu „už po několika metrech“, patrný asi po 50 m a v průměru 10 m kumulované chyby při GPS s přesností 5 m. Uživatel má jít při kalibraci rovně. [ufktvfk/Instagram-World-Scale-AR](https://github.com/ufktvfk/Instagram-World-Scale-AR)
+  - WalkCompass (UIUC) dosáhl mediánové chyby odhadu směru chůze pod 8° v 15 prostředích, oproti chybě surového kompasu až 26°. [WalkCompass paper](https://sinrgwebpage.web.illinois.edu/papers/walkcompass.pdf)
+- **Vyhlazování:**
+  - AR.js pro geolokační AR používá exponenciální vyhlazení úhlů zařízení; v jejich testech vyšel nejlépe koeficient `smoothingFactor` k≈0,1. [AR.js location-based docs](https://ar-js-org.github.io/AR.js-Docs/location-based)
+  - Unity AR+GPS Location `ARLocationOrientation` nabízí dolní propust pro směr (doporučená hodnota přibližně 100, 0 filtr vypíná), `UseRawUntilFirstAverage`, kompenzaci náklonu pro Android a posun skutečného severu. [ARLocationOrientation.cs](https://github.media.tuwien.ac.at/ywang/StreetForum/src/main/Assets/ARLocation/Scripts/Components/ARLocationOrientation.cs)
+- **Akademická fúze:**
+  - Článek MDPI Remote Sensing 15(15):3709 (2023) odhaduje skutečný sever pro registraci AR kombinací RTK-GPS a vizuálně-inerciální fúze na levném hardwaru. Vyžaduje RTK, který je mimo rozsah. Plný text nešel načíst (403). [MDPI 2072-4292/15/15/3709](https://www.mdpi.com/2072-4292/15/15/3709)
+  - Těsně propojené GNSS/VIO: [Sensors 2022, PMC9102579](https://pmc.ncbi.nlm.nih.gov/articles/PMC9102579)
 
-### Gaps
-- I found no measured accuracy for ARKit image-anchor pose outdoors.
-- Whether Geospatial VPS works at the demo site is unknown. Google's VPS availability check would answer it.
+<a id="inferences"></a>
+### Odvození
 
-## 4. Terrain/height handling and VIO drift over the site
+- **Obsah poskakuje,** pokud se transformace GPS→AR přepočítává při každé aktualizaci polohy. Zůstane stabilní, pokud se vypočítá jednou při kalibraci a zmrazí, zatímco dál pracuje pouze VIO. Zbývající chybou na ploše 100 m je drift VIO (viz oddíl 4). Přidat tlačítko „překalibrovat“ a znovu zaměřit kolíky místo průběžné fúze GPS. Při průběžné opravě omezit její rychlost, odmítat odlehlé hodnoty a plynule dorovnávat podle vzoru Instagram-World-Scale-AR.
+- Směr z trasy GNSS: při chůzi L metrů s chybou GPS asi 3–5 m je chyba úhlu přibližně atan(5/L). I při L=100 m je kolem 3°. **Pro cíl ≤ 1° se nehodí**, ale může sloužit jako automatická záloha bez kolíků.
+- Pokud se kompas vůbec používá, sundat magnetický obal iPadu Smart Folio.
 
-### Takeaway
-Use ARKit gravity alignment, take the ground height from LiDAR raycasts or plane detection at each stake, and drape the overlay onto the detected ground or LiDAR mesh. Ignore GPS altitude and the geoid: they are irrelevant once the frame is defined by tapped stakes. The residual error is VIO drift, roughly on the order of 1% of distance travelled.
+<a id="gaps-1"></a>
+### Mezery
 
-### Cited findings
-- A study comparing four proprietary VIO systems found ARKit the most stable and accurate, with relative pose error ≈0.02 m/s. — [arXiv 2207.06780 / NSF PAR 10358173](https://par.nsf.gov/servlets/purl/10358173)
-- A mobile-mapping study states that state-of-the-art smartphone AR frameworks reach roughly 1% of the distance travelled. The framework is not named in the snippet. — [ISPRS Annals V-2-2020-741](https://isprs-annals.copernicus.org/articles/V-2-2020/741/2020/isprs-annals-V-2-2020-741-2020.pdf)
-- Hologram drift after walking away and returning: mean 4.8 cm on ARCore and 25.1 cm on ARKit, in a small indoor setup. — [Here to Stay, arXiv 2109.14757](https://ar5iv.labs.arxiv.org/html/2109.14757)
-- Apple forums (iOS 26.4+): reproducible world-tracking drift regression on LiDAR devices, later reported as largely resolved on newer iOS versions, though alignment inconsistencies remain. — [Apple forum 827240](https://developer.apple.com/forums/thread/827240); [Apple forum 833040](https://developer.apple.com/forums/thread/833040)
-- ARKit-CoreLocation notes that ARKit "occasionally gets confused as the user is walking" and can misjudge walking direction after a short distance. — [ARKit-CoreLocation README](https://github.com/AndrewHartAR/ARKit-CoreLocation)
+Nebyla nalezena publikovaná vzdálenost chůze potřebná ke konvergenci směru z pohybu (Snap ji nevyčísluje).
 
-### Inferences
-- 1% drift over 100 m of walking is about 1 m, which exceeds 0.5 m. **Mitigations:**
-  - Re-tap the nearest stake to re-translate the overlay. This is cheap with stakes on a grid, e.g. every 30–50 m.
-  - Calibrate from the middle of the site.
-  - Keep the iPad tracking: avoid covering the camera and avoid fast spins.
-  - Check the iOS version for the LiDAR drift regression.
-- **Height:** raycast against `.estimatedPlane` / `existingPlaneGeometry`, or the LiDAR scene mesh (`sceneReconstruction = .mesh`), at each stake and grid node. For a 1:1 heatmap on the ground, project the texture onto the ground mesh or a plane. GPS altitude (vertical error usually larger than horizontal) and geoid/ellipsoid offsets (tens of metres in Central Europe) matter only if you place content by absolute altitude, so avoid that.
+<a id="3-visual-markers-arucoqrimage-anchors-and-vps"></a>
+## 3. Vizuální značky (ArUco/QR/image anchors) a VPS
 
-### Gaps
-- I found no source with ARKit outdoor drift expressed as a percentage of distance specifically for iPad Pro LiDAR.
-- I found no DEM/geoid-specific AR sources (not searched further, because it is not needed for the stake-based approach).
+<a id="takeaway-2"></a>
+### Shrnutí
 
-## 5. Open-source projects: what they do and their known issues
+Vytištěný `ARReferenceImage` na tabuli umístěné u kolíku poskytne přesnou polohu a yaw v daném bodě. Jedna značka má krátké rameno (velikost asi 0,3–1 m), takže se její chyba yaw přenese na celých 100 m. **Dvě vzdálené značky (nebo jedna značka a jeden zaměřený kolík) jsou lepší než jediná značka.** Apple a Google VPS pravděpodobně nepomohou na českém poli.
 
-### Takeaway
-None of the open-source geo-AR libraries solves heading to ≤1°. They all rely on compass or GPS-track heading with smoothing and offer manual nudge or offset controls. For this project, a small custom stake-tap + Kabsch implementation in Swift (~100–200 lines) is faster and more accurate than integrating any of them.
+<a id="cited-findings-2"></a>
+### Doložená zjištění
 
-### Cited findings
+- Vývojáři uvádějí, že jediná obrazová kotva má na ploše velikosti kampusu malý přínos. Přesnost world trackingu klesá se vzdáleností od známých referencí, proto doporučují rozmístit několik kotev. Venku relokalizaci zhoršuje zeleň a světlo; uživatele je vhodnější navést ke značce než spoléhat na uložené mapy světa. [Apple forum 820424](https://origin-devforums.apple.com/forums/thread/820424)
+- Ve vlákně o AR ve stavebnictví model při pohybu „klouže“. Doporučení zahrnují externí GNSS, Geospatial API či GIS frameworky a upozornění, že ARKit není nástroj geodetické třídy. [Unity discussions](https://discussions.unity.com/t/how-to-ar-tracking-for-construction/1537948)
+- **ARKit `ARGeoTrackingConfiguration` / `ARGeoAnchor`:** porovnává obraz kamery se snímky Apple Look Around a vyžaduje síť. Je dostupný jen ve vybraných městech, dostupnost se kontroluje přes `checkAvailability`. Původní pokrytí zahrnovalo jen americká města. Potvrzení pokrytí Česka se nenašlo. [Apple: Tracking geographic locations in AR](https://developer.apple.com/documentation/arkit/tracking-geographic-locations-in-ar.md); [Apple forum 670260](https://developer.apple.com/forums/thread/670260)
+- **ARCore Geospatial API (má také iOS SDK):** obvyklá přesnost VPS je přibližně 5 m polohy a 5° natočení. Ukázkové prahové hodnoty jsou 10 m a 15° směru. Přesnost pod metr a stupeň se uvádí jen tam, kde VPS úspěšně lokalizuje (dokumentace Jetpack XR). Pokrytí přibližně odpovídá Street View; bez VPS se použije GPS a kompas. [Google ARCore Geospatial docs](https://developers.google.com/ar/develop/c/geospatial/enable); [Android XR Geospatial](https://developer.android.com/develop/xr/jetpack-xr-sdk/arcore/geospatial)
+
+<a id="inferences-1"></a>
+### Odvození
+
+- U obrazové značky na tabuli široké 0,5 m znamená chyba detekce rohu přibližně 1 cm chybu yaw atan(0,01/0,5) ≈ 1,1°, tedy asi 2 m ve vzdálenosti 100 m. Značky proto používat jako **polohové** reference u dvou vzdálených kolíků a yaw odvodit ze základny mezi nimi, jak je popsáno v oddílu 1.
+- Venkovské pole nejspíš nemá geometrii Street View pro Google VPS. Očekávat kvalitu GPS a kompasu (asi 5 m / 5–15°). Náklady na integraci SDK se za den nevyplatí.
+
+<a id="gaps-2"></a>
+### Mezery
+
+- Nebyla nalezena naměřená přesnost polohy a orientace obrazové kotvy v ARKit v ARKit venku.
+- Není známo, zda Geospatial VPS funguje v místě ukázky. Rozhodl by test dostupnosti Google VPS.
+
+<a id="4-terrainheight-handling-and-vio-drift-over-the-site"></a>
+## 4. Terén/výška a drift VIO na lokalitě
+
+<a id="takeaway-3"></a>
+### Shrnutí
+
+Zarovnat ARKit podle gravitace, výšku každého kolíku získat LiDAR raycastem či detekcí roviny a překryv položit na terén nebo LiDAR síť. GPS výšku i geoid ignorovat: po vytyčení rámce kolíky nejsou potřeba. Zbývá drift VIO, zhruba 1 % uražené vzdálenosti.
+
+<a id="cited-findings-3"></a>
+### Doložená zjištění
+
+- Studie čtyř proprietárních systémů VIO označila ARKit za nejstabilnější a nejpřesnější; relativní chyba pózy byla přibližně 0,02 m/s. [arXiv 2207.06780 / NSF PAR 10358173](https://par.nsf.gov/servlets/purl/10358173)
+- Studie mobilního mapování uvádí, že nejmodernější AR frameworky pro smartphony dosahují zhruba 1 % uražené vzdálenosti. Ve výňatku není uveden konkrétní framework. [ISPRS Annals V-2-2020-741](https://isprs-annals.copernicus.org/articles/V-2-2020/741/2020/isprs-annals-V-2-2020-741-2020.pdf)
+- Studie návratu po odchodu od hologramu naměřila průměrný posun 4,8 cm u ARCore a 25,1 cm u ARKit v malém vnitřním testu. [Here to Stay, arXiv 2109.14757](https://ar5iv.labs.arxiv.org/html/2109.14757)
+- Fóra Apple (iOS 26.4+) popisují reprodukovatelnou regresi sledování světa na zařízeních s LiDARem, později údajně z větší části opravenou v novějších verzích iOS, přičemž nesrovnalosti zarovnání zůstaly. [Apple forum 827240](https://developer.apple.com/forums/thread/827240); [Apple forum 833040](https://developer.apple.com/forums/thread/833040)
+- ARKit-CoreLocation upozorňuje, že ARKit se může při chůzi „občas splést“ a po krátké vzdálenosti chybně určit směr chůze. [ARKit-CoreLocation README](https://github.com/AndrewHartAR/ARKit-CoreLocation)
+
+<a id="inferences-2"></a>
+### Odvození
+
+- Drift 1 % na 100 m chůze odpovídá asi 1 m, což překračuje 0,5 m. **Omezení driftu:**
+  - Znovu zaměřit nejbližší kolík a posunout překryv. Při kolících po 30–50 m je to snadné.
+  - Kalibrovat ze středu plochy.
+  - Udržovat sledování iPadu: nezakrývat kameru a neotáčet se rychle.
+  - Zkontrolovat verzi iOS kvůli regresi driftu na LiDARu.
+- **Výška:** u každého kolíku a uzlu sítě provést raycast na `.estimatedPlane` / `existingPlaneGeometry` nebo síť LiDARu (`sceneReconstruction = .mesh`). Pro podlahovou mapu 1:1 promítnout texturu na zemní síť nebo rovinu. GPS výška (svislá chyba bývá větší než vodorovná) a rozdíl geoidu vůči elipsoidu (ve střední Evropě desítky metrů) jsou důležité jen při umístění podle absolutní výšky; tomu se vyhnout.
+
+<a id="gaps-3"></a>
+### Mezery
+
+- Nenašel se zdroj driftu ARKitu vyjádřeného jako procento uražené vzdálenosti konkrétně pro iPad Pro LiDAR.
+- Nenašly se zdroje AR pro DEM ani geoid; pro metodu s kolíky nejsou potřeba, proto se dál nehledaly.
+
+<a id="5-open-source-projects-what-they-do-and-their-known-issues"></a>
+## 5. Open-source projekty: jejich postupy a známé problémy
+
+<a id="takeaway-4"></a>
+### Shrnutí
+
+Žádná open-source knihovna geolokačního AR neřeší směr s přesností ≤ 1°; všechny spoléhají na kompas či směr GPS trasy, vyhlazování a ruční korekce. Vlastní Swift implementace s kolíky, raycastem a Kabschovým algoritmem (asi 100–200 řádků) bude rychlejší i přesnější než integrace knihovny.
+
+<a id="cited-findings-4"></a>
+### Doložená zjištění
+
 - **ARKit-CoreLocation (AndrewHartAR / Project Dent, Swift, iOS):**
-  - Places SceneKit nodes at lat/lon and is labelled experimental.
-  - True-north accuracy is "15º at best". Manual heading nudging is available, and tap-to-adjust is in the demo but disabled.
-  - Location estimate is the best recent GPS fix propagated by AR motion, "about 4m", "accurate up to about 100m".
-  - Known issue: ARKit confusion while walking.
-  - Uses SceneKit, not RealityKit.
+  - Umísťuje uzly SceneKit podle lat/lon; projekt označuje sebe sama za experimentální.
+  - Chyba směru ke skutečnému severu je „v nejlepším případě 15°“. Lze ručně dolaďovat směr; ukázka má vypnutou funkci úpravy ťuknutím.
+  - Odhad polohy je nejlepší poslední GPS oprava posunutá podle pohybu AR, „asi 4 m“, „přesná přibližně do 100 m“.
+  - Známý problém: ARKit se při chůzi může splést.
+  - Používá SceneKit, nikoli RealityKit.
   - [GitHub](https://github.com/AndrewHartAR/ARKit-CoreLocation)
-- **LocAR.js (successor to AR.js location-based, three.js, web):**
-  - Early stage. The tutorial says sensors can be miscalibrated on some devices.
-  - A calibration tool is planned but not released, and the authors are considering a per-device fixed bearing offset.
-  - The older AR.js had exponential rotation smoothing (k≈0.1).
+- **LocAR.js (nástupce AR.js location-based, three.js, web):**
+  - Projekt je v rané fázi. Návod upozorňuje, že senzory mohou být u některých zařízení špatně kalibrované.
+  - Kalibrační nástroj je plánovaný, ale nevydaný; autoři zvažují pevný korekční azimut pro každé zařízení.
+  - Starší AR.js vyhlazoval otáčení exponenciálně (k≈0,1).
   - [locar.js GitHub](https://github.com/ar-js-org/locar.js); [LocAR tutorial part 2](https://ar-js-org.github.io/locar.js/tutorial/part2.html); [AR.js location-based docs](https://ar-js-org.github.io/AR.js-Docs/location-based)
-- **Unity AR+GPS Location (asset; `ARLocationOrientation`):**
-  - Heading low-pass filter, a `UseRawUntilFirstAverage` option, Android tilt compensation, and a true-north offset.
-  - [Source mirror](https://github.media.tuwien.ac.at/ywang/StreetForum/src/main/Assets/ARLocation/Scripts/Components/ARLocationOrientation.cs)
-- **Instagram-World-Scale-AR / Mapbox-ARKit-Unity lineage (Unity):**
-  - GPS-vs-AR displacement heading, moving average plus outlier rejection plus lerp.
-  - Known issues: ~10 m accumulated drift, manual calibration is error-prone, it ignores ARKit tracking state, and it needs a new session after tracking loss.
-  - [GitHub](https://github.com/ufktvfk/Instagram-World-Scale-AR); [mapbox-ar-unity mirror](https://gitee.com/GrayDonne/mapbox-ar-unity)
-- **Niantic Lightship/NSDK:** experimental drift mitigation, including anchor update smoothing, which needs Continuous Localization and VPS-mapped locations. — [Niantic location manager docs](https://nianticspatial.com/docs/nsdk/how-to/vps/location_manager/)
-- **Google ARCore Geospatial (Android + iOS SDK):** ~5 m / ~5° typical, VPS-dependent. — [docs](https://developers.google.com/ar/develop/ios/geospatial/enable)
-- **Apple WWDC20 sample "Tracking Geographic Locations in AR"** (`ARGeoAnchor`, city-limited). — [mirror](https://github.com/artemnovichkov/wwdc20-samplecode/blob/master/TrackingGeographicLocationsInAR)
+- **Unity AR+GPS Location (asset; `ARLocationOrientation`):** dolní propust směru, volba `UseRawUntilFirstAverage`, kompenzace náklonu pro Android a posun skutečného severu. [Source mirror](https://github.media.tuwien.ac.at/ywang/StreetForum/src/main/Assets/ARLocation/Scripts/Components/ARLocationOrientation.cs)
+- **Instagram-World-Scale-AR / větev Mapbox-ARKit-Unity (Unity):** směr z rozdílu GPS a AR, klouzavý průměr, odmítání odlehlých hodnot a plynulé dorovnání. Známé problémy: asi 10 m kumulovaného driftu, náchylnost ruční kalibrace k chybám, ignorování stavu sledování ARKit a potřeba nové relace po ztrátě sledování. [GitHub](https://github.com/ufktvfk/Instagram-World-Scale-AR); [mapbox-ar-unity mirror](https://gitee.com/GrayDonne/mapbox-ar-unity)
+- **Niantic Lightship/NSDK:** experimentální omezení driftu včetně vyhlazování aktualizací kotev; vyžaduje Continuous Localization a lokality zmapované pomocí VPS. [Niantic location manager docs](https://nianticspatial.com/docs/nsdk/how-to/vps/location_manager/)
+- **Google ARCore Geospatial (Android + iOS SDK):** typicky asi 5 m / 5°, závisí na VPS. [docs](https://developers.google.com/ar/develop/ios/geospatial/enable)
+- **Ukázka Apple WWDC20 „Tracking Geographic Locations in AR“** (`ARGeoAnchor`), omezená na vybraná města. [mirror](https://github.com/artemnovichkov/wwdc20-samplecode/blob/master/TrackingGeographicLocationsInAR)
 
-### Inferences: decision matrix for a 1-day build
+<a id="inferences-decision-matrix-for-a-1-day-build"></a>
+### Odvození: rozhodovací tabulka pro jednodenní vývoj
 
-| Method | Expected accuracy at 100 m | Effort | Verdict |
+| Metoda | Očekávaná přesnost ve 100 m | Náročnost | Hodnocení |
 |---|---|---|---|
-| Compass (`.gravityAndHeading`) + GPS | 5–15 m, 10–20° | very low | Fallback/demo only |
-| GPS-track heading (walk 50–100 m) + freeze | ~3–5 m, ~3–6° | low–medium | Automatic fallback |
-| ARCore Geospatial / ARGeoTracking | ~5 m/5° (VPS probably unavailable at the site) | medium | Skip |
-| Manual nudge sliders (rotate/shift until stakes line up) | ~0.5–1 m, ~0.5–1° if well done | very low | Good backup UI |
-| **2–3 measured stakes, LiDAR raycast taps, 2D Kabsch, frozen anchor, re-tap to correct drift** | **~0.1–0.5 m, ~0.2–0.5° with a 50–80 m baseline** | low (~half a day) | **Recommended** |
-| Image markers at 2 distant stakes (position only) + baseline yaw | similar to above, more robust tapping | medium | Optional upgrade |
+| Kompas (`.gravityAndHeading`) + GPS | 5–15 m, 10–20° | velmi nízká | Jen záloha/ukázka |
+| Směr GPS trasy (chůze 50–100 m) + zmrazení | ~3–5 m, ~3–6° | nízká až střední | Automatická záloha |
+| ARCore Geospatial / ARGeoTracking | ~5 m/5° (VPS na místě pravděpodobně nedostupné) | střední | Vynechat |
+| Ruční posuvníky korekce (otáčení/posun, dokud kolíky nesedí) | ~0,5–1 m, ~0,5–1°, při dobrém provedení | velmi nízká | Dobrá záložní obrazovka |
+| **2–3 zaměřené kolíky, LiDAR raycast, Kabsch 2D, zmrazená kotva, nové zaměření pro opravu driftu** | **~0,1–0,5 m, ~0,2–0,5° při základně 50–80 m** | nízká (~půl dne) | **Doporučeno** |
+| Obrazové značky u 2 vzdálených kolíků (jen poloha) + yaw ze základny | podobná jako výše, spolehlivější zaměření | střední | Volitelné vylepšení |
 
-The accuracy figures in this table are my geometric estimates from sections 1–4, not measured values.
+Hodnoty přesnosti v tabulce jsou geometrické odhady z oddílů 1–4, nikoli naměřené výsledky.
 
-### Gaps
-- I did not fetch individual GitHub issue threads from ARCore-Location (Android) or Mapbox/MapLibre AR experiments. Their known problems are likely the same compass/GPS issues, but that is unverified.
-- I found no Cesium + AR project with documented outdoor accuracy.
+<a id="gaps-4"></a>
+### Mezery
+
+- Nebyla otevřena jednotlivá vlákna problémů ARCore-Location (Android) ani experimentů Mapbox/MapLibre AR. Jejich problémy nejspíš souvisejí se stejnými omezeními kompasu a GPS, ale není to ověřeno.
+- Nenašel se projekt Cesium + AR s doloženou venkovní přesností.

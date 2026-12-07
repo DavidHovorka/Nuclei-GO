@@ -1,10 +1,18 @@
 # Metody analýzy (úrovně 0 až 3)
 
-Krok `overview` vykreslí nevyhlazené hodnoty H*(10) (zdroj podle `dose.source`, viz úroveň 1) v původním projekčním systému (`input.crs`) nad podkladové dlaždice `contextily`. Výchozí podklad `CUZK.Ortofoto` je Ortofoto ČR ze služby ČÚZK `ORTOFOTO_WM`, otevřená data pod licencí CC BY 4.0; atribuce je přímo v obrázku. Jiný podklad lze zadat názvem poskytovatele `contextily`/`xyzservices`. Barevná škála je pevná a navázaná na bezpečnostní prahy (0,2 / 1 / 2 / 5 / 10 / 100 µSv/h), takže stejná barva znamená stejný příkon v každém datasetu a nulová dávka nezpůsobí chybu logaritmické škály. Při `overview.basemap: null` nebo při selhání stahování (offline režim) se obrázek zapíše bez podkladové mapy a pipeline vypíše informaci o vypnutí podkladu nebo varování při chybě.
+Krok `overview` vykreslí nevyhlazené H*(10) v projekci `input.crs`; zdroj určuje `dose.source` (úroveň 1). Dlaždice dodává `contextily`, výchozí je `CUZK.Ortofoto` ze služby ČÚZK `ORTOFOTO_WM` pod licencí CC BY 4.0 s atribucí v obrázku. Jiný podklad zadejte názvem poskytovatele `contextily`/`xyzservices`.
+
+Barevná škála má pevné bezpečnostní prahy 0,2 / 1 / 2 / 5 / 10 / 100 µSv/h, takže barvy jsou srovnatelné mezi datasety a nulová dávka nerozbije logaritmickou škálu. Při `overview.basemap: null` se obrázek vytvoří bez mapy a pipeline oznámí vypnutí podkladu. Selhání stažení (offline režim) také vytvoří obrázek bez mapy, ale s varováním.
 
 ![Přehled dávkového příkonu nad podkladovou mapou](../results/rough.png)
 
-Při `overview.geotiff: true` (výchozí) a dostupném `input.geotiff` navíc vzniká **`overview_geotiff.png` přímo z hodnot `Complete_dose_map.tif` uvnitř poskytnutého ZIPu**, nikoli z CSV. `rough.png` nadále používá `dose.source` (v `config.yaml` výchozí `mean`, tj. průměr CSV a GeoTIFFu). GeoTIFF se validuje proti CRS a mřížce CSV, převede ze Sv/h do µSv/h a zobrazí se vlastní legendou, měřítkem v metrech, šipkou mřížkového severu a CRS a zdrojem v titulku. Oba přehledy mají stejnou pevnou barevnou škálu a podporují `overview.basemap: null`. `overview_geotiff_uSv_h.tif` je geografický export pro GIS (není původní soubor byte-for-byte; zachovává hodnoty v nových jednotkách a správně orientuje pixely). Chybějící pixely zůstávají průhledné / `NaN`. Při nepoužitelném GeoTIFFu a zdroji CSV se samostatný přehled vynechá s varováním; při zdroji GeoTIFF je chyba fatální. `overview.geotiff: false` doplňkový výstup vypne. Manifest odkazuje tyto dva soubory jen tehdy, když skutečně vznikly v aktuálním běhu, nikoli na zbytky předchozího běhu. KMZ nadále obsahuje analytický zdroj z `dose.source`, ne druhou kopii GeoTIFFu.
+Při `overview.geotiff: true` (výchozí) a dostupném `input.geotiff` vzniká také **`overview_geotiff.png` z hodnot `Complete_dose_map.tif` v poskytnutém ZIPu**. `rough.png` používá `dose.source` (výchozí `mean`, průměr CSV a GeoTIFFu).
+
+GeoTIFF se ověří proti CRS a mřížce CSV a převede ze Sv/h na µSv/h. Přehled má vlastní legendu, metrické měřítko, šipku mřížkového severu a CRS i zdroj v titulku. Oba přehledy sdílejí pevnou barevnou škálu a podporují `overview.basemap: null`.
+
+GIS export `overview_geotiff_uSv_h.tif` zachovává hodnoty v nových jednotkách a orientuje pixely správně; nejde o bajtovou kopii originálu. Chybějící pixely zůstávají průhledné / `NaN`.
+
+Při nepoužitelném GeoTIFFu se zdrojem CSV se přehled vynechá s varováním; při zdroji GeoTIFF je chyba fatální. `overview.geotiff: false` výstup vypne. Manifest odkazuje jen na soubory vzniklé v aktuálním běhu. KMZ obsahuje analytický zdroj `dose.source`, ne druhou kopii GeoTIFFu.
 
 ![Poskytnutý GeoTIFF nad podkladovou mapou](../results/overview_geotiff.png)
 
@@ -19,7 +27,7 @@ Při `overview.geotiff: true` (výchozí) a dostupném `input.geotiff` navíc vz
 
 ### Úroveň 2: identifikace radionuklidů
 
-Krok `spectra` vyhodnocuje všechny kandidátní radionuklidy automaticky (`present: auto`, ruční přepsání `true`/`false` v `config.yaml` zůstává možné). Radionuklid je označen jako **přítomen**, jen když současně uspěje v mapě vyhlazené čisté četnosti i v gaussovském fitu píků na polynomiálním kontinuu v rozdílovém spektru (okolí kandidáta minus chladné body) alespoň na úrovni `5 σ`, přičemž všechny skupiny linií nuklidu musí být významné a nejistoty respektují zjištěné kvantum počtů (`6 × N`). Mapa používá čisté četnosti po strippingu (viz úroveň 3) a nejistota fitu píku obsahuje 1 % kontinua pod píkem, protože tvar Comptonova kontinua velmi silného zdroje polynom vystihne jen s touto přesností; bez tohoto členu by vedle hotspotů Cs-137 vznikal falešný pík Ir-192. Volbu energetických oken dokumentuje [`docs/windows.md`](windows.md), postup a ověření na 119 syntetických scénářích se všemi čtyřmi kandidáty (žádný chybný verdikt, reprodukovatelné skriptem `scripts/validate_detection.py`) a detekční meze [`docs/nuclides.md`](nuclides.md) a vygenerovaný report [`results/nuclides.md`](../results/nuclides.md).
+Krok `spectra` automaticky vyhodnocuje kandidáty (`present: auto`; v `config.yaml` lze verdikt přepsat na `true`/`false`). Radionuklid je **přítomen**, jen pokud mapa vyhlazené čisté četnosti i gaussovský fit píků na polynomiálním kontinuu v rozdílovém spektru (okolí kandidáta minus chladné body) dosáhnou alespoň `5 σ`; významné musí být všechny skupiny jeho linií a nejistota zohledňuje kvantum počtů (`6 × N`). Mapa používá četnosti po strippingu (úroveň 3). Nejistota fitu zahrnuje 1 % kontinua pod píkem, protože polynom popisuje kontinuum velmi silného zdroje jen s touto přesností; bez této složky vznikal falešný pík Ir-192 u hotspotů Cs-137. Okna popisuje [`docs/windows.md`](windows.md), metoda a ověření 119 syntetických scénářů skriptem `scripts/validate_detection.py` i detekční meze [`docs/nuclides.md`](nuclides.md); výsledky uvádí [`results/nuclides.md`](../results/nuclides.md).
 
 | Radionuklid | Verdikt (poskytnutá data) | Skóre | Mapa (σ) | Spektrum (σ) |
 | --- | --- | ---: | ---: | ---: |

@@ -1,21 +1,19 @@
 # Nuclei GO
 
-**Od gama spekter k mapě hotspotů a jejich zobrazení v terénu na iPadu — pro přehlednou a bezpečnější orientaci v radiačně zatíženém prostředí.**
+Nuclei GO převádí gama spektra na mapy hotspotů pro přehlednou a bezpečnější orientaci v radiačně zatíženém terénu na iPadu.
 
 Open-source řešení úlohy 4 (*„Show me the hotspots!“*) pro **HackFJFI 2026**.
 
 Repozitář obsahuje:
-* **Analytickou pipeline v Pythonu** — konfigurovatelné zpracování dat z měření - výpočet izolinií a identifikace radionuklidů.
-* **3D prohlížeč analyzovaných dat** — samostatná webová vizualizace dávkového pole a terénu (DMR5G + ortofoto ČÚZK).
-* **Nativní aplikaci Nuclei GO** — rozšířená realita pro iPad Pro Cellular s LiDARem (iPadOS 18+) určená k prostorové vizualizaci hotspotů přímo v terénu.
+* **Analytickou pipeline v Pythonu:** konfigurovatelné zpracování měření, výpočet izolinií a identifikace radionuklidů.
+* **3D prohlížeč analyzovaných dat:** samostatnou webovou vizualizaci dávkového pole a terénu (DMR5G + ortofoto ČÚZK).
+* **Nativní aplikaci Nuclei GO:** zobrazení hotspotů v rozšířené realitě přímo v terénu na iPadu Pro Cellular s LiDARem (iPadOS 18+).
 
 <p align="center">
   <a href="https://davidhovorka.github.io/strazci-mesicniho-svitu/video/">
     <img src="docs/img/video-poster.jpg" width="800" alt="Prezentační video Nuclei GO (34 s): spustit v prohlížeči">
   </a>
 </p>
-
-<sub><a href="https://davidhovorka.github.io/strazci-mesicniho-svitu/video/">Přehrát video v prohlížeči (34 s)</a> · Záložní odkaz: <a href="https://github.com/DavidHovorka/strazci-mesicniho-svitu/releases/tag/hotspot-ar-video-pr137">GitHub Release</a>.</sub>
 
 ## Co předkládáme porotě
 
@@ -25,8 +23,8 @@ Repozitář obsahuje:
 | **1.&nbsp;Izolinie** | Dosaženy hladiny **1** a **10 µSv/h**. | [GeoJSON](results/isolines_total.geojson) · [Mapa](results/isolines_total.png) · [Souhrn](results/isolines_total_summary.json) |
 | **2.&nbsp;Radionuklidy** | Automatická identifikace kandidátů a výpočet skóre. | [Spektrum](results/summary_spectrum.png) · [Verdikty](results/nuclides.md) |
 | **3.&nbsp;Rozložení&nbsp;nuklidů** | Mapy čistých četností pro každý kandidátní nuklid. | [Přehled](results/maps/nuclide_maps.png) · [Vrstvy (TIF/JSON/PNG)](results/maps/) |
-| **4.&nbsp;3D&nbsp;Prohlížeč** | Webový prohlížeč s terénem DMR5G, ortofotem ČÚZK a přepínáním vrstev. | [Návod](docs/prohlizec-3d.md) · [Prezentační video (34 s)](https://davidhovorka.github.io/strazci-mesicniho-svitu/video/) |
-| **5.&nbsp;AR&nbsp;v&nbsp;terénu** | **Nuclei GO** s importem bez rekompilace, kalibrací (chyba **0,40 m**) a 3D stěnami. | [Prezentační video (34 s)](https://davidhovorka.github.io/strazci-mesicniho-svitu/video/) · [GitHub Release](https://github.com/DavidHovorka/strazci-mesicniho-svitu/releases/tag/hotspot-ar-video-pr137) |
+| **4.&nbsp;3D&nbsp;Prohlížeč** | Webový prohlížeč s terénem DMR5G, ortofotem ČÚZK a přepínáním vrstev. | [Návod](docs/prohlizec-3d.md) |
+| **5.&nbsp;AR&nbsp;v&nbsp;terénu** | **Nuclei GO** s importem bez rekompilace, kalibrací (chyba **0,40 m**) a 3D stěnami. | [Návod aplikace](app/HotspotAR/README.md) · [Terénní ověření](docs/ntk-test.md) |
 
 ![Aktuální hotspoty: dávkový příkon s izoliniemi a čisté četnosti detekovaných Cs-137 a Co-60](docs/img/hotspots.png)
 
@@ -45,7 +43,7 @@ Repozitář obsahuje:
 | Co-57 | **nepřítomen** | 3,1 |
 | Ir-192 | **nepřítomen** | 3,3 |
 
-* **Princip detekce:** Přítomnost nuklidu se potvrzuje kombinací prostorového přebytku v mapě a analýzy píku ve spektru (po odečtení pozadí a vlivu ostatních zdrojů), což brání falešným obrysům. Parametry jsou v [config.yaml](config.yaml), postup v [metodách analýzy](docs/metody-analyzy.md), [energetických oknech](docs/windows.md) a [detekci nuklidů](docs/nuclides.md).
+* **Princip detekce:** Nuklid musí mít prostorový přebytek v mapě i pík ve spektru po odečtení pozadí a vlivu ostatních zdrojů. Tato dvojí kontrola brání falešným obrysům. Parametry jsou v [config.yaml](config.yaml), postup v [metodách analýzy](docs/metody-analyzy.md), [energetických oknech](docs/windows.md) a [detekci nuklidů](docs/nuclides.md).
 * **Validace:** Ověřeno bez chybného verdiktu na **19 testovacích scénářích a 100 syntetických mřížkách** (včetně slabých zdrojů a překryvů). Podrobnosti a detekční meze jsou v [dokumentaci ověření](docs/nuclides.md#ověření-na-datech-a-syntetických-scénářích).
 
 ![Sumární spektrum poskytnutých dat](results/summary_spectrum.png)
@@ -63,7 +61,9 @@ python -m pip install -r requirements-dev.txt
 python -m hotspots --config config.yaml
 ```
 
-Jeden příkaz provede analýzu a exporty včetně 3D a přípravy kontrolních bodů. Archiv se nemusí rozbalovat. Výchozí konfigurace stahuje mapové podklady a veřejné kontrolní body, samotná analýza umí běžet offline. Pro vlastní data upravte **konfiguraci, nikoli kód**, a zvolte jiný `output_dir`, aby zůstaly odevzdané výsledky zachované. [Instalace, offline režim a iPad](docs/instalace.md), [postup pro druhý dataset](docs/workflow.md) a [notebook s analýzou](notebooks/analysis_walkthrough.ipynb) obsahují podrobnosti.
+Příkaz provede analýzu, exporty včetně 3D a přípravu kontrolních bodů; ZIP čte bez rozbalování. Výchozí konfigurace stahuje mapové podklady a veřejné body, samotná analýza běží i offline.
+
+Pro vlastní data upravte **konfiguraci, nikoli kód**. Zvolte jiný `output_dir`, abyste nepřepsali odevzdané výsledky. Podrobnosti: [instalace, offline režim a iPad](docs/instalace.md), [postup pro druhý dataset](docs/workflow.md), [notebook s analýzou](notebooks/analysis_walkthrough.ipynb).
 
 ```bash
 ruff check .
@@ -74,6 +74,8 @@ cmp AGENTS.md CLAUDE.md
 
 Závislosti jsou připnuté. Volitelné notebookové a prohlížečové testy mají samostatné soubory požadavků, viz [instalace](docs/instalace.md).
 
+<a id="3d-stolní-prohlížeč-úroveň-4"></a>
+
 ## 3D prohlížeč analyzovaných dat (úroveň 4)
 
 Pro libovolný dataset ve formátu zadání nastavte `input.archive` v konfiguraci a spusťte `python -m hotspots --config <config>`. Skutečný terén a ortofoto vyžadují při generování internetové připojení ke službám ČÚZK a lokalitu v pokrytí České republiky. Bez dostupného DEM vznikne rovina s viditelným upozorněním; nedostupné ortofoto nahradí barvy dávky s vlastním upozorněním.
@@ -82,7 +84,9 @@ Pro libovolný dataset ve formátu zadání nastavte `input.archive` v konfigura
 python -m hotspots --config config.yaml --steps view3d export
 ```
 
-Vygenerované `results/view3d/index.html` otevřete přímo v prohlížeči. Obsahuje data, ortofoto i Three.js, po vytvoření tedy funguje offline a bez serveru. HTML není verzované, v klonu jsou [metadata scény](results/view3d/scene.json) a tento náhled. Prohlížeč ukazuje skutečný reliéf, izolinie, logaritmickou plochu hodnot a komentovanou prohlídku. Výška radiační plochy vyjadřuje hodnotu, nikoli skutečnou výšku radiace. [Ovládání, zdroje a omezení](docs/prohlizec-3d.md).
+Otevřete `results/view3d/index.html` v prohlížeči. Vložená data, ortofoto a Three.js fungují offline bez serveru. HTML se neverzuje; klon obsahuje [metadata scény](results/view3d/scene.json) a náhled.
+
+Prohlížeč nabízí skutečný reliéf, izolinie, logaritmickou plochu hodnot a komentovanou prohlídku. Výška radiační plochy vyjadřuje hodnotu, nikoli výšku radiace. [Ovládání, zdroje a omezení](docs/prohlizec-3d.md).
 
 ![Stolní 3D model průzkumu: reliéf s ortofotem, dávkové pole na terénu, izolinie a hotspoty se svislými popisky; vodorovná 3D plocha je vypnutá](docs/img/tabletop-3d.png)
 
@@ -102,7 +106,7 @@ Snímek vznikl z aktuálního `results/view3d/index.html`
 
 Terénní ukázky se syntetickými daty a postup najdete v [popisu terénního testu](docs/ntk-test.md#snímky-z-terénního-testu).
 
-Po novém běhu či restartu vrstvy znovu importujte a kalibrujte. [Podrobný návod aplikace](app/HotspotAR/README.md) popisuje import, mapu, stěny, práci s driftem a lokální záznamy. [Instalace](docs/instalace.md) zahrnuje také build frontu a stažení diagnostiky.
+Po novém běhu či restartu znovu importujte vrstvy a kalibrujte. Import, mapu, stěny, drift a lokální záznamy popisuje [návod aplikace](app/HotspotAR/README.md), build frontu a stažení diagnostiky [instalace](docs/instalace.md).
 
 ## Kontrolní body pro kalibraci AR (úroveň 5)
 
@@ -110,9 +114,7 @@ Python krok `controlpoints` vybírá body ČÚZK a vzdálené orientační cíle
 
 ### Terénní ověření před NTK
 
-Při terénním testu tým naměřil na nezávislém bodu **CHECK-1054** (`CHECK-PPBP-729272-1054`) vodorovnou chybu **0,40 m** po kalibraci na značkách ČÚZK **1055 a 539**, vzdálených přibližně **80 m**. Záchyt použil LiDAR. Kontrolní značka je **šroub ve zdi přibližně 0,5 m nad zemí**, ne bod na dlažbě. Vyhodnocuje se vodorovná poloha, výška do této chyby nevstupuje.
-
-Jde o výsledek konkrétního ověření na fyzickém zařízení, nikoli o zaručenou přesnost celé plochy nebo dlouhé procházky. Kontrolní bod nebyl součástí fitu, takže údaj není reziduem kalibrace. Syntetický balíček používá skutečné souřadnice ČÚZK a vymyšlené radiační vrstvy. [Balíček a postup nezávislé kontroly](docs/ntk-test.md).
+Tým naměřil na fyzickém iPadu nezávislou vodorovnou chybu **0,40 m** na **CHECK-1054** (`CHECK-PPBP-729272-1054`), mimo kalibrační fit. Použil LiDAR a značky ČÚZK **1055 a 539** se základnou asi **80 m**. Jednotlivá kontrola nezaručuje přesnost celé plochy ani delší chůze. [Balíček a postup nezávislé kontroly](docs/ntk-test.md) uvádí fyzickou značku, podmínky a syntetický původ radiačních vrstev.
 
 Snímek skutečné kontrolní značky, mapu a denní ukázku ovládání najdete v [dokumentaci terénního testu](docs/ntk-test.md#snímky-z-terénního-testu).
 
@@ -128,7 +130,7 @@ Pro opakovatelnou demonstraci použijte [balíček NTK](docs/ntk-test.md) vytvo�
 
 - [Instalace a provoz](docs/instalace.md), [data → analýza → iPad](docs/workflow.md), [průzkum dat](docs/dataset.md).
 - [Metody analýzy](docs/metody-analyzy.md), [energetická okna](docs/windows.md), [detekce a validace](docs/nuclides.md), [syntetické datasety](docs/synthetic-dataset.md).
-- [Nuclei GO](app/HotspotAR/README.md), [HotspotCore](app/HotspotCore/README.md), [rešerše orientace](docs/research/README.md), [model fúze GPS a ARKitu](docs/research/fuze-polohy-gps-arkit.md).
-- [Jak přispět](CONTRIBUTING.md), [pokyny akce a odevzdání](INFO.md), [prohlášení o použití AI](AI_USE.md).
+- [Orientace a kalibrace iPadu](docs/research/orientace-ipadu-bez-vstupu.md), [model fúze GPS a ARKitu](docs/research/fuze-polohy-gps-arkit.md).
+- [Jak přispět](CONTRIBUTING.md), [zdroje a úprava prezentačního videa](docs/presentation-video.md), [prohlášení o použití AI](AI_USE.md).
 
 Kód má licenci [MIT](LICENSE). Zadání, poskytnutá data a odvozená dokumentace a výsledky mají [CC BY-SA 4.0](docs/LICENSE), viz také [licence výsledků](results/LICENSE). Geodetické body a ortofoto: **© ČÚZK, CC BY 4.0**; data OSM: **© přispěvatelé OpenStreetMap, ODbL 1.0**. Three.js 0.160.1 je přiložený pod [MIT](hotspots/vendor/three/LICENSE). Autoři dat úlohy 4: Václav Štěpán a Martin Kaschner, FJFI ČVUT.
