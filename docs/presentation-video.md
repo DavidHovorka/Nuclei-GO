@@ -41,13 +41,14 @@ Stávající adresy zachovejte.
 
 ## Obsah a styl
 
-1. 0–17,2 s: průběžný 3D pohled na hotspoty, dávkový příkon a izolinie.
-2. 16,8–30,2 s: zaměření bodu, delší pohled na AR stěny a živý detail značky.
+1. 0–15,8 s: průběžný 3D pohled na hotspoty, dávkový příkon a izolinie.
+2. 15,4–28,8 s: zaměření bodu, delší pohled na AR stěny a živý detail značky.
    Úseky se překrývají při prolínačce 0,4 s; závěr zůstává v terénu.
 
 Tmavý vizuál s limetkovými a fialovými akcenty, české titulky bez teček na
-konci řádků a původní syntetizovaná instrumentální hudba. Pro každý ze dvou
-skoků 3D kamery vzniklo 12 pohybově interpolovaných mezisnímků. Titulek zůstává
+konci řádků a původní syntetizovaná instrumentální hudba. První dva 3D klipy
+navazují po odstranění 42 překrývajících se snímků; pohyb kamery se nevrací.
+Další spoj zachovává 12 pohybově interpolovaných mezisnímků. Titulek zůstává
 v celém 3D úseku stejný. Živé pohledy spojuje obrazová prolínačka 0,4 s se stálým titulkem.
 Uvnitř sestřihu nejsou černé přechody; obraz zhasíná až na konci.
 Zdrojový zvuk není použit. Obraz aplikace zachovává poměr stran; u desktopového
@@ -99,7 +100,7 @@ Neproběhla nová instalace ani nový test na fyzickém iPadu.
 
 ## Formát pracovního exportu
 
-Video má 30,2 s, 906 snímků, H.264 v 1920 × 1080 při 30 fps a poměr stran 16:9.
+Video má 28,8 s, 864 snímků, H.264 v 1920 × 1080 při 30 fps a poměr stran 16:9.
 Zvuk je AAC, 48 kHz, stereo. Samostatná titulková stopa ani hlasový komentář
 nejsou přidané. Parametry popisují současný soubor; po novém střihu ověřte
 nový export.
