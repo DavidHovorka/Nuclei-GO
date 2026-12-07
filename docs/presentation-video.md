@@ -3,8 +3,8 @@
 Prezentační sestřih projektu Strážci měsíčního svitu pro HackFJFI 2026 spojuje
 3D prohlížeč s ukázkou AR na iPadu. Průběžná značka Nuclei GO je verzálkami.
 
-Nový střih k připomínkám nahrazuje noční snímky dvěma denními záběry a dvěma
-fotografiemi. Veřejný přehrávač i release zatím obsahují původní verzi;
+Nový střih k připomínkám nahrazuje noční snímky dvěma denními videoklipy.
+Fotografie neobsahuje. Veřejný přehrávač i release zatím obsahují původní verzi;
 nová média se publikují až po schválení.
 
 Video ukazuje 3D hotspoty, izolinie a svislé stěny radionuklidů. Neobsahuje
@@ -41,10 +41,10 @@ Stávající adresy zachovejte.
 
 ## Obsah a styl
 
-1. 0–16 s: 3D hotspoty, dávkový příkon a izolinie.
-2. 16–28 s: denní záběr volby bodu na zemi, fotografie značky nad poklopem,
-   záběr AR stěn a jejich fotografie. Pohyb a statické snímky mají vlastní štítky.
-3. 28–34 s: návrat k 3D přehledu a závěrečný titulek Nuclei GO.
+1. 0–16,4 s: 3D hotspoty, dávkový příkon a izolinie.
+2. 16–23,2 s: denní záběr volby bodu na zemi a záběr AR stěn.
+3. 22,8–28,8 s: návrat k 3D přehledu a závěrečný titulek Nuclei GO.
+   Úseky se překrývají při prolínačkách.
 
 Tmavý vizuál s limetkovými a fialovými akcenty, české titulky bez teček na
 konci řádků, krátké prolínačky a původní syntetizovaná instrumentální hudba.
@@ -63,8 +63,7 @@ ve štítcích je při tom nutné upravit ručně.
 Rozbalte `nuclei-go-editable-bundle.zip`; náhled otevřete jako `index.html`
 v prohlížeči se sousední složkou `assets/`. Velká média nejsou v Gitu.
 Aktuální HTML vyžaduje nový pracovní balíček: kromě původních čtyř 3D klipů
-a hudby obsahuje `field-point-capture-daylight.mp4`, `field-ar-walls-daylight.mp4`
-a denní fotografie `ipad-ground-point-daylight.jpg` a `ipad-ar-walls-daylight.jpg`.
+a hudby obsahuje `field-point-capture-daylight.mp4` a `field-ar-walls-daylight.mp4`.
 Starý release tyto soubory ještě neobsahuje. HTML a exportní skript musí
 odpovídat použitému balíčku.
 
@@ -92,9 +91,9 @@ k přehrávání zůstávají. Historický název Hotspot AR přímo na displeji
 Ve videu zůstává uvedení mapových podkladů ČÚZK a OpenStreetMap.
 Neproběhla nová instalace ani nový test na fyzickém iPadu.
 
-## Formát současného exportu
+## Formát pracovního exportu
 
-Video má 34 s, 1 020 snímků, H.264 v 1920 × 1080 při 30 fps a poměr stran 16:9.
+Video má 28,8 s, 864 snímků, H.264 v 1920 × 1080 při 30 fps a poměr stran 16:9.
 Zvuk je AAC, 48 kHz, stereo. Samostatná titulková stopa ani hlasový komentář
 nejsou přidané. Parametry popisují současný soubor; po novém střihu ověřte
 nový export.
