@@ -71,7 +71,7 @@ na úrovni filmu; volitelné `transitionDuration` ji přepíše pro danou scénu
 Rozbalte `nuclei-go-editable-bundle.zip`; náhled otevřete jako `index.html`
 v prohlížeči se sousední složkou `assets/`. Velká média nejsou v Gitu.
 Aktuální HTML vyžaduje nový pracovní balíček se soubory `3d-continuous.mp4`,
-`field-continuous-daylight.mp4` a hudbou `score-c-fitted.m4a`. Původní závěrečný 3D klip
+`field-continuous-daylight.mp4` a hudbou `score-c-fitted-quieter.m4a`. Původní závěrečný 3D klip
 `scene-10.mp4` už nepoužívá.
 Starý release tyto soubory ještě neobsahuje. HTML a exportní skript musí
 odpovídat použitému balíčku.

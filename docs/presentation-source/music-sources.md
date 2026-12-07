@@ -14,10 +14,10 @@ a šířit v projektu s licencí MIT; práva k ostatním podkladům tím nejsou 
 Tempo je zpomalené o 1,46 % bez změny výšky tónů. Silnější fráze nastupuje
 v 15,382 s s příchodem živých záběrů v 15,4 s. Závěrečná fráze začíná
 v 25,636 s, dozvuk doprovází zhasnutí obrazu od 28,2 do 28,8 s.
-Hotová stopa `score-c-fitted.m4a` má vlastní zakončení, proto konfigurace
+Hotová stopa `score-c-fitted-quieter.m4a` má vlastní zakončení, proto konfigurace
 používá `audioFadeOut: 0`. Dřívější varianty A/B zůstávají v historii Gitu.
 
-Hlasitost hotového MP4 je −15,42 LUFS, skutečná špička −1,44 dBTP.
+Úroveň je snížená o 20 % oproti předchozímu mixu. Hlasitost hotového MP4 je −17,39 LUFS, skutečná špička −3,32 dBTP.
 Původní hudba, přepínací efekty ani zvuk kamery se nepřimíchávají.
 Všech 864 obrazových paketů i jejich časování je shodných se schváleným
 sestřihem. Popisná metadata jsou odstraněná.
